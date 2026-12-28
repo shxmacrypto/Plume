@@ -42,8 +42,12 @@ Pin: `VERSION` `2026.1214.1444`, `SHA256` `44d797ceb216896ee5bc61534f04fea7c147a
 4. Failures (network, hash, manifest, WebView2) → `ubol_retry`: `retry_after(fails)` = 60, 300, 900 s, then 3600 s; silent.
 5. Next start, before WebView2 opens the profile: `apply_staged` swaps `ubol-lite.next` in (via `ubol-lite.old`, rolled back if the second rename fails) only if `meta.json` still maps `ubol.json`'s id to that folder; always removes `next` and the staged folder.
 
+### On another PC
+
+When the data of Plume Web is brought back in an empty profile (`ext::missing`, [internals-extensions.md](internals-extensions.md)), the copy in `extensions\ubol-lite` is added again; `ubol_renamed` writes its new id in `ubol.json` and tells it the paused sites. Its folder is not there: `ubol.json` is emptied and `ubol_tick` downloads it as for a new profile.
+
 ### Shield sync
 
-`ab-site` toggles the host in `allow`, then `ubol_shield(host, tab)`: if uBOL (store id `STORE_ID`, enabled) is present, `ubol_sites` creates a hidden 1×1 view of `chrome-extension://<id>/popup.html` with `sync_js(off, on)`: it sends uBOL's own messages (`getDefaultFilteringMode`, `setFilteringMode` level 0 for paused hosts, the default level for restored ones), then sets the title `plume-ubol-done`; the view is dropped and the tab reloaded on that title or after 5 s. Hosts pass `site_host` (port removed, only `[A-Za-z0-9.-[]:]`, so nothing can break out of the script). Without uBOL the tab reloads at once.
+Whatever changes the list `allow` (`ab-site`, `plume://sites`, Settings, a reset) goes through `App::cfg_effect`, which calls `ubol_follow(was, now)`: if uBOL (store id `STORE_ID`, enabled) is present, the hosts added and removed (`ubol::changes`) are passed on: `ubol_sites` creates a hidden 1×1 view of `chrome-extension://<id>/popup.html` with `sync_js(off, on)`: it sends uBOL's own messages (`getDefaultFilteringMode`, `setFilteringMode` level 0 for paused hosts, the default level for restored ones), then sets the title `plume-ubol-done`; the view is dropped and the tab reloaded on that title or after 5 s. Hosts pass `site_host` (port removed, only `[A-Za-z0-9.-[]:]`, so nothing can break out of the script). `ab-site` puts the tab to reload in `ubol_run.reload`; without uBOL it reloads at once.
 
 Limits (from the README and the code): extensions live in the normal profile, so uBOL does not run in private windows; containers get it at their next opening; the shield's per-site pause reaches only the normal profile's copy; the shield counter counts Plume's blocker only.

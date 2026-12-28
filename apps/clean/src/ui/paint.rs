@@ -4,7 +4,7 @@
 use super::{App, Bar, Hit, MenuAct, Modal, View};
 use crate::{
     clean::human,
-    i18n::{fill, tf, tr},
+    i18n::{fill, filled, tf, tr},
 };
 use plume_ui::{
     Align, Btn, Canvas, Font, PaintCx, Rect, St, icons,
@@ -232,7 +232,7 @@ impl App {
             let (tx, tw) = (r.x + 36.0, (w * 0.28).max(150.0));
             let cy = r.y + r.h / 2.0;
             c.text(&d.title(), rect(tx, cy - 20.0, tw, 20.0), Font::BodyBold, p.t1, Align::Left);
-            let line = fill(tr("{free} free of {total}"), &[&human(d.free), &human(d.total)]);
+            let line = filled("{free} free of {total}", &[&human(d.free), &human(d.total)]);
             c.text(&line, rect(tx, cy, tw, 18.0), Font::Small, p.t3, Align::Left);
             let bar = rect(tx + tw + 16.0, cy - 4.0, bx - 24.0 - 52.0 - (tx + tw + 16.0), 8.0);
             self.space_bar(c, bar, d.used_part(), 0.0, &("drive", i));
@@ -251,7 +251,7 @@ impl App {
             let card = c.rows_card(x, y, w, 1, 56.0);
             let b = Btn::new(tr("Open the map")).icon(&ic::MAP);
             let bx = self.button_left_of(c, card.right() - 18.0, card.y, 56.0, &b, false, Hit::OpenMap);
-            let s = fill(tr("Last scan: {path}, {size}"), &[&t.root.to_string_lossy(), &human(t.node(0).size)]);
+            let s = filled("Last scan: {path}, {size}", &[&t.root.to_string_lossy(), &human(t.node(0).size)]);
             c.text(&s, rect(card.x + 18.0, card.y, bx - card.x - 34.0, 56.0), Font::Body, p.t1, Align::Left);
         }
     }
@@ -303,7 +303,7 @@ impl App {
             Modal::Bin(what) => {
                 let name = what.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let weight =
-                    if what.path.is_dir() { fill(tr("{size} in {n} files"), &[&human(what.size), &crate::i18n::count(what.files)]) } else { human(what.size) };
+                    if what.path.is_dir() { filled("{size} in {n} files", &[&human(what.size), &crate::i18n::count(what.files)]) } else { human(what.size) };
                 let mut lines = vec![name, weight, String::new()];
                 if self.places.sandbox.is_some() {
                     lines.push(tr("Test mode: files in the test folder are removed for good.").to_string());

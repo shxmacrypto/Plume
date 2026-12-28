@@ -95,6 +95,13 @@ impl Hotkey {
         s + key
     }
 
+    /// What is held now, without a key.
+    pub fn held() -> Hotkey {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+        let on = |k: u16| unsafe { GetKeyState(k as i32) } < 0;
+        Hotkey { ctrl: on(VK_CONTROL.0), shift: on(VK_SHIFT.0), alt: on(VK_MENU.0), win: crate::sys::win_down(), vk: 0 }
+    }
+
     /// As it is saved.
     pub fn code(&self) -> String {
         self.with(&key_name(self.vk).unwrap_or_default())

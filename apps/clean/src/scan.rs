@@ -200,7 +200,7 @@ impl Tree {
     }
     /// `id` has just been removed from the disk: it leaves the lists, and its size leaves the folders above it.
     pub fn forget(&mut self, id: u32) {
-        let n = self.nodes[id as usize];
+        let Some(&n) = self.nodes.get(id as usize) else { return };
         if id == 0 || n.flags & GONE != 0 {
             return;
         }
@@ -523,5 +523,9 @@ pub mod tests {
         let small = tree.find(&t.0.join(r"a\small.bin")).unwrap();
         tree.forget(small);
         assert_eq!(tree.empty_dirs(|_| false), [a]);
+        // a number of another scan, past the end of this one
+        let was = (tree.node(0).size, tree.node(0).files);
+        tree.forget(tree.len() as u32 + 5);
+        assert_eq!((tree.node(0).size, tree.node(0).files), was);
     }
 }

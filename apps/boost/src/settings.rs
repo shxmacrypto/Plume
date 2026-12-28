@@ -3,7 +3,7 @@
 //! a test never mixes with the real log.
 
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::OnceLock};
+use std::{io::Write, path::PathBuf, sync::OnceLock};
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -22,14 +22,41 @@ pub fn data_dir() -> PathBuf {
     DIR.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("plume-boost"))
 }
 
-/// Writes a JSON file through a temporary file renamed over the old one (never half-written). False when it could not
-/// be written.
-pub fn save_json<T: Serialize>(file: &std::path::Path, v: &T) -> bool {
+/// Writes a file through a temporary one renamed over it: never half-written, and the old one stays when it fails.
+/// `flush`: it is on the disk, under its name, when this returns. For what must still be there if the PC stops a moment
+/// later (a graphics card change can freeze it).
+pub fn put(file: &std::path::Path, bytes: &[u8], flush: bool) -> std::io::Result<()> {
     if let Some(d) = file.parent() {
         let _ = std::fs::create_dir_all(d);
     }
     let tmp = file.with_extension("tmp");
-    serde_json::to_vec_pretty(v).is_ok_and(|b| std::fs::write(&tmp, b).is_ok()) && std::fs::rename(&tmp, file).is_ok()
+    let write = || {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        if flush {
+            f.sync_all()?;
+        }
+        drop(f);
+        std::fs::rename(&tmp, file)
+    };
+    write().inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    if flush {
+        // (its new name too; the contents are safe already, so a refusal here is not a failure)
+        let _ = std::fs::OpenOptions::new().write(true).open(file).and_then(|f| f.sync_all());
+    }
+    Ok(())
+}
+
+/// Writes a JSON file that must survive a PC that stops right after (see [`put`]). False when it could not be written.
+pub fn save_json<T: Serialize>(file: &std::path::Path, v: &T) -> bool {
+    serde_json::to_vec_pretty(v).is_ok_and(|b| put(file, &b, true).is_ok())
+}
+
+/// What is said when a file could not be written.
+pub fn disk_refused() -> &'static str {
+    crate::i18n::tf("The disk refused to write.", "Le disque a refusé l'écriture.")
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -61,6 +88,8 @@ pub struct Settings {
     pub gpu_notice: String,
     /// The user accepted Intel's overclocking waiver.
     pub intel_waiver: bool,
+    /// The unreadable undo lists kept aside (their names) that the person was told about.
+    pub told_logs: Vec<String>,
 }
 
 impl Default for Settings {
@@ -79,6 +108,7 @@ impl Default for Settings {
             gpu_signin_blocked: false,
             gpu_notice: String::new(),
             intel_waiver: false,
+            told_logs: Vec::new(),
         }
     }
 }
@@ -90,8 +120,11 @@ impl Settings {
     pub fn load() -> Settings {
         std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
+    /// (not flushed: saved on the window's thread at each switch, and nothing there is needed to put the PC back)
     pub fn save(&self) {
-        save_json(&Self::file(), self);
+        if let Ok(b) = serde_json::to_vec_pretty(self) {
+            let _ = put(&Self::file(), &b, false);
+        }
     }
 }
 
@@ -105,5 +138,29 @@ mod tests {
         assert_eq!((s.profile.as_str(), s.ticked.len(), s.restore_point, s.theme.as_str()), ("gaming", 1, true, "system"));
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
+    }
+
+    /// What a change of a graphics card relies on is on the disk before the change: its bytes, then its name.
+    #[test]
+    fn what_undo_needs_is_flushed_before_it_takes_its_name() {
+        let src = include_str!("settings.rs");
+        let body = &src[src.find("pub fn put(").unwrap()..src.find("pub fn save_json").unwrap()];
+        let (flush, name) = (body.find("sync_all()").unwrap(), body.find("fs::rename(").unwrap());
+        assert!(flush < name && body[name..].contains("sync_all()"));
+        let engine = include_str!("engine.rs");
+        let save = &engine[engine.find("fn save(&self)").unwrap()..];
+        assert!(save[..save.find("\n    }\n").unwrap()].contains("crate::settings::put(f, &b, true)"));
+
+        let d = std::env::temp_dir().join(format!("plume-boost-put-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let f = d.join("a.json");
+        assert!(save_json(&f, &1) && save_json(&f, &2));
+        assert_eq!(std::fs::read(&f).unwrap(), b"2");
+        // the name can't be taken: the old file stays, and nothing else
+        std::fs::remove_file(&f).unwrap();
+        std::fs::create_dir_all(f.join("in the way")).unwrap();
+        assert!(!save_json(&f, &3));
+        assert!(!d.join("a.tmp").exists() && f.join("in the way").is_dir());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

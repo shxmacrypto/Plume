@@ -6,7 +6,7 @@ Read this when you add a setting, change what is remembered between sessions, or
 
 `settings::data_dir()`: `PLUME_PDF_DIR` if set, else `%LOCALAPPDATA%\Plume\PDF` (falls back to the temp folder when `LOCALAPPDATA` is missing). Created on first write.
 
-Every JSON file is written by `store`: `serde_json::to_vec_pretty` to `<name>.tmp`, then renamed over `<name>`. Reading (`load`): a missing or unreadable file gives the type's `Default` (each struct is `#[serde(default)]`, so unknown or missing keys are tolerated).
+Every JSON file is written by `store`: `serde_json::to_vec_pretty` to `<name>.tmp`, flushed to the disk, then renamed over `<name>`. Reading (`load`): a missing or unreadable file gives the type's `Default` (each struct is `#[serde(default)]`, so unknown or missing keys are tolerated).
 
 ## `settings.json` (`Settings`)
 
@@ -29,7 +29,7 @@ Saved on every change from the settings page (`App::settings_changed`), on the s
 ## `state.json` (`Memory`)
 
 - `recent: Vec<path>`: most recent first, unique, at most 12 (`Memory::opened`). Updated and saved when a file is opened or saved. The start screen shows up to 8; each can be forgotten.
-- `pages: { "<lowercased path>": page index }` (`Memory::key`): last page read, written on tab close and on window close (`App::remember_page_of`, current page = the one at 35 % of the view height). Page 0 is never restored. When there are more than 400 entries, one arbitrary entry (the first a `HashMap` yields) is removed per insertion.
+- `pages: { "<lowercased path>": page index }` (`Memory::key`): last page read, written on tab close and on window close (`App::remember_page_of`, current page = the one at 35 % of the view height), only for a tab that was shown. Page 0 is never restored. When there are more than 400 entries, one arbitrary entry (the first a `HashMap` yields) is removed per insertion.
 
 ## `signature.json` (`Signature`)
 

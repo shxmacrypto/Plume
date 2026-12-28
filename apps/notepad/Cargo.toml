@@ -1,6 +1,6 @@
 [package]
 name = "plume-notepad"
-version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
+version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Notepad: a fast plain-text editor with tabs, and sticky pads that stay on top."

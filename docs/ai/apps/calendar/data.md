@@ -26,7 +26,7 @@ Writes of `calendars.json`, the event files, `settings.json` and `reminders.json
 | `color` | `#rrggbb` | first unused of `PALETTE` | `PALETTE` = `#818cf8 #f472b6 #34d399 #fbbf24 #60a5fa #f87171 #a78bfa #2dd4bf #fb923c #94a3b8` |
 | `visible` | bool | true | shown in the views (hidden calendars ring no reminders: `occurrences` skips them) |
 | `url` | string or null | null | subscription address (makes it read-only) |
-| `refreshed` | i64 | 0 | last successful download (or the moment a retry was scheduled) |
+| `refreshed` | i64 | 0 | last successful download; 55 minutes ago while one is tried (so that it is tried again in 5 minutes if it fails) |
 | `error` | string or null | null | last download error |
 | `provider` | string | `local` | `local` or `ics-url` |
 

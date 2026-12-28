@@ -256,6 +256,20 @@ fn parse_dt_list(l: &Line, zones: &HashMap<String, Zone>) -> Vec<(i64, bool, Str
     l.value.split(',').filter_map(|v| parse_dt(v.split('/').next().unwrap_or(v), l.param("TZID"), l.param("VALUE"), zones)).collect()
 }
 
+/// How EXDATE, RDATE and RECURRENCE-ID values are put in the form of their series, else they never match an occurrence:
+/// a date on a timed series names that day's occurrence (at the series' time), a time on an all-day series names its day
+/// (a UTC time there stands for the writer's midnight: the nearest one).
+fn form_of(series: &Event) -> impl Fn((i64, bool, String)) -> i64 + use<> {
+    let (zone, all_day) = (series.zone(), series.all_day);
+    let secs = zone.to_wall(series.start).secs;
+    move |(t, day, tzid)| match (all_day, day) {
+        (false, true) => zone.to_utc(Wall { date: Date::from_days(t.div_euclid(DAY)), secs }),
+        (true, false) if tzid == "UTC" => (t + DAY / 2).div_euclid(DAY) * DAY,
+        (true, false) => wall_date(t, &tzid).days() * DAY,
+        _ => t,
+    }
+}
+
 /// The date on the wall clock of `tzid` ("" = the PC's zone) at the instant `t`.
 fn wall_date(t: i64, tzid: &str) -> Date {
     Zone::find(tzid).unwrap_or_else(Zone::local).to_wall(t).date
@@ -295,6 +309,8 @@ struct Draft {
     /// EXDATE and RDATE values as written (instant, a date?, tzid): put in the series' form at the end.
     exdates: Vec<(i64, bool, String)>,
     rdates: Vec<(i64, bool, String)>,
+    /// RECURRENCE-ID as written: put in the series' form once the whole file is read (the series may come after).
+    replaces: Option<(i64, bool, String)>,
     cancelled: bool,
     alarms: Vec<Alarm>,
     /// Lines kept as they are (see `Event::extra`), and their size.
@@ -417,6 +433,8 @@ pub fn parse(text: &str) -> Parsed {
     let zones = described_zones(&lines);
     let mut depth: Vec<String> = Vec::new();
     let mut cur: Option<Draft> = None;
+    // the RECURRENCE-ID of the changed occurrences, as written, and their places in `out.events`
+    let mut replaces: Vec<(usize, (i64, bool, String))> = Vec::new();
     // a reminder being read: when it rings, how, and its lines as they came
     let mut alarm: Option<(Option<Alarm>, String, Vec<String>)> = None;
     // a part of an event this program does not read (other than a reminder): its depth, and its lines as they came
@@ -472,10 +490,14 @@ pub fn parse(text: &str) -> Parsed {
                         }
                     }
                 } else if what == "VEVENT"
-                    && let Some(d) = cur.take()
+                    && let Some(mut d) = cur.take()
                 {
+                    let written = d.replaces.take();
                     match finish(d) {
-                        Some(ev) => out.events.push(ev),
+                        Some(ev) => {
+                            replaces.extend(written.map(|w| (out.events.len(), w)));
+                            out.events.push(ev);
+                        }
                         None => out.skipped += 1,
                     }
                 }
@@ -527,7 +549,10 @@ pub fn parse(text: &str) -> Parsed {
             }
             "EXDATE" => d.exdates.extend(parse_dt_list(l, &zones)),
             "RDATE" => d.rdates.extend(parse_dt_list(l, &zones)),
-            "RECURRENCE-ID" => d.ev.recurrence_id = parse_dt(&l.value, l.param("TZID"), l.param("VALUE"), &zones).map(|x| x.0),
+            "RECURRENCE-ID" => {
+                d.replaces = parse_dt(&l.value, l.param("TZID"), l.param("VALUE"), &zones);
+                d.ev.recurrence_id = d.replaces.as_ref().map(|x| x.0);
+            }
             "STATUS" => {
                 d.cancelled = l.value.trim().eq_ignore_ascii_case("CANCELLED");
                 if !d.cancelled {
@@ -544,6 +569,23 @@ pub fn parse(text: &str) -> Parsed {
             _ => d.keep(vec![l.raw.clone()]),
         }
     }
+    // a changed occurrence named by a date in a timed series, or by a time in an all-day one: in its series' form
+    if !replaces.is_empty() {
+        let mut series: HashMap<&str, usize> = HashMap::new();
+        for (k, e) in out.events.iter().enumerate().filter(|(_, e)| e.recurrence_id.is_none()) {
+            series.entry(&e.uid).or_insert(k);
+        }
+        let fixed: Vec<(usize, i64)> = replaces
+            .into_iter()
+            .filter_map(|(k, written)| {
+                let m = &out.events[*series.get(out.events[k].uid.as_str())?];
+                (written.1 != m.all_day).then(|| (k, form_of(m)(written)))
+            })
+            .collect();
+        for (k, rid) in fixed {
+            out.events[k].recurrence_id = Some(rid);
+        }
+    }
     // cancelled occurrences of a series become exceptions of the series
     let cancelled: Vec<(String, i64)> = std::mem::take(&mut out.events)
         .into_iter()
@@ -557,7 +599,9 @@ pub fn parse(text: &str) -> Parsed {
         })
         .collect();
     for (uid, rid) in cancelled {
-        if let Some(m) = out.events.iter_mut().find(|e| e.uid == uid && e.recurrence_id.is_none()) {
+        if let Some(m) = out.events.iter_mut().find(|e| e.uid == uid && e.recurrence_id.is_none())
+            && !m.exdates.contains(&rid)
+        {
             m.exdates.push(rid);
         }
     }
@@ -584,19 +628,9 @@ fn finish(d: Draft) -> Option<Event> {
     if all_day && ev.end <= ev.start {
         ev.end = ev.start + DAY;
     }
-    // EXDATE / RDATE in the series' form, else they never match an occurrence: a date on a timed series names that
-    // day's occurrence (at the series' time), a time on an all-day series names its day (a UTC time there stands for
-    // the writer's midnight: the nearest one)
-    let zone = ev.zone();
-    let secs = zone.to_wall(start).secs;
-    let form = |(t, day, tzid): (i64, bool, String)| match (all_day, day) {
-        (false, true) => zone.to_utc(Wall { date: Date::from_days(t.div_euclid(DAY)), secs }),
-        (true, false) if tzid == "UTC" => (t + DAY / 2).div_euclid(DAY) * DAY,
-        (true, false) => wall_date(t, &tzid).days() * DAY,
-        _ => t,
-    };
-    ev.exdates.extend(d.exdates.into_iter().map(form));
-    ev.rdates = d.rdates.into_iter().map(form).collect();
+    let form = form_of(&ev);
+    ev.exdates.extend(d.exdates.into_iter().map(&form));
+    ev.rdates = d.rdates.into_iter().map(&form).collect();
     // an all-day series ending on a UTC time (some programs write the last day's local midnight, 23:00 the day before
     // east of UTC): its last day is the later of that time's day in UTC and on the PC's clock
     if all_day
@@ -866,6 +900,59 @@ END:VCALENDAR\r\n";
         let rid_of = |uid: &str| back.events.iter().find(|e| e.uid == uid && e.recurrence_id.is_some()).and_then(|e| e.recurrence_id);
         assert_eq!(rid_of("s1"), Some(rid));
         assert_eq!(rid_of("s2"), Some(d0 + 7 * DAY));
+    }
+
+    /// A changed or cancelled occurrence named in the other form (a time in an all-day series, a date in a timed one)
+    /// still replaces its own, wherever the PC is, and once written and read again; the series may come after it.
+    #[test]
+    fn changed_occurrences_in_the_other_form_find_their_own() {
+        let file = |series: &str, start: &str, changed: &str, cancelled: &str, first: bool| {
+            let ev = |lines: &str| format!("BEGIN:VEVENT\r\nUID:s\r\n{lines}\r\nEND:VEVENT\r\n");
+            let own = ev(&format!("DTSTART{start}\r\nRRULE:{series}\r\nSUMMARY:S"));
+            let late = ev(&format!("RECURRENCE-ID{changed}\r\nDTSTART;TZID=Europe/Paris:20261110T120000\r\nDURATION:PT1H\r\nSUMMARY:Changed"));
+            let gone = ev(&format!("RECURRENCE-ID{cancelled}\r\nDTSTART;TZID=Europe/Paris:20261112T120000\r\nSTATUS:CANCELLED\r\nSUMMARY:S"));
+            let all = if first { format!("{own}{late}{gone}") } else { format!("{gone}{late}{own}") };
+            format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{all}END:VCALENDAR\r\n")
+        };
+        let day = ("FREQ=DAILY;COUNT=6", ";VALUE=DATE:20261108");
+        let hour = ("FREQ=DAILY;COUNT=6", ";TZID=Europe/Paris:20261108T180000");
+        for pc in ["Europe/Paris", "America/New_York"] {
+            crate::tz::set_local_for_test(Zone::find(pc).unwrap());
+            for (series, changed, cancelled) in [
+                (day, ";TZID=Europe/Paris:20261110T000000", ";TZID=Europe/Paris:20261112T000000"),
+                (day, ":20261109T230000Z", ":20261111T230000Z"),
+                (day, ":20261110T000000", ":20261112T000000"),
+                (day, ";VALUE=DATE:20261110", ";VALUE=DATE:20261112"),
+                (hour, ";VALUE=DATE:20261110", ";VALUE=DATE:20261112"),
+                (hour, ":20261110T170000Z", ";TZID=Europe/Paris:20261112T180000"),
+            ] {
+                for first in [true, false] {
+                    let one = parse(&file(series.0, series.1, changed, cancelled, first)).events;
+                    let two = parse(&write("T", None, &one)).events;
+                    for evs in [one, two] {
+                        let s = crate::model::Store { cals: vec![Default::default()], events: vec![evs], ..Default::default() };
+                        let from = Date::new(2026, 11, 1).days() * DAY;
+                        let seen: Vec<(u32, &str)> = s
+                            .occurrences(from, from + 30 * DAY)
+                            .iter()
+                            .map(|o| {
+                                // (the day it is in the series, whatever the PC's clock)
+                                let rid = o.rid.unwrap() + if series.1.contains("DATE:") { 0 } else { 3600 };
+                                (Date::from_days(rid.div_euclid(DAY)).d, s.event(o).title.as_str())
+                            })
+                            .collect();
+                        let mut seen = seen;
+                        seen.sort_unstable();
+                        assert_eq!(seen, [(8, "S"), (9, "S"), (10, "Changed"), (11, "S"), (13, "S")], "{pc} {series:?} {changed} {first}");
+                        assert_eq!(s.events[0].iter().map(|e| e.exdates.len()).sum::<usize>(), 1);
+                    }
+                }
+            }
+        }
+        // without its series in the file, it keeps what it says
+        let alone =
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s\r\nRECURRENCE-ID;VALUE=DATE:20261110\r\nDTSTART:20261110T120000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        assert_eq!(parse(alone).events[0].recurrence_id, Some(Date::new(2026, 11, 10).days() * DAY));
     }
 
     /// What this program does not model comes back as it was: properties with their parameters, folded lines, X- lines,

@@ -40,7 +40,14 @@ fn tag_end(tag: &str) -> Option<usize> {
 
 /// L'adresse d'un lien, d'un seul tenant : sans espace, retour à la ligne ni caractère invisible qui la déguiserait.
 fn link_address(href: &str) -> String {
-    crate::message::visible(&href.replace("&amp;", "&")).chars().filter(|c| !c.is_whitespace()).take(2000).collect()
+    // (its entities first: a character written as one is cleaned like any other, and the address shown is the one that opens)
+    let (mut out, mut rest) = (String::with_capacity(href.len()), href);
+    while let Some(c) = rest.chars().next() {
+        let (c, len) = entity_at(rest).unwrap_or((c, c.len_utf8()));
+        out.push(c);
+        rest = &rest[len..];
+    }
+    crate::message::visible(&out).chars().filter(|c| !c.is_whitespace()).take(2000).collect()
 }
 
 /// La valeur d'un attribut d'une balise : `attribute("a href=\"x\" id=y", "href")` donne `x`.
@@ -140,22 +147,24 @@ fn entity(name: &str) -> Option<char> {
     })
 }
 
+/// L'entité par laquelle commence `rest`, si elle se termine vite par un point-virgule : son caractère, sa longueur écrite.
+fn entity_at(rest: &str) -> Option<(char, usize)> {
+    let name = rest.strip_prefix('&')?;
+    let end = name.as_bytes().iter().take(11).position(|&b| b == b';')?;
+    Some((entity(&name[..end])?, end + 2))
+}
+
 /// Le texte entre deux balises : entités remplacées, espaces et retours à la ligne ramenés à un espace.
 fn push_text(out: &mut String, raw: &str, keep_lines: bool) {
     let mut rest = raw;
     while !rest.is_empty() {
         let c = rest.chars().next().unwrap_or(' ');
-        if c == '&' {
-            // une entité, si elle se termine vite par un point-virgule
-            if let Some(end) = rest.as_bytes()[1..].iter().take(11).position(|&b| b == b';')
-                && let Some(decoded) = entity(&rest[1..1 + end])
-            {
-                if decoded != '\u{200b}' {
-                    out.push(decoded);
-                }
-                rest = &rest[end + 2..];
-                continue;
+        if let Some((decoded, len)) = entity_at(rest) {
+            if decoded != '\u{200b}' {
+                out.push(decoded);
             }
+            rest = &rest[len..];
+            continue;
         }
         if keep_lines && c.is_whitespace() {
             // texte préformaté : espaces et retours à la ligne comptent
@@ -362,6 +371,17 @@ mod tests {
         assert_eq!(to_text("<head><style>a>b{}</style></head>seen"), "seen");
         // des espaces retirés après le début d'un lien : jamais au milieu d'une lettre
         assert_eq!(to_text("<pre>a    <a href='https://e.com'><p>éééé</a></pre>"), "a\n\néééé (https://e.com)");
+        // the entities of an address, as a mail program writes « = » and « / »
+        let link = |href: &str| to_text(&format!("<a href=\"{href}\">go</a>"));
+        assert_eq!(link("https://site.com/confirm?token&#x3D;abc&amp;id&#61;5"), "go (https://site.com/confirm?token=abc&id=5)");
+        assert_eq!(link("https:&#x2F;&#x2F;site.com&#x2F;a"), "go (https://site.com/a)");
+        assert_eq!(link("https://e.com/?a=1&amp;#x3D;2"), "go (https://e.com/?a=1&#x3D;2)");
+        assert_eq!(link("https://e.com/?a=1&copy=2&reg=3&é;"), "go (https://e.com/?a=1&copy=2&reg=3&é;)");
+        assert_eq!(link("https://e.com/a&#x202E;b&#10;c&#8203;d&nbsp;e"), "go (https://e.com/abcde)");
+        assert_eq!(
+            (link("java&#10;script:x"), link("java&#115;cript&#58;x"), link("mailto&#58;a@b.co?bcc&#61;c@d.co")),
+            ("go".into(), "go".into(), "go (a@b.co)".into())
+        );
         assert_eq!(attribute("a id=x href=\"https://e.com/a b\"", "href").as_deref(), Some("https://e.com/a b"));
         assert_eq!(attribute("img data-alt=no alt=yes", "alt").as_deref(), Some("yes"));
     }

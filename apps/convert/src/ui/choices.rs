@@ -3,7 +3,8 @@
 use super::App;
 use crate::i18n::tr;
 
-const DISCORD: [u32; 3] = [10, 25, 50];
+/// Discord's limits: without a subscription (20 MB, 10 in the past), and with its first one.
+const DISCORD: [u32; 3] = [10, 20, 50];
 const AUDIO_FMT: [&str; 5] = ["mp3", "m4a", "wav", "flac", "ogg"];
 const GIF_FPS: [u32; 3] = [10, 15, 24];
 const GIF_W: [u32; 4] = [320, 480, 640, 800];
@@ -40,9 +41,14 @@ fn pos<T: PartialEq>(list: &[T], v: &T) -> usize {
     list.iter().position(|x| x == v).unwrap_or(0)
 }
 
-/// "0.5 s" in English, "0,5 s" in French.
+/// "0.5 s" in English, "0,5 s" in French and where the decimal mark is a comma.
 fn decimal(s: &str) -> String {
-    if crate::i18n::french() { s.replace('.', ",") } else { s.to_string() }
+    plume_ui::lang::decimal(plume_ui::dates::lang(crate::i18n::french()), s)
+}
+
+/// "20 MB", "20 Mo" in French.
+fn megabytes(n: u32) -> String {
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &format!("{n} MB"))
 }
 
 fn upper(list: &[&str]) -> Vec<String> {
@@ -54,7 +60,7 @@ impl App {
     pub fn chips_of(&self, key: &str) -> (Vec<String>, usize) {
         let o = &self.set.opts;
         match key {
-            "discord" => (DISCORD.iter().map(|m| format!("{m} MB")).collect(), pos(&DISCORD, &o.discord_mb)),
+            "discord" => (DISCORD.iter().map(|m| megabytes(*m)).collect(), pos(&DISCORD, &o.discord_mb)),
             "audio_fmt" => (upper(&AUDIO_FMT), pos(&AUDIO_FMT, &o.audio_fmt.as_str())),
             "gif_fps" => (GIF_FPS.iter().map(|f| format!("{f} fps")).collect(), pos(&GIF_FPS, &o.gif_fps)),
             "gif_width" => (GIF_W.iter().map(|w| format!("{w} px")).collect(), pos(&GIF_W, &o.gif_width)),
@@ -160,6 +166,18 @@ impl App {
 mod tests {
     use super::*;
     use crate::settings::Settings;
+
+    /// The size proposed for Discord is one of those shown, and each says what it is in the language in use.
+    #[test]
+    fn the_sizes_for_discord() {
+        assert!(DISCORD.contains(&crate::opts::Opts::default().discord_mb));
+        let _lang = crate::i18n::test_lang();
+        assert_eq!(DISCORD.map(megabytes), ["10 MB", "20 MB", "50 MB"]);
+        crate::i18n::set("fr");
+        let french = megabytes(20);
+        crate::i18n::set("en");
+        assert!(french.starts_with("20") && french.ends_with("Mo"), "{french}");
+    }
 
     #[test]
     fn every_language_is_offered() {

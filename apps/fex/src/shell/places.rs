@@ -34,6 +34,18 @@ pub struct Drive {
     pub icon: i32,
 }
 
+impl Drive {
+    /// Takes the space just read. False if there is nothing new to show: the free space moves all the time, it counts per
+    /// megabyte (as in the list of drives).
+    pub fn set_space(&mut self, (total, free): (u64, u64)) -> bool {
+        let new = (self.total, self.free >> 20) != (total, free >> 20);
+        if new {
+            (self.total, self.free) = (total, free);
+        }
+        new
+    }
+}
+
 fn known(id: &GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
@@ -69,6 +81,14 @@ pub fn personal() -> Vec<Place> {
         .collect()
 }
 
+/// The size and the free space of a drive (None: no disk in it). A network drive can make it wait.
+pub fn space(root: &Path) -> Option<(u64, u64)> {
+    let w = wide(root);
+    let (mut free, mut total) = (0u64, 0u64);
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), None, Some(&mut total), Some(&mut free)) }.ok()?;
+    Some((total, free))
+}
+
 /// Les lecteurs prêts à l'emploi (un lecteur sans disque est ignoré). Peut attendre un lecteur réseau :
 /// à appeler hors du fil de l'interface.
 pub fn drives() -> Vec<Drive> {
@@ -79,12 +99,8 @@ pub fn drives() -> Vec<Drive> {
             continue;
         }
         let root = PathBuf::from(format!("{}:\\", (b'A' + i as u8) as char));
-        let w = wide(&root);
-        let (mut free, mut total) = (0u64, 0u64);
         // pas de disque dans le lecteur : rien à montrer
-        if unsafe { GetDiskFreeSpaceExW(PCWSTR(w.as_ptr()), None, Some(&mut total), Some(&mut free)) }.is_err() {
-            continue;
-        }
+        let Some((total, free)) = space(&root) else { continue };
         let info = icons::exact(&root);
         let letter = root.display().to_string().trim_end_matches('\\').to_string();
         out.push(Drive {
@@ -97,4 +113,23 @@ pub fn drives() -> Vec<Drive> {
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_space_changes_per_megabyte() {
+        const MB: u64 = 1 << 20;
+        let mut d = Drive { root: r"C:\".into(), label: "C:".into(), type_name: String::new(), total: 900 * MB, free: 500 * MB, icon: -1 };
+        assert!(!d.set_space((900 * MB, 500 * MB + 4096)));
+        assert!(d.set_space((900 * MB, 420 * MB)));
+        assert_eq!(d.free, 420 * MB);
+        assert!(d.set_space((800 * MB, 420 * MB)));
+        assert!(!d.set_space((800 * MB, 420 * MB)));
+        let system = PathBuf::from(format!("{}\\", std::env::var("SystemDrive").unwrap()));
+        assert!(space(&system).is_some_and(|(total, free)| total > free && free > 0));
+        assert!(space(Path::new(r"C:\No-such-folder-here\")).is_none());
+    }
 }

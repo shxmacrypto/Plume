@@ -55,16 +55,67 @@ pub struct Pix(pub(super) Vec<u8>, pub(super) u32, pub(super) u32);
 /// Une miniature : le fichier, et la taille demandée (chaque taille de la vue a la sienne).
 type Want = (PathBuf, i32);
 
+/// The date (in seconds: the index knows no better) and the size of a file: once they change, so may its thumbnail.
+type Stamp = (u64, u64);
+
+fn stamp_of(mtime: u64, size: u64) -> Stamp {
+    (mtime / 10_000_000, size)
+}
+
+struct Kept {
+    /// The file as it was when the thumbnail was asked for.
+    stamp: Stamp,
+    /// None : pas de miniature pour ce fichier (on montre son icône).
+    pix: Option<Arc<Pix>>,
+}
+
 #[derive(Default)]
 pub struct Thumbs {
-    /// None : pas de miniature pour ce fichier (on montre son icône).
-    cache: HashMap<Want, Option<Arc<Pix>>>,
+    cache: HashMap<Want, Kept>,
+    /// Asked for, not arrived yet.
     asked: HashSet<Want>,
     order: VecDeque<Want>,
     bytes: usize,
     /// Images du canevas à oublier (miniatures sorties de la mémoire).
     forget: Vec<u64>,
-    worker: Option<mpsc::Sender<Want>>,
+    worker: Option<mpsc::Sender<(Want, Stamp)>>,
+    /// Thumbnails received so far (tests).
+    #[cfg(feature = "test-hook")]
+    pub received: usize,
+}
+
+impl Thumbs {
+    /// Must the thumbnail of this file be asked for? Yes if it never was, or if the file has changed since. A file being
+    /// written changes all the time: its next thumbnail waits for the one under way.
+    fn missing(&self, want: &Want, stamp: Stamp) -> bool {
+        !self.asked.contains(want) && self.cache.get(want).is_none_or(|k| k.stamp != stamp)
+    }
+
+    /// A thumbnail arrives, for a file that may already have one from before it changed.
+    fn store(&mut self, want: Want, stamp: Stamp, pix: Option<Arc<Pix>>) {
+        self.asked.remove(&want);
+        #[cfg(feature = "test-hook")]
+        (self.received += 1);
+        let size = |k: &Kept| k.pix.as_ref().map_or(0, |p| p.0.len());
+        let new = Kept { stamp, pix };
+        self.bytes += size(&new);
+        if let Some(old) = self.cache.insert(want.clone(), new) {
+            self.bytes = self.bytes.saturating_sub(size(&old));
+            self.order.retain(|w| *w != want);
+            // (the canvas still has the image made from the old pixels)
+            self.forget.push(key_of(&want.0, want.1));
+        }
+        self.order.push_back(want);
+        // les plus anciennes partent quand la place est prise (jamais celle qui arrive)
+        while self.bytes > KEEP_BYTES && self.order.len() > 1 {
+            if let Some(old) = self.order.pop_front() {
+                if let Some(k) = self.cache.remove(&old) {
+                    self.bytes = self.bytes.saturating_sub(size(&k));
+                }
+                self.forget.push(key_of(&old.0, old.1));
+            }
+        }
+    }
 }
 
 fn key_of(p: &std::path::Path, ask: i32) -> u64 {
@@ -134,7 +185,7 @@ impl App {
     /// Miniatures prêtes (essais).
     #[cfg(feature = "test-hook")]
     pub fn thumbs_ready(&self) -> usize {
-        self.thumbs.cache.values().filter(|v| v.is_some()).count()
+        self.thumbs.cache.values().filter(|k| k.pix.is_some()).count()
     }
 
     /// Hauteur d'une ligne de la liste ou de la grille.
@@ -188,34 +239,22 @@ impl App {
     }
 
     /// Demande une miniature au fil des miniatures (créé au premier besoin).
-    fn ask_thumb(&mut self, want: Want) {
+    fn ask_thumb(&mut self, want: Want, stamp: Stamp) {
         if !self.thumbs.asked.insert(want.clone()) {
             return;
         }
         if self.thumbs.worker.is_none() {
-            let (tx, rx) = mpsc::channel::<Want>();
+            let (tx, rx) = mpsc::channel::<(Want, Stamp)>();
             let sender = self.win.sender();
             std::thread::spawn(move || {
                 unsafe {
                     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
                 }
-                while let Ok(want) = rx.recv() {
+                while let Ok((want, stamp)) = rx.recv() {
                     let pix = thumbnail(&want.0, want.1).map(Arc::new);
                     let delivered = sender.send(move |h, cx| {
                         if let Some(app) = h.as_any().downcast_mut::<App>() {
-                            app.thumbs.bytes += pix.as_ref().map_or(0, |p| p.0.len());
-                            app.thumbs.cache.insert(want.clone(), pix);
-                            app.thumbs.order.push_back(want);
-                            // les plus anciennes partent quand la place est prise (jamais celle qui arrive)
-                            while app.thumbs.bytes > KEEP_BYTES && app.thumbs.order.len() > 1 {
-                                if let Some(old) = app.thumbs.order.pop_front() {
-                                    if let Some(Some(p)) = app.thumbs.cache.remove(&old) {
-                                        app.thumbs.bytes = app.thumbs.bytes.saturating_sub(p.0.len());
-                                    }
-                                    app.thumbs.asked.remove(&old);
-                                    app.thumbs.forget.push(key_of(&old.0, old.1));
-                                }
-                            }
+                            app.thumbs.store(want, stamp, pix);
                             cx.repaint();
                         }
                     });
@@ -227,7 +266,7 @@ impl App {
             self.thumbs.worker = Some(tx);
         }
         if let Some(tx) = &self.thumbs.worker {
-            let _ = tx.send(want);
+            let _ = tx.send((want, stamp));
         }
     }
 
@@ -270,9 +309,17 @@ impl App {
                 rect(tile.x + (size.w - size.boxs) / 2.0, tile.y + 8.0, size.boxs, size.boxs)
             };
             let path = if local && !it.is_dir() && it.drive.is_none() && size.ask > 0 { tab.path_of(r) } else { None };
-            let thumb = path.as_ref().and_then(|p| self.thumbs.cache.get(&(p.clone(), size.ask)).cloned());
+            let mut thumb = None;
+            if let Some(p) = &path {
+                let (key, stamp) = ((p.clone(), size.ask), stamp_of(it.mtime, it.size));
+                // (the old one is shown until the new one arrives)
+                thumb = self.thumbs.cache.get(&key).and_then(|k| k.pix.clone());
+                if self.thumbs.missing(&key, stamp) {
+                    want.push((key, stamp));
+                }
+            }
             match (&path, thumb) {
-                (Some(p), Some(Some(pix))) => {
+                (Some(p), Some(pix)) => {
                     let k = (boxr.w / pix.1 as f32).min(boxr.h / pix.2 as f32).min(1.0 / c.scale().max(0.01));
                     let (w, h) = (pix.1 as f32 * k, pix.2 as f32 * k);
                     let r2 = rect(boxr.x + (boxr.w - w) / 2.0, boxr.bottom() - h, w, h);
@@ -283,10 +330,7 @@ impl App {
                             .and_then(|b| b.cast::<IWICBitmapSource>().ok())
                     });
                 }
-                (p, cached) => {
-                    if let (Some(p), None) = (p, cached) {
-                        want.push((p.clone(), size.ask));
-                    }
+                _ => {
                     let (ext_icon, _) = self.icons.by_ext(it.ext(), it.is_dir());
                     let icon = if it.icon.get() >= 0 { it.icon.get() } else { ext_icon };
                     self.icons.draw(c, icon, boxr.centered(size.icon, size.icon), if tab.stale { 0.5 } else { 1.0 }, it.is_shortcut());
@@ -303,8 +347,64 @@ impl App {
             self.hits.add(bg, Id::Row(r));
         }
         c.unclip();
-        for p in want {
-            self.ask_thumb(p);
+        for (want, stamp) in want {
+            self.ask_thumb(want, stamp);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_changes_gets_a_new_thumbnail() {
+        let mut t = Thumbs::default();
+        let want: Want = (PathBuf::from(r"C:\Pictures\a.jpg"), 208);
+        let pix = |side: u32| Some(Arc::new(Pix(vec![0; (side * side * 4) as usize], side, side)));
+        let ask = |t: &mut Thumbs, s: Stamp| t.missing(&want, s) && t.asked.insert(want.clone());
+        // the folder gives a finer date than the index: it is the same file
+        let (v1, v2) = (stamp_of(134_387_856_001_234_567, 5000), stamp_of(134_387_857_000_000_000, 5000));
+        assert_eq!(v1, stamp_of(134_387_856_000_000_000, 5000));
+        assert!(ask(&mut t, v1) && !ask(&mut t, v1));
+        t.store(want.clone(), v1, pix(10));
+        assert!(!ask(&mut t, v1) && t.forget.is_empty());
+        // changed, and changed again before the answer: one request at a time, and the last state wins
+        assert!(ask(&mut t, v2));
+        let v3 = stamp_of(134_387_858_000_000_000, 6000);
+        assert!(!ask(&mut t, v3));
+        t.store(want.clone(), v2, pix(20));
+        assert_eq!(t.forget, [key_of(&want.0, want.1)]);
+        assert!(ask(&mut t, v3));
+        t.store(want.clone(), v3, pix(30));
+        // ten replacements later, the place taken is that of one thumbnail
+        for i in 0..10 {
+            t.store(want.clone(), (i, i), pix(16));
+        }
+        assert_eq!((t.bytes, t.order.len(), t.cache.len()), (16 * 16 * 4, 1, 1));
+    }
+
+    #[test]
+    fn a_failed_thumbnail_is_asked_again_once_the_file_changes() {
+        let mut t = Thumbs::default();
+        let want: Want = (PathBuf::from(r"C:\Videos\copying.mp4"), 208);
+        t.asked.insert(want.clone());
+        t.store(want.clone(), (1, 100), None);
+        assert!(!t.missing(&want, (1, 100)));
+        assert!(t.missing(&want, (1, 900)));
+    }
+
+    #[test]
+    fn the_oldest_thumbnails_go_first() {
+        let mut t = Thumbs::default();
+        let quarter = || Some(Arc::new(Pix(vec![0; KEEP_BYTES / 4], 1, 1)));
+        let want = |i: i32| -> Want { (PathBuf::from("x"), i) };
+        (0..4).for_each(|i| t.store(want(i), (0, 0), quarter()));
+        assert_eq!(t.cache.len(), 4);
+        // the first one is made again: it is now the newest
+        t.store(want(0), (1, 0), quarter());
+        t.store(want(4), (0, 0), quarter());
+        assert!(t.missing(&want(1), (0, 0)) && !t.missing(&want(0), (1, 0)));
+        assert_eq!(t.bytes, KEEP_BYTES);
     }
 }

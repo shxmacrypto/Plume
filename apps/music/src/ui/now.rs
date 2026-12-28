@@ -558,7 +558,9 @@ impl App {
                 );
             }
             let heart = rect(tx + tw - 40.0, ty + 10.0, 40.0, 40.0);
-            self.like_btn(c, heart, Hit::LikeNow, t.liked);
+            if !crate::jam::bridge::only_named(&t.key) {
+                self.like_btn(c, heart, Hit::LikeNow, t.liked);
+            }
         });
         // progress, controls, volume
         let py = at.ty + 78.0 + slide(controls);

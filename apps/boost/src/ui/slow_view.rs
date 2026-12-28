@@ -2,7 +2,7 @@
 //! without being a fault; what was looked at and is fine. Plume Boost changes nothing here: the buttons open the place
 //! where it is done.
 
-use super::{App, Hit, Page, draw::ic, with_app};
+use super::{App, Hit, Page, draw::ic, paint::decimal, with_app};
 use crate::{
     checkup::{self, Brake, Check, Report},
     i18n::{fill, tf},
@@ -293,7 +293,7 @@ pub fn words(b: &Brake) -> Words {
             fill(tf("It can do {} Hz at this size.", "Il peut faire {} Hz à cette taille."), &[&s.best.to_string()]),
             &fill(
                 tf("A new picture every {} ms instead of every {} ms.", "Une nouvelle image toutes les {} ms au lieu de toutes les {} ms."),
-                &[&format!("{:.1}", 1000.0 / s.hz as f32), &format!("{:.1}", 1000.0 / s.best as f32)],
+                &[&decimal(&format!("{:.1}", 1000.0 / s.hz as f32)), &decimal(&format!("{:.1}", 1000.0 / s.best as f32))],
             ),
             None,
             tf(

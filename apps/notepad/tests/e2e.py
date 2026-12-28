@@ -54,23 +54,64 @@ def read(path):
         return f.read()
 
 
+def environment(root, lang="en", theme="light", **more):
+    """What a Plume Notepad of these tests is started with: folders and registry keys of its own."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PLUME_")}
+    env.update(
+        LOCALAPPDATA=os.path.join(root, "local"), APPDATA=os.path.join(root, "roaming"), PLUME_NOTEPAD_DIR=os.path.join(root, "data"),
+        PLUME_NOTEPAD_NOACTIVATE="1", PLUME_NOTEPAD_HOTKEY="0",
+        PLUME_NOTEPAD_TEST_HKLM=r"Software\PlumeNotepadE2e\HKLM", PLUME_NOTEPAD_TEST_HKCU=r"Software\PlumeNotepadE2e\HKCU",
+        PLUME_CRASH_LOG=os.path.join(root, "crashes.log"), PLUME_SUITE_LANG=lang, PLUME_SUITE_THEME=theme, **more)
+    for d in ("local", "roaming", "data"):
+        os.makedirs(os.path.join(root, d), exist_ok=True)
+    return env
+
+
+def launch(root, *args):
+    """A launch as Windows makes it, without the test socket: it hands over to the window that is open."""
+    return subprocess.Popen([EXE, *args], env=environment(root), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main_windows():
+    """(window, process) of every Plume Notepad of the program tested, and of no other one."""
+    k32, found = ctypes.windll.kernel32, []
+
+    def each(h, _):
+        if user32.GetPropW(wintypes.HWND(h), "PlumeNotepadWindow"):
+            pid, size, name = wintypes.DWORD(), wintypes.DWORD(1024), ctypes.create_unicode_buffer(1024)
+            user32.GetWindowThreadProcessId(wintypes.HWND(h), ctypes.byref(pid))
+            k32.OpenProcess.restype = wintypes.HANDLE
+            p = wintypes.HANDLE(k32.OpenProcess(0x1000, False, pid))
+            if p and k32.QueryFullProcessImageNameW(p, 0, name, ctypes.byref(size)) and os.path.normcase(name.value) == os.path.normcase(EXE):
+                found.append((h, pid.value))
+            k32.CloseHandle(p)
+        return True
+
+    user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(each), 0)
+    return found
+
+
+def until(cond, secs=5.0):
+    """Waits for something to be true."""
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return bool(cond())
+
+
 class Np:
     """A Plume Notepad started on the data folder `<root>/data`."""
 
-    def __init__(self, root, *args, lang="en", theme="light"):
+    def __init__(self, root, *args, lang="en", theme="light", **more):
         global port
         port += 1
-        env = {k: v for k, v in os.environ.items() if not k.startswith("PLUME_")}
         self.data = os.path.join(root, "data")
-        env.update(
-            LOCALAPPDATA=os.path.join(root, "local"), APPDATA=os.path.join(root, "roaming"), PLUME_NOTEPAD_DIR=self.data,
-            PLUME_NOTEPAD_NOACTIVATE="1", PLUME_NOTEPAD_HOTKEY="0", PLUME_NOTEPAD_TEST_PORT=str(port),
-            PLUME_NOTEPAD_TEST_HKLM=r"Software\PlumeNotepadE2e\HKLM", PLUME_NOTEPAD_TEST_HKCU=r"Software\PlumeNotepadE2e\HKCU",
-            PLUME_CRASH_LOG=os.path.join(root, "crashes.log"), PLUME_SUITE_LANG=lang, PLUME_SUITE_THEME=theme)
-        for d in ("local", "roaming", "data"):
-            os.makedirs(os.path.join(root, d), exist_ok=True)
-        self.p = subprocess.Popen([EXE, *args], env=env, stderr=subprocess.DEVNULL)
+        self.p = subprocess.Popen([EXE, *args], env=environment(root, lang, theme, PLUME_NOTEPAD_TEST_PORT=str(port), **more), stderr=subprocess.DEVNULL)
         for _ in range(300):
+            if self.p.poll() is not None:
+                raise RuntimeError("Plume Notepad ended at its start")
             try:
                 self.s = socket.create_connection(("127.0.0.1", port), timeout=30)
                 break
@@ -531,7 +572,277 @@ def spelling():
     a.quit()
 
 
-CHECKS = [two_at_once, disk_full, new_or_missing, drive_away, save_as_fails, file_emptied, search_other_tab, pads, settings_open, two_names, line_commands, find_in_tabs, spelling]
+def gone_then_back():
+    """A Save that fails after "The file is gone" changes nothing: what comes back there is asked about."""
+    root = folder("gone")
+    d, away = os.path.join(root, "stick"), os.path.join(root, "stick away")
+    f = os.path.join(d, "a.txt")
+    os.makedirs(d)
+    write(f, b"one")
+    a = Np(root)
+    a.k("open", path=f)
+    a.key(**CTRL_END)
+    a.k("type", text=" mine")
+    os.rename(d, away)
+    check(a.k("save")["dialog"] == "The file is gone", "the folder is away: asked")
+    a.k("dialog", i=1)
+    check("Couldn't save" in (a.k("state")["toast"] or "") and a.tab()["dirty"], "Save: it cannot be written", a.k("state")["toast"])
+    os.rename(away, d)
+    write(f, b"written by somebody else")
+    r = a.k("save")
+    check(r["dialog"] == "The file was changed" and read(f) == b"written by somebody else", "back with another text: asked", (r, read(f)))
+    # "Save mine", but it goes away while the question is open
+    os.rename(d, away)
+    a.k("dialog", i=0)
+    os.rename(away, d)
+    write(f, b"and changed once more, by somebody else")
+    r = a.k("save")
+    check(r["dialog"] == "The file was changed" and read(f).startswith(b"and changed"), "the same after Save mine", (r, read(f)))
+    a.k("dialog", i=0)
+    check(read(f) == b"one mine" and not a.tab()["dirty"], "Save mine then writes it", read(f))
+    # gone, its folder there: made again; each question asked once
+    a.k("type", text="!")
+    os.remove(f)
+    a.k("save")
+    a.k("dialog", i=1)
+    check(os.path.exists(f) and read(f) == b"one mine!" and a.k("state")["dialog"] is None, "a deleted file is made again")
+    a.k("type", text="\u4e2d")
+    a.k("set_enc", enc="ansi")
+    os.remove(f)
+    a.k("save")
+    r = a.k("dialog", i=1)
+    check((r["dialog"] or "").startswith("Some characters"), "then ANSI cannot hold a character: asked", r)
+    r = a.k("dialog", i=0)
+    check(r["dialog"] is None and os.path.exists(f) and read(f) == b"one mine!?" and not a.tab()["dirty"], "Save anyway writes it", r)
+    # changed, Save mine, and changed again while the next question is open: Reload shows it, and it is not asked about again
+    a.k("type", text="\u4e2d")
+    write(f, b"changed outside")
+    a.k("save")
+    check((a.k("dialog", i=0)["dialog"] or "").startswith("Some characters"), "Save mine, then the ANSI question")
+    write(f, b"changed outside, twice")
+    check(a.k("dialog", i=0)["dialog"] == "The file was changed", "changed meanwhile: asked")
+    a.k("dialog", i=2)
+    a.k("type", text="!")
+    r = a.k("save")
+    check(r["dialog"] is None and not a.tab()["dirty"], "Reload, then a save asks nothing", r)
+    # the window closed on the second question: nothing was written, so the next start still asks about the file
+    a.k("type", text="\u4e2d")
+    a.k("set_enc", enc="ansi")
+    os.remove(f)
+    a.k("save")
+    check((a.k("dialog", i=1)["dialog"] or "").startswith("Some characters"), "gone, Save, then the ANSI question")
+    a.quit()
+    write(f, b"written by somebody else")
+    a = Np(root)
+    r = a.k("save")
+    check(r["dialog"] == "The file was changed" and read(f) == b"written by somebody else", "closed there: asked at the next start", (r, read(f)))
+    a.key(0x1B)
+    a.quit()
+
+
+def list_lost():
+    """No list of tabs, but texts not saved: they come back, at every start until a new list is written."""
+    root = folder("lost")
+    a = Np(root)
+    a.k("type", text="a draft")
+    a.k("flush")
+    a.kill()
+    os.remove(os.path.join(root, "data", "session.json"))
+    for n in range(2):
+        a = Np(root)
+        check(a.texts() == ["a draft"], "start %d: the text is there" % (n + 1), a.texts())
+        a.kill()
+    a = Np(root)
+    f = os.path.join(root, "data", "session.json")
+    check(until(lambda: os.path.exists(f)), "the new list is written soon")
+    a.quit()
+
+
+def several_files():
+    """Several files opened at once while no window is open: one window, a tab for each."""
+    root = folder("several")
+    files = [os.path.join(root, "%d.txt" % i) for i in range(4)]
+    for f in files:
+        write(f, b"x")
+    start = time.time()
+    runs = [launch(root, f) for f in files]
+    try:
+        until(lambda: sum(p.poll() is None for p in runs) == 1, 12)
+        took, left = time.time() - start, [p for p in runs if p.poll() is None]
+        check(len(left) == 1 and took < 4.5, "one stays", (len(left), took))
+        check(not os.path.exists(os.path.join(root, "data", "second")), "no second data folder")
+        s = os.path.join(root, "data", "session.json")
+        listed = lambda: sorted(t["path"] for t in json.loads(read(s))["tabs"]) if os.path.exists(s) else []
+        check(until(lambda: listed() == files), "every file has its tab", listed())
+        for h, pid in main_windows():
+            if pid in [p.pid for p in left]:
+                user32.PostMessageW(wintypes.HWND(h), WM_CLOSE, 0, 0)
+        check(until(lambda: all_ended(runs), 8), "and it closes")
+    finally:
+        [p.kill() for p in runs if p.poll() is None]
+
+
+def all_ended(runs):
+    return all(p.poll() is not None for p in runs)
+
+
+def waited_for():
+    """In place of notepad.exe, what was started lives until its file is closed (git waits for it)."""
+    root = folder("waited")
+    f, notepad = os.path.join(root, "message.txt"), r"C:\Windows\System32\notepad.exe"
+    write(f, b"")
+    running = lambda p, secs=1.0: not until(lambda: p.poll() is not None, secs)
+    a = Np(root)
+    a.k("type", text="another tab")
+    p = launch(root, "--ifeo", notepad, f)
+    check(until(lambda: a.tab()["path"] == f), "the file opens in the window", a.tab())
+    check(running(p), "it waits")
+    check(user32.WaitForInputIdle(wintypes.HANDLE(int(p._handle)), 3000) == 0, "ready, for those who wait for that first")
+    q = launch(root, "--ifeo", notepad, f)
+    check(running(q), "a second one too")
+    a.k("type", text="done")
+    a.k("save")
+    check(running(p, 0.5), "saved is not closed")
+    a.k("close_tab")
+    check(until(lambda: all_ended([p, q])), "the tab is closed: both end")
+    r = launch(root, f)
+    check(until(lambda: r.poll() is not None), "a launch of Plume Notepad itself does not wait")
+    r = launch(root, "--ifeo", notepad)
+    check(until(lambda: r.poll() is not None), "nor one without a file")
+    r = launch(root, "--ifeo", notepad, root)
+    check(until(lambda: r.poll() is not None), "nor for what cannot be opened")
+    p = launch(root, "--ifeo", notepad, f)
+    check(running(p), "it waits again")
+    a.kill()
+    check(until(lambda: p.poll() is not None), "the window is ended: it ends too")
+    # no window yet: it opens one, that a pad keeps alive once closed
+    for hidden in (True, False):
+        root = folder("waited alone %d" % hidden)
+        f = os.path.join(root, "message.txt")
+        write(f, b"")
+        environment(root)
+        pad = {"list": [{"id": 1, "text": "a pad", "rect": [100, 100, 300, 300], "open": True}], "next_id": 2}
+        if hidden:
+            write(os.path.join(root, "data", "pads.json"), json.dumps(pad).encode())
+        p = launch(root, "--ifeo", notepad, f)
+        check(until(lambda: len(main_windows()) == 1, 10) and running(p), "no window yet: one opens, and it waits")
+        for h, pid in main_windows():
+            time.sleep(1)
+            user32.PostMessageW(wintypes.HWND(h), WM_CLOSE, 0, 0)
+            check(until(lambda: p.poll() is not None), "the window is closed: it ends")
+            check(bool(main_windows()) == hidden, "hidden, with its pad" if hidden else "for good", main_windows())
+            if hidden:
+                os.kill(pid, 9)  # (the window this check opened)
+        until(lambda: not main_windows())
+
+
+def changed_outside():
+    """A file another program writes is read again when the window comes back, without making it wait."""
+    root = folder("outside")
+    f = os.path.join(root, "a.log")
+    write(f, b"one\n")
+    a = Np(root, PLUME_NOTEPAD_TEST_SLOW_DISK="1200")
+    a.k("open", path=f)
+    write(f, b"one\ntwo\n")
+    t = time.time()
+    a.k("active")
+    a.k("state")
+    check(time.time() - t < 0.8, "the window answers while the disk does not", time.time() - t)
+    check(until(lambda: a.text() == "one\ntwo\n"), "the new text is shown", a.text())
+    check(not a.tab()["dirty"], "as saved")
+    a.key(0x5A, ctrl=True)
+    check(a.text() == "one\n", "Ctrl+Z: the text before", a.text())
+    a.key(0x59, ctrl=True)
+    write(f, b"one\ntwo\nthree\n")
+    a.k("active")
+    a.key(**CTRL_END)
+    a.k("type", text="mine")
+    time.sleep(2)
+    check(a.text() == "one\ntwo\nmine", "changes typed meanwhile stay", a.text())
+    check(a.k("save")["dialog"] == "The file was changed", "and saving asks")
+    a.key(0x1B)
+    a.quit()
+
+
+def last_pad():
+    """The last pad deleted while the window is closed: nothing is left running."""
+    root = folder("lastpad")
+    for rest in ("none", "open", "closed"):
+        a = Np(root)
+        if rest == "none":
+            a.k("type", text="a draft")
+        ids = [a.k("pad_new")["id"] for _ in range(1 if rest == "none" else 2)]
+        if rest == "closed":
+            a.k("tray", id=101)
+            until(lambda: not a.k("pads")[1]["open"])
+        a.post(WM_CLOSE)
+        check(until(lambda: a.k("state").get("visible") is False), "the window is closed, the pads stay")
+        a.k("pad", id=ids[0], do="delete")
+        if rest == "none":
+            check(not a.alive(6), "the last pad deleted: it ends")
+            a = Np(root)
+            check(a.texts() == ["a draft"], "the text not saved comes back", a.texts())
+        else:
+            check(a.alive(2), "another pad is left (%s): it goes on" % rest)
+        a.quit() if a.alive(0.1) else None
+
+
+def bytes_kept():
+    """Bytes not valid in a file are asked about before they are lost, after a restart too."""
+    root = folder("bytes")
+    old = "\u00e9t\u00e9 ".encode() * 20 + b"\xff"
+    f, g = os.path.join(root, "a.txt"), os.path.join(root, "b.txt")
+    write(f, old)
+    write(g, "\u00e9t\u00e9 ".encode("cp1252") * 20)
+    a = Np(root)
+    a.k("open", path=f)
+    a.k("set_enc", enc="utf16le")
+    a.k("open", path=g)
+    a.k("reopen", enc="utf8")
+    a.k("type", text="x")
+    a.quit()
+    a = Np(root)
+    for i, p in enumerate((f, g)):
+        before = read(p)
+        a.k("tab", i=i)
+        r = a.k("save")
+        check(r["dialog"] == "Some bytes would be lost" and read(p) == before, "asked (%d)" % i, r)
+        a.k("dialog", i=0)
+        check(read(p) != before and not a.tab()["dirty"], "Save anyway writes it")
+    a.quit()
+
+
+def odd_name():
+    """A file name that is not valid text does not end the program."""
+    root = folder("odd")
+    a = Np(root, os.path.join(root, "a\ud800.txt"))
+    check(a.alive(0.5) and len(a.k("state")["tabs"]) == 1, "the window is there")
+    a.quit()
+
+
+def drag_and_tab():
+    """A selection by the mouse ends with the text it was made in, and with the button."""
+    root = folder("drag")
+    a = Np(root)
+    a.k("type", text="foo hello")
+    a.k("mouse", do="down", a=[0, 6], clicks=2)
+    a.key(0x2E)
+    a.k("mouse", do="move", a=[0, 2])
+    check(a.alive(0.5) and a.k("state").get("sel", {}).get("text") == "", "Delete in the middle of a double click", a.k("state").get("sel"))
+    a.k("mouse", do="up", a=[0, 2])
+    a.k("mouse", do="down", a=[0, 0], clicks=1)
+    a.k("new_tab")
+    a.k("mouse", do="up", a=[0, 0])
+    a.k("tab", i=0)
+    a.k("mouse", do="move", a=[0, 3])
+    check(a.k("state")["sel"]["text"] == "", "the button let go in another tab", a.k("state")["sel"])
+    a.quit()
+
+
+CHECKS = [
+    two_at_once, disk_full, new_or_missing, drive_away, save_as_fails, file_emptied, search_other_tab, pads, settings_open, two_names, line_commands, find_in_tabs, spelling,
+    gone_then_back, list_lost, several_files, waited_for, changed_outside, last_pad, bytes_kept, odd_name, drag_and_tab,
+]
 
 
 def shots():

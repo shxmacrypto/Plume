@@ -758,8 +758,8 @@ pub static RETIRED: &[Tweak] = &[
             "Règle le service Windows Search (WSearch) sur Désactivé : Windows ne tient plus d'index de vos fichiers et courriels.",
         ),
         gain: l(
-            "No indexing bursts of disk and processor after you add many files; measurable in Plume Task as SearchIndexer.exe.",
-            "Plus de rafales d'indexation disque et processeur après l'ajout de nombreux fichiers ; mesurable dans Plume Task (SearchIndexer.exe).",
+            "No indexing bursts of disk and processor after you add many files; measurable in Task Manager as SearchIndexer.exe.",
+            "Plus de rafales d'indexation disque et processeur après l'ajout de nombreux fichiers ; mesurable dans le Gestionnaire des tâches (SearchIndexer.exe).",
         ),
         cost: l(
             "Searching files from Start, Explorer and Outlook becomes slow or incomplete. Settings and app search still work.",

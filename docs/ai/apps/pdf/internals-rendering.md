@@ -36,7 +36,7 @@ Per channel, on the un-premultiplied value `v`: `inv = 30 + (255 - v) * 196 / 25
 
 - Replies arrive through `win.sender()` closures into `App::on_render`. `Reply::Page` inserts into `App.pix: HashMap<Job, PixEntry { px: Rc<Pixels>, used: frame }>` and adds to `pix_bytes`.
 - `App::paint_pages` walks the page rectangles. For each page within 0.6 of a view height above/below the area:
-  - job size = on-screen size × DPI scale, capped at 6000 pixels wide (`lim`), larger is shown stretched;
+  - job size = on-screen size × DPI scale, at most 6000 pixels wide and at most what the graphics card holds on a side (`picture_size`, `GetMaximumBitmapSize`, usually 16384: a larger picture is refused and nothing is drawn), larger is shown stretched;
   - visible page: draw exact pixels if cached (`App::pixels`), else the closest cached picture of the same page/ver/dark (`App::fallback`, nearest width) stretched;
   - a visible page is requested when the zoom has settled (`zoom_changed` older than 160 ms) or when no fallback exists; off-screen neighbours are requested only once settled, with lowest priority.
   - requests are sorted so the page nearest the middle of the view is pushed last (drawn first); sidebar thumbnails (`pending_thumbs`) go before them in the list, so after the pages.
@@ -48,7 +48,7 @@ Per channel, on the un-premultiplied value `v`: `inv = 30 + (255 - v) * 196 / 25
 
 ## Changing tabs or versions
 
-- `App::switch_to` calls `renderer.load` with the tab's `ver`, bytes and `render_pw` (the renderer holds one document at a time).
+- `App::render_tab` (from `switch_to`, `give_password`, `reload_tab`) calls `renderer.load` with the tab's `ver`, bytes and `render_pw` (the renderer holds one document at a time) and empties `inflight`: the queue was cleared, so what is still wanted must be asked for again.
 - `App::reload_tab` (after any edit) bumps `ver` (`App::new_gen`), serializes the document without protection into `Tab.bytes`, sets `render_pw = None`, loads it, drops pixels of the old `ver`.
 - `App::close_tab` drops pixels of that tab's `ver`.
 
@@ -57,5 +57,6 @@ Per channel, on the un-premultiplied value `v`: `inv = 30 + (255 - v) * 196 / 25
 - `print::run` (release build): `PrintDlgExW` with `PD_RETURNDC | PD_NOSELECTION | PD_NOCURRENTPAGE | PD_USEDEVMODECOPIESANDCOLLATE`, up to 16 page ranges, pages `1..=n`. Cancel or no DC: nothing happens. `hDevMode`/`hDevNames` are freed at once.
 - `print::pages_from_ranges(ranges, n)`: empty = all pages; ranges may be reversed; duplicates and out-of-range pages dropped; order of first appearance kept.
 - `print_pages` runs on a new thread: own COM (MTA) and WIC, opens the bytes with `render::open` (password passed), `StartDocW` with the tab name, then for each page: `print::fit` (centered, proportions kept in the printable area `HORZRES`×`VERTRES`), a page wider than high on upright paper (or the reverse) turned when `turn_pages` is on, render at `min(300, dpi)/dpi` of the device size (comment: under 35 MB of pixels per page), `StretchDIBits` with `HALFTONE`. Returns `Printed { pages, missing }` (`missing`: pages Windows could not draw, named in the message); errors as text. `plume_ui::awake::pc` is held meanwhile.
+- `print::JOBS` counts the jobs (`Jobs::start` gives a guard, `Job::page` says a page is done); `main` waits for them after the window is gone.
 - What is printed: if the tab has annotations or form values not yet written, `App::finished_doc` → `edit::to_bytes_unprotected` (in memory), else the tab's bytes with `render_pw`. Result toast `"{n} pages sent to the printer."` or `"Could not print: {e}"`.
-- Test build (`test-hook` feature): `print::run` never opens the dialog; it calls `done(Err("test build: print skipped (N pages would print)"))`.
+- Test build (`test-hook` feature): `print::run` never opens the dialog; it calls `done(Err("test build: print skipped (N pages would print)"))`, after a counted job of `PLUME_PDF_TEST_PRINT` milliseconds when that is set.

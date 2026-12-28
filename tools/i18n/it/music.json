@@ -661,5 +661,13 @@
  "668": "Impossibile riprodurre diversi brani di fila: {s}",
  "669": "I brani aggiunti, rinominati o eliminati lì si aggiornano qui da soli.",
  "670": "Questo PC non può leggere i brani Opus: manca il decodificatore di Windows.",
- "671": "Tutti i brani suonano allo stesso livello, da YouTube, SoundCloud o dai tuoi file."
+ "671": "Tutti i brani suonano allo stesso livello, da YouTube, SoundCloud o dai tuoi file.",
+ "672": "Il link non proviene da Spotify, Apple Music, Deezer, SoundCloud o YouTube.",
+ "673": "Usa un link a una playlist, un album o un brano di Spotify.",
+ "674": "Usa un link a una playlist, un album o un brano di Deezer.",
+ "675": "Nessun brano trovato a questo link. La playlist è pubblica?",
+ "676": "Impossibile leggere la pagina del link.",
+ "677": "Impossibile cancellare la cronologia di ascolto perché è in uso da un altro programma.",
+ "678": "Impossibile riprodurre il suono. Nessuna uscita audio disponibile.",
+ "679": "Un altro programma usa Ctrl+Shift+L: usa questo interruttore o chiudi quel programma."
 }

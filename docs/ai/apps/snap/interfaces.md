@@ -42,10 +42,11 @@ Only `src/share/http.rs`, to `share::BASE` (Plume's server, `apps/snap/share-ser
 | `PLUME_SNAP_ONLY` | test-hook | only this window title counts |
 | `PLUME_SNAP_OCR=none` | test-hook | as if no language was installed |
 | `PLUME_SNAP_FAKE_AUDIO` | test-hook | tones instead of the PC's sound and microphone |
+| `PLUME_SNAP_FAKE_GONE=<n>` | test-hook | the made-up screen goes away after n pictures |
 | `PLUME_SNAP_RECORD_PATH=memory` | all | the slower way, without the graphics card's encoder input |
 | `PLUME_SNAP_APPS` | test-hook | folder of the other apps |
 | `PLUME_SNAP_SHARE` | test-hook | a server on `127.0.0.1` for the tests |
 
 ## Test socket
 
-JSON lines on `127.0.0.1:<port>`; the list is at the top of `src/test_hook.rs`: `state`, `hits`, `click`, `key`, `set`, `ask`, `stage`, `mouse`, `press`, `stage_key`, `stage_type`, `card`, `card_press`, `windows`, `with`, `copied`, `printed`.
+JSON lines on `127.0.0.1:<port>`; the list is at the top of `src/test_hook.rs`: `state`, `hits`, `click`, `key`, `print_key`, `set`, `ask`, `stage`, `mouse`, `press`, `stage_key`, `stage_type`, `card`, `card_press`, `windows`, `with`, `copied`, `printed`.

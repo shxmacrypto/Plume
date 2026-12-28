@@ -35,10 +35,10 @@ Windows records every create, delete, rename and write in the NTFS change journa
 
 ## How the app uses it
 
-FEx (`apps/fex/src/app/search.rs`, `catch_up`): keeps one `Position` per fixed volume, reads every 1.5 s, maps parent ids through `Index::dir_ids`, ignores ids it does not know (a new folder is found when its parent is re-listed), then syncs those folders in batches. `Read::Lost` at start → full rebuild; during watching → that volume is no longer followed until the next open of the index. Details in the FEx docs.
+FEx (`apps/fex/src/app/search.rs`, `catch_up`): keeps one `Position` per fixed volume, reads every 1.5 s, maps parent ids through `Index::dir_by_id` for the roots of that volume, ignores ids it does not know (a new folder is found when its parent is re-listed), then syncs those folders in batches. `Read::Lost` at start → full rebuild; during watching → that volume is no longer followed until the next open of the index. Details in the FEx docs.
 
 ## Limits
 
-- Only volumes with an NTFS (or other USN-capable) journal; removable and network drives are handled by periodic full re-reads in FEx instead.
+- Only volumes with an NTFS (or other USN-capable) journal; removable and network drives, and fixed ones without a journal (exFAT, FAT32), are handled by periodic full re-reads in FEx instead.
 - Records do not say what changed; any record re-lists the whole parent folder.
 - The low 64 bits of a version 3 id are assumed to equal the id returned by `FileIdBothDirectoryInfo` (`listing`). Not established for ReFS volumes: no test covers them.

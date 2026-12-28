@@ -21,7 +21,7 @@ Path: `settings::data_dir()` = `PLUME_CONVERT_DIR`, else `%LOCALAPPDATA%\Plume\C
 
 | Key | Default | Chips (window) |
 |---|---|---|
-| `discord_mb` | 10 | 10, 25, 50 MB |
+| `discord_mb` | 20 | 10, 20, 50 MB (25, offered up to 2.3.0, is read as 20) |
 | `audio_fmt` | `"mp3"` | mp3, m4a, wav, flac, ogg |
 | `gif_fps` | 15 | 10, 15, 24 |
 | `gif_width` | 480 | 320, 480, 640, 800 px (longer side) |
@@ -47,7 +47,7 @@ Path: `settings::data_dir()` = `PLUME_CONVERT_DIR`, else `%LOCALAPPDATA%\Plume\C
 | `abitrate` | 160 | 96, 128, 160, 192, 256, 320 |
 | `sample_rate` | 0 | Same, 44100, 48000 |
 
-A value written in the file that is not among the chips is still used by the command lines; the chip row then highlights its first (or default) chip. `opts::parse_time` accepts `75`, `1:15`, `1:02:03.5`, `0:07,5`; parts after the first must be < 60; at most 3 parts.
+A value written in the file that is not among the chips is still used by the command lines; the chip row then highlights its first (or default) chip. `opts::parse_time` accepts `75`, `1:15`, `1:02:03.5`, `0:07,5`; parts after the first must be < 60; at most 3 parts. `opts::typed_time`: an empty field is 0, a text that is not a time is None (not kept).
 
 ## Output files
 

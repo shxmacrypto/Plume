@@ -114,6 +114,14 @@ pub fn bits(w: u32, h: u32, fps: u32, quality: &str) -> u32 {
     ((w as f64 * h as f64 * rate * per) as u32).clamp(800_000, 60_000_000)
 }
 
+/// Without the graphics card, the pictures that wait for the encoder are whole, up to 38 MB each: when too many do, the
+/// `n`th is left out. Until the encoder has given its first one (`begun`), more are allowed, and one goes to it every
+/// second in any case: it waits for some before it starts.
+fn late((waiting, begun): (u64, bool), v: &mf::Video, n: i64) -> bool {
+    let most = (400 << 20).max(v.w as u64 * v.h as u64 * 4 * if begun { 12 } else { 32 });
+    waiting >= most && (begun || n % v.fps as i64 != 0)
+}
+
 /// Starts. `end` is called once from the recording's thread when all is over, whatever happened.
 pub fn start(w: Want, end: impl FnOnce(Done) + Send + 'static) -> Arc<Ctl> {
     let ctl = Arc::new(Ctl { length: AtomicI64::new(-1), ..Default::default() });
@@ -211,6 +219,11 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+    // (a screen that goes dark may be gone for Windows, and there would be nothing more to record)
+    let _awake = match w.target {
+        Target::Screen { .. } => plume_ui::awake::screen("Plume Snap"),
+        Target::Window { .. } => plume_ui::awake::pc("Plume Snap"),
+    };
     let lock = || clock.lock().unwrap_or_else(|e| e.into_inner());
     let sound = |until: i64| -> windows::core::Result<()> {
         if ears.is_empty() {
@@ -230,6 +243,7 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
     let mut written = 0u32;
     while !ctl.stop.load(Relaxed) {
         let now = clock::now();
+        lock().look(now, clock::awake());
         if ctl.paused() {
             lock().pause(now);
             // (what is on the screen meanwhile is let go, so that the next picture is a fresh one)
@@ -244,6 +258,7 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
             // the number of the picture is that of its moment: one that comes too late is left out, not shifted
             let n = (at / step).max(next);
             let r = source.follow(&card).and_then(|()| match &source.shown {
+                Some(_) if way == Way::Memory && late(sink.waiting(), &v, n) => Ok(None),
                 Some(s) => convert.sample(&card, s, &v),
                 None => Ok(None),
             });
@@ -268,7 +283,7 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
                 break;
             }
             if !source.alive() {
-                trouble = Some(Trouble::Gone);
+                trouble = Some(if matches!(w.target, Target::Screen { .. }) { Trouble::NoPicture } else { Trouble::Gone });
                 break;
             }
         }
@@ -278,6 +293,7 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
         }
     }
     let end = clock::now();
+    lock().look(end, clock::awake());
     let long = lock().length(end);
     lock().pause(end);
     ctl.length.store(long, Relaxed);
@@ -322,8 +338,34 @@ fn finish(part: &Path, folder: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-/// The recordings a PC that stopped left unfinished: saved in `folder`, with what was recorded until then. Those too
-/// short to hold a picture go. For a worker thread.
+/// A recording holds at least one whole piece ("moof" and its "mdat"): there are pictures in it, even if Windows'
+/// reader stops at what is damaged further on.
+fn holds_a_piece(part: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(part) else { return false };
+    let Ok(all) = f.metadata().map(|m| m.len()) else { return false };
+    let (mut at, mut before) = (0u64, [0u8; 4]);
+    loop {
+        let mut b = [0u8; 16];
+        if f.seek(SeekFrom::Start(at)).is_err() || f.read_exact(&mut b[..8]).is_err() {
+            return false;
+        }
+        let kind = [b[4], b[5], b[6], b[7]];
+        let long = match u32::from_be_bytes([b[0], b[1], b[2], b[3]]) {
+            1 if f.read_exact(&mut b[8..]).is_ok() => u64::from_be_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]),
+            n => n as u64,
+        };
+        let Some(next) = at.checked_add(long).filter(|n| long >= 8 && *n <= all) else { return false };
+        if &before == b"moof" && &kind == b"mdat" && long > 8 {
+            return true;
+        }
+        (at, before) = (next, kind);
+    }
+}
+
+/// The recordings a PC that stopped left unfinished: saved in `folder`, with what was recorded until then. One that
+/// Windows cannot read but that holds something is saved as it is; those too short to hold a picture go. For a worker
+/// thread.
 pub fn rescue(work: &Path, folder: &Path) -> Vec<Done> {
     let left: Vec<PathBuf> = std::fs::read_dir(work)
         .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".part.mp4"))).collect())
@@ -341,7 +383,8 @@ pub fn rescue(work: &Path, folder: &Path) -> Vec<Done> {
             continue;
         }
         let name = part.file_name().map(|n| n.to_string_lossy().trim_end_matches(".part.mp4").trim_start_matches("rec-").to_string()).unwrap_or_default();
-        let Some((size, long)) = look(&part) else {
+        // (not read: its size and its length are not known)
+        let Some((size, long)) = look(&part).or_else(|| holds_a_piece(&part).then_some(((0, 0), 0))) else {
             let _ = std::fs::remove_file(&part);
             continue;
         };
@@ -463,15 +506,112 @@ mod tests {
         let cut = whole.windows(4).rposition(|w| w == b"moof").unwrap() + 600;
         std::fs::write(d.join("work").join("rec-B.part.mp4"), &whole[..cut.min(whole.len())]).unwrap();
         std::fs::write(d.join("work").join("rec-C.part.mp4"), b"nothing").unwrap();
+        // a bad place on the disk over the second piece: Windows' reader gives no picture at all
+        let at = |kind: &[u8], n: usize| whole.windows(4).enumerate().filter(|(_, w)| *w == kind).nth(n).unwrap().0 - 4;
+        let mut hurt = whole.clone();
+        let from = at(b"moof", 1);
+        let to = (from + 4096).min(hurt.len());
+        hurt[from..to].fill(0);
+        std::fs::write(d.join("work").join("rec-D.part.mp4"), &hurt).unwrap();
+        eprintln!("read by Windows in spite of the hole: {:?}", look(&d.join("work").join("rec-D.part.mp4")));
+        assert!(holds_a_piece(&d.join("work").join("rec-D.part.mp4")));
+        // stopped in the middle of the first piece
+        std::fs::write(d.join("work").join("rec-E.part.mp4"), &whole[..at(b"mdat", 0) + 300]).unwrap();
+        assert!(!holds_a_piece(&d.join("work").join("rec-E.part.mp4")));
 
         let mut done = rescue(&d.join("work"), &d.join("out"));
         done.sort_by(|a, b| a.file.cmp(&b.file));
-        assert_eq!(done.len(), 2, "{done:?}");
+        eprintln!("{done:?}");
+        assert!(std::fs::read(d.join("out").join("D.mp4")).unwrap() == hurt, "what cannot be read is kept as it is");
+        assert!(!d.join("out").join("E.mp4").exists());
+        assert_eq!(done.len(), 3, "{done:?}");
         assert_eq!((done[0].size, done[0].secs), ((320, 240), 6));
         assert!(done[1].secs >= 1 && done[1].secs < 6, "{:?}", done[1]);
         let tidy = std::fs::read(d.join("out").join("A.mp4")).unwrap();
         assert!(!tidy.windows(4).any(|w| w == b"moof"), "an ordinary file");
         assert_eq!(std::fs::read_dir(d.join("work")).unwrap().count(), 0, "nothing is left behind");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// More bytes than Windows' buffers can hold: an error, before anything is written.
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn a_sample_too_large_is_refused() {
+        if mf::present() {
+            assert!(mf::sample_of(u32::MAX as usize + 1, |_| panic!("nothing to fill")).is_err());
+        }
+    }
+
+    #[test]
+    fn a_picture_is_left_out_when_too_many_wait() {
+        let v = |w, h| mf::Video { w, h, fps: 60, bits: 0 };
+        let of = |w: u64, h: u64, n: u64| w * h * 4 * n;
+        let is = |w: u32, h: u32, n: u64, begun: bool| late((of(w as u64, h as u64, n), begun), &v(w, h), 7);
+        assert!(!is(4096, 2304, 0, true) && !is(4096, 2304, 11, true) && is(4096, 2304, 12, true));
+        assert!(!is(1920, 1080, 45, true) && is(1920, 1080, 60, true));
+        assert!(!is(4096, 2304, 31, false) && is(4096, 2304, 32, false), "the encoder keeps some before it starts");
+        assert!(!is(640, 360, 120, false));
+        assert!(!late((of(4096, 2304, 100), false), &v(4096, 2304), 120), "it is never left without any");
+    }
+
+    /// Pictures given to Windows' own encoder, faster than it takes them: what waits is known, falls again, and a file
+    /// where some are left out can be read.
+    #[test]
+    fn what_waits_for_the_encoder_is_known() {
+        crate::pic::init_thread();
+        let Ok(_mf) = mf::Session::start() else {
+            eprintln!("no Media Foundation here: not tested");
+            return;
+        };
+        let d = std::env::temp_dir().join(format!("plume-snap-test-late-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let v = mf::Video { w: 1280, h: 720, fps: 30, bits: 8_000_000 };
+        let size = v.w as u64 * v.h as u64 * 4;
+        let mut seed = 1u32;
+        let noise: Vec<u8> = (0..size as usize / 4 + 64)
+            .flat_map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                seed.to_le_bytes()
+            })
+            .collect();
+        let sink = mf::Sink::new(&d.join("a"), &v, false, None).unwrap();
+        let step = SECOND / 30;
+        let give = |n: i64| {
+            let s = mf::sample_of(size as usize, |b| b.copy_from_slice(&noise[n as usize % 64 * 4..][..size as usize])).unwrap();
+            sink.picture(&s, n * step, step).unwrap();
+        };
+        // up to its first picture, one at a time
+        let mut first = 0;
+        while !sink.waiting().1 && first < 32 {
+            give(first);
+            first += 1;
+            let begin = std::time::Instant::now();
+            while !sink.waiting().1 && begin.elapsed() < Duration::from_millis(150) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(sink.waiting().1 && first < 32, "fewer than 32 pictures start it: {first}");
+        // then in a hurry
+        let (mut given, mut most) = (0, 0);
+        for n in first..first + 90 {
+            // (4 at most here, and not `late`'s own limit: less memory for a test)
+            if sink.waiting().0 < size * 4 {
+                give(n);
+                given += 1;
+                most = most.max(sink.waiting().0);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let begin = std::time::Instant::now();
+        while sink.waiting().0 > 0 && begin.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let last = sink.waiting().0;
+        sink.finish().unwrap();
+        eprintln!("started after {first}, {given} given of 90, {} waiting at most, {last} bytes at the end", most / size);
+        assert!(given >= 4 && most <= size * 4 && last == 0);
+        let (seen, long) = look(&d.join("a")).unwrap();
+        assert!(seen == (v.w, v.h) && long > first * step, "{long}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -545,6 +685,27 @@ mod tests {
         }
         ctl.stop();
         t.join().unwrap()
+    }
+
+    /// Windows' own parts stay in memory when the thread of a recording ends. Without `keep_parts` the second thread falls
+    /// (when no other thread keeps them: this test alone), and the whole program with it.
+    #[test]
+    fn the_parts_of_windows_stay_after_a_recording() {
+        crate::sys::keep_parts();
+        for _ in 0..50 {
+            let there = std::thread::spawn(|| {
+                crate::pic::init_thread();
+                windows::Graphics::Capture::GraphicsCaptureSession::IsSupported().unwrap_or(false)
+            })
+            .join()
+            .unwrap();
+            if !there {
+                eprintln!("no capture here: not tested");
+                return;
+            }
+            let part = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("GraphicsCapture.dll")) };
+            assert!(part.is_ok(), "still there after the thread that used it");
+        }
     }
 
     /// Windows.Graphics.Capture for real, on a window made here. One that forbids captures gives nothing of itself.

@@ -10,16 +10,18 @@
 //!   {"cmd":"click","id":"Row(1)"}         a click on an element (its name as `hits` gives it)
 //!   {"cmd":"set","key":"theme","value":"light"}   a setting
 //!   {"cmd":"settings"}                    opens the settings window
-//!   {"cmd":"swin","sub":"state|hits|click|key", …}   the same, in the settings window
+//!   {"cmd":"swin","sub":"state|hits|click|key|shot", …}   the same, in the settings window
+//!   {"cmd":"shot","file":"C:/…/a.bmp"}    a picture of the box, taken where it is drawn (also "swin"); it is there once it is whole
 //!   {"cmd":"rebuild"}                     rebuilds the file index
 //!   {"cmd":"quit"}
 
 use crate::{
+    settings::Settings,
     settings_ui::{self, SettingsApp},
     sys,
     ui::{App, Shared, with_app},
 };
-use plume_ui::{Button, Event, Gfx, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Gfx, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -30,6 +32,8 @@ use std::{
 };
 
 thread_local! {
+    /// The picture asked: its file, of the settings window or of the box.
+    static SHOT: std::cell::RefCell<Option<(std::path::PathBuf, bool)>> = const { std::cell::RefCell::new(None) };
     static CTX: std::cell::RefCell<Option<(Rc<Gfx>, Rc<Shared>)>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -55,6 +59,28 @@ pub fn start(win: Window, gfx: Rc<Gfx>, sh: Rc<Shared>) {
             }
         }
     });
+}
+
+/// At the end of an image: a picture of it (a .bmp file), when one was asked of this window.
+pub fn shoot(c: &mut Canvas, settings: bool) {
+    let Some((file, _)) = SHOT.with(|s| s.borrow_mut().take_if(|s| s.1 == settings)) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut out = b"BM".to_vec();
+    // (the height below zero: the rows from the top)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        out.extend(v.to_le_bytes());
+    }
+    out.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::File::create(&tmp).and_then(|mut f| f.write_all(&out)).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
+
+fn ask_shot(cmd: &Value, settings: bool, cx: &mut plume_ui::Cx) -> Value {
+    SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(|f| (f.into(), settings)));
+    cx.repaint();
+    json!({ "ok": true })
 }
 
 /// Runs `f` on the interface thread, in the window behind `sender`, and waits for its answer.
@@ -151,9 +177,10 @@ fn popup_cmd(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
         "set" => {
             let mut s = serde_json::to_value(&*app.sh.set.borrow()).unwrap_or_default();
             s[cmd["key"].as_str().unwrap_or("")] = cmd["value"].clone();
-            match serde_json::from_value(s) {
+            match serde_json::from_value::<Settings>(s) {
                 Ok(new) => {
-                    *app.sh.set.borrow_mut() = new;
+                    let hold = app.sh.set.borrow().hold;
+                    *app.sh.set.borrow_mut() = Settings { hold, ..new };
                     app.sh.set.borrow().save();
                     app.sh.files.set_on(app.sh.set.borrow().files);
                     crate::i18n::set(&app.sh.set.borrow().lang);
@@ -177,6 +204,7 @@ fn popup_cmd(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
             });
             json!({ "ok": true })
         }
+        "shot" => ask_shot(cmd, false, cx),
         "rebuild" => {
             app.sh.files.rebuild();
             json!({ "ok": true })
@@ -204,6 +232,8 @@ fn settings_cmd(s: &mut SettingsApp, cmd: &Value, cx: &mut plume_ui::Cx) -> Valu
             }).collect::<Vec<_>>(),
             "lang": plume_ui::lang::current().code(),
             "text": crate::i18n::tr("Settings"),
+            "accent": plume_ui::look::hex(s.accent()),
+            "scale": s.win.scale(),
         }),
         "hits" => json!(s.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
         "click" => {
@@ -238,6 +268,7 @@ fn settings_cmd(s: &mut SettingsApp, cmd: &Value, cx: &mut plume_ui::Cx) -> Valu
             s.event(Event::Wheel { p: pt(10.0, 100.0), dx: 0.0, dy: cmd["dy"].as_f64().unwrap_or(-3.0) as f32, mods: Mods::default() }, cx);
             json!({ "ok": true })
         }
+        "shot" => ask_shot(cmd, true, cx),
         "close" => {
             s.win.close();
             json!({ "ok": true })
@@ -274,6 +305,12 @@ fn state(app: &mut App) -> Value {
         "settings_open": app.sh.settings_win.get().map(|w| w.hwnd.0 as isize),
         "actions": sys::actions(),
         "dark": app.theme.dark,
+        // the look, the size and the language it follows Plume Suite with, a text in that language, the icons kept
+        "accent": plume_ui::look::hex(app.theme.accent),
+        "scale": app.win.scale(),
+        "lang": plume_ui::lang::current().code(),
+        "text": crate::i18n::tr("Settings"),
+        "icons": app.icons_kept(),
         "hwnd": app.win.hwnd.0 as isize,
     })
 }

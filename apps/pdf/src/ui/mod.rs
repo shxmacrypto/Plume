@@ -128,6 +128,12 @@ pub enum Protect {
     New(String),
 }
 
+/// What else was read in a document: its pages, in order, and whether it has a digital signature.
+struct Read {
+    pages: Vec<ObjectId>,
+    signed: bool,
+}
+
 /// A file as it was when read or written here: the time it was changed, its size.
 type Stamp = Option<(std::time::SystemTime, u64)>;
 
@@ -161,6 +167,8 @@ pub fn push_undo(undo: &mut Vec<Undo>, u: Undo) {
 }
 
 pub struct Tab {
+    /// Its own for as long as it is open (`ver` changes with the pages, its place with the tabs beside it).
+    pub id: u64,
     pub path: Option<PathBuf>,
     pub name: String,
     /// Changes with every new version of the pages (render cache key).
@@ -174,6 +182,8 @@ pub struct Tab {
     pub protect: Protect,
     /// The file on disk as this tab knows it (another program may change it meanwhile).
     stamp: Stamp,
+    /// The file on disk has a digital signature, which writing it again breaks.
+    signed: bool,
     pub doc: Option<Document>,
     /// lopdf could not read it: the pages show, but nothing can be changed.
     pub readonly: Option<String>,
@@ -182,6 +192,8 @@ pub struct Tab {
     /// Page sizes from Windows (points), used until (or if) lopdf has read the file.
     pub win_sizes: Vec<(f32, f32)>,
     pub texts: Vec<PageText>,
+    /// The pages `texts` are of.
+    text_pages: Vec<ObjectId>,
     pub texts_ready: bool,
     pub outline: Vec<OutlineItem>,
     pub fields: Vec<Field>,
@@ -192,6 +204,8 @@ pub struct Tab {
     pub undo: Vec<Undo>,
     /// What was undone, the last one last; emptied by any new change.
     pub redo: Vec<Undo>,
+    /// The field being typed in, whose text before is already the last step back.
+    typing: Option<ObjectId>,
     pub dirty: bool,
     pub zoom: f32,
     pub fit: Fit,
@@ -209,6 +223,7 @@ pub struct Tab {
 impl Tab {
     fn new(path: Option<PathBuf>, name: String, bytes: Vec<u8>, ver: u64, fit: Fit) -> Tab {
         Tab {
+            id: ver,
             path,
             name,
             ver,
@@ -217,12 +232,14 @@ impl Tab {
             password: None,
             protect: Protect::Keep,
             stamp: None,
+            signed: false,
             doc: None,
             readonly: None,
             status: Status::Loading,
             geoms: Vec::new(),
             win_sizes: Vec::new(),
             texts: Vec::new(),
+            text_pages: Vec::new(),
             texts_ready: false,
             outline: Vec::new(),
             fields: Vec::new(),
@@ -231,6 +248,7 @@ impl Tab {
             old: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            typing: None,
             dirty: false,
             zoom: 1.0,
             fit,
@@ -277,7 +295,18 @@ impl Tab {
     /// A change is about to be made: how things are now is a step back, and what was undone is forgotten.
     fn step(&mut self, u: Undo) {
         self.redo.clear();
+        self.typing = None;
         push_undo(&mut self.undo, u);
+    }
+
+    /// The text typed in field `id` so far. One step back for all that is typed in it while it is open.
+    fn typed(&mut self, id: ObjectId, text: String) {
+        if self.typing != Some(id) {
+            self.step(Undo::Fields(self.values.clone()));
+            self.typing = Some(id);
+        }
+        self.values.insert(id, FieldValue::Text(text));
+        self.dirty = true;
     }
 
     /// The document was written with what was being made in it: `written` takes its place.
@@ -291,6 +320,8 @@ impl Tab {
             push_undo(&mut self.undo, Undo::Saved(Box::new(before), annots, values, self.bytes.len()));
         }
         self.redo.clear();
+        self.typing = None;
+        self.signed = false;
         self.undo.retain(|u| !matches!(u, Undo::Protect(_)));
         match std::mem::take(&mut self.protect) {
             Protect::Keep => {}
@@ -319,6 +350,7 @@ impl Tab {
     /// pages are to be drawn again; None: there was nothing to take back.
     fn take_back(&mut self, again: bool) -> Option<bool> {
         let mut drawn = false;
+        self.typing = None;
         loop {
             let u = if again { self.redo.pop() } else { self.undo.pop() }?;
             let size = self.bytes.len();
@@ -473,9 +505,10 @@ pub enum Modal {
     Password {
         wrong: bool,
     },
-    /// `changed`: another program changed the file since it was opened.
+    /// `changed`: another program changed the file since it was opened. `signed`: it has a digital signature.
     ConfirmSave {
         changed: bool,
+        signed: bool,
     },
     ConfirmClose(usize),
     ConfirmQuit,
@@ -549,11 +582,13 @@ pub struct Menu {
     pub top: usize,
     /// The item the arrow keys are on.
     pub hot: Option<usize>,
+    /// Opened on this page: what it does is done to it, whatever the pages selected in the sidebar.
+    pub page: Option<usize>,
 }
 
 impl Menu {
     fn new(x: f32, y: f32, items: Vec<(String, &'static str)>) -> Menu {
-        Menu { x, y, items, more: false, langs: false, field: None, top: 0, hot: None }
+        Menu { x, y, items, more: false, langs: false, field: None, top: 0, hot: None, page: None }
     }
 }
 
@@ -634,6 +669,10 @@ pub struct App {
     pub toast: Option<(String, Instant)>,
     /// The tab in use closes once it is saved (the question asked when closing it).
     close_after: bool,
+    /// The file (its tab's `id`) opened while a question was asked about another: shown once it is answered.
+    waiting: Option<u64>,
+    /// The page the menu that is answering was opened on.
+    menu_page: Option<usize>,
     /// What was undone, put aside while an annotation is held: only a real move forgets it.
     redo_aside: Vec<Undo>,
     pub settings_open: bool,
@@ -686,7 +725,6 @@ impl App {
         let dirty_flag = Rc::new(Cell::new(false));
         let force_close = Rc::new(Cell::new(false));
         let blocking = Rc::new(Cell::new(false));
-        install_hook(&win, dirty_flag.clone(), force_close.clone(), blocking.clone());
         win.set_dark(dark);
         win.timer(TICK, Some(500));
         App {
@@ -731,6 +769,8 @@ impl App {
             menu: None,
             toast: None,
             close_after: false,
+            waiting: None,
+            menu_page: None,
             redo_aside: Vec::new(),
             settings_open: false,
             settings_scroll: 0.0,
@@ -744,6 +784,11 @@ impl App {
             page_box: Rect::default(),
             pending_thumbs: Vec::new(),
         }
+    }
+
+    /// Files dropped, and closing with changes not saved. To call once the window has this app: before, it takes no hook.
+    pub fn listen(&self) {
+        install_hook(&self.win, self.dirty_flag.clone(), self.force_close.clone(), self.blocking.clone());
     }
 
     pub fn note(&mut self, s: impl Into<String>) {
@@ -774,7 +819,10 @@ impl App {
     }
 
     fn sync_dirty(&self) {
-        let dirty = self.tabs.iter().any(|t| t.dirty);
+        // (the new words of an annotation of the file are a change before they are in it: `ask_quit` keeps them)
+        let typing = matches!(self.modal, Some(Modal::OldText { i })
+            if self.tab().and_then(|t| t.old.get(i)).is_some_and(|o| o.text.trim_end() != self.modal_text.trim_end()));
+        let dirty = typing || self.tabs.iter().any(|t| t.dirty);
         self.dirty_flag.set(dirty);
         // everything saved: the end of the session is no longer held back
         if !dirty && self.blocking.replace(false) {
@@ -820,7 +868,7 @@ impl App {
 
     pub fn open_path(&mut self, p: PathBuf, cx: &mut Cx) {
         if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref().is_some_and(|q| same_file(q, &p))) {
-            self.switch_to(i, cx);
+            self.show_opened(i, cx);
             return;
         }
         let seen = stamp(&p);
@@ -843,9 +891,42 @@ impl App {
         self.mem.save();
         self.note(format!("open {}", p.display()));
         self.tabs.push(t);
-        self.settings_open = false;
-        self.switch_to(self.tabs.len() - 1, cx);
+        self.show_opened(self.tabs.len() - 1, cx);
         self.parse(ver, None, false);
+    }
+
+    /// A question is open about the tab in use, which stays the one in use until the answer. (The password's one is
+    /// about the tab shown: it comes and goes with it.)
+    fn asking(&self) -> bool {
+        self.modal.as_ref().is_some_and(|m| !matches!(m, Modal::Password { .. }))
+    }
+
+    /// Shows tab `i`, whose file was just opened: now, or once the question open is answered.
+    fn show_opened(&mut self, i: usize, cx: &mut Cx) {
+        if self.asking() {
+            self.waiting = self.tabs.get(i).map(|t| t.id);
+            cx.repaint();
+            return;
+        }
+        self.waiting = None;
+        self.settings_open = false;
+        self.switch_to(i, cx);
+    }
+
+    /// Does `f` to the tab `id`, in use again if another file was opened while a dialog of Windows was. Nothing is done
+    /// when it is closed.
+    pub fn with_tab(&mut self, id: u64, cx: &mut Cx, f: impl FnOnce(&mut App, &mut Cx)) {
+        let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
+            self.close_after = false;
+            return;
+        };
+        if i != self.cur {
+            let after = self.close_after;
+            self.settings_open = false;
+            self.switch_to(i, cx);
+            self.close_after = after;
+        }
+        f(self, cx);
     }
 
     /// A document made here (merge): a new tab, not saved yet.
@@ -875,9 +956,12 @@ impl App {
         self.side_page = usize::MAX;
         self.menu = None;
         self.drag = None;
-        let t = &self.tabs[i];
-        self.renderer.load(t.ver, t.bytes.clone(), t.render_pw.clone());
-        let status = t.status.clone();
+        // a field or a page number typed belongs to the tab left
+        if matches!(self.edit_for, Some(EditFor::Field(_) | EditFor::PageBox)) {
+            self.edit_for = None;
+        }
+        self.render_tab(i);
+        let status = self.tabs[i].status.clone();
         if self.search_open && !self.query.is_empty() {
             self.run_search(false, cx);
         }
@@ -887,6 +971,15 @@ impl App {
             self.close_modal(cx);
         }
         cx.repaint();
+    }
+
+    /// Gives the render thread the pages of tab `i`. The pages asked for and not drawn yet are forgotten there: those
+    /// wanted are asked for again.
+    fn render_tab(&mut self, i: usize) {
+        if let Some(t) = self.tabs.get(i) {
+            self.renderer.load(t.ver, t.bytes.clone(), t.render_pw.clone());
+            self.inflight.clear();
+        }
     }
 
     /// Reads the file with lopdf in the background (for editing, text and outline). `text_only`: the document is
@@ -902,7 +995,8 @@ impl App {
                 let outline = edit::outline(&doc);
                 let fields = edit::fields(&doc);
                 let old = annots::list(&doc);
-                (doc, geoms, texts, outline, fields, old)
+                let more = Read { pages: edit::page_ids(&doc), signed: !text_only && edit::is_signed(&doc) };
+                (doc, geoms, texts, outline, fields, old, more)
             });
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -916,15 +1010,16 @@ impl App {
     fn parsed(
         &mut self,
         ver: u64,
-        r: Result<(Document, Vec<PageGeom>, Vec<PageText>, Vec<OutlineItem>, Vec<Field>, Vec<Old>), edit::LoadError>,
+        r: Result<(Document, Vec<PageGeom>, Vec<PageText>, Vec<OutlineItem>, Vec<Field>, Vec<Old>, Read), edit::LoadError>,
         text_only: bool,
         cx: &mut Cx,
     ) {
         let Some(i) = self.tabs.iter().position(|t| t.ver == ver) else { return };
         let t = &mut self.tabs[i];
         match r {
-            Ok((doc, geoms, texts, outline, fields, old)) => {
+            Ok((doc, geoms, texts, outline, fields, old, more)) => {
                 t.texts = texts;
+                t.text_pages = more.pages;
                 t.texts_ready = true;
                 if !text_only {
                     t.doc = Some(doc);
@@ -932,6 +1027,7 @@ impl App {
                     t.outline = outline;
                     t.fields = fields;
                     t.old = old;
+                    t.signed = more.signed;
                     t.readonly = None;
                 }
                 let n = t.texts.len();
@@ -944,24 +1040,10 @@ impl App {
                 self.note(format!("lopdf: {e}"));
             }
         }
-        self.restore_page(i);
         if i == self.cur && self.search_open && !self.query.is_empty() {
             self.run_search(false, cx);
         }
         cx.repaint();
-    }
-
-    fn restore_page(&mut self, i: usize) {
-        let t = &mut self.tabs[i];
-        if t.status != Status::Ready {
-            return;
-        }
-        if let Some(p) = t.restore.take() {
-            let rects = layout_rects(t, self.view.w, self.view.h);
-            if let Some(r) = rects.get(p) {
-                t.sy = r.y - 8.0;
-            }
-        }
     }
 
     fn on_render(&mut self, r: Reply, cx: &mut Cx) {
@@ -976,7 +1058,6 @@ impl App {
                         if i == self.cur && matches!(self.modal, Some(Modal::Password { .. })) {
                             self.close_modal(cx);
                         }
-                        self.restore_page(i);
                     }
                     Err(LoadFail::Password) => {
                         let wrong = t.password.is_some();
@@ -1020,7 +1101,7 @@ impl App {
         t.render_pw = Some(pw.clone());
         t.status = Status::Loading;
         let ver = t.ver;
-        self.renderer.load(ver, t.bytes.clone(), Some(pw.clone()));
+        self.render_tab(self.cur);
         self.parse(ver, Some(pw), false);
         self.close_modal(cx);
     }
@@ -1045,12 +1126,18 @@ impl App {
         }
         if !self.tabs.is_empty() {
             self.switch_to(self.cur, cx);
+        } else if matches!(self.modal, Some(Modal::Password { .. })) {
+            self.close_modal(cx);
         }
         self.sync_dirty();
         cx.repaint();
     }
 
     fn remember_page_of(&mut self, i: usize) {
+        // never shown (or its password never given): the page kept for it is still the one it was left on
+        if self.tabs[i].rects.is_empty() || self.tabs[i].restore.is_some() {
+            return;
+        }
         let page = self.current_page_of(i);
         if let Some(p) = self.tabs[i].path.clone() {
             self.mem.pages.insert(Memory::key(&p), page);
@@ -1076,17 +1163,12 @@ impl App {
     pub fn relayout(&mut self) {
         let (w, h) = (self.view.w, self.view.h);
         if let Some(t) = self.tabs.get_mut(self.cur) {
-            fit_zoom(t, w, h);
-            t.rects = layout_rects(t, w, h);
-            t.content = (t.rects.iter().map(|r| r.right()).fold(0.0, f32::max) + MARGIN, t.rects.last().map(|r| r.bottom() + MARGIN).unwrap_or(0.0));
-            clamp_scroll(t, w, h);
+            lay_out(t, w, h);
         }
     }
 
     pub fn current_page_of(&self, i: usize) -> usize {
-        let Some(t) = self.tabs.get(i) else { return 0 };
-        let y = t.sy + self.view.h * 0.35;
-        t.rects.iter().position(|r| r.bottom() + GAP / 2.0 >= y).unwrap_or(t.rects.len().saturating_sub(1))
+        self.tabs.get(i).map_or(0, |t| page_read(t, self.view.h))
     }
 
     pub fn current_page(&self) -> usize {
@@ -1295,11 +1377,15 @@ impl App {
         t.old = annots::list(doc);
         self.selected_old = None;
         t.win_sizes.clear();
+        // until the text is read again: each page keeps its own, wherever it went
+        let pages = edit::page_ids(doc);
+        t.texts = texts_of(std::mem::take(&mut t.texts), &t.text_pages, &pages);
+        t.text_pages = pages;
         t.texts_ready = false;
         t.found.clear();
         let n = t.geoms.len();
         t.sel.retain(|&p| p < n);
-        self.renderer.load(ver, t.bytes.clone(), None);
+        self.render_tab(self.cur);
         self.drop_pixels(|j| j.ver == old);
         self.parse(ver, None, true);
         self.relayout();
@@ -1341,8 +1427,12 @@ impl App {
         }
     }
 
-    /// The pages an action applies to: the ones selected in the sidebar, else the current one.
+    /// The pages an action applies to: the one its menu was opened on, else the ones selected in the sidebar, else the
+    /// current one.
     pub fn target_pages(&self) -> Vec<usize> {
+        if let Some(p) = self.menu_page {
+            return vec![p];
+        }
         match self.tab() {
             Some(t) if !t.sel.is_empty() => {
                 let mut s = t.sel.clone();
@@ -1475,16 +1565,16 @@ impl App {
     }
 
     pub fn ask_save_as(&mut self, cx: &mut Cx) {
-        if !self.tab().is_some_and(Tab::editable) {
-            return;
-        }
+        let Some(id) = self.tab().filter(|t| t.editable()).map(|t| t.id) else { return };
         let name = self.suggested_name(if self.tab().is_some_and(|t| t.path.is_some()) { tr(" (edited)") } else { "" });
         let title = tr("Save a copy").to_string();
         cx.after(move |w| {
             if let Some(p) = plume_ui::dialogs::save_as(w.hwnd, &title, &name, "pdf", &[("PDF", "*.pdf")]) {
                 w.with(|h, cx| {
                     if let Some(app) = with_app(h) {
-                        app.save_to(p, cx);
+                        app.with_tab(id, cx, |app, cx| {
+                            app.save_to(p, cx);
+                        });
                     }
                 });
             } else {
@@ -1508,7 +1598,7 @@ impl App {
         } else if !t.dirty {
             self.say(tr("No changes to save."), cx);
         } else {
-            self.modal = Some(Modal::ConfirmSave { changed: t.changed_outside() });
+            self.modal = Some(Modal::ConfirmSave { changed: t.changed_outside(), signed: t.signed });
             cx.repaint();
         }
     }
@@ -1529,12 +1619,16 @@ impl App {
 
     pub fn ask_merge(&mut self, cx: &mut Cx) {
         let title = tr("PDF files to add").to_string();
+        let tab = self.tab().map(|t| t.id);
         cx.after(move |w| {
             let files = plume_ui::dialogs::pick_files(w.hwnd, &title);
             if !files.is_empty() {
                 w.with(|h, cx| {
                     if let Some(app) = with_app(h) {
-                        app.merge_paths(files, cx);
+                        match tab {
+                            Some(id) => app.with_tab(id, cx, |app, cx| app.merge_paths(files, cx)),
+                            None => app.merge_files(files, false, cx),
+                        }
                     }
                 });
             }
@@ -1543,6 +1637,11 @@ impl App {
 
     /// Adds files at the end of the open document, or merges them into a new one.
     pub fn merge_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) {
+        self.merge_files(paths, self.tab().is_some_and(Tab::editable), cx);
+    }
+
+    /// `here`: at the end of the document in use.
+    fn merge_files(&mut self, paths: Vec<PathBuf>, here: bool, cx: &mut Cx) {
         let mut docs = Vec::new();
         for p in &paths {
             let read = std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| {
@@ -1563,7 +1662,7 @@ impl App {
             return;
         }
         let n = docs.len();
-        if self.tab().is_some_and(Tab::editable) {
+        if here {
             if self.change(
                 move |d| {
                     for o in docs {
@@ -1611,9 +1710,7 @@ impl App {
     }
 
     pub fn ask_extract(&mut self, cx: &mut Cx) {
-        if !self.tab().is_some_and(Tab::editable) {
-            return;
-        }
+        let Some(id) = self.tab().filter(|t| t.editable()).map(|t| t.id) else { return };
         let pages = self.target_pages();
         let label = if pages.len() == 1 { format!("{}", pages[0] + 1) } else { format!("{}-{}", pages[0] + 1, pages[pages.len() - 1] + 1) };
         let name = self.suggested_name(&format!(" ({} {label})", tr("pages")));
@@ -1622,7 +1719,9 @@ impl App {
             if let Some(p) = plume_ui::dialogs::save_as(w.hwnd, &title, &name, "pdf", &[("PDF", "*.pdf")]) {
                 w.with(|h, cx| {
                     if let Some(app) = with_app(h) {
-                        app.extract_to(&pages, p, cx);
+                        app.with_tab(id, cx, |app, cx| {
+                            app.extract_to(&pages, p, cx);
+                        });
                     }
                 });
             }
@@ -2079,6 +2178,22 @@ impl App {
         cx.repaint();
     }
 
+    /// The window is asked to close with changes not saved. Words being typed in a dialog are kept first: the person may
+    /// answer no.
+    fn ask_quit(&mut self, cx: &mut Cx) {
+        if matches!(self.modal, Some(Modal::NoteText { .. } | Modal::TextBox { .. } | Modal::OldText { .. })) {
+            self.modal_ok(cx);
+        }
+        // (a menu under the question would take its keys)
+        self.menu = None;
+        self.modal = Some(Modal::ConfirmQuit);
+        // (a window closed from the taskbar may be minimized: the question must be seen)
+        if std::env::var_os("PLUME_PDF_NOACTIVATE").is_none() {
+            self.win.bring_to_front();
+        }
+        cx.repaint();
+    }
+
     pub fn modal_ok(&mut self, cx: &mut Cx) {
         let Some(m) = self.modal.clone() else { return };
         match m {
@@ -2089,8 +2204,8 @@ impl App {
                 }
             }
             // changed by another program while the question was open: asked again, saying so
-            Modal::ConfirmSave { changed: false } if self.tab().is_some_and(Tab::changed_outside) => {
-                self.modal = Some(Modal::ConfirmSave { changed: true });
+            Modal::ConfirmSave { changed: false, signed } if self.tab().is_some_and(Tab::changed_outside) => {
+                self.modal = Some(Modal::ConfirmSave { changed: true, signed });
             }
             Modal::ConfirmSave { .. } => {
                 self.modal = None;
@@ -2115,12 +2230,15 @@ impl App {
                     return;
                 }
                 self.close_modal(cx);
+                let Some(id) = self.tab().map(|t| t.id) else { return };
                 let title = tr("Folder for the new files").to_string();
                 cx.after(move |w| {
                     if let Some(folder) = plume_ui::dialogs::pick_folder(w.hwnd, &title) {
                         w.with(|h, cx| {
                             if let Some(app) = with_app(h) {
-                                app.split_to(&ranges, &folder, cx);
+                                app.with_tab(id, cx, |app, cx| {
+                                    app.split_to(&ranges, &folder, cx);
+                                });
                             }
                         });
                     }
@@ -2193,8 +2311,10 @@ impl App {
                     self.switch_to(i, cx);
                 }
                 self.close_after = true;
+                let (changed, signed) = self.tab().map(|t| (t.changed_outside(), t.signed)).unwrap_or_default();
                 match self.tab().and_then(|t| t.path.clone()) {
-                    Some(_) if self.tab().is_some_and(Tab::changed_outside) => self.modal = Some(Modal::ConfirmSave { changed: true }),
+                    // (that question did not say what is lost)
+                    Some(_) if changed || signed => self.modal = Some(Modal::ConfirmSave { changed, signed }),
                     Some(p) => {
                         self.save_to(p, cx);
                     }
@@ -2237,9 +2357,8 @@ impl App {
         let Some(f) = self.tab().and_then(|t| t.fields.get(i)).filter(|f| !f.locked()).cloned() else { return };
         let Some(cur) = self.field_value(i) else { return };
         match (f.kind, cur) {
-            (FieldKind::Check, FieldValue::Check(on)) => self.set_field(i, FieldValue::Check(!on), cx),
-            (FieldKind::Radio, cur) => {
-                if let Some(v) = edit::radio_click(&f, &cur) {
+            (FieldKind::Check | FieldKind::Radio, cur) => {
+                if let Some(v) = edit::click_box(&f, &cur) {
                     self.set_field(i, v, cx);
                 }
             }
@@ -2256,9 +2375,17 @@ impl App {
         if s.y < top || s.bottom() > bottom {
             self.scroll_by(0.0, s.y - self.view.y - self.view.h * 0.35, cx);
         }
+        self.type_in(i);
+        cx.repaint();
+    }
+
+    /// The window's text field goes in form field `i`; what is typed there is a step back of its own.
+    fn type_in(&mut self, i: usize) {
         self.edit_for = Some(EditFor::Field(i));
         self.edit_shown = None;
-        cx.repaint();
+        if let Some(t) = self.tab_mut() {
+            t.typing = None;
+        }
     }
 
     /// The options of a drop-down list or a list box, under it.
@@ -2287,8 +2414,7 @@ impl App {
         if k >= f.options.len() {
             // "Other value…": typed in the field itself
             if f.typed() {
-                self.edit_for = Some(EditFor::Field(i));
-                self.edit_shown = None;
+                self.type_in(i);
             }
             return;
         }
@@ -2426,7 +2552,9 @@ impl App {
                         self.set.lang = id.into();
                         self.settings_changed(cx);
                     } else {
+                        self.menu_page = m.page;
                         self.button(id, p, cx);
+                        self.menu_page = None;
                     }
                 }
             }
@@ -2898,6 +3026,11 @@ impl App {
 
     fn right_click(&mut self, p: Pt, cx: &mut Cx) {
         let h = self.hits.at(p).cloned();
+        // the page under the pointer, unless it is one of those selected: then all of them
+        let page = match h {
+            Some(Hit::Page(i)) if self.tab().is_some_and(|t| !t.sel.contains(&i)) => Some(i),
+            _ => None,
+        };
         let items: Vec<(String, &'static str)> = match h {
             Some(Hit::Old(i)) => {
                 (self.selected, self.selected_old) = (None, Some(i));
@@ -2946,12 +3079,16 @@ impl App {
             ],
             _ => return,
         };
-        self.menu = Some(Menu::new(p.x, p.y, items));
+        self.menu = Some(Menu { page, ..Menu::new(p.x, p.y, items) });
         cx.repaint();
     }
 
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
         if self.menu_key(vk, mods, cx) {
+            return;
+        }
+        // a question is open: nothing changes behind it (Esc closes it, below)
+        if self.asking() && vk != 0x1B {
             return;
         }
         let page_h = self.view.h * 0.9;
@@ -3106,6 +3243,12 @@ fn password_refused(t: &mut Tab) {
     }
 }
 
+/// The texts of the pages `from`, given to the same pages in the order `to`: an empty one for a page not among them.
+fn texts_of(texts: Vec<PageText>, from: &[ObjectId], to: &[ObjectId]) -> Vec<PageText> {
+    let mut known: HashMap<ObjectId, PageText> = from.iter().copied().zip(texts).collect();
+    to.iter().map(|p| known.remove(p).unwrap_or_default()).collect()
+}
+
 /// Zoom for the fitting modes, from the page area's size.
 fn fit_zoom(t: &mut Tab, w: f32, h: f32) {
     let sizes = t.sizes();
@@ -3120,6 +3263,39 @@ fn fit_zoom(t: &mut Tab, w: f32, h: f32) {
         _ => zw,
     };
     t.zoom = z.clamp(0.1, 8.0);
+}
+
+/// Where in the page area the page being read is looked for (a part of its height).
+const READ_AT: f32 = 0.35;
+
+/// The page being read: the one a little under the top of the page area, `h` high.
+fn page_read(t: &Tab, h: f32) -> usize {
+    let y = t.sy + h * READ_AT;
+    t.rects.iter().position(|r| r.bottom() + GAP / 2.0 >= y).unwrap_or(t.rects.len().saturating_sub(1))
+}
+
+/// Lays the pages out for a page area of `w` × `h`. A zoom that follows the window keeps what is at the top of the area
+/// there; a file opened goes to the page it was left on, once its pages are known.
+fn lay_out(t: &mut Tab, w: f32, h: f32) {
+    let was = t.zoom;
+    // the page at the top of the area: how far in it (a part of its height), or how far above it (a fixed distance)
+    let top = t.rects.iter().position(|r| r.bottom() > t.sy).or(t.rects.len().checked_sub(1)).map(|i| (i, t.sy - t.rects[i].y, t.rects[i].h));
+    fit_zoom(t, w, h);
+    t.rects = layout_rects(t, w, h);
+    t.content = (t.rects.iter().map(|r| r.right()).fold(0.0, f32::max) + MARGIN, t.rects.last().map(|r| r.bottom() + MARGIN).unwrap_or(0.0));
+    if t.zoom != was
+        && let Some((i, by, high)) = top
+        && let Some(r) = t.rects.get(i)
+    {
+        t.sy = r.y + if by > 0.0 { by / high.max(1.0) * r.h } else { by };
+    }
+    if t.status == Status::Ready
+        && let Some(r) = t.restore.take().and_then(|p| t.rects.get(p))
+    {
+        // (a page shorter than the area: placed so that it is still the one being read, see `page_read`)
+        t.sy = (r.y - 8.0).min(r.bottom() - h * READ_AT);
+    }
+    clamp_scroll(t, w, h);
 }
 
 pub fn layout_rects(t: &Tab, w: f32, _h: f32) -> Vec<Rect> {
@@ -3150,11 +3326,19 @@ impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.frame += 1;
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
         self.tidy(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         self.handle(ev, cx);
+        // a question was just answered: the file opened meanwhile is shown
+        if !self.asking()
+            && let Some(i) = self.waiting.take().and_then(|id| self.tabs.iter().position(|t| t.id == id))
+        {
+            self.show_opened(i, cx);
+        }
         self.sync_dirty();
     }
 
@@ -3207,8 +3391,7 @@ impl App {
                 Some(EditFor::Field(i)) if self.field_value(i) != Some(FieldValue::Text(text.clone())) => {
                     let id = self.tab().and_then(|t| t.fields.get(i)).map(|f| f.id);
                     if let (Some(id), Some(t)) = (id, self.tab_mut()) {
-                        t.values.insert(id, FieldValue::Text(text));
-                        t.dirty = true;
+                        t.typed(id, text);
                     }
                 }
                 _ => {}
@@ -3348,8 +3531,7 @@ fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>, bloc
             blocking.set(true);
             sender.send(|h, cx| {
                 if let Some(app) = with_app(h) {
-                    app.modal = Some(Modal::ConfirmQuit);
-                    cx.repaint();
+                    app.ask_quit(cx);
                 }
             });
             Some(LRESULT(0))
@@ -3357,8 +3539,7 @@ fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>, bloc
         WM_CLOSE if dirty.get() && !force.get() => {
             sender.send(|h, cx| {
                 if let Some(app) = with_app(h) {
-                    app.modal = Some(Modal::ConfirmQuit);
-                    cx.repaint();
+                    app.ask_quit(cx);
                 }
             });
             Some(LRESULT(0))
@@ -3461,6 +3642,131 @@ mod tests {
         assert_eq!(t.save_password(), None);
         t.take_back(false);
         assert_eq!(t.save_password().as_deref(), Some("new"));
+    }
+
+    /// What is typed in a field is one step back, by itself; opening a field without typing adds none.
+    #[test]
+    fn typed_text_is_taken_back_field_by_field() {
+        let mut t = Tab::new(None, "a.pdf".into(), Vec::new(), 1, Fit::Width);
+        let words = |t: &Tab| {
+            let mut v: Vec<(u32, FieldValue)> = t.values.iter().map(|(k, v)| (k.0, v.clone())).collect();
+            v.sort_by_key(|x| x.0);
+            v
+        };
+        let text = |s: &str| FieldValue::Text(s.into());
+        // a box ticked, then three fields typed letter after letter
+        t.step(Undo::Fields(t.values.clone()));
+        t.values.insert((9, 0), FieldValue::Check(true));
+        for (id, s) in [(1, "Ada"), (2, "Lovelace"), (3, "London")] {
+            t.typing = None;
+            for n in 1..=s.len() {
+                t.typed((id, 0), s[..n].into());
+            }
+        }
+        assert_eq!((t.undo.len(), t.dirty), (4, true));
+        t.typing = None;
+        assert_eq!(t.take_back(false), Some(false));
+        assert_eq!(words(&t), [(1, text("Ada")), (2, text("Lovelace")), (9, FieldValue::Check(true))]);
+        t.take_back(false);
+        t.take_back(false);
+        assert_eq!(words(&t), [(9, FieldValue::Check(true))]);
+        t.take_back(true);
+        assert_eq!(words(&t), [(1, text("Ada")), (9, FieldValue::Check(true))]);
+        // typed after an undo: what was undone is forgotten, and this too is one step
+        t.typed((1, 0), "Eve".into());
+        t.typed((1, 0), "Even".into());
+        assert!(t.redo.is_empty());
+        t.take_back(false);
+        assert_eq!(words(&t), [(1, text("Ada")), (9, FieldValue::Check(true))]);
+        // a save in between: the field still open goes on with a step of its own
+        t.doc = Some(edit::sample(&["x"]));
+        t.typed((1, 0), "Zoe".into());
+        t.saved(edit::sample(&["x"]));
+        let before = t.undo.len();
+        t.typed((1, 0), "Zoey".into());
+        assert_eq!((t.undo.len(), t.dirty), (before + 1, true));
+    }
+
+    fn book(pages: usize, restore: Option<usize>) -> Tab {
+        let mut t = Tab::new(None, "book.pdf".into(), Vec::new(), 1, Fit::Width);
+        t.win_sizes = vec![(595.0, 842.0); pages];
+        t.status = Status::Ready;
+        t.restore = restore;
+        t
+    }
+
+    /// A file opens on the page it was left on, whatever the window's size, and time after time.
+    #[test]
+    fn a_file_opens_on_the_page_it_was_left_on() {
+        for (w, h) in [(964.0, 690.0), (1700.0, 980.0), (560.0, 400.0)] {
+            for fit in [Fit::Width, Fit::Page, Fit::Free] {
+                let mut page = 99;
+                for _ in 0..5 {
+                    let mut t = book(200, Some(page));
+                    t.fit = fit;
+                    // its pages are not known yet: it waits
+                    t.status = Status::Loading;
+                    lay_out(&mut t, w, h);
+                    assert_eq!((t.restore, t.sy), (Some(page), 0.0));
+                    t.status = Status::Ready;
+                    lay_out(&mut t, w, h);
+                    lay_out(&mut t, w, h);
+                    assert_eq!(t.restore, None);
+                    page = page_read(&t, h);
+                }
+                assert_eq!(page, 99, "{w} {fit:?}");
+            }
+        }
+        // slides, several of them in the area
+        let mut page = 99;
+        for _ in 0..5 {
+            let mut t = book(200, Some(page));
+            t.win_sizes = vec![(960.0, 540.0); 200];
+            lay_out(&mut t, 500.0, 980.0);
+            page = page_read(&t, 980.0);
+        }
+        assert_eq!(page, 99);
+    }
+
+    /// The window or the column made wider or narrower: the same place of the same page stays at the top.
+    #[test]
+    fn the_page_stays_when_the_window_changes_size() {
+        for fit in [Fit::Width, Fit::Page] {
+            let mut t = book(200, Some(99));
+            t.fit = fit;
+            lay_out(&mut t, 964.0, 690.0);
+            t.sy += t.rects[99].h * 0.5;
+            let part = |t: &Tab| (t.sy - t.rects[99].y) / t.rects[99].h;
+            let was = part(&t);
+            for (w, h) in [(1700.0, 980.0), (1476.0, 980.0), (500.0, 400.0), (964.0, 690.0)] {
+                lay_out(&mut t, w, h);
+                assert!((part(&t) - was).abs() < 0.001, "{fit:?} {w}: {} {was}", part(&t));
+            }
+            // the top of the file stays the top
+            t.sy = 0.0;
+            lay_out(&mut t, 1700.0, 980.0);
+            assert_eq!(t.sy, 0.0);
+        }
+        // a zoom chosen does not follow the window: nothing moves
+        let mut t = book(200, None);
+        t.fit = Fit::Free;
+        lay_out(&mut t, 964.0, 690.0);
+        t.sy = 12345.0;
+        lay_out(&mut t, 1700.0, 980.0);
+        assert_eq!(t.sy, 12345.0);
+    }
+
+    /// Pages moved or gone: each keeps its text until it is read again, and none has another's.
+    #[test]
+    fn texts_follow_their_pages() {
+        let doc = edit::sample(&["one", "two", "three"]);
+        let ids = edit::page_ids(&doc);
+        let read = |t: &[PageText]| t.iter().map(|x| x.string().trim().to_string()).collect::<Vec<_>>();
+        let gone = texts_of(text::all(&doc), &ids, &[ids[2], ids[1]]);
+        assert_eq!(read(&gone), ["three", "two"]);
+        assert_eq!(read(&texts_of(gone, &[ids[2], ids[1]], &ids)), ["", "two", "three"]);
+        assert_eq!(read(&texts_of(text::all(&doc), &ids, &[ids[0], ids[1], ids[2], (99, 0)])), ["one", "two", "three", ""]);
+        assert_eq!(read(&texts_of(Vec::new(), &[], &ids)), ["", "", ""]);
     }
 
     /// P2 and P3: a file changed by another program is noticed, and two spellings of its place are one file.

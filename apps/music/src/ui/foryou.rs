@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     art,
-    i18n::{fill, tr},
+    i18n::{fill, filled, tr},
     library::{Track, clock},
     taste::{self, Genres, Lookup, Plan, Source},
     yt,
@@ -51,8 +51,12 @@ pub struct ForYou {
     check_at: Instant,
     /// Asked by "Refresh".
     refresh: bool,
+    /// Songs Apple could not be asked about in this session: the others first.
+    missed: HashSet<String>,
     /// Questions sent (Apple, YouTube Music), for the tests.
     pub asked: (u32, u32),
+    /// Times the library was gone through, for the tests.
+    pub looks: u32,
     pub failed: bool,
     /// Songs worth learning, and those learned (shown while the first mixes are made).
     pub progress: (usize, usize),
@@ -73,9 +77,31 @@ impl ForYou {
             retry_at: now,
             check_at: now,
             refresh: false,
+            missed: HashSet::new(),
             asked: (0, 0),
+            looks: 0,
             failed: false,
             progress: (0, 0),
+        }
+    }
+
+    /// What it is time for: a genre to learn, a check of the rows and mixes. The library can be big: it is gone
+    /// through only then.
+    fn due(&self, now: Instant) -> (bool, bool) {
+        let look = !self.looking && now >= self.next_look;
+        // (a look goes through the library anyway: it serves the check too)
+        let check = self.building.is_none() && now >= self.retry_at && (look || now >= self.check_at || self.refresh);
+        (look, check)
+    }
+
+    /// The library was gone through. `more`: there was a genre to learn, whose answer says when the next one may go.
+    fn looked(&mut self, now: Instant, (look, check): (bool, bool), more: bool) {
+        self.looks += 1;
+        if look && !more {
+            self.next_look = now + gap();
+        }
+        if check {
+            self.check_at = now + gap() * 5;
         }
     }
 }
@@ -100,7 +126,7 @@ impl App {
             .lib
             .tracks
             .values()
-            .filter(|t| t.added != 0 || t.plays > 0 || t.liked || t.local() || in_pl.contains(t.key.as_str()))
+            .filter(|t| t.added != 0 || t.plays > 0 || t.liked || !t.left() && t.local() || in_pl.contains(t.key.as_str()))
             .map(|t| (t, in_pl.contains(t.key.as_str())))
             .collect();
         (in_pl, kept)
@@ -114,7 +140,7 @@ impl App {
         let mut owned = HashSet::new();
         let mut items = Vec::new();
         let mut loved: HashMap<String, Vec<(f32, Track)>> = HashMap::new();
-        let mut next: Option<(f32, &Track)> = None;
+        let mut next: Option<((bool, f32), &Track)> = None;
         let (mut wanted, mut learned) = (0, 0);
         for (t, in_pl) in kept {
             owned.insert(t.key.clone());
@@ -131,6 +157,7 @@ impl App {
                     loved.entry(g.clone()).or_default().push((w, t.clone()));
                 }
                 None => {
+                    let w = (!self.foryou.missed.contains(&taste::ident(t)), w);
                     if next.is_none_or(|(nw, nt)| w > nw || (w == nw && t.key < nt.key)) {
                         next = Some((w, t));
                     }
@@ -171,7 +198,8 @@ impl App {
             }
             return;
         }
-        if !self.foryou.loaded {
+        let mut changed = !self.foryou.loaded;
+        if changed {
             self.foryou.loaded = true;
             self.foryou.genres = Genres::load();
             self.foryou.plan = Plan::load();
@@ -180,20 +208,24 @@ impl App {
         let fetching = self.loading.is_some();
         self.foryou.busy.store(fetching, Ordering::SeqCst);
         let now = Instant::now();
-        // (the library can be big: looked at only now and then, and never while a song is being fetched)
-        let look = !self.foryou.looking && now >= self.foryou.next_look;
-        let check = self.foryou.building.is_none() && now >= self.foryou.retry_at && (now >= self.foryou.check_at || self.foryou.refresh);
+        let (look, check) = self.foryou.due(now);
+        // (never while a song is being fetched)
         if fetching || !(look || check) {
+            if changed && self.foryou_shown() {
+                cx.repaint();
+            }
             return;
         }
         self.recap_heard_update();
         let taste = self.taste();
-        self.foryou.progress = (taste.wanted, taste.learned);
+        self.foryou.looked(now, (look, check), taste.next.is_some());
+        let progress = (taste.wanted, taste.learned);
+        changed |= progress != self.foryou.progress;
+        self.foryou.progress = progress;
         if look && let Some(t) = taste.next.clone() {
             self.foryou_learn(t);
         }
         if check {
-            self.foryou.check_at = now + Duration::from_secs(5);
             let p = &self.foryou.plan;
             let secs = crate::library::now();
             // the first time: once most songs are known (or enough of them), so the mixes are not made from three
@@ -201,9 +233,12 @@ impl App {
             let stale = p.empty() || p.day != taste::today() || self.foryou.refresh || (p.top != taste.top && p.made + 600 < secs);
             if ready && stale && !taste.top.is_empty() {
                 self.foryou_build(taste);
+                changed = true;
             }
+            // (nothing to make them from: "Refresh" is over too)
+            self.foryou.refresh = false;
         }
-        if self.foryou_shown() {
+        if changed && self.foryou_shown() {
             cx.repaint();
         }
     }
@@ -228,13 +263,16 @@ impl App {
                     Lookup::Found(g) => g,
                     Lookup::Unknown => "",
                     Lookup::Failed => {
-                        // no network: later, quietly
+                        // no network: later, quietly (this song after the others: it may be the only one refused)
+                        f.missed.insert(taste::ident(&t));
                         f.next_look = Instant::now() + gap().max(Duration::from_secs(300));
                         return;
                     }
                 };
                 f.genres.songs.insert(taste::ident(&t), g.to_string());
                 f.genres.save();
+                // (it may be the last one the rows and mixes waited for)
+                f.check_at = Instant::now();
                 if app.foryou_shown() {
                     cx.repaint();
                 }
@@ -253,6 +291,7 @@ impl App {
         let busy = self.foryou.busy.clone();
         let sender = self.win.sender();
         let Taste { top, loved, owned, .. } = taste;
+        let set = self.set.clone();
         let sources: Vec<Source> =
             top.iter().map(|g| Source { genre: g.clone(), loved: loved.get(g).cloned().unwrap_or_default(), found: Vec::new() }).collect();
         std::thread::spawn(move || {
@@ -296,6 +335,8 @@ impl App {
                         s.found.extend(v);
                     }
                 }
+                s.found = set.versions(std::mem::take(&mut s.found));
+                s.loved.retain(|t| set.allows(t));
             }
             let built = (ok > 0).then(|| taste::build(&sources, &owned, seed));
             sender.send(move |h, cx| {
@@ -323,12 +364,22 @@ impl App {
         });
     }
 
+    /// The rows as they are shown: a plan made before "Allow explicit songs" was switched off follows it too.
+    fn foryou_rows(&self) -> Vec<taste::Row> {
+        let mut rows = self.foryou.plan.rows.clone();
+        for r in &mut rows {
+            r.tracks.retain(|t| self.set.allows(t));
+        }
+        rows.retain(|r| !r.tracks.is_empty());
+        rows
+    }
+
     /// The songs of the rows, in the order shown (what a click on a row plays).
     pub fn foryou_keys(&self) -> Vec<String> {
         if !self.set.foryou {
             return Vec::new();
         }
-        self.foryou.plan.rows.iter().flat_map(|r| r.tracks.iter().map(|t| t.key.clone())).collect()
+        self.foryou_rows().iter().flat_map(|r| r.tracks.iter().map(|t| t.key.clone())).collect()
     }
 
     fn mix(&self, id: &str) -> Option<&taste::Mix> {
@@ -351,7 +402,7 @@ impl App {
             title: if m.genre.is_empty() { tr("Discoveries").into() } else { fill(tr("{g} mix"), &[&taste::title(&m.genre)]) },
             line: String::new(),
             note: None,
-            tracks: m.tracks.clone(),
+            tracks: m.tracks.iter().filter(|t| self.set.allows(t)).cloned().collect(),
             saved: self.foryou.plan.saved.get(id).cloned(),
         })
     }
@@ -374,6 +425,7 @@ impl App {
             }
             "switch" => {
                 self.set.foryou = !self.set.foryou;
+                self.foryou.check_at = Instant::now();
                 self.settings_changed(cx);
             }
             "save" => {
@@ -400,7 +452,7 @@ impl App {
         } else if plan_empty && (self.foryou.failed || !self.foryou.loaded) {
             return y;
         } else if plan_empty {
-            Some(fill(tr("Getting to know your music… {a} of {b} songs"), &[&learned.to_string(), &wanted.to_string()]))
+            Some(filled("Getting to know your music… {a} of {b} songs", &[&learned.to_string(), &wanted.to_string()]))
         } else {
             None
         };
@@ -426,11 +478,12 @@ impl App {
             .plan
             .mixes
             .iter()
+            .filter(|m| m.tracks.iter().any(|t| self.set.allows(t)))
             .map(|m| Card {
                 kind: CardKind::Made(m.id.clone()),
                 title: self.made_title(&m.id),
                 sub: if m.loved > 0 { tr("Some you love, some new").into() } else { tr("New songs for you").into() },
-                cover: m.tracks.iter().find_map(art::source),
+                cover: m.tracks.iter().filter(|t| self.set.allows(t)).find_map(art::source),
             })
             .collect();
         if !cards.is_empty() {
@@ -438,7 +491,7 @@ impl App {
             y = self.cards_grid(c, x, y + 34.0, w, page, cards, false, false);
         }
         // the rows
-        let rows = self.foryou.plan.rows.clone();
+        let rows = self.foryou_rows();
         let mut base = 0;
         for r in rows {
             let head = fill(tr("Because you listen to {g}"), &[&taste::inline(&r.genre)]);
@@ -520,6 +573,7 @@ pub fn state(app: &App) -> serde_json::Value {
         "genres": f.genres.songs,
         "asked_apple": f.asked.0,
         "asked_ytm": f.asked.1,
+        "looks": f.looks,
         "looking": f.looking,
         "building": f.building.is_some(),
         "failed": f.failed,
@@ -530,4 +584,60 @@ pub fn state(app: &App) -> serde_json::Value {
         "mixes": f.plan.mixes.iter().map(|m| serde_json::json!({ "id": m.id, "genre": m.genre, "loved": m.loved, "keys": m.tracks.iter().map(|t| t.key.clone()).collect::<Vec<_>>() })).collect::<Vec<_>>(),
         "saved": f.plan.saved,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How often the library is gone through in ten minutes of ticks. `answer`: ticks before Apple answers.
+    fn looks(mut more: u32, answer: u32) -> (u32, u32) {
+        let mut f = ForYou::new();
+        let begun = Instant::now();
+        let mut coming = 0;
+        for i in 0..2400u32 {
+            let now = begun + Duration::from_millis(250) * i;
+            if f.looking {
+                coming -= 1;
+                if coming == 0 {
+                    more -= 1;
+                    f.looking = false;
+                    f.next_look = now + gap();
+                    f.check_at = now;
+                }
+            }
+            let due = f.due(now);
+            if due.0 || due.1 {
+                f.looked(now, due, more > 0);
+                if due.0 && more > 0 {
+                    f.looking = true;
+                    coming = answer;
+                }
+            }
+        }
+        (f.looks, more)
+    }
+
+    /// Every genre known, the usual state: the library is left alone (it was gone through four times a second).
+    #[test]
+    fn at_rest_the_library_is_left_alone() {
+        let (n, _) = looks(0, 0);
+        assert!((40..=60).contains(&n), "{n} times in ten minutes");
+        // ten genres to learn first: one each 12 s, all learned
+        let (n, left) = looks(10, 4);
+        assert!(left == 0 && n <= 80, "{n} times, {left} left");
+    }
+
+    #[test]
+    fn a_refresh_does_not_wait() {
+        let mut f = ForYou::new();
+        let now = Instant::now() + Duration::from_secs(30);
+        f.looked(now, f.due(now), false);
+        assert_eq!(f.due(now + Duration::from_millis(250)), (false, false));
+        f.refresh = true;
+        assert_eq!(f.due(now + Duration::from_millis(250)), (false, true));
+        // a song liked now is seen at the next look
+        f.refresh = false;
+        assert_eq!(f.due(now + gap()), (true, true));
+    }
 }

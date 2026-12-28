@@ -97,6 +97,10 @@ pub fn parse_probe(json: &str, picture: bool) -> Result<Media, String> {
         return Err("No picture or sound in this file".into());
     };
     if m.kind == MediaKind::Image {
+        if m.width == 0 || m.height == 0 {
+            // (it only has the name of a picture)
+            return Err("Not a video, picture or sound".into());
+        }
         m.duration = 0.0;
         m.has_audio = false;
     }
@@ -105,6 +109,15 @@ pub fn parse_probe(json: &str, picture: bool) -> Result<Media, String> {
     }
     Ok(m)
 }
+
+/// What makes FFmpeg read a file of the person as a film, a sound or a picture, and nothing else: to be given before its
+/// `-i` (and to ffprobe). A playlist is no media.
+pub const MEDIA: [&str; 2] = ["-format_whitelist", FORMATS];
+
+/// The names FFmpeg gives to what can be imported (`ffmpeg -demuxers`). Kept short: it is written once for each clip of a
+/// run (`render::CLIPS`), and Windows limits a command line.
+const FORMATS: &str = "mov,matroska,avi,mpegts,mpeg,mpegvideo,flv,asf,ogg,wav,w64,mp3,aac,flac,aiff,caf,amr,ac3,eac3,dts,truehd,ape,wv,tta,mpc,mpc8,au,dsf,\
+    gif,apng,image2,png_pipe,jpeg_pipe,jpegxl_pipe,bmp_pipe,ico,tiff_pipe,webp_pipe,webp_anim,psd_pipe,h264,hevc,av1,obu,ivf,m4v,mjpeg,nut,mxf,gxf,wtv,dv,dhav,rm,swf";
 
 pub fn probe(file: &Path) -> Result<Media, String> {
     // a picture made for FFmpeg (turned, HEIC…): its size is the one that counts
@@ -115,6 +128,7 @@ pub fn probe(file: &Path) -> Result<Media, String> {
         }
     }
     let out = command(&tools::ffprobe())
+        .args(MEDIA)
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(file)
         .stdout(Stdio::piped())
@@ -122,8 +136,9 @@ pub fn probe(file: &Path) -> Result<Media, String> {
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
-        let e = String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("").to_string();
-        return Err(if e.is_empty() { "Not a video, picture or sound".into() } else { e });
+        let said = String::from_utf8_lossy(&out.stderr);
+        let e = said.trim().lines().last().unwrap_or("").to_string();
+        return Err(if e.is_empty() || said.contains("not on whitelist") { "Not a video, picture or sound".into() } else { e });
     }
     let json = String::from_utf8_lossy(&out.stdout);
     let mut m = parse_probe(&json, is_picture(file))?;
@@ -150,6 +165,24 @@ pub struct Frame {
     pub data: Vec<u8>,
 }
 
+impl Frame {
+    /// Its colours multiplied by their opacity, as Direct2D draws them (FFmpeg gives them as they are, whole). An opaque
+    /// picture is left as it is.
+    pub fn multiply(&mut self) {
+        for px in self.data.as_chunks_mut::<4>().0 {
+            let a = px[3] as u32;
+            if a < 255 {
+                for v in &mut px[..3] {
+                    *v = ((*v as u32 * a + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+    pub fn opaque(&self) -> bool {
+        self.data.as_chunks::<4>().0.iter().all(|px| px[3] == 255)
+    }
+}
+
 /// The size a picture of `sw` × `sh` takes inside `max` × `max` (even sides).
 pub fn fit_box(sw: u32, sh: u32, max: u32) -> (u32, u32) {
     let (sw, sh) = (sw.max(1) as f64, sh.max(1) as f64);
@@ -158,7 +191,8 @@ pub fn fit_box(sw: u32, sh: u32, max: u32) -> (u32, u32) {
     (even(sw * k), even(sh * k))
 }
 
-/// One frame of a file at `secs`, `w` × `h` (exact: FFmpeg decodes up to it).
+/// One frame of a file at `secs`, `w` × `h` (exact: FFmpeg decodes up to it). Its colours are whole whatever its opacity
+/// (`Frame::multiply`): they can still be adjusted.
 pub fn grab(file: &Path, secs: f64, w: u32, h: u32) -> Option<Frame> {
     let mut c = command(&tools::ffmpeg());
     c.args(["-hide_banner", "-v", "error"]);
@@ -167,6 +201,7 @@ pub fn grab(file: &Path, secs: f64, w: u32, h: u32) -> Option<Frame> {
     }
     let tone = source::hdr(file).map_or(String::new(), |h| format!(",{}", h.filter()));
     let out = c
+        .args(MEDIA)
         .arg("-i")
         .arg(source::input(file))
         .args(["-frames:v", "1", "-an", "-vf", &format!("scale={w}:{h}:flags=bilinear{tone}"), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
@@ -178,8 +213,8 @@ pub fn grab(file: &Path, secs: f64, w: u32, h: u32) -> Option<Frame> {
     (out.stdout.len() >= need).then(|| Frame { w, h, data: out.stdout[..need].to_vec() })
 }
 
-/// `count` small frames spread over a video (`h` high), for the timeline. One run of FFmpeg.
-pub fn filmstrip(file: &Path, duration: f64, picture: bool, count: usize, w: u32, h: u32) -> Vec<Frame> {
+/// `count` small frames spread over a video (`h` high), for the timeline, ready to be drawn. One run of FFmpeg.
+pub fn filmstrip(file: &Path, duration: f64, picture: bool, count: usize, (w, h): (u32, u32), ctl: &Ctl) -> Vec<Frame> {
     let need = (w * h * 4) as usize;
     let mut c = command(&tools::ffmpeg());
     c.args(["-hide_banner", "-v", "error"]);
@@ -190,31 +225,43 @@ pub fn filmstrip(file: &Path, duration: f64, picture: bool, count: usize, w: u32
         format!("fps=1/{},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", crate::render::n(every))
     };
     let vf = source::hdr(file).map_or(vf.clone(), |h| format!("{vf},{}", h.filter()));
-    let out = c
-        .arg("-i")
-        .arg(source::input(file))
-        .args(["-an", "-vf", &vf, "-frames:v", &count.max(1).to_string(), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output();
-    match out {
-        Ok(o) => o.stdout.chunks_exact(need).map(|d| Frame { w, h, data: d.to_vec() }).collect(),
-        Err(_) => Vec::new(),
-    }
+    c.args(MEDIA).arg("-i").arg(source::input(file));
+    c.args(["-an", "-vf", &vf, "-frames:v", &count.max(1).to_string(), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"]);
+    let made = |d: &[u8]| {
+        let mut f = Frame { w, h, data: d.to_vec() };
+        f.multiply();
+        f
+    };
+    written(&mut c, ctl).chunks_exact(need).map(made).collect()
 }
 
-/// The loudness outline of a file's sound: `per_sec` peaks (0..1) a second.
-pub fn waveform(file: &Path, per_sec: u32) -> Vec<f32> {
+/// The loudness outline of a file's sound: `per_sec` peaks (0..1) a second, from the beginning of the file (a sound that
+/// begins later begins with silence, as it is heard: `ON_TIME`).
+pub fn waveform(file: &Path, per_sec: u32, ctl: &Ctl) -> Vec<f32> {
     let rate = 4000u32;
-    let out = command(&tools::ffmpeg())
-        .args(["-hide_banner", "-v", "error", "-i"])
-        .arg(file)
-        .args(["-vn", "-ac", "1", "-ar", &rate.to_string(), "-f", "s16le", "pipe:1"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output();
-    let Ok(o) = out else { return Vec::new() };
-    peaks(&o.stdout, (rate / per_sec.max(1)) as usize)
+    let mut c = command(&tools::ffmpeg());
+    c.args(["-hide_banner", "-v", "error"]).args(MEDIA).arg("-i").arg(file);
+    c.args(["-vn", "-af", ON_TIME, "-ac", "1", "-ar", &rate.to_string(), "-f", "s16le", "pipe:1"]);
+    peaks(&written(&mut c, ctl), (rate / per_sec.max(1)) as usize)
+}
+
+/// The filter that puts a sound at its time in the file: silence before it when it begins after the picture.
+pub const ON_TIME: &str = "aresample=async=1:first_pts=0";
+
+/// What a program writes on its standard output, up to its end (or to `Ctl::cancel`).
+fn written(c: &mut Command, ctl: &Ctl) -> Vec<u8> {
+    let mut all = Vec::new();
+    if ctl.cancelled() {
+        return all;
+    }
+    let Ok(mut child) = c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return all };
+    let out = child.stdout.take();
+    ctl.hold(child);
+    if let Some(mut out) = out {
+        let _ = out.read_to_end(&mut all);
+    }
+    let _ = ctl.end();
+    all
 }
 
 /// The highest level of each `chunk` samples of 16-bit sound.
@@ -300,6 +347,18 @@ impl Ctl {
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
     }
+    /// The program under way (killed at once when it was cancelled meanwhile).
+    fn hold(&self, child: Child) {
+        *self.child.lock().unwrap() = Some(child);
+        if self.cancelled() {
+            self.cancel();
+        }
+    }
+    /// Its output is at its end: how it ended.
+    fn end(&self) -> Option<std::io::Result<std::process::ExitStatus>> {
+        let child = self.child.lock().unwrap().take();
+        child.map(|mut c| c.wait())
+    }
     /// Stops the run and deletes the file it was writing, now (the window is closing: the export's own thread may
     /// not live long enough to do it). Waits up to `wait` for FFmpeg to let go of the file.
     pub fn abandon(&self, wait: std::time::Duration) {
@@ -370,14 +429,11 @@ fn start(args: &[String], dir: &Path, ctl: &Ctl, read: &mut dyn FnMut(std::proce
         }
         String::from_utf8_lossy(&s).into_owned()
     });
-    *ctl.child.lock().unwrap() = Some(child);
-    if ctl.cancelled() {
-        ctl.cancel();
-    }
+    ctl.hold(child);
     if let Some(out) = out {
         read(out);
     }
-    let status = ctl.child.lock().unwrap().take().map(|mut c| c.wait());
+    let status = ctl.end();
     let stderr = errors.join().unwrap_or_default();
     if ctl.cancelled() {
         return Err(CANCELLED.into());
@@ -407,6 +463,20 @@ mod tests {
         let m = parse_probe(png, true).unwrap();
         assert_eq!((m.kind, m.duration, m.has_audio), (MediaKind::Image, 0.0, false));
         assert!(parse_probe(r#"{"streams":[],"format":{}}"#, false).is_err());
+    }
+
+    /// What a picture's clear parts hold is not seen: white that is wholly clear draws nothing.
+    #[test]
+    fn colours_are_multiplied_by_their_opacity() {
+        let mut f = Frame { w: 4, h: 1, data: vec![255, 255, 255, 0, 200, 100, 50, 128, 200, 100, 50, 255, 255, 255, 255, 1] };
+        assert!(!f.opaque());
+        f.multiply();
+        assert_eq!(f.data, [0, 0, 0, 0, 100, 50, 25, 128, 200, 100, 50, 255, 1, 1, 1, 1]);
+        let mut whole = Frame { w: 2, h: 1, data: vec![9, 8, 7, 255, 1, 2, 3, 255] };
+        assert!(whole.opaque());
+        let before = whole.clone();
+        whole.multiply();
+        assert_eq!(whole, before);
     }
 
     #[test]

@@ -30,6 +30,8 @@ const EM_GETSEL: u32 = 0x00B0;
 const EM_REPLACESEL: u32 = 0x00C2;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
 const EM_SETMARGINS: u32 = 0x00D3;
+#[cfg(test)]
+const EM_GETMARGINS: u32 = 0x00D4;
 const EM_SETCUEBANNER: u32 = 0x1501;
 const EM_SETPASSWORDCHAR: u32 = 0x00CC;
 const ES_AUTOHSCROLL: u32 = 0x0080;
@@ -69,6 +71,10 @@ pub(super) struct Edit {
     bg: Cell<Color>,
     family: Vec<u16>,
     line_h: Cell<i32>,
+    /// The size of the letters in DIP: their size in pixels follows the scale of the screen (`place`).
+    size: Cell<f32>,
+    /// It lost the keyboard because its whole window did (`window::field_left`): it has it again when the window is back.
+    pub away: Cell<bool>,
     multiline: bool,
     /// Le thème (sombre ou clair) donné à sa barre de défilement, pour ne le changer que s'il le faut.
     dark: Cell<Option<bool>>,
@@ -338,6 +344,7 @@ unsafe fn edit_proc_inner(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize,
             },
             WM_KILLFOCUS => {
                 if let Ok(parent) = GetParent(h) {
+                    super::window::field_left(parent, HWND(wp.0 as _));
                     let _ = PostMessageW(Some(parent), WM_APP_EDIT_BLUR, WPARAM(0), LPARAM(0));
                 }
             }
@@ -384,6 +391,8 @@ impl Edit {
                 bg: Cell::new(Color::hex(0)),
                 family: wz(family),
                 line_h: Cell::new(18),
+                size: Cell::new(0.0),
+                away: Cell::new(false),
                 multiline,
                 dark: Cell::new(None),
                 quiet: Cell::new(false),
@@ -414,6 +423,8 @@ impl Edit {
                 PCWSTR(self.family.as_ptr()),
             );
             SendMessageW(self.hwnd, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
+            // (a new font gives the field margins of its own)
+            SendMessageW(self.hwnd, EM_SETMARGINS, Some(WPARAM(3)), Some(LPARAM(0)));
             let old = self.font.replace(font);
             if !old.is_invalid() {
                 let _ = DeleteObject(old.into());
@@ -432,6 +443,10 @@ impl Edit {
 
     /// Place le contrôle : `r` est la zone de texte du champ, en DIP.
     pub fn place(&self, r: Rect, scale: f32) {
+        // (the window may have gone to a screen of another scale since the field was opened; the same size costs nothing)
+        if self.size.get() > 0.0 {
+            self.set_font((self.size.get() * scale).round() as i32);
+        }
         if self.multiline {
             // plusieurs lignes : le contrôle remplit toute sa zone
             let px = |v: f32| (v * scale).round() as i32;
@@ -547,7 +562,7 @@ impl Edit {
     }
 
     pub fn show(&self, r: Rect, scale: f32, text: &str, st: &EditStyle) {
-        self.set_font((st.size * scale).round() as i32);
+        self.size.set(st.size);
         // (on shared glass, the glass last seen under the field until the next image says what it is now)
         if self.under.borrow().is_empty() || !super::look::glass() {
             self.set_bg(st.bg);
@@ -576,8 +591,8 @@ impl Edit {
             SendMessageW(self.hwnd, EM_SETSEL, Some(WPARAM(a.min(end))), Some(LPARAM(b.min(end) as isize)));
             let _ = ShowWindow(self.hwnd, SW_SHOW);
             let _ = InvalidateRect(Some(self.hwnd), None, true);
-            let _ = SetFocus(Some(self.hwnd));
         }
+        self.focus();
     }
 
     /// Remplace le texte sans prévenir l'application (elle vient de le décider), curseur à la fin.
@@ -604,17 +619,24 @@ impl Edit {
 
     /// Redonne le clavier au champ.
     pub fn focus(&self) {
+        self.away.set(false);
         unsafe {
             let _ = SetFocus(Some(self.hwnd));
         }
     }
 
     pub fn hide(&self) {
+        self.away.set(false);
         unsafe {
             if IsWindowVisible(self.hwnd).as_bool() {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             }
         }
+    }
+
+    /// Shown in its window, which may be hidden itself.
+    pub fn open(&self) -> bool {
+        unsafe { GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE.0 != 0 }
     }
 
     pub fn visible(&self) -> bool {
@@ -752,6 +774,51 @@ mod tests {
             assert_eq!(after_word, "Hello Sam\n\nbye 😀");
             assert_eq!(after_break, "Hello Sam\nbye 😀");
             assert_eq!(after_emoji, "Hello Sam\nbye ");
+        }
+    }
+
+    /// The window goes to a screen of another scale with a field open: its letters and its height follow, its text and
+    /// its selection stay.
+    #[test]
+    fn an_open_field_follows_the_scale() {
+        unsafe {
+            let parent = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 900, 700, None, None, None, None).unwrap();
+            let r = Rect { x: 10.0, y: 10.0, w: 280.0, h: 30.0 };
+            let mut seen = Vec::new();
+            for multiline in [false, true] {
+                let e = Edit::create(parent, "Segoe UI", multiline).unwrap();
+                let st = EditStyle {
+                    fg: Color::hex(0),
+                    bg: Color::hex(0xffffff),
+                    size: 13.0,
+                    select: Some((2, 5)),
+                    placeholder: String::new(),
+                    password: false,
+                    multiline,
+                };
+                e.show(r, 1.0, "some words", &st);
+                let height = || {
+                    let mut q = RECT::default();
+                    let _ = GetWindowRect(e.hwnd, &mut q);
+                    q.bottom - q.top
+                };
+                let one = (e.font_px.get(), height(), e.line_h.get());
+                e.place(r, 2.0);
+                let font = e.font.get();
+                e.place(r, 2.0);
+                let two = (e.font_px.get(), height(), e.line_h.get());
+                let sel = SendMessageW(e.hwnd, EM_GETSEL, None, None).0;
+                let margins = SendMessageW(e.hwnd, EM_GETMARGINS, None, None).0;
+                seen.push((multiline, one, two, font == e.font.get(), sel, margins, e.text()));
+            }
+            let _ = DestroyWindow(parent);
+            for (multiline, one, two, same_font, sel, margins, text) in seen {
+                assert_eq!((one.0, two.0), (13, 26), "the size of the letters");
+                assert!(two.2 > one.2 * 3 / 2, "a line is taller: {} then {}", one.2, two.2);
+                assert_eq!((one.1, two.1), if multiline { (30, 60) } else { (one.2, two.2) }, "the height of the field");
+                assert!(same_font, "the same scale again makes no new font");
+                assert_eq!((sel, margins, text.as_str()), (2 | 5 << 16, 0, "some words"));
+            }
         }
     }
 }

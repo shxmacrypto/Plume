@@ -1,6 +1,6 @@
 [package]
 name = "plume-passwords"
-version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
+version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Passwords: an encrypted password vault with 2FA codes and auto-type."

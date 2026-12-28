@@ -14,9 +14,10 @@ Files: `src/viz.rs` (tap, analyzer, `spectrum` thread), `src/ui/viz.rs` (the nin
 
 - `SIZE` = 4096 samples, Hann window (85 ms at 48 kHz). Own radix-2 FFT: real signal packed into a half-size complex FFT, then unpacked (`transform`); magnitude scaled so a sine of amplitude 1 gives 1 in its bin.
 - Silence: RMS of the last 2048 samples < 1.5e-4 (-76 dB) → everything zero.
-- `BANDS` = 64 bands log-spaced from `LOW` = 40 Hz to `HIGH` = 16 kHz. Band value = max bin in it (or interpolated when narrower than a bin), +3 dB per octave above 1 kHz (clamped -10..+12) because music fades toward highs. Mapped `((db + boost + 60)/50)^1.25`, 0..1.
+- `BANDS` = 64 bands log-spaced from `LOW` = 40 Hz to `HIGH` = 16 kHz. Band value = max bin in it (or interpolated when narrower than a bin; 0 above half the output's rate), +3 dB per octave above 1 kHz (clamped -10..+12) because music fades toward highs. Mapped `((db + boost + 60)/50)^1.25`, 0..1.
 - `boost` = `(sensitivity - 0.5) × 28` dB + `auto`. `auto` is a slow automatic gain (-8..+14 dB, 1.2 s down / 5 s up) that keeps the loudest band near -14 dB: a quiet record still moves.
 - Smoothing: `follow` (exponential, frame-rate independent). Attack `0.012 + 0.04·smoothing` s, release `0.07 + 0.45·smoothing` s.
+- Samples that are no sound (no number, or far too large) make the picture a silent one; nothing of them stays in the smoothed values.
 - `peak_hz`: loudest bin with parabolic interpolation. `level`: RMS in dB mapped over 46 dB. `bass`: energy 40–150 Hz. `beat` = 1 when low energy > 0.012, > 1.3 × its 0.6 s average, and > 0.2 s since the last beat; decays with τ 0.2 s.
 - `wave`: `WAVE` = 256 points, the last 21 ms averaged by 4.
 - `Frame::still()`: level, beat and every band near zero (used to stop redrawing in silence).

@@ -168,7 +168,7 @@ pub fn moment(at: i64, now: i64, offset: i64) -> String {
     }
 }
 
-/// "38 GB", "7,5 GB".
+/// "38 GB", "7.5 GB" ("7,5 Go" in French, "7,5 GB" in German).
 fn size(bytes: u64) -> String {
     let gb = bytes as f64 / (1u64 << 30) as f64;
     let s = if gb >= 10.0 {
@@ -178,7 +178,7 @@ fn size(bytes: u64) -> String {
     } else {
         format!("{:.0} MB", bytes as f64 / (1u64 << 20) as f64)
     };
-    if plume_ui::lang::current() == Lang::En { s } else { s.replace('.', ",") }
+    plume_ui::lang::size(plume_ui::lang::current(), &s)
 }
 
 /// "Tomorrow at 9:00" in the middle of a sentence.

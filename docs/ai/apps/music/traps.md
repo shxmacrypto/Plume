@@ -9,10 +9,12 @@ Read this before changing Plume Music: what must stay true, decisions that look 
 - `link.json`'s switches `on` / `keep` are written only by the window (`Store::save_switches`); the link thread's saves keep the file's values.
 - The DeepL key never reaches the file in clear (`deepl_sealed`, DPAPI); `deepl_key` in the file stays empty so older versions still open it.
 - Growing folders are trimmed only by `cache::trim_folders`, never touching the library's covers, lyrics and what the person made.
-- `Library::load` drops songs that were only seen (search results, radios, mixes are inserted with `added = 0`). Anything you want to persist must set `added`, be liked, played, local, in a playlist, in `recent` or in `swaps`.
+- `Library::load` drops songs that were only seen (search results, radios, mixes are inserted with `added = 0`). Anything you want to persist must set `added`, be liked, played, local, in a playlist, in `recent`, in `swaps` or in the queue.
 - The cache only deletes files nobody holds open (`delete_unused` with `FILE_FLAG_DELETE_ON_CLOSE` and share mode 0) and never the downloads folder.
 
 - **A file of the person is never written in place**: `files.rs` (working copy, checked, then `ReplaceFileW`). Tag edits also compare the whole sound first. Downloads get their name only when finished.
+- **A song's key changes when its file moves** (`App::keys_moved`): whatever keeps a key must follow there.
+- **Files only online (OneDrive) are never opened by a scan** (`library::online`): opening one downloads it.
 - The watcher must not hold a USB drive open (`watch::unpluggable`): Windows could not eject it.
 
 ## Audio engine

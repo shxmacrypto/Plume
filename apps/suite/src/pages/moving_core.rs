@@ -24,7 +24,8 @@
 //!
 //! The manifest: `{"format":1, "plume":"1.6.0", "date":"2026-12-05 14:30", "created":<unix s>, "pc":"NAME",
 //! "apps":[{"key":"music", "dir":"Music", "extras":["offline"], "left":false, "dirs":["lyrics"],
-//! "files":[{"path":"library.json", "size":123, "sha256":"<hex>", "offset":0, "stored":80, "method":"deflate"}]}]}`.
+//! "files":[{"path":"library.json", "size":123, "time":<unix ms>, "sha256":"<hex>", "offset":0, "stored":80,
+//! "method":"deflate"}]}]}` ("time": when the file was last written, since 2.3.1).
 //! Opening checks the header, the trailer, the manifest's hash, the version (a newer Plume's file asks for an
 //! update), and every path (no `..`, no absolute path, no device name, and only names the app's line allows, so a
 //! file can never land outside its app's folder). Each file is checked against its size and SHA-256 as it is read.
@@ -35,7 +36,9 @@
 //! Everything chosen is first unpacked and checked in `%LOCALAPPDATA%\Plume\.restoring`. Only then, app by app, the
 //! files that would be replaced are moved into a dated folder next to the app's (`Music (before restore
 //! 2026-12-05 14-30-05)`) and the new ones moved in (renames on the same disk). A failure puts every move back. The
-//! list of moves is kept in `Suite\moving\last-restore.json` for "Undo the last restore".
+//! list of moves is kept in `Suite\moving\last-restore.json` for "Undo the last restore". It is written before the first
+//! move, marked `unfinished`, and again without the mark after the last one: a restore cut half way (power cut) can be
+//! undone too, and the next restore undoes it first.
 
 use crate::apps::App;
 use aes_gcm::{
@@ -55,6 +58,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
 
@@ -76,6 +80,16 @@ pub struct Extra {
     pub patterns: &'static [&'static str],
 }
 
+/// What is on this PC and stays there during a restore, though the app's line takes it.
+pub enum Stays {
+    Nothing,
+    /// These files, unless the file brings the first one: they are one whole (a history and its pictures).
+    Unless(&'static str, &'static [&'static str]),
+    /// What is in this folder, unless the file brings something of the same name there (an extension goes with its whole
+    /// folder).
+    OtherNames(&'static str),
+}
+
 /// One line of [`TABLE`]. Texts are English; the page shows them through `tr`.
 pub struct AppData {
     pub key: &'static str,
@@ -91,6 +105,10 @@ pub struct AppData {
     pub tied: &'static [&'static str],
     /// A restore moves the whole folder aside (what is left would not match the new data).
     pub aside_all: bool,
+    /// Made again by the app itself: never saved, and passed over in the files that hold some (made before 2.3.1, or
+    /// before the pattern was here). A pattern added to `exclude` instead would make those files unreadable.
+    pub cache: &'static [&'static str],
+    pub stays: Stays,
     /// What is saved, in plain words.
     pub what: &'static str,
     /// What is left out ("": nothing worth saying).
@@ -119,6 +137,8 @@ const fn settings_only(key: &'static str, app: App, dir: &'static str, what: &'s
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what,
         not: "",
         locked_note: "",
@@ -161,6 +181,9 @@ pub const TABLE: &[AppData] = &[
         locked: &["EBWebView/**", "hello.bin"],
         tied: &["hello.bin"],
         aside_all: false,
+        cache: NONE,
+        // the profile stays on this PC, and it loads each extension from its folder
+        stays: Stays::OtherNames("extensions"),
         what: "Favourites, history, open tabs, reading list, notes, extensions, settings, and the passwords vault (still locked by its master password)",
         not: "Not the website caches, nor the daily background picture",
         locked_note: "Website sign-ins and cookies are locked by Windows to this PC: you will sign in to websites again. Windows Hello unlock must be turned on again.",
@@ -177,6 +200,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Pinned folders, recent places, saved servers and settings",
         not: "Not the search index (it is built again)",
         locked_note: "",
@@ -188,12 +213,15 @@ pub const TABLE: &[AppData] = &[
         app: Some(App::Mail),
         dir: "Mail",
         scope: Scope::Folder,
-        include: &["accounts.json", "settings.json", "unsent", "unsent/**"],
+        // (unsent: the message being written; unsent-1, unsent-2…: those the server has not taken yet)
+        include: &["accounts.json", "settings.json", "unsent", "unsent/**", "unsent-*/**"],
         exclude: NONE,
         locked: NONE,
         tied: NONE,
         // the account folders (a1, a2…) would not match accounts brought from elsewhere
         aside_all: true,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Your accounts (without their passwords), signatures and settings",
         not: "Not the messages kept on this PC (they come back from the mail server)",
         locked_note: "",
@@ -214,6 +242,8 @@ pub const TABLE: &[AppData] = &[
         locked: &["viewer.json"],
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Not its settings: they stay with this PC's Viewer ID",
         not: "",
         locked_note: "This PC's Viewer ID and permanent password stay with it: the new PC gets its own ID, and you set a permanent password again.",
@@ -230,6 +260,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Your playlists, likes, play history, kept lyrics and settings",
         not: "Not the songs kept for offline listening, nor the covers (fetched again)",
         locked_note: "",
@@ -247,6 +279,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "What you pick most, and settings",
         not: "Not the file index (it is built again)",
         locked_note: "",
@@ -264,6 +298,8 @@ pub const TABLE: &[AppData] = &[
         locked: &["hello.bin"],
         tied: &["hello.bin"],
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Your vault, copied as it is (still locked by its master password), and settings",
         not: "",
         locked_note: "Windows Hello unlock stays with this PC: turn it on again on the new one.",
@@ -276,10 +312,12 @@ pub const TABLE: &[AppData] = &[
         dir: "Media",
         scope: Scope::Folder,
         include: ALL_FILES,
-        exclude: &["thumbs/**", "library.tsv"],
+        exclude: &["library.tsv"],
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: &["thumbs*/**"],
+        stays: Stays::Nothing,
         what: "Favourites, where each video stopped, and settings",
         not: "Not the thumbnails and the list of files (made again)",
         locked_note: "",
@@ -298,6 +336,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Your backup plans and settings",
         not: "Not the backups themselves: they stay where they were made",
         locked_note: "",
@@ -315,9 +355,12 @@ pub const TABLE: &[AppData] = &[
         locked: &["history.dat", "images/*.dat"],
         tied: &["history.dat", "images/*.dat"],
         aside_all: false,
-        what: "Clipboard history that is not encrypted, pinned items and settings",
+        cache: NONE,
+        // (a history set aside by Plume Clipboard, history.dat.bad, has its pictures there too)
+        stays: Stays::Unless("history.json", &["history.*", "images/**"]),
+        what: "Your settings, and the clipboard history with its pinned items and snippets when it is not encrypted",
         not: "",
-        locked_note: "The encrypted clipboard history is locked by Windows to this PC: it stays there.",
+        locked_note: "The encrypted clipboard history, with its pinned items and snippets, is locked by Windows to this PC: it stays there.",
         always_note: "",
         extras: &[],
     },
@@ -325,7 +368,8 @@ pub const TABLE: &[AppData] = &[
     settings_only("calendar", App::Calendar, "Calendar", "Your calendars, events, subscriptions and settings"),
     settings_only("convert", App::Convert, "Convert", "Your settings and last choices"),
     settings_only("notepad", App::Notepad, "Notepad", "Open tabs, sticky notes and settings"),
-    settings_only("cut", App::Cut, "Cut", "Your settings and recent projects"),
+    // (Stills: pictures turned into PNG for the preview, up to 1 GB)
+    AppData { cache: &["Stills/**"], ..settings_only("cut", App::Cut, "Cut", "Your settings and recent projects") },
     settings_only("create", App::Create, "Create", "Your settings and recent files"),
     AppData {
         key: "boost",
@@ -337,6 +381,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Your settings",
         not: "Not the snapshots, the undo list nor the graphics profiles: they describe this PC only",
         locked_note: "",
@@ -353,6 +399,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Your settings, shortcuts included",
         not: "Not your captures: the saved ones are in your Pictures folder, the others stay on this PC",
         locked_note: "",
@@ -370,6 +418,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "Your settings, shortcuts included, and your favourites",
         not: "Not your clips: they are ordinary videos in your Videos folder, copy them yourself",
         locked_note: "",
@@ -386,6 +436,8 @@ pub const TABLE: &[AppData] = &[
         locked: NONE,
         tied: NONE,
         aside_all: false,
+        cache: NONE,
+        stays: Stays::Nothing,
         what: "The language and look shared by every app",
         not: "",
         locked_note: "",
@@ -528,6 +580,9 @@ impl AppData {
     pub fn class(&self, rel: &str) -> Class {
         if any(self.locked, rel) {
             return Class::Locked;
+        }
+        if any(self.cache, rel) {
+            return Class::Out;
         }
         if any(self.include, rel) && !any(self.exclude, rel) && !any(COMMON_OUT, rel) {
             return Class::In;
@@ -910,6 +965,7 @@ fn write_pack(
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(err) => return Err(Error::Io(format!("{}, {}: {err}", e.name(), f.rel))),
             };
+            let time = src.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
             let off = out.pos;
             let mut sha = Sha256::new();
             let (size, stored, deflate);
@@ -945,7 +1001,7 @@ fn write_pack(
                 (size, stored, deflate) = (n, n, false);
             }
             bytes += size;
-            files.push(json!({ "path": f.rel, "size": size, "sha256": hex(&sha.finalize()), "offset": off, "stored": stored,
+            files.push(json!({ "path": f.rel, "size": size, "time": time, "sha256": hex(&sha.finalize()), "offset": off, "stored": stored,
                 "method": if deflate { "deflate" } else { "store" } }));
         }
         let extras: Vec<&str> = e.extras.iter().zip(&plan.extras).filter(|(_, on)| **on).map(|(x, _)| x.id).collect();
@@ -985,6 +1041,8 @@ pub struct PackFile {
     pub off: u64,
     pub stored: u64,
     pub deflate: bool,
+    /// When it was last written (None: a file made before 2.3.1, or a date that cannot be).
+    pub time: Option<SystemTime>,
 }
 
 /// One app inside a pack.
@@ -1019,6 +1077,12 @@ pub struct Pack {
     key: Option<Zeroizing<[u8; 32]>>,
     nonce: [u8; 7],
     head: Vec<u8>,
+}
+
+/// The date of a file, from the list of a pack: one that cannot be (0, tomorrow or later) is passed over.
+fn date(ms: u64) -> Option<SystemTime> {
+    let t = UNIX_EPOCH.checked_add(Duration::from_millis(ms))?;
+    (ms > 0 && t <= SystemTime::now() + Duration::from_secs(86_400)).then_some(t)
 }
 
 /// The header of a file: (its length, sealed, KDF, salt, nonce).
@@ -1147,10 +1211,14 @@ impl Pack {
             let strs =
                 |k: &str| -> Vec<String> { a[k].as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
             let extras = strs("extras");
-            let dirs = strs("dirs");
-            if extras.iter().any(|x| !e.extras.iter().any(|y| y.id == x)) || dirs.iter().any(|d| !safe_rel(d) || e.class(&format!("{d}/x")) != Class::In) {
+            let mut dirs = strs("dirs");
+            let cache_dir = |d: &str| any(e.cache, &format!("{d}/x"));
+            if extras.iter().any(|x| !e.extras.iter().any(|y| y.id == x))
+                || dirs.iter().any(|d| !safe_rel(d) || !cache_dir(d) && e.class(&format!("{d}/x")) != Class::In)
+            {
                 return Err(Error::Damaged);
             }
+            dirs.retain(|d| !cache_dir(d));
             let (mut files, mut names) = (Vec::new(), std::collections::HashSet::new());
             for x in a["files"].as_array().ok_or(Error::Damaged)? {
                 let path = x["path"].as_str().unwrap_or("").to_string();
@@ -1163,9 +1231,11 @@ impl Pack {
                     Some("store") => false,
                     _ => return Err(Error::Damaged),
                 };
+                // (a cache carried by an older file is checked like the rest, then left out)
+                let cache = any(e.cache, &path);
                 // inside the file, and only a name the app's line allows (so nothing lands outside its folder)
                 if !safe_rel(&path)
-                    || !e.allows(&path, &extras)
+                    || !(cache || e.allows(&path, &extras))
                     || off != next
                     || off.checked_add(stored).is_none_or(|end| end > m_off)
                     || (deflate && (size > DEFLATE_MAX || stored > DEFLATE_MAX))
@@ -1175,7 +1245,15 @@ impl Pack {
                     return Err(Error::Damaged);
                 }
                 next = off + stored;
-                files.push(PackFile { path, size, sha, off, stored, deflate });
+                if !cache {
+                    files.push(PackFile { path, size, sha, off, stored, deflate, time: x["time"].as_u64().and_then(date) });
+                }
+            }
+            // (pictures without the history that names them are nobody's)
+            if let Stays::Unless(first, group) = e.stays
+                && !files.iter().any(|f| glob(first, &f.path))
+            {
+                files.retain(|f| !any(group, &f.path));
             }
             pack.apps.push(PackApp { entry, extras, left: a["left"].as_bool().unwrap_or(false), dirs, files });
         }
@@ -1219,7 +1297,11 @@ impl Pack {
         if sha.finalize().as_slice() != f.sha {
             return Err(Error::Damaged);
         }
-        w.into_inner().map_err(|e| Error::Io(e.to_string()))?.sync_all()?;
+        let w = w.into_inner().map_err(|e| Error::Io(e.to_string()))?;
+        if let Some(t) = f.time {
+            let _ = w.set_modified(t);
+        }
+        w.sync_all()?;
         Ok(())
     }
 }
@@ -1228,6 +1310,22 @@ impl Pack {
 
 /// The folder where a restore unpacks before anything is replaced.
 const STAGE: &str = ".restoring";
+
+/// When Plume Suite opens: what a restore cut during its unpacking left (a power cut, a program ended) is deleted. Not when
+/// an unfinished restore needs it for its undo, nor while another Plume Suite is restoring (it has the turn).
+pub fn tidy(root: &Path) {
+    let stage = root.join(STAGE);
+    let needed = || Record::load(root).is_some_and(|r| r.unfinished);
+    if !stage.is_dir() || needed() {
+        return;
+    }
+    // (`true`: waits for the turn an instant only)
+    if let Ok(_turn) = Turn::take(root, &AtomicBool::new(true))
+        && !needed()
+    {
+        let _ = fs::remove_dir_all(&stage);
+    }
+}
 
 fn record_path(root: &Path) -> PathBuf {
     root.join("Suite").join("moving").join("last-restore.json")
@@ -1240,6 +1338,8 @@ pub struct Record {
     pub apps: Vec<RecordApp>,
     /// Folders kept by earlier restores (only deleted, never put back).
     pub older: Vec<String>,
+    /// The restore did not reach its end: `apps` is what it was about to do, some of it done.
+    pub unfinished: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1271,28 +1371,85 @@ impl Record {
                 made: strs(&a["made"]),
             })
             .collect();
-        Some(Record { stamp: v["stamp"].as_str().unwrap_or("").into(), apps, older: strs(&v["older"]) })
+        Some(Record { stamp: v["stamp"].as_str().unwrap_or("").into(), apps, older: strs(&v["older"]), unfinished: v["unfinished"] == true })
     }
 
     fn save(&self, root: &Path) -> Result<(), Error> {
-        let p = record_path(root);
-        if let Some(d) = p.parent() {
-            fs::create_dir_all(d)?;
-        }
         let apps: Vec<Value> = self
             .apps
             .iter()
             .map(|a| json!({ "key": a.key, "aside": a.aside, "moved": a.moved, "written": a.written, "dirs": a.dirs, "made": a.made }))
             .collect();
-        let tmp = p.with_extension("tmp");
-        fs::write(&tmp, json!({ "stamp": self.stamp, "apps": apps, "older": self.older }).to_string())?;
-        fs::rename(&tmp, &p)?;
-        Ok(())
+        let mut v = json!({ "stamp": self.stamp, "apps": apps, "older": self.older });
+        if self.unfinished {
+            v["unfinished"] = true.into();
+        }
+        write_record(root, v.to_string().as_bytes())
     }
 
     /// Every kept folder that is still there (a plain name in the Plume folder).
     pub fn kept(&self, root: &Path) -> Vec<String> {
         self.apps.iter().map(|a| a.aside.clone()).chain(self.older.iter().cloned()).filter(|a| aside_ok(a) && root.join(a).is_dir()).collect()
+    }
+}
+
+/// On the disk before anything moves: the files of the apps are found again through it.
+fn write_record(root: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let p = record_path(root);
+    if let Some(d) = p.parent() {
+        fs::create_dir_all(d)?;
+    }
+    plume_update::place::write_file(&p, bytes)?;
+    Ok(())
+}
+
+/// One restore or undo at a time in a Plume folder, whichever Plume Suite does it (one whose window is closed may
+/// still be finishing). Windows gives the turn back when a program ends.
+struct Turn(windows::Win32::Foundation::HANDLE);
+
+fn turn_name(root: &Path) -> windows::core::HSTRING {
+    format!("{}-restore", plume_update::place::lock_name(root)).into()
+}
+
+/// A restore or an undo is at work in this Plume folder (or waits for its turn): its record says `unfinished` then,
+/// and nothing was interrupted.
+pub fn at_work(root: &Path) -> bool {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
+    };
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &turn_name(root)).map(|h| CloseHandle(h)).is_ok() }
+}
+
+impl Turn {
+    /// Waits for the turn, until `cancel`.
+    fn take(root: &Path, cancel: &AtomicBool) -> Result<Turn, Error> {
+        use windows::Win32::{
+            Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::Threading::{CreateMutexW, WaitForSingleObject},
+        };
+        unsafe {
+            let h = CreateMutexW(None, false, &turn_name(root)).map_err(|e| Error::Io(e.message()))?;
+            loop {
+                let why = match WaitForSingleObject(h, 200) {
+                    WAIT_OBJECT_0 | WAIT_ABANDONED => return Ok(Turn(h)),
+                    WAIT_TIMEOUT if cancel.load(Ordering::Relaxed) => Error::Cancelled,
+                    WAIT_TIMEOUT => continue,
+                    _ => io::Error::last_os_error().into(),
+                };
+                let _ = CloseHandle(h);
+                return Err(why);
+            }
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::System::Threading::ReleaseMutex(self.0);
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
     }
 }
 
@@ -1311,8 +1468,6 @@ pub fn aside_name(e: &AppData, stamp: &str) -> String {
 pub struct Restored {
     /// Lines of the table restored.
     pub apps: Vec<usize>,
-    /// Kept folders made (names in the Plume folder).
-    pub kept: Vec<String>,
 }
 
 /// Creates the folder `d` and those above it that are missing; each folder created is added to `made` (outermost
@@ -1346,13 +1501,16 @@ fn move_file(from: &Path, to: &Path, journal: &mut Vec<(PathBuf, PathBuf)>, made
     if let Some(d) = to.parent() {
         make_dirs(d, made)?;
     }
-    // never onto a file that is there (a kept copy above all): a restore only ever moves into empty places
-    if fs::symlink_metadata(to).is_ok() {
-        return Err(Error::Io(format!("{} already exists", to.display())));
-    }
+    // (looked at in `plan_moves` too: here for what appeared since)
+    free_place(to)?;
     fs::rename(from, to)?;
     journal.push((from.to_path_buf(), to.to_path_buf()));
     Ok(())
+}
+
+/// Nothing is at `p`.
+fn free_place(p: &Path) -> Result<(), Error> {
+    if fs::symlink_metadata(p).is_ok() { Err(Error::Io(format!("{} already exists", p.display()))) } else { Ok(()) }
 }
 
 /// Room kept free on the disk after a restore has unpacked everything (Windows and the other programs need some).
@@ -1380,7 +1538,8 @@ pub fn restore(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str, cancel: 
 
 /// [`restore`], asking `open_now` which of the apps concerned are open right before the first file is moved (after
 /// the unpacking, which can take minutes): an app opened meanwhile would keep its old data in memory and write it
-/// over what comes back, so nothing is replaced and its name comes back in [`Error::Open`].
+/// over what comes back, so nothing is replaced and its name comes back in [`Error::Open`]. The apps of an unfinished
+/// restore ([`Record::unfinished`]) are concerned too: it is undone first.
 pub fn restore_closed(
     pack: &Pack,
     chosen: &[usize],
@@ -1396,8 +1555,18 @@ pub fn restore_closed(
     if !fits(need, free_space(root)) {
         return Err(Error::NoRoom(need));
     }
+    let _turn = Turn::take(root, cancel)?;
+    if Record::load(root).is_some_and(|r| r.unfinished) {
+        let open = open_now();
+        if !open.is_empty() {
+            return Err(Error::Open(open));
+        }
+        let _hold = crate::apps::must_finish().ok_or(Error::Cancelled)?;
+        put_back(root)?;
+    }
     let stage = root.join(STAGE);
     let _ = fs::remove_dir_all(&stage);
+    let mut hold = None;
     let r = unpack(pack, chosen, &stage, cancel, progress).and_then(|_| {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
@@ -1406,9 +1575,16 @@ pub fn restore_closed(
         if !open.is_empty() {
             return Err(Error::Open(open));
         }
+        // from here to the end of this function, closing the window does not cut it
+        hold = Some(crate::apps::must_finish().ok_or(Error::Cancelled)?);
+        keep_here(pack, chosen, root, &stage)?;
         swap(pack, chosen, root, &stage, stamp)
     });
-    let _ = fs::remove_dir_all(&stage);
+    // (an undo of what is left unfinished looks in it for the files that never moved)
+    if !Record::load(root).is_some_and(|r| r.unfinished) {
+        let _ = fs::remove_dir_all(&stage);
+    }
+    drop(hold);
     r
 }
 
@@ -1430,6 +1606,30 @@ fn unpack(pack: &Pack, chosen: &[usize], stage: &Path, cancel: &AtomicBool, prog
                 progress(done.min(total), total);
             })?;
         }
+        // Plume Passwords reads the vault that waits only if it is not older than the vault. Without their dates (a file made
+        // before 2.3.1) it is: it is there only while the vault could not be written.
+        if let Some(f) = a.files.iter().find(|f| f.path.eq_ignore_ascii_case("vault-unsaved.ppw") && f.time.is_none()) {
+            let _ = fs::File::options().write(true).open(under(&base, &f.path)).and_then(|w| w.set_modified(SystemTime::now()));
+        }
+    }
+    Ok(())
+}
+
+/// A copy of the settings only: what describes this PC, and the secrets the copy was made without, are taken from the
+/// settings it will replace ([`crate::weekly::keep_here`]). Without them, or if they cannot be read: the copy as it is.
+fn keep_here(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path) -> Result<(), Error> {
+    let read = |p: &Path| fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok());
+    for a in chosen.iter().filter_map(|&i| pack.apps.get(i)).filter(|_| pack.part) {
+        let e = &TABLE[a.entry];
+        for f in a.files.iter().filter(|f| f.path.eq_ignore_ascii_case("settings.json")) {
+            let staged = under(&stage.join(e.key), &f.path);
+            if let (Some(mut copy), Some(here)) = (read(&staged), read(&under(&e.folder(root), &f.path)))
+                && crate::weekly::keep_here(e.key, &mut copy, &here)
+            {
+                // (compact, as the copy: Plume Suite's own file is searched for `"lang":"fr"`)
+                plume_update::place::write_file(&staged, copy.to_string().as_bytes())?;
+            }
+        }
     }
     Ok(())
 }
@@ -1437,45 +1637,72 @@ fn unpack(pack: &Pack, chosen: &[usize], stage: &Path, cancel: &AtomicBool, prog
 /// Moves what would be replaced aside, and the unpacked files in. On any failure, every move is put back, and the
 /// folders made for them (kept folders, the new files' folders) go again when empty.
 fn swap(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &str) -> Result<Restored, Error> {
+    let before = fs::read(record_path(root)).ok();
+    let mut record = plan_moves(pack, chosen, root, stamp)?;
+    record.save(root)?;
     let (mut journal, mut made) = (Vec::new(), Vec::new());
-    let r = swap_all(pack, chosen, root, stage, stamp, &mut journal, &mut made);
-    if r.is_err() {
+    let r = carry_out(&mut record, pack, chosen, root, stage, &mut journal, &mut made, usize::MAX);
+    if let Err(e) = r {
+        let mut whole = true;
         for (from, to) in journal.iter().rev() {
-            if let Some(d) = from.parent() {
-                let _ = fs::create_dir_all(d);
-            }
-            let _ = fs::rename(to, from);
+            let back = || {
+                if let Some(d) = from.parent() {
+                    let _ = fs::create_dir_all(d);
+                }
+                fs::rename(to, from).is_ok()
+            };
+            // (a folder the restore made may hold the place of a file of this PC)
+            whole &= back() || {
+                remove_made(&made);
+                back()
+            };
         }
         remove_made(&made);
+        // a file that could not go back keeps the plan, so that an undo can finish
+        if whole {
+            let _ = match before {
+                Some(b) => write_record(root, &b),
+                None => fs::remove_file(record_path(root)).map_err(Error::from),
+            };
+        }
+        return Err(e);
     }
-    r
+    Ok(Restored { apps: chosen.iter().map(|&i| pack.apps[i].entry).collect() })
 }
 
-fn swap_all(
-    pack: &Pack,
-    chosen: &[usize],
-    root: &Path,
-    stage: &Path,
-    stamp: &str,
-    journal: &mut Vec<(PathBuf, PathBuf)>,
-    made: &mut Vec<PathBuf>,
-) -> Result<Restored, Error> {
-    let mut record = Record { stamp: stamp.to_string(), ..Default::default() };
-    if let Some(old) = Record::load(root) {
-        record.older = old.kept(root);
-    }
-    let mut done = Restored::default();
+/// The parts of the relative path `d` that are not folders yet, outermost first.
+fn missing(folder: &Path, d: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = d.ancestors().take_while(|p| p.starts_with(folder) && !p.is_dir()).map(Path::to_path_buf).collect();
+    v.reverse();
+    v
+}
+
+/// What a restore will do, worked out before anything moves (the record of an unfinished one).
+fn plan_moves(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str) -> Result<Record, Error> {
+    let older = Record::load(root).map(|old| old.kept(root)).unwrap_or_default();
+    let mut record = Record { stamp: stamp.to_string(), apps: vec![], older, unfinished: true };
     for &i in chosen {
         let a = &pack.apps[i];
         let e = &TABLE[a.entry];
         let folder = e.folder(root);
-        let aside = aside_name(e, stamp);
         let scan = e.scan(root);
         let mut ra = RecordApp { key: e.key.to_string(), ..Default::default() };
         let brought: std::collections::HashSet<Vec<u16>> = a.files.iter().map(|p| name_key(&p.path)).collect();
+        // for `Stays::OtherNames`: the name right under that folder ("abc" for "extensions/abc/js/a.js")
+        let name_in = |rel: &str| match e.stays {
+            Stays::OtherNames(dir) => rel.split_once('/').filter(|(d, _)| d.eq_ignore_ascii_case(dir)).map(|(_, r)| name_key(r.split('/').next().unwrap_or(r))),
+            _ => None,
+        };
+        let names: std::collections::HashSet<Vec<u16>> = a.files.iter().filter_map(|p| name_in(&p.path)).collect();
+        let whole = |first: &str| a.files.iter().any(|p| glob(first, &p.path));
+        let stays = |rel: &str| match e.stays {
+            Stays::Nothing => false,
+            Stays::Unless(first, group) => any(group, rel) && !whole(first),
+            Stays::OtherNames(_) => name_in(rel).is_some_and(|n| !names.contains(&n)),
+        };
         // what is there now and belongs to what is brought back (the whole folder for some apps)
         for f in &scan.files {
-            let take = if pack.part {
+            let take = if pack.part || stays(&f.rel) {
                 brought.contains(&name_key(&f.rel))
             } else {
                 e.aside_all
@@ -1486,9 +1713,65 @@ fn swap_all(
                 || brought.contains(&name_key(&f.rel))
             };
             if take {
-                move_file(&under(&folder, &f.rel), &under(&root.join(&aside), &f.rel), journal, made)?;
                 ra.moved.push(f.rel.clone());
             }
+        }
+        // never onto a file that is there (a kept copy above all): a restore only ever moves into empty places. Known
+        // before the first move, or undoing an unfinished restore would take that file for one the restore brought
+        let gone: std::collections::HashSet<Vec<u16>> = ra.moved.iter().map(|m| name_key(m)).collect();
+        // a folder whose files go aside leaves its place to a file of that name (looked at again once it is empty)
+        let emptied = |rel: &str| {
+            let mut inside = name_key(rel);
+            inside.push(u16::from(b'/'));
+            gone.iter().any(|g| g.starts_with(&inside))
+        };
+        for f in a.files.iter().filter(|f| !gone.contains(&name_key(&f.path))) {
+            let p = under(&folder, &f.path);
+            if !(p.is_dir() && emptied(&f.path)) {
+                free_place(&p)?;
+            }
+        }
+        if !ra.moved.is_empty() {
+            ra.aside = aside_name(e, stamp);
+            free_place(&root.join(&ra.aside))?;
+        }
+        ra.written = a.files.iter().map(|f| f.path.clone()).collect();
+        ra.dirs = a.dirs.iter().filter(|d| !under(&folder, d).is_dir()).cloned().collect();
+        let mut made: Vec<PathBuf> = vec![];
+        for d in a.files.iter().filter_map(|f| under(&folder, &f.path).parent().map(Path::to_path_buf)).chain(a.dirs.iter().map(|d| under(&folder, d))) {
+            for m in missing(&folder, &d) {
+                if !made.contains(&m) {
+                    made.push(m);
+                }
+            }
+        }
+        ra.made = made.iter().filter_map(|p| rel_to(root, p)).collect();
+        record.apps.push(ra);
+    }
+    Ok(record)
+}
+
+/// Moves the files as `record` planned, then writes what was done. `limit`: tests stop after so many moves, as a power
+/// cut would.
+#[allow(clippy::too_many_arguments)]
+fn carry_out(
+    record: &mut Record,
+    pack: &Pack,
+    chosen: &[usize],
+    root: &Path,
+    stage: &Path,
+    journal: &mut Vec<(PathBuf, PathBuf)>,
+    made: &mut Vec<PathBuf>,
+    limit: usize,
+) -> Result<(), Error> {
+    for (ra, a) in record.apps.iter_mut().zip(chosen.iter().map(|&i| &pack.apps[i])) {
+        let e = &TABLE[a.entry];
+        let folder = e.folder(root);
+        for m in &ra.moved {
+            if journal.len() == limit {
+                return Err(Error::Cancelled);
+            }
+            move_file(&under(&folder, m), &under(&root.join(&ra.aside), m), journal, made)?;
         }
         // the folders those moves emptied go too (an old account's folder would look like a new one's)
         for m in &ra.moved {
@@ -1497,10 +1780,13 @@ fn swap_all(
         }
         let base = stage.join(e.key);
         let first = made.len();
-        for f in &a.files {
-            move_file(&under(&base, &f.path), &under(&folder, &f.path), journal, made)?;
-            ra.written.push(f.path.clone());
+        for w in &ra.written {
+            if journal.len() == limit {
+                return Err(Error::Cancelled);
+            }
+            move_file(&under(&base, w), &under(&folder, w), journal, made)?;
         }
+        ra.dirs.clear();
         for d in &a.dirs {
             let p = under(&folder, d);
             if !p.is_dir() {
@@ -1509,19 +1795,22 @@ fn swap_all(
             }
         }
         ra.made = made[first..].iter().filter_map(|p| rel_to(root, p)).collect();
-        if !ra.moved.is_empty() {
-            ra.aside = aside.clone();
-            done.kept.push(aside);
-        }
-        done.apps.push(a.entry);
-        record.apps.push(ra);
     }
-    record.save(root)?;
-    Ok(done)
+    record.unfinished = false;
+    record.save(root)
 }
 
 /// Puts back what the last restore replaced, and removes what it brought. The apps must be closed.
 pub fn undo(root: &Path) -> Result<(), Error> {
+    let _turn = Turn::take(root, &AtomicBool::new(false))?;
+    // closing the window does not cut it
+    let _hold = crate::apps::must_finish().ok_or(Error::Cancelled)?;
+    put_back(root)
+}
+
+/// [`undo`], for the one who has the turn. Of an unfinished restore, what was planned and not done is passed over: a
+/// file still among the unpacked ones was never brought.
+fn put_back(root: &Path) -> Result<(), Error> {
     let rec = Record::load(root).ok_or(Error::Io("nothing to undo".into()))?;
     for a in &rec.apps {
         let Some(e) = entry(&a.key).map(|i| &TABLE[i]) else { continue };
@@ -1535,11 +1824,18 @@ pub fn undo(root: &Path) -> Result<(), Error> {
             if replaced && !(aside_ok(&a.aside) && under(&kept, w).is_file()) {
                 continue;
             }
+            if rec.unfinished && under(&root.join(STAGE).join(e.key), w).is_file() {
+                continue;
+            }
             let _ = fs::remove_file(under(&folder, w));
         }
         for d in a.dirs.iter().filter(|d| safe_rel(d)) {
             let _ = fs::remove_dir(under(&folder, d));
         }
+        // the folders the restore made for what it brought, once empty again (only inside the app's own folder); before
+        // the files go back: one of them may have the name of such a folder
+        let made: Vec<PathBuf> = a.made.iter().filter(|m| safe_rel(m)).map(|m| under(root, m)).filter(|p| p.starts_with(&folder)).collect();
+        remove_made(&made);
         if aside_ok(&a.aside) {
             for m in a.moved.iter().filter(|m| safe_rel(m)) {
                 let (from, to) = (under(&kept, m), under(&folder, m));
@@ -1554,12 +1850,12 @@ pub fn undo(root: &Path) -> Result<(), Error> {
             }
             let _ = fs::remove_dir_all(&kept);
         }
-        // the folders the restore made for what it brought, once empty again (only inside the app's own folder)
-        let made: Vec<PathBuf> = a.made.iter().filter(|m| safe_rel(m)).map(|m| under(root, m)).filter(|p| p.starts_with(&folder)).collect();
-        remove_made(&made);
+    }
+    if rec.unfinished {
+        let _ = fs::remove_dir_all(root.join(STAGE));
     }
     // earlier kept folders stay (they can still be deleted from the page)
-    let rest = Record { stamp: String::new(), apps: vec![], older: rec.older.clone() };
+    let rest = Record { older: rec.older.clone(), ..Default::default() };
     if rest.kept(root).is_empty() {
         let _ = fs::remove_file(record_path(root));
     } else {
@@ -1568,12 +1864,20 @@ pub fn undo(root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Deletes every kept folder (the last restore can no longer be undone).
+/// Deletes every kept folder (the last restore can no longer be undone). What could not be deleted stays listed.
 pub fn forget_kept(root: &Path) -> Result<(), Error> {
-    if let Some(rec) = Record::load(root) {
-        for k in rec.kept(root) {
-            fs::remove_dir_all(root.join(k))?;
-        }
+    let _turn = Turn::take(root, &AtomicBool::new(false))?;
+    // closing the window does not cut it
+    let _hold = crate::apps::must_finish().ok_or(Error::Cancelled)?;
+    let Some(rec) = Record::load(root) else { return Ok(()) };
+    if rec.unfinished {
+        return Err(Error::Io("the last restore was interrupted".into()));
+    }
+    // written first: a copy that already lost some of its files is never put back
+    let rest = Record { older: rec.kept(root), ..Default::default() };
+    rest.save(root)?;
+    for k in &rest.older {
+        fs::remove_dir_all(root.join(k))?;
     }
     let _ = fs::remove_file(record_path(root));
     Ok(())
@@ -2199,6 +2503,161 @@ mod tests {
         assert!(!m.locked && m.size(Class::Out) == 300);
     }
 
+    /// Every file under `d`, with what it holds (not the hub's own record).
+    fn tree(d: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        fn walk(root: &Path, d: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+            for e in fs::read_dir(d).unwrap().flatten() {
+                if e.path().is_dir() {
+                    walk(root, &e.path(), out);
+                } else if e.file_name() != "last-restore.json" {
+                    out.insert(rel_to(root, &e.path()).unwrap(), fs::read(e.path()).unwrap());
+                }
+            }
+        }
+        let mut out = Default::default();
+        walk(d, d, &mut out);
+        out
+    }
+
+    /// A Plume folder with this PC's own files and one kept folder of an earlier restore, and what it holds.
+    fn a_pc(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        put(&root.join(r"Music\library.json"), b"this PC's playlists");
+        put(&root.join(r"Music\queue.json"), b"this PC's queue");
+        put(&root.join(r"Notepad\settings.json"), b"this PC's notepad");
+        put(&root.join(r"Notepad\tabs\own.txt"), b"a note of this PC");
+        put(&root.join(r"Clipboard (before restore old)\settings.json"), b"kept earlier");
+        Record { stamp: "old".into(), older: vec!["Clipboard (before restore old)".into()], ..Default::default() }.save(root).unwrap();
+        tree(root)
+    }
+
+    /// The restore of every app of `pack`, cut after `limit` moves like by a power cut. True: it reached its end.
+    fn cut_after(pack: &Pack, root: &Path, limit: usize) -> bool {
+        let all: Vec<usize> = (0..pack.apps.len()).collect();
+        let stage = root.join(STAGE);
+        unpack(pack, &all, &stage, &no(), &mut |_, _| {}).unwrap();
+        let mut rec = plan_moves(pack, &all, root, "cut").unwrap();
+        rec.save(root).unwrap();
+        carry_out(&mut rec, pack, &all, root, &stage, &mut vec![], &mut vec![], limit).is_ok()
+    }
+
+    #[test]
+    fn a_restore_cut_anywhere_can_be_undone() {
+        let t = tmp("cut");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        for k in 0.. {
+            let dst = t.0.join(format!("dst{k}"));
+            let before = a_pc(&dst);
+            let ended = cut_after(&pack, &dst, k);
+            assert_eq!(Record::load(&dst).unwrap().unfinished, !ended);
+            if ended {
+                assert!(k > 5, "only {k} moves: this test proves little");
+                break;
+            }
+            undo(&dst).unwrap_or_else(|e| panic!("after {k} moves: {e:?}"));
+            assert_eq!(tree(&dst), before, "after {k} moves");
+            assert!(!dst.join(STAGE).exists() && !dst.join("Music (before restore cut)").exists());
+            assert_eq!(Record::load(&dst).unwrap().older, ["Clipboard (before restore old)"]);
+        }
+    }
+
+    /// One name, a file on one side and a folder on the other: the restore goes through, and wherever it stops this
+    /// PC's files come back.
+    #[test]
+    fn a_file_and_a_folder_of_one_name_change_places_and_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = tmp("file-folder");
+        let src = t.0.join("src");
+        put(&src.join(r"extensions\abc\js\lib\a.js"), b"theirs: a folder");
+        put(&src.join(r"extensions\abc\icons"), b"theirs: a file");
+        put(&src.join(r"Notepad\settings.json"), b"theirs");
+        let pack = pack_of(&src, &[plan("web"), plan("notepad")], &t.0.join("f.plumepack"));
+        assert_eq!(names(&pack, "web"), ["extensions/abc/icons", "extensions/abc/js/lib/a.js"]);
+        let this_pc = |dst: &Path| {
+            put(&dst.join(r"extensions\abc\js"), b"ours: a file");
+            put(&dst.join(r"extensions\abc\icons\16\i.png"), b"ours: a folder");
+            put(&dst.join(r"Notepad\settings.json"), b"ours");
+            tree(dst)
+        };
+        let dst = t.0.join("dst");
+        let before = this_pc(&dst);
+        // one that fails after the first app
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(dst.join(r"Notepad\settings.json")).unwrap();
+        assert!(restore(&pack, &[0, 1], &dst, "s", &no(), &mut |_, _| {}).is_err());
+        drop(held);
+        assert_eq!(tree(&dst), before);
+        assert!(Record::load(&dst).is_none());
+        restore(&pack, &[0, 1], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join(r"extensions\abc\js\lib\a.js")).unwrap(), b"theirs: a folder");
+        assert_eq!(fs::read(dst.join(r"extensions\abc\icons")).unwrap(), b"theirs: a file");
+        undo(&dst).unwrap();
+        assert_eq!(tree(&dst), before);
+        for k in 0.. {
+            let dst = t.0.join(format!("dst{k}"));
+            let before = this_pc(&dst);
+            if cut_after(&pack, &dst, k) {
+                assert_eq!(k, 6);
+                break;
+            }
+            undo(&dst).unwrap_or_else(|e| panic!("after {k} moves: {e:?}"));
+            assert_eq!(tree(&dst), before, "after {k} moves");
+        }
+    }
+
+    /// What an app wrote after the cut, where the restore had brought nothing yet, stays.
+    #[test]
+    fn undoing_a_cut_restore_leaves_what_it_never_brought() {
+        let t = tmp("cut-new");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        put(&dst.join(r"Music\library.json"), b"this PC's playlists");
+        assert!(!cut_after(&pack, &dst, 0));
+        put(&dst.join(r"Music\settings.json"), b"written since");
+        undo(&dst).unwrap();
+        assert_eq!(fs::read(dst.join(r"Music\settings.json")).unwrap(), b"written since");
+        assert_eq!(fs::read(dst.join(r"Music\library.json")).unwrap(), b"this PC's playlists");
+    }
+
+    #[test]
+    fn a_restore_after_a_cut_one_keeps_the_files_of_this_pc() {
+        let t = tmp("cut-again");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        let before = a_pc(&dst);
+        assert!(!cut_after(&pack, &dst, 3));
+        let all: Vec<usize> = (0..pack.apps.len()).collect();
+        // one at work is not an interrupted one, for whoever looks meanwhile
+        assert!(!at_work(&dst));
+        let turn = Turn::take(&dst, &no()).unwrap();
+        assert!(at_work(&dst));
+        drop(turn);
+        assert!(!at_work(&dst));
+        // an app of the cut restore is open: nothing moves, and it can still be undone
+        let r = restore_closed(&pack, &all, &dst, "s2", &no(), &|| vec![App::Music], &mut |_, _| {});
+        assert!(matches!(r, Err(Error::Open(_))) && Record::load(&dst).unwrap().unfinished && dst.join(STAGE).is_dir());
+        restore(&pack, &all, &dst, "s2", &no(), &mut |_, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join(r"Music (before restore s2)\library.json")).unwrap(), b"this PC's playlists");
+        undo(&dst).unwrap();
+        assert_eq!(tree(&dst), before);
+    }
+
+    /// A restore that fails half way puts back the files, and the record of the restore before.
+    #[test]
+    fn a_failed_restore_puts_the_record_before_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = tmp("failed-record");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        let before = a_pc(&dst);
+        let record = fs::read(record_path(&dst)).unwrap();
+        // held by a program that lets nobody move it (share: read only)
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(dst.join(r"Notepad\settings.json")).unwrap();
+        let all: Vec<usize> = (0..pack.apps.len()).collect();
+        assert!(restore(&pack, &all, &dst, "s", &no(), &mut |_, _| {}).is_err());
+        drop(held);
+        assert_eq!(tree(&dst), before);
+        assert_eq!(fs::read(record_path(&dst)).unwrap(), record);
+    }
+
     #[test]
     fn a_failed_restore_leaves_no_empty_folder_behind() {
         let t = tmp("failed-folders");
@@ -2350,6 +2809,249 @@ mod tests {
         assert!(e.what.starts_with("Not its settings"), "the page says Plume Viewer's settings travel: {}", e.what);
         // a file made by Plume 1.6 to 1.8.1, which carried Plume Viewer's today.json, still opens
         assert!(Pack::open(&forge(&t.0, "1.8.1", "viewer", "today.json"), None).is_ok());
+    }
+
+    /// The files of the app `key` in a pack, by name.
+    fn names(pack: &Pack, key: &str) -> Vec<String> {
+        let mut v: Vec<String> = pack.apps.iter().filter(|a| TABLE[a.entry].key == key).flat_map(|a| a.files.iter().map(|f| f.path.clone())).collect();
+        v.sort();
+        v
+    }
+
+    /// The file of `plans` made from `src`, opened.
+    fn pack_of(src: &Path, plans: &[Plan], file: &Path) -> Pack {
+        save(src, plans, file, None, &info(), &no(), &mut |_, _| {}).unwrap();
+        Pack::open(file, None).unwrap()
+    }
+
+    /// Plume Mail keeps each message on its way in a folder of its own until the server has it: it exists nowhere else.
+    #[test]
+    fn messages_that_have_not_left_travel_with_plume_mail() {
+        let t = tmp("mail-unsent");
+        let (src, dst) = (t.0.join("src"), t.0.join("dst"));
+        put(&src.join(r"Mail\accounts.json"), b"[]");
+        put(&src.join(r"Mail\unsent\message.json"), b"being written");
+        put(&src.join(r"Mail\unsent-2\message.json"), b"on its way");
+        put(&src.join(r"Mail\unsent-2\1-0.bin"), b"its attached file");
+        put(&src.join(r"Mail\a1\INBOX\1.eml"), b"from the server");
+        let pack = pack_of(&src, &[plan("mail")], &t.0.join("m.plumepack"));
+        assert_eq!(names(&pack, "mail"), ["accounts.json", "unsent-2/1-0.bin", "unsent-2/message.json", "unsent/message.json"]);
+        restore(&pack, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join(r"Mail\unsent-2\message.json")).unwrap(), b"on its way");
+        // files made before that hold them only with every message (the extra): they still open
+        let file = forge(&t.0, "2.3.0", "mail", "unsent-1/message.json");
+        remanifest(&file, |v| v["apps"][0]["extras"] = json!(["messages"]));
+        assert_eq!(names(&Pack::open(&file, None).unwrap(), "mail"), ["unsent-1/message.json"]);
+    }
+
+    /// The clipboard history of this PC (its pinned items and snippets are in it) goes aside only for another one.
+    #[test]
+    fn a_clipboard_history_goes_aside_only_for_another_one() {
+        let t = tmp("clipboard");
+        let old = t.0.join("old");
+        put(&old.join(r"Clipboard\settings.json"), b"settings of the old PC");
+        put(&old.join(r"Clipboard\history.dat"), b"sealed on the old PC");
+        put(&old.join(r"Clipboard\images\3.dat"), b"sealed picture");
+        let without = pack_of(&old, &[plan("clipboard")], &t.0.join("without.plumepack"));
+        assert_eq!(names(&without, "clipboard"), ["settings.json"]);
+        // this PC's history, encrypted or not
+        for (k, (history, picture)) in [("history.dat", r"images\3.dat"), ("history.json", r"images\3.png")].into_iter().enumerate() {
+            let dst = t.0.join(format!("dst{k}"));
+            let app = dst.join("Clipboard");
+            put(&app.join("settings.json"), b"settings of this PC");
+            put(&app.join(history), b"history, pins and snippets of this PC");
+            put(&app.join(picture), b"a picture of this PC");
+            let before = tree(&dst);
+            restore(&without, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+            assert_eq!(fs::read(app.join("settings.json")).unwrap(), b"settings of the old PC");
+            assert_eq!(fs::read(app.join(history)).ok().as_deref(), Some(&b"history, pins and snippets of this PC"[..]), "{history}");
+            assert!(app.join(picture).is_file(), "{picture}");
+            undo(&dst).unwrap();
+            assert_eq!(tree(&dst), before);
+        }
+        // a history comes: this PC's goes aside whole, the sealed one too (Plume Clipboard would read it first)
+        fs::remove_file(old.join(r"Clipboard\history.dat")).unwrap();
+        put(&old.join(r"Clipboard\history.json"), b"history of the old PC");
+        put(&old.join(r"Clipboard\images\4.png"), b"its picture");
+        let with = pack_of(&old, &[plan("clipboard")], &t.0.join("with.plumepack"));
+        let dst = t.0.join("dst0");
+        restore(&with, &[0], &dst, "s2", &no(), &mut |_, _| {}).unwrap();
+        assert!(!dst.join(r"Clipboard\history.dat").exists() && !dst.join(r"Clipboard\images\3.dat").exists());
+        assert_eq!(fs::read(dst.join(r"Clipboard\history.json")).unwrap(), b"history of the old PC");
+        assert!(dst.join(r"Clipboard (before restore s2)\history.dat").is_file());
+        // pictures alone, without the history that names them, are nobody's
+        fs::remove_file(old.join(r"Clipboard\history.json")).unwrap();
+        let alone = pack_of(&old, &[plan("clipboard")], &t.0.join("alone.plumepack"));
+        assert_eq!(names(&alone, "clipboard"), ["settings.json"]);
+    }
+
+    /// What a restore cut during its unpacking left goes when Plume Suite opens again, unless a restore needs it: one at
+    /// work, or an unfinished one, for its undo.
+    #[test]
+    fn what_a_cut_unpacking_left_goes() {
+        let t = tmp("tidy");
+        let left = t.0.join(STAGE).join(r"music\library.json");
+        put(&left, b"unpacked");
+        put(&t.0.join(r"Music\library.json"), b"this PC");
+        Record { stamp: "s".into(), unfinished: true, ..Default::default() }.save(&t.0).unwrap();
+        tidy(&t.0);
+        assert!(left.is_file(), "an unfinished restore lost its files");
+        Record { stamp: "s".into(), ..Default::default() }.save(&t.0).unwrap();
+        // (a thread of its own: a mutex is given again to the thread that has it)
+        let turn = Turn::take(&t.0, &no()).unwrap();
+        std::thread::scope(|s| s.spawn(|| tidy(&t.0)).join().unwrap());
+        assert!(left.is_file(), "a restore at work lost its files");
+        drop(turn);
+        tidy(&t.0);
+        assert!(!t.0.join(STAGE).exists() && t.0.join(r"Music\library.json").is_file());
+        tidy(&t.0);
+    }
+
+    /// The browser's profile stays on this PC and loads its extensions from their folders: one that the file does not bring
+    /// keeps its folder, one that it brings is replaced whole.
+    #[test]
+    fn the_extensions_of_this_pc_that_a_file_does_not_bring_stay() {
+        let t = tmp("extensions");
+        let (src, dst) = (t.0.join("src"), t.0.join("dst"));
+        put(&src.join("plume.json"), b"old PC");
+        put(&src.join(r"extensions\meta.json"), b"list of the old PC");
+        put(&src.join(r"extensions\both\manifest.json"), b"version of the old PC");
+        put(&dst.join("plume.json"), b"this PC");
+        put(&dst.join(r"extensions\meta.json"), b"list of this PC");
+        put(&dst.join(r"extensions\ubol.json"), b"this PC's");
+        put(&dst.join(r"extensions\Both\manifest.json"), b"version of this PC");
+        put(&dst.join(r"extensions\Both\only here.js"), b"x");
+        put(&dst.join(r"extensions\mine\js\a.js"), b"an extension of this PC");
+        let before = tree(&dst);
+        let pack = pack_of(&src, &[plan("web")], &t.0.join("w.plumepack"));
+        restore(&pack, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        let ext = dst.join("extensions");
+        assert_eq!(fs::read(ext.join(r"mine\js\a.js")).ok().as_deref(), Some(&b"an extension of this PC"[..]));
+        assert_eq!(fs::read(ext.join("ubol.json")).ok().as_deref(), Some(&b"this PC's"[..]));
+        assert_eq!(fs::read(ext.join("meta.json")).unwrap(), b"list of the old PC");
+        assert_eq!(fs::read(ext.join(r"both\manifest.json")).unwrap(), b"version of the old PC");
+        assert!(!ext.join(r"both\only here.js").exists(), "two versions of an extension mixed");
+        undo(&dst).unwrap();
+        // (a folder's name may come back in the other capitals: the same folder for Windows)
+        let low = |t: Vec<(String, Vec<u8>)>| t.into_iter().map(|(k, v)| (k.to_lowercase(), v)).collect::<Vec<_>>();
+        assert_eq!(low(tree(&dst).into_iter().collect()), low(before.into_iter().collect()));
+    }
+
+    /// What an app makes again by itself (thumbnails, pictures turned into PNG) stays out, and a file that holds some
+    /// (made by Plume 2.3.0 or before) opens without it.
+    #[test]
+    fn caches_are_neither_saved_nor_brought_back() {
+        let t = tmp("caches");
+        let src = t.0.join("src");
+        put(&src.join(r"Media\store.json"), b"favourites");
+        put(&src.join(r"Media\thumbs2\00ff.jpg"), b"a thumbnail");
+        put(&src.join(r"Cut\settings.json"), b"{}");
+        put(&src.join(r"Cut\Stills\1.png"), b"a picture");
+        let file = t.0.join("c.plumepack");
+        let pack = pack_of(&src, &[plan("media"), plan("cut")], &file);
+        assert_eq!((names(&pack, "media"), names(&pack, "cut")), (vec!["store.json".to_string()], vec!["settings.json".to_string()]));
+        assert_eq!(TABLE[entry("media").unwrap()].scan(&src).size(Class::Out), 11, "the page counts it in what is left out");
+        // an older file: the same two apps, the thumbnail and the picture first in each, and an empty folder of them
+        let old = t.0.join("old.plumepack");
+        let write_old = |cache: &str| {
+            let (a, b) = (&b"a thumbnail"[..], &b"favourites"[..]);
+            let one = |path: &str, data: &[u8], off: usize| json!({ "path": path, "size": data.len(), "sha256": hex(&Sha256::digest(data)), "offset": off, "stored": data.len(), "method": "store" });
+            fs::copy(forge(&t.0, "2.3.0", "media", "store.json"), &old).unwrap();
+            let mut bytes = fs::read(&old).unwrap();
+            // (the bytes of the two files instead of the forged one's)
+            let m = bytes.len() - TRAILER as usize - u64::from_le_bytes(bytes[bytes.len() - TRAILER as usize + 8..][..8].try_into().unwrap()) as usize;
+            let tail = bytes.split_off(m);
+            bytes.truncate(HEAD_PLAIN);
+            bytes.extend([a, b].concat());
+            let off = ((bytes.len() - HEAD_PLAIN) as u64).to_le_bytes();
+            let trailer = tail.len() - TRAILER as usize;
+            let tail = [&tail[..trailer], &off, &tail[trailer + 8..]].concat();
+            bytes.extend(tail);
+            fs::write(&old, bytes).unwrap();
+            remanifest(&old, |v| {
+                v["apps"][0]["files"] = json!([one(cache, a, 0), one("store.json", b, a.len())]);
+                v["apps"][0]["dirs"] = json!(["thumbs2/empty"]);
+            });
+            Pack::open(&old, None)
+        };
+        let pack = write_old("thumbs2/00ff.jpg").expect("a file of 2.3.0 with thumbnails opens");
+        assert_eq!(names(&pack, "media"), ["store.json"]);
+        assert!(pack.apps[0].dirs.is_empty());
+        let dst = t.0.join("dst");
+        put(&dst.join(r"Media\thumbs2\mine.jpg"), b"made here");
+        restore(&pack, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        assert_eq!(fs::read(dst.join(r"Media\store.json")).unwrap(), b"favourites");
+        assert_eq!(fs::read_dir(dst.join(r"Media\thumbs2")).unwrap().count(), 1, "this PC's thumbnails stay as they are");
+        // its names are checked like the others
+        for bad in ["thumbs2/../../evil.jpg", "thumbs2/con", "thumbs2/a:b"] {
+            assert_eq!(write_old(bad).err(), Some(Error::Damaged), "{bad}");
+        }
+    }
+
+    /// Plume Passwords tells by their dates whether the vault that waits beside the vault is the newer one.
+    #[test]
+    fn files_keep_their_dates() {
+        use std::time::{Duration, SystemTime};
+        let t = tmp("dates");
+        let src = t.0.join("src");
+        let (vault, waiting) = (r"Passwords\vault.ppw", r"Passwords\vault-unsaved.ppw");
+        put(&src.join(vault), b"PPW1 one");
+        put(&src.join(waiting), b"PPW1 two");
+        let date = |f: &Path, t: SystemTime| fs::File::options().write(true).open(f).unwrap().set_modified(t).unwrap();
+        let read = |f: &Path| fs::metadata(f).unwrap().modified().unwrap();
+        let then = SystemTime::now() - Duration::from_secs(90 * 86_400);
+        for (k, newer) in [waiting, vault].into_iter().enumerate() {
+            let older = if newer == vault { waiting } else { vault };
+            date(&src.join(older), then);
+            date(&src.join(newer), then + Duration::from_secs(60));
+            let pack = pack_of(&src, &[plan("passwords")], &t.0.join("p.plumepack"));
+            let dst = t.0.join(format!("dst{k}"));
+            restore(&pack, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+            assert!(read(&dst.join(newer)) > read(&dst.join(older)), "{newer} was the newer one");
+        }
+        // a file from before 2.3.1 has no dates: a vault that waits was written after the one that could not be
+        let file = t.0.join("p.plumepack");
+        let without = |edit: &dyn Fn(&mut Value)| {
+            pack_of(&src, &[plan("passwords")], &file);
+            remanifest(&file, |v| v["apps"][0]["files"].as_array_mut().unwrap().iter_mut().for_each(edit));
+            Pack::open(&file, None).unwrap()
+        };
+        let pack = without(&|f| {
+            f.as_object_mut().unwrap().remove("time");
+        });
+        let dst = t.0.join("undated");
+        restore(&pack, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        assert!(read(&dst.join(waiting)) >= read(&dst.join(vault)));
+        // absurd dates are passed over
+        for (k, absurd) in [json!(0), json!(-5), json!(u64::MAX), json!("x"), json!(253_402_300_800_000u64)].into_iter().enumerate() {
+            let pack = without(&|f| f["time"] = absurd.clone());
+            let dst = t.0.join(format!("absurd{k}"));
+            restore(&pack, &[0], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+            assert!(read(&dst.join(vault)).elapsed().unwrap_or_default() < Duration::from_secs(600), "{absurd}");
+        }
+    }
+
+    /// Kept copies that could be deleted only in part are still listed, and no undo is offered from what is left of them.
+    #[test]
+    fn a_kept_copy_deleted_in_part_is_no_longer_put_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = tmp("forget");
+        let pack = Pack::open(&music_pack(&t), None).unwrap();
+        let dst = t.0.join("dst");
+        put(&dst.join(r"Music\library.json"), b"this PC's playlists");
+        put(&dst.join(r"Music\queue.json"), b"this PC's queue");
+        let music = pack.apps.iter().position(|a| TABLE[a.entry].key == "music").unwrap();
+        restore(&pack, &[music], &dst, "s", &no(), &mut |_, _| {}).unwrap();
+        let kept = dst.join("Music (before restore s)");
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(kept.join("queue.json")).unwrap();
+        assert!(forget_kept(&dst).is_err());
+        let rec = Record::load(&dst).expect("the page still offers to delete it");
+        assert_eq!(rec.kept(&dst), ["Music (before restore s)"]);
+        assert!(rec.apps.is_empty(), "an undo from a copy with files missing would mix two PCs");
+        drop(held);
+        forget_kept(&dst).unwrap();
+        assert!(!kept.exists() && Record::load(&dst).is_none());
+        assert_eq!(fs::read(dst.join(r"Music\library.json")).unwrap(), fs::read(t.0.join(r"src\Music\library.json")).unwrap());
     }
 
     #[test]

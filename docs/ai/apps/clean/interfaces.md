@@ -35,4 +35,4 @@ Package `plume-clean`; dependencies `plume-ui`, `plume-update` (install dir), `f
 
 ## Test socket (`src/test_hook.rs`)
 
-One JSON per line on 127.0.0.1:`PLUME_CLEAN_TEST_PORT`: `state` (scan, suggestions, last cleanup, log), `ui_lang`, `hits`, `click {id}`, `dclick {id}`, `rclick {id}` (id = `Debug` of `Hit`, e.g. `Tab(Cleanup)`), `key {vk}`, `scan {path}` (no dialog), `go {view: drives|map|cleanup|settings}`, `set {key, value}`, `wheel {dy, x?, y?}`, `repaint`.
+One JSON per line on 127.0.0.1:`PLUME_CLEAN_TEST_PORT`: `state` (scan, suggestions, last cleanup, log), `ui_lang`, `hits`, `click {id}`, `dclick {id}`, `rclick {id}` (id = `Debug` of `Hit`, e.g. `Tab(Cleanup)`), `key {vk}`, `scan {path}` (no dialog), `go {view: drives|map|cleanup|settings}`, `set {key, value}`, `wheel {dy, x?, y?}`, `shot {file}` (a .bmp of the window, taken where it is drawn), `repaint`.

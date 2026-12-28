@@ -106,7 +106,7 @@ Duplicates compare 64-bit FNV-1a hashes (`hash`) for names and ignore drive root
 
 ## Dates (`date_test`)
 
-Local calendar from `Clock` (`now_utc` + `bias`). Weeks start on Monday (1601-01-01 was a Monday, `civil_from_days`).
+Local calendar from `Clock`: today comes from `now_utc` + `bias`, and each bound of a span is turned into UTC with the offset in force on its own day (`utc_of`, `TzSpecificLocalTimeToSystemTime`), as the Date column does. Weeks start on Monday (1601-01-01 was a Monday, `civil_from_days`).
 
 | Value | Span |
 |---|---|

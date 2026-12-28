@@ -77,6 +77,7 @@ Order (`Lang::system`, then `lang::choose(app_setting)`):
 `lang::choose(setting)` sets the current language (call at start and when the app's setting changes); `lang::current()` reads it (first call without `choose` computes `Lang::system`); `lang::more()` = the current language unless it is English or French (the generated `i18n_more.rs` tables use it). `Lang::code`, `Lang::name`, `lang::chosen_in(text)`.
 
 `lang::size(lang, "3.4 MB")` rewrites a size already written in English the way the language does ("3,4 Mo" in French, "3,4 MB" where the decimal mark is a comma). Use it for any new size label.
+`lang::count(lang, n)` groups the digits of a whole number. `lang::thousands(lang)` returns the separator. For a decimal label such as "0.56 ms", use `lang::decimal(lang, label)`. `lang::decimal_comma(lang)` tells whether to use a comma when formatting by hand. Keep these helpers for display only.
 
 ## Dates (`src/dates.rs`)
 

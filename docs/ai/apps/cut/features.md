@@ -5,7 +5,7 @@ Paths start at `apps/cut/src/`. `App` is `ui/mod.rs`.
 
 ## Start screen (`ui/panels.rs` `paint_start`)
 
-New project (Ctrl+N, `App::new_project`: "Project N.plumecut" in the projects folder, created at once), Open project (Ctrl+O, first `.plumecut` picked), FFmpeg banner (missing / coming / downloading % / failed, with "Install FFmpeg"), Recent projects (up to 12 existing files, as cards: a frame of the first clip made by `preview::cover` on a thread and kept in memory, length, name, "x min/h/days ago", the path as tooltip), F1 shortcuts.
+New project (Ctrl+N, `App::new_project`: "Project N.plumecut" in the projects folder, created at once), Open project (Ctrl+O, first `.plumecut` picked), FFmpeg banner (missing / coming / downloading % / failed, with "Install FFmpeg"), Recent projects (up to 12, as cards, looked at on threads (`App::ask_cards`): the name of the file until its project is read, those that are gone taken away; a frame of the first clip made by `preview::cover` and kept in memory, length, name, "x min/h/days ago", the path as tooltip), F1 shortcuts.
 
 ## Media bin (left, `paint_bin`, tabs Media / Text / Transitions)
 

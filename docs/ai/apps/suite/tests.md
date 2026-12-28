@@ -9,28 +9,29 @@ Read this when you run or add tests of Plume Suite.
 
 | Subject | Tests |
 |---|---|
-| tidy of `.old` and updates, table layout, keys, `SHOWN` permutation, restart command | `apps.rs`: `what_updates_leave_behind_goes`, `layout`, `starting_again_runs_the_program_itself` |
+| tidy of `.old` and updates, table layout, keys, `SHOWN` permutation, restart command | `apps.rs`: `what_updates_leave_behind_goes`, `layout`, `starting_again_runs_the_program_itself`; the work a closed window waits for: `the_end_waits_for_the_work_under_way` |
 | shared settings file: kept values, held file never emptied, damaged file kept aside | `pages/mod.rs`: `one_value_changes_and_the_others_stay`, `a_file_held_elsewhere_is_never_emptied`, `a_damaged_file_is_kept_aside` |
-| groups hold every app in the order of `SHOWN`, what a search finds, tiles side by side | `list.rs` |
+| groups then `RETIRED` hold every app in the order of `SHOWN`, what a search finds, tiles side by side | `list.rs` |
 | the apps' own command never opens the hub | `main.rs` |
 | broken reason translated | `i18n.rs`: `broken_reason_follows_the_language` |
 | update only to the offered version, never down; previous kept only on success | `ui.rs`: `an_update_only_goes_to_the_version_offered_and_never_down`, `the_installer_of_the_version_before_is_kept_only_once_the_update_worked` |
 | state file, "Later" until tomorrow, unseen, clock | `state.rs` |
-| metered costs, full screen, Run key truth, StartupApproved marks | `startup.rs`: `costs`, `whole_screen`, `the_run_key_is_the_truth`, `windows_off_mark_counts`, `test_key_is_never_windows_own` |
+| metered costs, the question asked on another thread, a wait told to stop, full screen, Run key truth, StartupApproved marks | `startup.rs`: `costs`, `the_cost_of_the_connection_can_be_asked_on_another_thread`, `a_wait_told_to_stop_shows_nothing`, `whole_screen`, `the_run_key_is_the_truth`, `windows_off_mark_counts`, `test_key_is_never_windows_own` |
 | offers, update line, kept listing | `versions.rs` |
 | tools: versions knowing the command, which apps, exit codes, card lines | `tools.rs` |
-| stale: name rule, install folder only, never forced, background args, words, groups | `stale.rs` |
+| stale: name rule, install folder only, never forced, a login being filled left alone, a program that answers no, background args, words, groups | `stale.rs` |
 | manifest parsing, published `docs/whatsnew` manifests and pictures (16:9), hostile manifests, missed versions, pictures, MP4 frame, video keeping | `news.rs` (`published_sample` reads `docs/whatsnew/*`) |
 | feather: when it shows, timeline, smoothness, halo, blur area, placement | `splash.rs`; blur layers `splash_blur.rs` |
 | welcome: first launch rules | `welcome.rs` |
 | Appearance places and file | `pages/look_core.rs` |
-| Startup table, Plume Task's values, key parsing, settings formats of Launcher/Clipboard/Passwords/Replay, conflicts; Replay's first key is nobody else's | `pages/autostart_core.rs` |
-| Repair: listing, PE versions and whole programs, classify, folder compare, previous installer, go back | `pages/repair_core.rs` |
-| Move: patterns, safe paths, save/open/restore/undo, hostile packs, passwords, manifest cap on saving, an app opened during a restore | `pages/moving_core.rs` (`a_save_too_large_to_open_again_is_refused`, `an_app_opened_during_the_unpacking_stops_the_restore_before_anything_moves`, …) |
+| Startup table, Plume Task's values, key parsing, settings formats of Launcher/Clipboard/Passwords/Replay/Snap, conflicts; Replay's first key is nobody else's; the lists of Passwords and Notepad are those of their code, and the key used instead of one that writes a letter | `pages/autostart_core.rs` |
+| Repair: listing, PE versions and whole programs, classify, folder compare, previous installer, go back (also with one app left), an app whose shortcut alone is left | `pages/repair_core.rs` |
+| Move: patterns, safe paths, save/open/restore/undo, hostile packs, passwords, manifest cap on saving, an app opened during a restore, a restore cut after each of its moves, one name that is a file here and a folder there, what stays on this PC, caches left out, dates of files, what a cut unpacking left, a kept copy deleted in part | `pages/moving_core.rs` (`a_restore_cut_anywhere_can_be_undone`, `a_save_too_large_to_open_again_is_refused`, `an_app_opened_during_the_unpacking_stops_the_restore_before_anything_moves`, `what_a_cut_unpacking_left_goes`, …) |
+| The end of the program: long work stopped and waited for | `apps.rs` (`long_work_is_stopped_at_the_end_and_waited_for`) |
 | Today: judging lines, order, args | `pages/today_core.rs`, `pages/today.rs` |
 | Report: scrub, body, relay address rules | `report.rs` |
 | Result of an update; a cut one; a second try | `outcome.rs` |
-| Automatic updates: which version; weekly copy: secrets go, keyboard shortcuts stay, making and putting back | `auto_update.rs`, `weekly.rs` |
+| Automatic updates: which version, when one is given up; weekly copy: secrets go, keyboard shortcuts stay, making and putting back, what describes this PC stays | `auto_update.rs`, `weekly.rs` |
 | A choices file that cannot be read is never written over | `state.rs` |
 
 ## End-to-end (Python, Windows)
@@ -43,7 +44,7 @@ Build first: `cargo build --profile fast -p plume-suite --features test-hook`.
   `target/shots-1.3-suite`. Ports 47866 (hook), 47867 (feed). Sections: `list`, `screen`, `motion`, `answers`,
   `fallback`, `hostile`, `startup`, `update`, `after`, `missed`, `entry`, `cost`.
 - `python apps/suite/tests/test_apps_page.py <plume-suite.exe>`: the Apps page: installs that wait for each other,
-  "Install all", a failure, the app menu (dots, right click), the search. Builds its stand-in installer
+  "Install all", a failure, the app menu (dots, right click), the search, the closed section of the apps without updates. Builds its stand-in installer
   (`tests/fake_setup.rs`) with `rustc`; its "programs" are text files. Port 47868. A stand-in for an app must never be a
   copy of the hub (which refuses `--install-tools`, the command it gives to its apps, for that reason).
 - `python apps/suite/tests/test_setup.py <PlumeSetup.exe built with test programs>`: installer and hub in a sandbox

@@ -5,7 +5,7 @@
 <h1 align="center">Plume Suite</h1>
 
 <p align="center">
-  <b>22 light, native apps for Windows, with one look.</b><br>
+  <b>17 light, native apps for Windows, with one look.</b><br>
   A web browser, a file explorer, a music player, a video editor, a photo editor, screen captures, remote control from your phone and more (a mail app is coming), written in Rust, installed and updated together.<br>
   <i>Des applications légères et natives pour Windows : un navigateur, un explorateur de fichiers, un lecteur de musique, un éditeur vidéo, un éditeur photo, des captures d'écran, le contrôle du PC depuis le téléphone et plus, et bientôt une messagerie.</i>
 </p>
@@ -34,21 +34,18 @@
 | **[Plume Drop](apps/drop)** | Send files, photos and links between this PC and a phone: scan a QR code, the phone's browser does the rest. |
 | **[Plume Launcher](apps/launcher)** | Alt+Space, then type: apps, open windows, files, Windows settings pages, commands (lock, sleep, restart...) and quick sums, in a few milliseconds. |
 | **[Plume Passwords](apps/passwords)** | An encrypted password vault with 2FA codes, a generator, a security report, auto-type and Windows Hello, a 30-day bin, automatic encrypted copies, and import from other password managers. Never online. |
-| **[Plume Media](apps/media)** | An instant photo viewer with a timeline and a search (name, date, camera, place), lossless JPEG rotation and photo details, and a video player with subtitles. |
-| **[Plume Task](apps/task)** | What slows the PC down, grouped by program, with End task, what no longer responds, live graphs and startup apps. Under 0.1 % of the processor. |
 | **[Plume Clean](apps/clean)** | A map of what fills each drive and safe, explained cleanup: temporary files, caches, old downloads, duplicates. |
 | **[Plume Backup](apps/backup)** | Automatic, incremental and versioned backups of your folders to a drive or a network share, with restore by date; it can make room by itself on a full drive, if you ask. |
 | **[Plume Clipboard](apps/clipboard)** | Ctrl+Shift+V for your clipboard history: text, links, pictures and files, with search, pins and snippets, the text of a picture, and several copies pasted at once. |
-| **[Plume PDF](apps/pdf)** | Read, search, highlight, annotate, sign, fill, merge, split and reorder PDF files, and set or remove their password. |
-| **[Plume Calendar](apps/calendar)** | Month, week, day and agenda views, search, recurring events, reminders, `.ics` files and subscribed calendars. |
-| **[Plume Convert](apps/convert)** | Drop a video, song or picture and get it for phone, for Discord (10/25/50 MB), as a GIF, audio only or another picture format. |
-| **[Plume Notepad](apps/notepad)** | Replaces Windows Notepad: tabs that come back after a restart, find and replace with regular expressions in one tab or all of them, spelling, every encoding, huge files in a blink, and sticky pads that stay on top. |
+| **[Plume Convert](apps/convert)** | Drop a video, song or picture and get it for phone, for Discord (10/20/50 MB), as a GIF, audio only or another picture format. |
 | **[Plume Cut](apps/cut)** | A video editor with a timeline (video, text, overlay, sound and music tracks), cuts, text, captions (.srt), voice recording, transitions, colour and speed, exported in 9:16, 16:9 or 1:1 with the graphics card. |
 | **[Plume Create](apps/create)** | Photo editing and graphic design in one app: layers, crop, adjustments and looks, background remover, text effects, templates for stories and posts. |
 | **[Plume Snap](apps/snap)** | Capture an area of the screen and draw on it at once: arrows, text, numbered steps, blur; then copy, save, pin, print or read its text. Records videos of the screen with their sound, and keeps a history. |
-| **[Plume Replay](apps/replay)** | Press a key, keep what just happened: it keeps the last moments of your game in memory, and one key saves them as a clip to cut, copy and send to your friends. The clips are ordinary videos on your PC; nothing is sent anywhere. |
+| **[Plume Replay](apps/replay)** | Press Alt+F8 to save the last minute of your game, then trim the clip or copy it to share. If your graphics card stretches a game to fill a wide screen, Replay can match those proportions in new clips. The videos stay on your PC. |
 | **[Plume Boost](apps/boost)** | Finds what slows the PC down (what it costs, who measured it, what to do), and measured Windows performance tweaks and graphics card tuning (NVIDIA, AMD, Intel Arc) with a keep-or-revert countdown, a stability test and a crash guard; every change undoable and backed up with Plume Backup. |
 | **[Plume Mail](apps/mail)** | Gmail, Yahoo, iCloud, Fastmail and other mail as safe text: no remote image, no script. (Outlook.com and Microsoft 365: not yet.) |
+
+**No longer updated** since 2.3.1: [Plume PDF](apps/pdf), [Plume Media](apps/media), [Plume Calendar](apps/calendar), [Plume Notepad](apps/notepad) and [Plume Task](apps/task). They keep working, and Plume Suite keeps them in a closed section at the end of its Apps page.
 
 Each app is a single program drawn by Windows itself (FEx and Mail use Direct2D, no web view). When a new version
 is out, Plume Suite says so and updates them all in one click.

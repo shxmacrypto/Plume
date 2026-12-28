@@ -7,7 +7,7 @@ use crate::{
     backend::{Fail, Hive, RUN_KEY, RUN_NAME, Shared, Val},
     backup_link::{self, Outcome},
     engine::{Engine, NO_WAIVER},
-    gpu::{Fan, Guard, Knob, Profile, Profiles, Reason, Sight, StressResult, Telemetry, Tuning, Verdict},
+    gpu::{Fan, Guard, Knob, NoGuard, Profile, Profiles, Reason, Sight, StressResult, Telemetry, Tuning, Verdict},
     i18n::{fill, tf},
     snapshot::{self, Change, Why},
 };
@@ -28,6 +28,8 @@ pub const STRESS_SECS: f64 = 60.0;
 /// How long Plume Boost waits for Plume Backup's copy before going on (the copy finishes by itself).
 const BACKUP_WAIT: Duration = Duration::from_secs(45);
 pub const KEEP_TIMER: usize = 3;
+/// A driver reset may be written to Windows' log a moment after the card went back to its settings.
+const LATE_RESET: u64 = 5;
 
 /// A change waiting for its snapshot (and, when Plume Backup is missing, for the user's answer).
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +55,9 @@ impl Pending {
     }
 }
 
+/// The guard of an earlier change, and what it said when the next change was made.
+pub type Older = (Guard, Verdict);
+
 /// A graphics card setting being tried: what to go back to.
 #[derive(Clone, Debug)]
 pub struct Trying {
@@ -60,7 +65,7 @@ pub struct Trying {
     pub prev: Tuning,
     pub logged: bool,
     /// The guard of an earlier change, still in its minutes: it watches again when this try is undone.
-    pub older: Option<Guard>,
+    pub older: Option<Older>,
     /// None while the stability test runs.
     pub deadline: Option<Instant>,
     pub result: Option<StressResult>,
@@ -82,8 +87,13 @@ pub struct Protected {
 }
 
 /// Takes the snapshot, then asks Plume Backup for its copy (on the worker thread).
-pub fn protect(be: &Shared, why: Why, detail: &str, backup: bool) -> Protected {
-    let snap = snapshot::take(be, why, detail).map_err(|e| e.to_string());
+/// `restoring`: the snapshot that is restored next.
+pub fn protect(be: &Shared, why: Why, detail: &str, backup: bool, restoring: Option<&std::path::Path>) -> Protected {
+    let snap = match restoring {
+        Some(dir) => snapshot::take_before_restoring(be, detail, dir),
+        None => snapshot::take(be, why, detail),
+    }
+    .map_err(|e| e.to_string());
     let backup = (backup && snap.is_ok()).then(|| backup_link::sync(BACKUP_WAIT));
     Protected { snap, backup }
 }
@@ -215,7 +225,7 @@ impl App {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
-            let pr = protect(&be, why, &detail, backup);
+            let pr = protect(&be, why, &detail, backup, if let Pending::Restore { dir } = &p { Some(dir) } else { None });
             let mut e = engine.lock().unwrap_or_else(|e| e.into_inner());
             e.waiver_ok = waiver;
             let out: Result<Done, Fail> =
@@ -228,7 +238,7 @@ impl App {
                     Pending::GpuStock { card } => under_guard(&be, &[card], false, || e.reset_gpu(card)).map(|_| Done::Plain),
                     // (what the PC is now is only in the snapshot just taken: without it, nothing is restored)
                     Pending::Restore { dir } => match &pr.snap {
-                        Ok(_) => Ok(restore_now(&be, &mut e, dir)),
+                        Ok(_) => restore_now(&be, &mut e, dir),
                         Err(why) => Err(Fail::Other(fill(
                             tf(
                                 "Nothing was restored: a snapshot of the PC as it is now could not be written first ({}).",
@@ -254,7 +264,7 @@ impl App {
                             app.modal = Some(Modal::Keep);
                             cx.timer(KEEP_TIMER, Some(250));
                         }
-                        Ok(Done::Restored { changed, fails }) => {
+                        Ok(Done::Restored { changed, fails, rights }) => {
                             app.sync_signin();
                             let msg = if fails.is_empty() {
                                 fill(tf("Snapshot restored: {} settings put back.", "Instantané restauré : {} réglages remis."), &[&changed.to_string()])
@@ -265,6 +275,9 @@ impl App {
                                 )
                             };
                             app.say(msg, cx);
+                            if rights && !app.admin {
+                                app.modal = Some(Modal::Elevate(super::Why::Undo));
+                            }
                         }
                         Ok(Done::Plain) => {
                             app.say(tf("Changed. Undo it from Changes whenever you like.", "Changé. Annulez-le depuis Changements quand vous voulez."), cx)
@@ -276,7 +289,7 @@ impl App {
                         Err(Fail::NeedsAdmin) => {
                             app.modal = Some(Modal::Elevate(super::Why::Power));
                         }
-                        Err(Fail::Other(w)) if w == NO_WAIVER => app.modal = Some(Modal::Waiver),
+                        Err(Fail::Other(w)) if w == NO_WAIVER => app.modal = Some(Modal::Waiver { stock: false }),
                         Err(f) => app.say(f.text(), cx),
                     }
                     cx.repaint();
@@ -394,7 +407,7 @@ impl App {
     pub fn gpu_try(&mut self, cx: &mut Cx) {
         let (Some(card), Some(t)) = (self.gpu_card().cloned(), self.draft.clone()) else { return };
         if card.needs_waiver && !self.set.intel_waiver {
-            self.modal = Some(Modal::Waiver);
+            self.modal = Some(Modal::Waiver { stock: false });
             cx.repaint();
             return;
         }
@@ -406,19 +419,20 @@ impl App {
     pub fn gpu_stock(&mut self, cx: &mut Cx) {
         let Some(card) = self.gpu_card().cloned() else { return };
         if card.needs_waiver && !self.set.intel_waiver {
-            self.modal = Some(Modal::Waiver);
+            self.modal = Some(Modal::Waiver { stock: true });
             cx.repaint();
             return;
         }
         self.guarded(Pending::GpuStock { card: card.id }, cx);
     }
 
+    /// The waiver is accepted: what was asked for goes on.
     pub fn accept_waiver(&mut self, cx: &mut Cx) {
+        let stock = matches!(self.modal.take(), Some(Modal::Waiver { stock: true }));
         self.set.intel_waiver = true;
         self.set.save();
-        self.modal = None;
         self.note("intel waiver accepted".to_string());
-        self.gpu_try(cx);
+        if stock { self.gpu_stock(cx) } else { self.gpu_try(cx) }
     }
 
     /// "Keep": the settings stay; the crash guard keeps watching for its minutes.
@@ -521,9 +535,8 @@ impl App {
     fn on_stress(&mut self, r: StressResult, cx: &mut Cx) {
         self.stress = None;
         self.note(format!("stress done: {r:?}"));
-        let failed = !r.passed() && !r.stopped;
         let trying = self.trying.is_some();
-        if failed && trying {
+        if r.unstable() && trying {
             // what the test is for: an unstable setting goes back by itself
             self.modal = Some(Modal::StressDone { result: r.clone(), reverted: true });
             self.revert("stability test failed", cx);
@@ -550,21 +563,68 @@ impl App {
     /// The crash guard: a driver reset, or a restart without a clean shutdown, soon after a change puts the previous
     /// settings back and pauses "apply at sign-in".
     pub fn check_guard(&mut self, cx: &mut Cx) {
-        if self.stress.is_some() || self.trying.is_some() || self.busy.is_some() {
+        if self.card_changing() || self.guard_looking {
             return;
         }
-        let Some(g) = Guard::load() else { return };
-        match guard_verdict(&self.be, &g) {
+        let g = match Guard::read() {
+            Ok(Some(g)) => g,
+            Ok(None) => {
+                self.guard_again = None;
+                return;
+            }
+            Err(NoGuard::Unread) => return,
+            Err(NoGuard::Damaged) => return self.guard_lost(cx),
+        };
+        // (a driver that refused is asked again once a minute)
+        if self.guard_again.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        // (on another thread: Windows searches its whole log, which takes a moment)
+        self.guard_looking = true;
+        let (be, sender) = (self.be.clone(), cx.sender());
+        std::thread::spawn(move || {
+            let v = guard_verdict(&be, &g);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.guard_looking = false;
+                    app.on_verdict(g, v, cx);
+                }
+            });
+        });
+    }
+
+    /// A card is being changed, tried or tested: the guard waits.
+    fn card_changing(&self) -> bool {
+        self.stress.is_some() || self.trying.is_some() || self.busy.is_some()
+    }
+
+    /// The guard is there but damaged: the PC stopped just as a card was changed. What the card had is not known, so only
+    /// the profile of sign-in is stopped.
+    fn guard_lost(&mut self, cx: &mut Cx) {
+        self.note("guard: damaged".to_string());
+        self.set.gpu_signin_blocked = true;
+        self.set.gpu_notice = Reason::UncleanRestart.code().to_string();
+        self.set.save();
+        Guard::clear();
+        if self.toast.is_none() {
+            self.say(Reason::UncleanRestart.text(), cx);
+        }
+        cx.repaint();
+    }
+
+    /// What to do with the guard `g`, unless something changed since it was looked at.
+    fn on_verdict(&mut self, g: Guard, verdict: Verdict, cx: &mut Cx) {
+        if self.card_changing() || Guard::load().as_ref() != Some(&g) {
+            return;
+        }
+        match verdict {
             Verdict::Wait => {}
             Verdict::Stable => {
                 self.note("guard: stable".to_string());
                 Guard::clear();
             }
             Verdict::Revert(reason) => {
-                // (a driver that refused is asked again once a minute, and the person is told once)
-                if self.guard_again.is_some_and(|t| Instant::now() < t) {
-                    return;
-                }
+                // (the person is told once)
                 let first = self.guard_again.is_none();
                 let r = revert_guard(&self.be, &g);
                 self.note(format!("guard: reverted {} ({reason:?}): {r:?}", g.card));
@@ -602,14 +662,14 @@ impl App {
     // ── profiles and sign-in ─────────────────────────────────────────────────────────────────────────────────────
 
     pub fn profile_save(&mut self, cx: &mut Cx) {
-        let mut ps = Profiles::load();
-        let name = ps.next_name();
         let cards = self.cards.iter().filter(|c| c.caps.tunable()).filter_map(|c| self.be.gpu_get(&c.id).map(|t| (c.id.clone(), t))).collect();
-        ps.list.push(Profile { name: name.clone(), cards });
-        ps.save();
-        self.profiles = ps;
-        self.note(format!("profile saved {name}"));
-        self.say(fill(tf("Saved as \"{}\".", "Enregistré sous « {} »."), &[&name]), cx);
+        let r = add_profile(cards);
+        self.profiles = Profiles::load();
+        self.note(format!("profile saved {r:?}"));
+        match r {
+            Ok(name) => self.say(fill(tf("Saved as \"{}\".", "Enregistré sous « {} »."), &[&name]), cx),
+            Err(why) => self.say(why, cx),
+        }
     }
 
     /// A profile's values for this card go into the controls; Try applies them.
@@ -624,34 +684,29 @@ impl App {
     }
 
     pub fn profile_delete(&mut self, i: usize, cx: &mut Cx) {
-        let mut ps = Profiles::load();
-        if i >= ps.list.len() {
+        if self.busy.is_some() {
             return;
         }
-        let p = ps.list.remove(i);
-        let was_signin = ps.signin.as_deref() == Some(p.name.as_str());
-        if was_signin {
-            ps.signin = None;
-        }
-        ps.save();
-        self.profiles = ps;
-        if was_signin {
-            self.set_signin(None, cx);
+        let r = remove_profile(i);
+        self.profiles = Profiles::load();
+        match r {
+            Ok(true) => self.set_signin(None, cx),
+            Ok(false) => {}
+            Err(why) => self.say(why, cx),
         }
         cx.repaint();
     }
 
     /// Chooses the profile applied when Windows starts (None: none). The Run value is logged, so Undo removes it.
     pub fn set_signin(&mut self, name: Option<String>, cx: &mut Cx) {
-        let mut ps = Profiles::load();
-        ps.signin = name.clone();
-        ps.save();
-        self.profiles = ps;
-        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-        let val = name.as_ref().map(|_| Val::Sz(format!("\"{exe}\" --apply-gpu-profile")));
-        let r = self.engine.lock().map(|mut e| e.set_reg("gpu_signin", Hive::User, RUN_KEY, RUN_NAME, val)).unwrap_or(Err(Fail::Missing));
+        // (the change under way holds the engine, maybe for a minute: the window does not wait for it)
+        if self.busy.is_some() {
+            return;
+        }
+        let r = self.engine.lock().map(|mut e| choose_signin(&self.be, &mut e, name.as_deref())).unwrap_or(Err(Fail::Missing));
+        self.profiles = Profiles::load();
         self.note(format!("signin {name:?}: {r:?}"));
-        if name.is_some() {
+        if name.is_some() && r.is_ok() {
             self.set.gpu_signin_blocked = false;
             self.set.gpu_notice.clear();
             self.set.save();
@@ -669,11 +724,8 @@ impl App {
     /// After an undo or a restored snapshot: when the Run value is gone, no profile is applied at sign-in any more,
     /// so none is shown as chosen.
     pub fn sync_signin(&mut self) {
-        if self.profiles.signin.is_some() && self.be.reg_get(Hive::User, RUN_KEY, RUN_NAME).is_none() {
-            let mut ps = Profiles::load();
-            ps.signin = None;
-            ps.save();
-            self.profiles = ps;
+        if self.profiles.signin.is_some() && signin_headless(&self.be) {
+            self.profiles = Profiles::load();
             self.note("signin: Run value gone, cleared".to_string());
         }
     }
@@ -683,12 +735,15 @@ impl App {
     pub fn ask_restore(&mut self, i: usize, cx: &mut Cx) {
         let Some((dir, _)) = self.snaps_list.get(i).cloned() else { return };
         let made = self.engine.lock().map(|e| e.made_plans()).unwrap_or_default();
-        match snapshot::plan(&self.be, &dir, &made) {
-            Ok(changes) => {
+        match read_snapshot(&self.be, &dir, &made) {
+            Ok((changes, _)) => {
                 let admin = changes.iter().any(Change::needs_admin);
                 self.modal = Some(Modal::Restore { dir, lines: changes.iter().map(Change::describe).collect(), admin });
             }
-            Err(e) => self.say(e, cx),
+            Err(e) => {
+                self.note(format!("snapshot unreadable: {} ({e})", dir.display()));
+                self.say(snapshot::unreadable_text(), cx);
+            }
         }
         cx.repaint();
     }
@@ -700,6 +755,11 @@ impl App {
         match self.snaps_list.iter().position(|(d, _)| *d == dir) {
             Some(i) => {
                 self.ask_restore(i, cx);
+                if !matches!(self.modal, Some(Modal::Restore { .. })) {
+                    // (it can no longer be read, which was said)
+                    finished();
+                    return;
+                }
                 self.say(
                     tf(
                         "Restoring this snapshot was cut short: what is left to put back is listed here.",
@@ -739,6 +799,7 @@ impl App {
             self.monitor = monitor::open(&self.gfx, self.pal.clone(), self.live.clone());
             self.set.monitor = self.monitor.is_some();
         }
+        self.watch();
         self.set.save();
         cx.repaint();
     }
@@ -748,46 +809,66 @@ impl App {
 #[derive(Debug)]
 enum Done {
     Plain,
-    Tried { card: String, prev: Tuning, logged: bool, older: Option<Guard> },
-    Restored { changed: usize, fails: Vec<String> },
+    Tried {
+        card: String,
+        prev: Tuning,
+        logged: bool,
+        older: Option<Older>,
+    },
+    /// `rights`: something was refused for want of administrator rights.
+    Restored {
+        changed: usize,
+        fails: Vec<String>,
+        rights: bool,
+    },
 }
 
-fn sight(be: &Shared, changed_at: u64) -> Sight {
-    let boot = be.boot_time();
-    Sight {
+/// What to do with a guard now. Takes a moment: Windows' log is searched.
+pub fn guard_verdict(be: &Shared, g: &Guard) -> Verdict {
+    let (from, to) = g.blamed();
+    let mut s = Sight {
         now: crate::engine::now(),
-        boot,
+        boot: be.boot_time(),
         boot_id: be.boot_id(),
         uptime: be.uptime(),
         clean_shutdown: be.clean_shutdown_time(),
-        last_alive: be.last_alive(boot.saturating_sub(5)),
-        resets: be.driver_resets(changed_at, changed_at + crate::gpu::GUARD_SECS),
+        last_alive: 0,
+        resets: be.driver_resets(from, to),
+    };
+    if g.restarted(&s) {
+        s.last_alive = be.last_alive(s.boot.saturating_sub(5));
     }
-}
-
-pub fn guard_verdict(be: &Shared, g: &Guard) -> Verdict {
-    g.verdict(&sight(be, g.changed_at))
+    g.verdict(&s)
 }
 
 /// Changes graphics cards with the crash guard set first: if the PC stops in the middle, what they had is on the disk
 /// and the next start puts it back. Nothing is changed when that can't be written. When the change fails and the cards
 /// are as they were, the guard goes too; if a card kept a part of it, the guard stays. `asking`: the person has yet to
 /// say "Keep". Also gives the guard of an earlier change that was still in its minutes.
-fn under_guard<T>(be: &Shared, cards: &[&String], asking: bool, change: impl FnOnce() -> Result<T, Fail>) -> Result<(T, Option<Guard>), Fail> {
+fn under_guard<T>(be: &Shared, cards: &[&String], asking: bool, change: impl FnOnce() -> Result<T, Fail>) -> Result<(T, Option<Older>), Fail> {
     let was: Vec<(&String, Tuning)> = cards.iter().filter_map(|c| Some((*c, be.gpu_get(c)?))).collect();
     if was.is_empty() {
         return Err(Fail::Missing);
     }
     // an earlier change that has not proved itself yet: what the cards had before that one is what counts
-    let older = Guard::load().filter(|g| guard_verdict(be, g) != Verdict::Stable);
+    let older: Option<Older> = Guard::load().map(|g| (guard_verdict(be, &g), g)).filter(|o| o.0 != Verdict::Stable).map(|(v, g)| (g, v));
     let mut all: std::collections::BTreeMap<String, Tuning> = was.iter().map(|(c, t)| (c.to_string(), t.clone())).collect();
-    if let Some(g) = &older {
+    if let Some((g, _)) = &older {
         all.extend(g.cards().map(|(c, t)| (c.clone(), t.clone())));
     }
     let first = was[0].0.clone();
     let previous = all.remove(&first).unwrap_or_default();
-    let g =
-        Guard { card: first, changed_at: crate::engine::now(), previous, boot: be.boot_time(), also: all, boot_id: be.boot_id(), uptime: be.uptime(), asking };
+    let g = Guard {
+        card: first,
+        changed_at: crate::engine::now(),
+        previous,
+        boot: be.boot_time(),
+        also: all,
+        boot_id: be.boot_id(),
+        uptime: be.uptime(),
+        asking,
+        resets_from: 0,
+    };
     if !g.save() {
         return Err(Fail::Other(
             tf(
@@ -808,10 +889,14 @@ fn under_guard<T>(be: &Shared, cards: &[&String], asking: bool, change: impl FnO
     }
 }
 
-/// The cards are as they were before a change: its guard goes, the one of the change before comes back.
-fn back_to(older: Option<Guard>) {
+/// The cards are as they were before a change: its guard goes, the one of the change before comes back. That one is not
+/// blamed for the driver resets of the change that was undone, only for one it had seen before it.
+fn back_to(older: Option<Older>) {
     match older {
-        Some(g) => {
+        Some((mut g, said)) => {
+            if said != Verdict::Revert(Reason::DriverReset) {
+                g.resets_from = crate::engine::now() + LATE_RESET;
+            }
             let _ = g.save();
         }
         None => Guard::clear(),
@@ -831,13 +916,32 @@ fn finished() {
     let _ = std::fs::remove_file(restoring());
 }
 
-fn restore_now(be: &Shared, e: &mut Engine, dir: &std::path::Path) -> Done {
-    let changes = snapshot::plan(be, dir, &e.made_plans()).unwrap_or_default();
+/// What restoring a snapshot changes, and the undo list it goes with. An error when any of it can't be read.
+fn read_snapshot(be: &Shared, dir: &std::path::Path, made: &[String]) -> Result<(Vec<Change>, crate::engine::UndoLog), String> {
+    Ok((snapshot::plan(be, dir, made)?, snapshot::saved_log(dir)?))
+}
+
+/// Restores a snapshot. An error when it can't be read: nothing was changed then, the undo list neither.
+fn restore_now(be: &Shared, e: &mut Engine, dir: &std::path::Path) -> Result<Done, Fail> {
+    let Ok((all, log)) = read_snapshot(be, dir, &e.made_plans()) else {
+        if unfinished().as_deref() == Some(dir) {
+            finished();
+        }
+        return Err(Fail::Other(snapshot::unreadable_text().into()));
+    };
     if !crate::settings::save_json(&restoring(), &dir) {
-        return Done::Restored { changed: 0, fails: vec![tf("The disk refused to write.", "Le disque a refusé l'écriture.").into()] };
+        let why = crate::settings::disk_refused().into();
+        return Ok(Done::Restored { changed: 0, fails: vec![why], rights: false });
     }
+    // (an overclock on an Arc card, on a PC where Intel's waiver was not accepted: that card stays as it is)
+    let intel = be.gpus();
+    let held = |c: &Change| match c {
+        Change::Gpu { card, tuning, .. } => !e.waiver_ok && intel.iter().any(|g| g.id == *card && g.needs_waiver && *tuning != g.caps.stock()),
+        _ => false,
+    };
+    let (held, changes): (Vec<Change>, Vec<Change>) = all.into_iter().partition(held);
     let cards: Vec<&String> = changes.iter().filter_map(|c| if let Change::Gpu { card, .. } = c { Some(card) } else { None }).collect();
-    let fails = if cards.is_empty() {
+    let mut fails = if cards.is_empty() {
         snapshot::apply(be, &changes)
     } else {
         let mut fails = Vec::new();
@@ -855,14 +959,18 @@ fn restore_now(be: &Shared, e: &mut Engine, dir: &std::path::Path) -> Done {
         fails
     };
     finished();
-    let mut refused = Vec::new();
+    let changed = changes.len() - fails.len();
+    fails.extend(held.into_iter().map(|c| (c, Fail::Other(tf("Intel's overclocking waiver", "Décharge d'overclocking d'Intel").into()))));
+    let rights = fails.iter().any(|(_, f)| *f == Fail::NeedsAdmin);
+    let before = e.refused.len();
     if fails.is_empty() {
         // the PC is as it was then: the undo log of then is the right one (minus what Plume Boost never writes)
-        let before = e.refused.len();
-        e.replace_log(snapshot::saved_log(dir));
-        refused = e.refused[before..].iter().map(|x| format!("{}: {}", x.before.describe(), crate::engine::refused_text())).collect();
+        e.replace_log(log);
+    } else if changed > 0 {
+        // a part of it is as it was then: what the list of then can undo joins the one of now
+        e.merge_log(log);
     }
-    let changed = changes.len() - fails.len();
+    let refused: Vec<String> = e.refused[before..].iter().map(|x| format!("{}: {}", x.before.describe(), crate::engine::refused_text())).collect();
     let mut fails: Vec<String> = fails
         .iter()
         .map(|(c, f)| match c {
@@ -871,7 +979,7 @@ fn restore_now(be: &Shared, e: &mut Engine, dir: &std::path::Path) -> Done {
         })
         .collect();
     fails.extend(refused);
-    Done::Restored { changed, fails }
+    Ok(Done::Restored { changed, fails, rights })
 }
 
 /// Puts back the settings a crash guard saved. gpu_guard.json is in the user's own folder, where any program of
@@ -882,6 +990,7 @@ pub fn revert_guard(be: &Shared, g: &Guard) -> crate::backend::Res {
     for (id, before) in g.cards() {
         // (a card that is no longer there has nothing to get back)
         let Some(c) = cards.iter().find(|c| c.id == *id) else { continue };
+        crate::engine::going_back(be, id);
         match be.gpu_set(id, &c.caps.clamp(before)) {
             Ok(()) => done += 1,
             Err(e) => bad = Some(e),
@@ -897,7 +1006,17 @@ pub fn revert_guard(be: &Shared, g: &Guard) -> crate::backend::Res {
 /// For the headless `--apply-gpu-profile`: the crash guard's check without a window. True when a profile may be
 /// applied now.
 pub fn guard_headless(be: &Shared) -> bool {
-    let Some(g) = Guard::load() else { return true };
+    let g = match Guard::read() {
+        Ok(Some(g)) => g,
+        Ok(None) => return true,
+        // (nothing is applied when it is not known how the last change went)
+        Err(NoGuard::Unread) => return false,
+        Err(NoGuard::Damaged) => {
+            block_signin(Reason::UncleanRestart.code());
+            Guard::clear();
+            return false;
+        }
+    };
     match guard_verdict(be, &g) {
         Verdict::Wait => true,
         Verdict::Stable => {
@@ -925,14 +1044,64 @@ fn block_signin(why: &str) {
     s.save();
 }
 
-/// For the headless `--undo-all`: when the Run value is gone, no profile is kept as chosen for sign-in (what
-/// [`App::sync_signin`] does in the window).
-pub fn signin_headless(be: &Shared) {
-    let mut ps = Profiles::load();
-    if ps.signin.is_some() && be.reg_get(Hive::User, RUN_KEY, RUN_NAME).is_none() {
-        ps.signin = None;
-        ps.save();
+/// When the Run value is gone, no profile is kept as chosen for sign-in (also used by the headless `--undo-all`). True
+/// when one was, and no longer is. A file that can't be read is left as it is.
+pub fn signin_headless(be: &Shared) -> bool {
+    let Some(mut ps) = Profiles::read() else { return false };
+    if ps.signin.is_none() || be.reg_get(Hive::User, RUN_KEY, RUN_NAME).is_some() {
+        return false;
     }
+    ps.signin = None;
+    ps.save()
+}
+
+/// Saves the settings of the cards as a new profile, and gives its name. An error, and the file as it was, when it can't
+/// be written.
+fn add_profile(cards: std::collections::BTreeMap<String, Tuning>) -> Result<String, String> {
+    let mut ps = Profiles::to_change()?;
+    let name = ps.next_name();
+    ps.list.push(Profile { name: name.clone(), cards });
+    if ps.save() { Ok(name) } else { Err(crate::settings::disk_refused().into()) }
+}
+
+/// Deletes the `i`-th profile. True when it was the one of sign-in.
+fn remove_profile(i: usize) -> Result<bool, String> {
+    let mut ps = Profiles::to_change()?;
+    if i >= ps.list.len() {
+        return Ok(false);
+    }
+    let was_signin = ps.signin.as_deref() == Some(ps.list.remove(i).name.as_str());
+    if was_signin {
+        ps.signin = None;
+    }
+    if ps.save() { Ok(was_signin) } else { Err(crate::settings::disk_refused().into()) }
+}
+
+/// The profile applied at sign-in: the choice in gpu_profiles.json, and the Run value that makes Windows apply it.
+/// Switched on, the Run value comes first: refused, nothing is chosen. Switched off, it goes whatever the file says.
+fn choose_signin(be: &Shared, e: &mut Engine, name: Option<&str>) -> crate::backend::Res {
+    let choose = || {
+        let mut ps = Profiles::to_change().map_err(Fail::Other)?;
+        if name.is_some_and(|n| ps.get(n).is_none()) {
+            return Err(Fail::Missing);
+        }
+        ps.signin = name.map(Into::into);
+        if ps.save() { Ok(()) } else { Err(Fail::Other(crate::settings::disk_refused().into())) }
+    };
+    let mut run = |v: Option<Val>| e.set_reg("gpu_signin", Hive::User, RUN_KEY, RUN_NAME, v);
+    if name.is_none() {
+        let chosen = choose();
+        run(None)?;
+        return chosen;
+    }
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    let none_before = be.reg_get(Hive::User, RUN_KEY, RUN_NAME).is_none();
+    run(Some(Val::Sz(format!("\"{exe}\" --apply-gpu-profile"))))?;
+    choose().inspect_err(|_| {
+        if none_before {
+            e.undo("gpu_signin");
+        }
+    })
 }
 
 /// `--apply-gpu-profile` (the Run value at sign-in): the crash guard first, then the chosen profile, through the
@@ -962,7 +1131,7 @@ pub fn apply_profile_headless(be: Shared) -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::backend::Backend;
     use crate::backend::fake::{Fake, State, fake_gpu};
@@ -971,7 +1140,7 @@ mod tests {
 
     /// The files of the guard, the settings and the profiles are in one folder: these tests go one after the other, each
     /// in an empty one.
-    fn folder() -> MutexGuard<'static, ()> {
+    pub(crate) fn folder() -> MutexGuard<'static, ()> {
         static ONE: Mutex<()> = Mutex::new(());
         let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
         crate::settings::init_dir(Some(std::env::temp_dir().join(format!("plume-boost-flows-{}", std::process::id()))));
@@ -1029,7 +1198,7 @@ mod tests {
         let (fake, be) = pc();
         let stock = be.gpu_get(NV).unwrap();
         let cards = [(NV.to_string(), overclock(&be))].into_iter().collect();
-        Profiles { list: vec![Profile { name: "P".into(), cards }], signin: Some("P".into()) }.save();
+        assert!(Profiles { list: vec![Profile { name: "P".into(), cards }], signin: Some("P".into()) }.save());
         fake.poke(|s| s.gpu_stops = true);
         let b2 = be.clone();
         assert!(std::thread::spawn(move || apply_profile_headless(b2)).join().is_err(), "the PC stops");
@@ -1057,7 +1226,8 @@ mod tests {
         let _one = folder();
         let (fake, be) = pc();
         let stock = be.gpu_get(NV).unwrap();
-        Profiles { list: vec![Profile { name: "P".into(), cards: [(NV.to_string(), overclock(&be))].into_iter().collect() }], signin: Some("P".into()) }.save();
+        let cards = [(NV.to_string(), overclock(&be))].into_iter().collect();
+        assert!(Profiles { list: vec![Profile { name: "P".into(), cards }], signin: Some("P".into()) }.save());
         fake.poke(|s| s.gpu_refuses = "power".into());
         assert_eq!(apply_profile_headless(be.clone()), 1);
         assert_eq!(be.gpu_get(NV), Some(stock));
@@ -1081,11 +1251,177 @@ mod tests {
         under_guard(&be, &[&amd], false, || e.set_gpu(&amd, &a)).unwrap();
         t.knobs.insert(Knob::CoreOffset, 200.0);
         let (_, older) = under_guard(&be, &[&nv], true, || e.set_gpu(NV, &t)).unwrap();
-        assert_eq!(older.map(|g| g.card), Some(amd.clone()));
+        assert_eq!(older.map(|(g, _)| g.card), Some(amd.clone()));
         let g = Guard::load().unwrap();
         assert!(g.asking && g.cards().count() == 2);
         assert_eq!(revert_guard(&be, &g), Ok(()));
         assert_eq!([be.gpu_get(NV).unwrap(), be.gpu_get(&amd).unwrap()], stock);
+    }
+
+    /// A second try is undone after the driver was reset: the settings kept before it are not to blame. A reset that came
+    /// before the try, or after it was undone, is theirs.
+    #[test]
+    fn a_reset_during_a_try_is_not_blamed_on_the_settings_before_it() {
+        let nv = NV.to_string();
+        // (the reset of the first settings, seen or not when the try began)
+        for before in [false, true] {
+            let _one = folder();
+            let (fake, be) = pc();
+            let stock = be.gpu_get(NV).unwrap();
+            let mut e = Engine::new(be.clone(), None);
+            let with =
+                |mhz: f64| Tuning { knobs: stock.knobs.iter().map(|(k, v)| (*k, if *k == Knob::CoreOffset { mhz } else { *v })).collect(), ..stock.clone() };
+            under_guard(&be, &[&nv], false, || e.set_gpu(NV, &with(100.0))).unwrap();
+            if before {
+                assert!(fake.test_event("reset"));
+            }
+            let ((prev, logged), older) = under_guard(&be, &[&nv], true, || e.set_gpu(NV, &with(200.0))).unwrap();
+            fake.test_event("reset");
+            // what "Revert" and a failed stability test do
+            e.revert_gpu(NV, &prev, logged).unwrap();
+            back_to(older);
+            let g = Guard::load().unwrap();
+            assert_eq!((be.gpu_get(NV), &g.previous), (Some(with(100.0)), &stock));
+            if before {
+                assert_eq!(guard_verdict(&be, &g), Verdict::Revert(Reason::DriverReset));
+                continue;
+            }
+            assert_eq!(guard_verdict(&be, &g), Verdict::Wait);
+            assert_eq!(g.changed_at + crate::gpu::GUARD_SECS, g.blamed().1, "the minutes still run from the first change");
+            fake.poke(|s| s.resets.push(crate::engine::now() + 60));
+            assert_eq!(guard_verdict(&be, &g), Verdict::Revert(Reason::DriverReset));
+            assert_eq!((revert_guard(&be, &g), be.gpu_get(NV)), (Ok(()), Some(stock)));
+        }
+        // a file of an older version counts them all
+        let old: Guard = serde_json::from_str(r#"{"card":"c","changed_at":100,"previous":{"knobs":{},"fan":"Auto"},"boot":1}"#).unwrap();
+        assert_eq!(old.blamed(), (100, 100 + crate::gpu::GUARD_SECS));
+    }
+
+    /// The PC stopped while the guard was being written: how the last change went is not known, so the profile of sign-in
+    /// is not applied, now or at the next start.
+    #[test]
+    fn a_damaged_guard_applies_nothing_at_sign_in() {
+        let file = || crate::settings::data_dir().join("gpu_guard.json");
+        let whole = serde_json::to_vec_pretty(&Guard { card: NV.into(), changed_at: 1, ..Default::default() }).unwrap();
+        for (what, bytes) in [("empty", vec![]), ("zeros", vec![0; whole.len()]), ("cut", whole[..whole.len() / 2].to_vec())] {
+            let _one = folder();
+            let (_, be) = pc();
+            let stock = be.gpu_get(NV).unwrap();
+            let mut t = stock.clone();
+            t.knobs.insert(Knob::CoreOffset, 150.0);
+            let ps = Profiles { list: vec![Profile { name: "P".into(), cards: [(NV.to_string(), t.clone())].into() }], signin: Some("P".into()) };
+            assert!(ps.save());
+            std::fs::write(file(), bytes).unwrap();
+            assert_eq!(Guard::read(), Err(NoGuard::Damaged), "{what}");
+            for _ in 0..2 {
+                assert_eq!(apply_profile_headless(be.clone()), 0);
+                assert_eq!(be.gpu_get(NV), Some(stock.clone()), "{what}");
+                let set = crate::settings::Settings::load();
+                assert!(set.gpu_signin_blocked && set.gpu_notice == "unclean_restart" && !file().exists(), "{what}");
+            }
+            // no guard at all, and nothing against it: the profile is applied
+            crate::settings::Settings::default().save();
+            assert_eq!(apply_profile_headless(be.clone()), 0);
+            assert_eq!(be.gpu_get(NV), Some(t));
+        }
+        // a guard Windows does not let read for now: nothing is applied, and nothing is decided
+        let _one = folder();
+        let (_, be) = pc();
+        std::fs::create_dir_all(file()).unwrap();
+        assert!(!guard_headless(&be) && !crate::settings::Settings::load().gpu_signin_blocked);
+    }
+
+    /// A profile is "saved" only when it is, and a file that can't be read is not taken for an empty one.
+    #[test]
+    fn graphics_profiles_are_never_written_over() {
+        let _one = folder();
+        let dir = crate::settings::data_dir();
+        let file = dir.join("gpu_profiles.json");
+        let (_, be) = pc();
+        let cards = || [(NV.to_string(), overclock(&be))].into_iter().collect();
+        assert_eq!(add_profile(cards()).as_deref(), Ok("Profile 1"));
+        assert_eq!(add_profile(cards()).as_deref(), Ok("Profile 2"));
+        let good = std::fs::read(&file).unwrap();
+
+        // the disk refuses (another program holds the file: it can be read, not replaced)
+        use std::os::windows::fs::OpenOptionsExt;
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        assert_eq!(add_profile(cards()), Err(crate::settings::disk_refused().into()));
+        assert_eq!(remove_profile(0), Err(crate::settings::disk_refused().into()));
+        drop(held);
+        // it can't even be read
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        assert!(add_profile(cards()).is_err() && remove_profile(0).is_err() && Profiles::read().is_none());
+        drop(held);
+        assert_eq!(std::fs::read(&file).unwrap(), good);
+        assert_eq!(Profiles::load().list.len(), 2);
+
+        // damaged: looking at it changes nothing; the next one saved keeps the old bytes aside
+        std::fs::write(&file, &good[..good.len() / 2]).unwrap();
+        assert!(Profiles::load().list.is_empty() && !signin_headless(&be));
+        assert_eq!(std::fs::read(&file).unwrap(), good[..good.len() / 2]);
+        assert_eq!(add_profile(cards()).as_deref(), Ok("Profile 1"));
+        assert_eq!(std::fs::read(dir.join("gpu_profiles.bad.json")).unwrap(), good[..good.len() / 2]);
+        assert_eq!(Profiles::load().list.len(), 1);
+        assert_eq!((remove_profile(0), remove_profile(0)), (Ok(false), Ok(false)));
+    }
+
+    /// "At sign-in" says on only when Windows will apply the profile.
+    #[test]
+    fn the_profile_of_sign_in_and_its_run_value_go_together() {
+        let _one = folder();
+        let (fake, be) = pc();
+        let dir = crate::settings::data_dir();
+        let file = dir.join("gpu_profiles.json");
+        let mut e = Engine::new(be.clone(), Some(dir.clone()));
+        let run = || be.reg_get(Hive::User, RUN_KEY, RUN_NAME).is_some();
+        let chosen = || Profiles::read().and_then(|p| p.signin);
+        let hold = || {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap()
+        };
+        add_profile([(NV.to_string(), overclock(&be))].into_iter().collect()).unwrap();
+
+        // Windows refuses the Run value
+        fake.poke(|s| s.fail = vec!["plumeboostgpu".into()]);
+        assert!(choose_signin(&be, &mut e, Some("Profile 1")).is_err());
+        assert_eq!((run(), chosen(), e.log.entries.len()), (false, None, 0));
+        fake.poke(|s| s.fail.clear());
+        // the disk refuses the choice
+        let held = hold();
+        assert!(choose_signin(&be, &mut e, Some("Profile 1")).is_err());
+        drop(held);
+        assert_eq!((run(), chosen(), e.log.entries.len()), (false, None, 0));
+        // a profile that is no longer there
+        assert_eq!(choose_signin(&be, &mut e, Some("Profile 9")), Err(Fail::Missing));
+        assert_eq!((run(), e.log.entries.len()), (false, 0));
+
+        assert_eq!(choose_signin(&be, &mut e, Some("Profile 1")), Ok(()));
+        assert_eq!((run(), chosen().as_deref()), (true, Some("Profile 1")));
+        assert_eq!(choose_signin(&be, &mut e, None), Ok(()));
+        assert_eq!((run(), chosen()), (false, None));
+        // switched off while the disk refuses: Windows applies nothing any more all the same
+        choose_signin(&be, &mut e, Some("Profile 1")).unwrap();
+        let held = hold();
+        assert!(choose_signin(&be, &mut e, None).is_err() && !run());
+        drop(held);
+        assert!(signin_headless(&be) && chosen().is_none());
+    }
+
+    /// How each end of a stability test is called.
+    #[test]
+    fn a_stopped_test_is_not_called_unstable() {
+        crate::i18n::set("en");
+        let title = |r: StressResult| crate::ui::paint::stress_title(&r);
+        let ok = StressResult { secs: 60.0, ..Default::default() };
+        assert_eq!(title(ok.clone()), "Stable for the whole test");
+        assert_eq!(title(StressResult { stopped: true, ..ok.clone() }), "Stability test");
+        assert_eq!(title(StressResult { failed_to_start: Some("x".into()), ..Default::default() }), "Stability test");
+        for r in
+            [StressResult { stopped: true, errors: 2, ..ok.clone() }, StressResult { errors: 2, ..ok.clone() }, StressResult { device_removed: true, ..ok }]
+        {
+            assert_eq!(title(r), "Not stable");
+        }
     }
 
     /// Restoring a snapshot: written down first, gone when it is done; the cards it changes are under the guard.
@@ -1100,10 +1436,142 @@ mod tests {
         e.set_gpu(NV, &t).unwrap();
         let snap = snapshot::take(&be, Why::Gpu, "").unwrap();
         assert_eq!(e.undo("gpu"), []);
-        assert!(matches!(restore_now(&be, &mut e, &snap), Done::Restored { changed: 1, fails } if fails.is_empty()));
+        assert!(matches!(restore_now(&be, &mut e, &snap), Ok(Done::Restored { changed: 1, fails, rights: false }) if fails.is_empty()));
         assert_eq!(be.gpu_get(NV), Some(t));
         assert_eq!(Guard::load().map(|g| g.previous), Some(stock));
         assert!(unfinished().is_none());
+    }
+
+    /// The card refuses its power limit in the middle of a restore: what the restore did change can still be undone, and
+    /// what the list held before it too.
+    #[test]
+    fn a_restore_refused_in_part_can_still_be_undone() {
+        let two = ["gamedvr_off", "transparency_off"];
+        for (listed, plan) in [(false, false), (true, false), (false, true), (true, true)] {
+            let _one = folder();
+            let (fake, be) = pc();
+            let first = fake.snapshot();
+            let mut e = Engine::new(be.clone(), Some(crate::settings::data_dir()));
+            assert!(e.apply(&two).failed.is_empty());
+            if plan {
+                assert!(e.apply(&["plan_ultimate"]).failed.is_empty());
+            }
+            e.set_gpu(NV, &overclock(&be)).unwrap();
+            let snap = snapshot::take(&be, Why::Gpu, "").unwrap();
+            let then = fake.snapshot();
+            assert_eq!(e.undo_all(), []);
+            assert!(e.log.entries.is_empty());
+            if listed {
+                assert!(e.apply(&["startup_delay_off"]).failed.is_empty());
+            }
+            fake.poke(|s| s.gpu_refuses = "power".into());
+            let r = restore_now(&be, &mut e, &snap);
+            assert!(matches!(&r, Ok(Done::Restored { changed, fails, rights: true }) if *changed > 0 && fails.len() == 1), "{r:?}");
+            for id in two {
+                assert!(e.log.entries.iter().any(|x| x.tweak == id), "{id} is in the list ({listed}, {plan})");
+            }
+            assert!(!e.log.entries.iter().any(|x| x.tweak == "gpu"), "the card is as before Plume Boost: nothing to undo there");
+            assert_eq!(fake.snapshot().active, then.active);
+            // the list on the disk says the same, and everything goes back
+            let mut e = Engine::new(be.clone(), Some(crate::settings::data_dir()));
+            fake.poke(|s| s.gpu_refuses = String::new());
+            assert_eq!(e.undo_all(), []);
+            let now = fake.snapshot();
+            assert_eq!((now.reg, now.active, now.gpus[0].now.clone()), (first.reg, first.active, first.gpus[0].now.clone()), "({listed}, {plan})");
+            assert_eq!(now.plans.len(), first.plans.len());
+        }
+    }
+
+    /// The first change of a restore is refused already: the undo list stays as it was.
+    #[test]
+    fn a_restore_that_changed_nothing_leaves_the_undo_list() {
+        let _one = folder();
+        let (fake, be) = pc();
+        let mut e = Engine::new(be.clone(), Some(crate::settings::data_dir()));
+        let mut t = be.gpu_get(NV).unwrap();
+        t.knobs.insert(Knob::Power, 150.0);
+        e.set_gpu(NV, &t).unwrap();
+        let snap = snapshot::take(&be, Why::Gpu, "").unwrap();
+        t.knobs.insert(Knob::Power, 160.0);
+        e.set_gpu(NV, &t).unwrap();
+        fake.poke(|s| s.gpu_refuses = "power".into());
+        let (memory, disk) = (e.log.clone(), std::fs::read(crate::settings::data_dir().join("undo.json")).unwrap());
+        assert!(matches!(restore_now(&be, &mut e, &snap), Ok(Done::Restored { changed: 0, fails, rights: true }) if fails.len() == 1));
+        assert_eq!(e.log, memory);
+        assert_eq!(std::fs::read(crate::settings::data_dir().join("undo.json")).unwrap(), disk);
+    }
+
+    /// A snapshot that is gone or damaged is not "0 settings put back": nothing is changed, and it is said.
+    #[test]
+    fn an_unreadable_snapshot_leaves_the_undo_list() {
+        let _one = folder();
+        let (fake, be) = pc();
+        let mut e = Engine::new(be.clone(), Some(crate::settings::data_dir()));
+        assert!(e.apply(&["gamedvr_off"]).failed.is_empty());
+        e.set_gpu(NV, &overclock(&be)).unwrap();
+        let snap = snapshot::take(&be, Why::Gpu, "").unwrap();
+        assert_eq!(e.undo("gpu"), []);
+        let (memory, disk, pc) = (e.log.clone(), std::fs::read(crate::settings::data_dir().join("undo.json")).unwrap(), fake.snapshot());
+        assert!(!memory.entries.is_empty());
+        let refused = |e: &mut Engine, what: &str| {
+            assert_eq!(restore_now(&be, e, &snap).map(|_| ()), Err(Fail::Other(snapshot::unreadable_text().into())), "{what}");
+            assert_eq!(e.log, memory, "{what}");
+            assert_eq!(std::fs::read(crate::settings::data_dir().join("undo.json")).unwrap(), disk, "{what}");
+            assert_eq!((fake.snapshot().reg, fake.snapshot().gpus), (pc.reg.clone(), pc.gpus.clone()), "{what}");
+            assert!(unfinished().is_none(), "{what}");
+        };
+        for name in ["registry.reg", "power.json", "services.json", "gpu.json", "undo.json"] {
+            let f = snap.join(name);
+            let good = std::fs::read(&f).unwrap();
+            std::fs::write(&f, &good[..good.len().min(20)]).unwrap();
+            refused(&mut e, name);
+            std::fs::write(&f, good).unwrap();
+        }
+        let away = snap.with_file_name("away");
+        std::fs::rename(&snap, &away).unwrap();
+        refused(&mut e, "the folder is gone");
+        std::fs::rename(&away, &snap).unwrap();
+        // one of an older version, without an undo list: it had none, and is restored
+        std::fs::remove_file(snap.join("undo.json")).unwrap();
+        assert!(matches!(restore_now(&be, &mut e, &snap), Ok(Done::Restored { changed, fails, .. }) if changed > 0 && fails.is_empty()));
+        assert!(e.log.entries.is_empty());
+    }
+
+    /// The driver of an Arc card forgets the waiver with each program: the crash guard and a restored snapshot still put
+    /// the card back, but an overclock is only restored when the person accepted the waiver.
+    #[test]
+    fn an_arc_card_is_put_back_by_a_new_program() {
+        let _one = folder();
+        let arc = "intel-3-arca770";
+        let card = || std::sync::Arc::new(Fake::memory(State { gpus: vec![fake_gpu("arc").unwrap()], ..State::default() }));
+        let (fake, stock) = (card(), card().gpu_get(arc).unwrap());
+        let be: Shared = fake.clone();
+        let mut t = stock.clone();
+        t.knobs.insert(Knob::CoreOffset, 100.0);
+        let calm = snapshot::take(&be, Why::Gpu, "").unwrap();
+        let mut e = Engine::new(be.clone(), None);
+        e.waiver_ok = true;
+        e.set_gpu(arc, &t).unwrap();
+        let fast = snapshot::take(&be, Why::Gpu, "").unwrap();
+        let again = |s: State| -> Shared { std::sync::Arc::new(Fake::memory(s)) };
+
+        let be = again(fake.snapshot());
+        let g = Guard { card: arc.into(), changed_at: 1, previous: stock.clone(), boot: 1, ..Default::default() };
+        assert_eq!((revert_guard(&be, &g), be.gpu_get(arc)), (Ok(()), Some(stock.clone())));
+
+        let be = again(fake.snapshot());
+        let r = restore_now(&be, &mut Engine::new(be.clone(), None), &calm);
+        assert!(matches!(r, Ok(Done::Restored { changed: 1, fails, .. }) if fails.is_empty()));
+        assert_eq!(be.gpu_get(arc), Some(stock.clone()));
+
+        for yes in [false, true] {
+            let be = again(card().snapshot());
+            let mut e = Engine::new(be.clone(), None);
+            e.waiver_ok = yes;
+            let Ok(Done::Restored { changed, fails, .. }) = restore_now(&be, &mut e, &fast) else { panic!() };
+            assert_eq!((changed, fails.len()), if yes { (1, 0) } else { (0, 1) });
+            assert_eq!(be.gpu_get(arc), Some(if yes { t.clone() } else { stock.clone() }));
+        }
     }
 
     /// B5: a snapshot that could not be written is not called "kept".

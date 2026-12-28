@@ -320,6 +320,12 @@ unsafe fn set(fmt: u32, data: &[u8]) -> bool {
     }
 }
 
+/// A text made by Plume (a snippet, the text of a picture) with the ends of line that texts have on Windows' clipboard:
+/// some programs show the others on one line. A text copied elsewhere is given back as it came.
+pub fn crlf(s: &str) -> String {
+    s.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
 fn wide_z(s: &str) -> Vec<u8> {
     s.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect()
 }
@@ -492,6 +498,9 @@ mod tests {
         assert_eq!(utf16_text(&b), "héllo 👋");
         assert_eq!(utf8_text(b"Version:0.9\0junk").as_deref(), Some("Version:0.9"));
         assert!(utf8_text(&[0xff, 0xfe]).is_none());
+        for (t, want) in [("a\nb", "a\r\nb"), ("a\r\nb", "a\r\nb"), ("a\r\n\nb\n", "a\r\n\r\nb\r\n"), ("a", "a")] {
+            assert_eq!(crlf(t), want);
+        }
     }
 
     /// A sensitive item put back is marked for every kind of clipboard watcher, not only Windows' own history: each

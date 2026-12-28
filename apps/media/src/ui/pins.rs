@@ -50,20 +50,31 @@ pub fn cut_exe() -> Option<PathBuf> {
     std::env::current_exe().ok().map(|e| e.with_file_name("plume-cut.exe")).filter(|p| p.is_file())
 }
 
-/// Files and folders dropped from File Explorer reach the app (WM_DROPFILES).
+/// Files and folders dropped from File Explorer reach the app (WM_DROPFILES); its timer comes while a film plays.
 pub fn accept_drops(win: Window) {
     use windows::Win32::{
         Foundation::{LRESULT, POINT},
         UI::{
             HiDpi::GetDpiForWindow,
             Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, DragQueryPoint, HDROP},
-            WindowsAndMessaging::WM_DROPFILES,
+            WindowsAndMessaging::{DispatchMessageW, IsWindow, MSG, PM_REMOVE, PeekMessageW, WM_DROPFILES, WM_PAINT, WM_TIMER},
         },
     };
     let hwnd = win.hwnd;
     let s = win.sender();
     unsafe { DragAcceptFiles(hwnd, true) };
     win.set_hook(Some(Rc::new(move |msg, wp, _| {
+        // (a film or an animated picture always has an image waiting, and Windows hands out timers when nothing else waits:
+        // one passes before each image, or neither the slideshow nor the messages would see the time go)
+        if msg == WM_PAINT {
+            let mut m = MSG::default();
+            unsafe {
+                if PeekMessageW(&mut m, None, WM_TIMER, WM_TIMER, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+                return (!IsWindow(Some(hwnd)).as_bool()).then_some(LRESULT(0));
+            }
+        }
         if msg != WM_DROPFILES {
             return None;
         }
@@ -181,6 +192,7 @@ impl App {
                     return;
                 }
                 app.pin_scanning = None;
+                let items = app.merged(items, &progress);
                 app.pin_cache.insert(key.clone(), items.clone());
                 if app.current_pin().is_some_and(|p| Self::pin_key(p) == key) {
                     app.extra = items;

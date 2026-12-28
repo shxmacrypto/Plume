@@ -28,8 +28,21 @@ pub const ATTR_REPARSE: u32 = 0x400;
 pub const ATTR_OFFLINE: u32 = 0x1000;
 /// Le contenu n'est pas sur le disque (fichier OneDrive « en ligne seulement »).
 pub const ATTR_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
-const TAG_MOUNT_POINT: u32 = 0xA000_0003;
-const TAG_SYMLINK: u32 = 0xA000_000C;
+/// Not on the disk at all: opening it asks the program that provides it, often a server.
+pub const ATTR_RECALL_ON_OPEN: u32 = 0x0004_0000;
+
+/// A symbolic link or a junction: a reparse point whose tag says that it stands for another name. A file or folder that
+/// OneDrive keeps in step is a reparse point as well, and is what it looks like.
+pub fn is_link(attrs: u32, reparse_tag: u32) -> bool {
+    const NAME_SURROGATE: u32 = 0x2000_0000;
+    attrs & ATTR_REPARSE != 0 && reparse_tag & NAME_SURROGATE != 0
+}
+
+/// The tag of what OneDrive, or another program that keeps files in step the way Windows offers, manages
+/// (IO_REPARSE_TAG_CLOUD and its fifteen variants).
+pub fn is_cloud(reparse_tag: u32) -> bool {
+    reparse_tag & 0xFFFF_0FFF == 0x9000_001A
+}
 
 /// Taille du tampon de lecture : ~2 000 entrées par appel système.
 const BUF_BYTES: usize = 256 * 1024;
@@ -71,7 +84,7 @@ impl Entry {
     }
     /// Lien symbolique ou jonction.
     pub fn is_link(&self) -> bool {
-        self.attrs & ATTR_REPARSE != 0 && matches!(self.reparse_tag, TAG_MOUNT_POINT | TAG_SYMLINK)
+        is_link(self.attrs, self.reparse_tag)
     }
     pub fn is_cloud_only(&self) -> bool {
         self.attrs & (ATTR_RECALL_ON_DATA_ACCESS | ATTR_OFFLINE) != 0
@@ -341,6 +354,20 @@ pub(crate) mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), 3000, "aucune entrée en double ni perdue entre deux tampons");
+    }
+
+    #[test]
+    fn what_a_cloud_keeps_is_no_link() {
+        // a junction, a symbolic link, one made by Linux
+        for tag in [0xA000_0003, 0xA000_000C, 0xA000_001D] {
+            assert!(is_link(0x410, tag) && !is_link(0x10, 0), "{tag:#x}");
+        }
+        // OneDrive (as seen on folders and files), a program of the Store, a compressed file
+        for tag in [0x9000_E01A, 0x9000_A01A, 0x9000_001A, 0x8000_001B, 0x8000_0017] {
+            assert!(!is_link(0x431, tag), "{tag:#x}");
+        }
+        assert!([0x9000_001A, 0x9000_A01A, 0x9000_E01A].into_iter().all(is_cloud));
+        assert!(![0, 0xA000_0003, 0x8000_000A, 0x9000_001C, 0x9000_1018].into_iter().any(is_cloud));
     }
 
     #[test]

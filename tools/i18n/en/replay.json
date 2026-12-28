@@ -1348,6 +1348,16 @@
    "fr": "Image"
   },
   {
+   "id": 320,
+   "en": "Same shape as on the screen",
+   "fr": "Même forme qu'à l'écran"
+  },
+  {
+   "id": 321,
+   "en": "A game in 4:3 that your screen stretches is stretched in the clip too.",
+   "fr": "Un jeu en 4:3 que votre écran étire est étiré dans le clip aussi."
+  },
+  {
    "id": 264,
    "en": "Sound",
    "fr": "Son"

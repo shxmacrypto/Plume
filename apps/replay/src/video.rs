@@ -2147,7 +2147,7 @@ mod tests {
         assert_eq!(drawn((1280, 720), (3000, 1700)), (1280, 720), "never larger than it is");
         let (w, h) = drawn((3840, 2160), (3840, 2160));
         assert!(w as u64 * h as u64 <= MOST_DRAWN + 4000 && w > 2500);
-        assert_eq!(drawn((0, 0), (0, 0)), (0, 0).max((2, 2)));
+        assert_eq!(drawn((0, 0), (0, 0)), (2, 2));
     }
 
     #[test]

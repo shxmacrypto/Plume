@@ -199,3 +199,15 @@ test('languages: the list of Plume, the first-run choice and "auto"', () => {
   assert.equal(uiLang('auto', 'ko', 'zh-HK'), 'en');
   assert.equal(uiLang('xx', undefined, undefined), 'en');
 });
+
+test('a recorded shortcut is one Plume can answer to', () => {
+  const { comboOf } = require('../src/ui/pure07.js');
+  const press = (key, keyCode, mods = '', graph = false) => comboOf({ key, keyCode, ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s'), metaKey: mods.includes('w'), getModifierState: () => graph });
+  // the defaults, and what worked already
+  assert.deepEqual([press('k', 75, 'c'), press('S', 83, 'cs'), press('F9', 120), press('F2', 113, 's'), press('ArrowUp', 38, 'a')], ['Ctrl+K', 'Ctrl+Shift+S', 'F9', 'Shift+F2', 'Alt+ArrowUp']);
+  // a digit is its key, on a French keyboard too
+  assert.deepEqual([press('&', 0x31, 'a'), press('é', 0x32, 'a'), press('!', 0x31, 'cs')], ['Alt+1', 'Alt+2', 'Ctrl+Shift+1']);
+  // punctuation, keys without a name in parse_combo, a letter alone, the Windows key, a character made with AltGr
+  for (const bad of [press(',', 188, 'c'), press('+', 187, 'c'), press(' ', 32, 'c'), press('Home', 36, 'c'), press('PageDown', 34, 'a'), press('1', 97, 'c'), press('a', 65), press('A', 65, 's'),
+    press('Tab', 9), press('k', 75, 'cw'), press('€', 69, 'ca', true), press('Dead', 221, 'c')]) assert.equal(bad, '');
+});

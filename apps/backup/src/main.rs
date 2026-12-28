@@ -23,7 +23,11 @@ mod test_hook;
 mod today;
 mod ui;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use std::{cell::Cell, rc::Rc};
 use windows::{
     Win32::{
@@ -47,7 +51,7 @@ pub fn system_dark() -> bool {
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<String> = launch::args();
     // Marks the window: a second launch finds it and brings it forward (one mark per data folder in tests).
     let mark = cli::mark();
     let mark = mark.as_str();
@@ -75,14 +79,12 @@ fn main() {
     }
     // already running: it comes forward, or backs up (unless this launch only wanted the background)
     let test = std::env::var_os("PLUME_BACKUP_TEST_PORT").is_some();
-    if !test && let Some(w) = window::find(mark) {
-        if has("--run") {
-            w.send_text("run");
-        } else if let Some(p) = &versions {
-            w.send_text(&format!("versions {p}"));
-        } else if !background {
-            w.send_text("open");
-        }
+    let ask = match &versions {
+        _ if has("--run") => Some("run".to_string()),
+        Some(p) => Some(format!("versions {p}")),
+        None => (!background).then(|| "open".to_string()),
+    };
+    if !test && launch::start(mark, ask.as_deref()) != Start::Open {
         return;
     }
     unsafe {

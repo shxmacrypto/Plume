@@ -8,11 +8,13 @@
 //! 3. ensuite il suit le journal toutes les secondes et demie, et enregistre l'index de temps en temps ;
 //! 4. quand plus personne ne cherche depuis une minute et demie, l'index quitte la mémoire ; il y revient en une
 //!    demi-seconde à la recherche suivante (étapes 1 et 2).
+//!
+//! What has no journal (a USB stick, a network drive, a fixed disk in exFAT) is read in full, at most once every 15 min.
 
 use super::{App, model::Item};
 use crate::ui::Sender;
 use fex_core::{
-    index::{self, DirSync, F_DELETED, F_DIR, F_HIDDEN, F_SYSTEM, Index, NO_PARENT, Progress},
+    index::{self, DirSync, F_DIR, F_HIDDEN, F_SYSTEM, Index, NO_PARENT, Progress},
     listing::{ATTR_DIRECTORY, ATTR_HIDDEN, ATTR_SYSTEM},
     query::{Clock, Found, Options, Order, Query},
     usn,
@@ -65,6 +67,20 @@ pub struct SearchIndex {
 }
 
 impl SearchIndex {
+    fn new() -> SearchIndex {
+        SearchIndex {
+            index: RwLock::new(Index::default()),
+            ready: AtomicBool::new(false),
+            progress: Progress::default(),
+            cancel: AtomicBool::new(false),
+            version: AtomicU64::new(0),
+            service: Mutex::new(None),
+            used: Mutex::new(Instant::now()),
+            asleep: AtomicBool::new(false),
+            wanted: AtomicBool::new(false),
+        }
+    }
+
     pub fn is_ready(&self) -> bool {
         self.ready.load(Ordering::Relaxed)
     }
@@ -117,7 +133,7 @@ fn roots() -> Vec<PathBuf> {
 
 // ───────────────────────── disques sans journal suivi ─────────────────────────
 
-/// Disques que le journal ne suit pas : clés USB et cartes (DRIVE_REMOVABLE = 2), lecteurs réseau (DRIVE_REMOTE = 4).
+/// Disques qui vont et viennent : clés USB et cartes (DRIVE_REMOVABLE = 2), lecteurs réseau (DRIVE_REMOTE = 4).
 /// Ils sont lus quand ils apparaissent, retirés quand ils disparaissent, et relus en entier de temps en temps.
 /// PLUME_FEX_EXTRA_ROOTS (essais) : une liste de dossiers à la place ; avec PLUME_FEX_INDEX_ROOTS seul, aucun.
 fn extra_roots() -> Vec<PathBuf> {
@@ -150,17 +166,19 @@ fn ms_env(name: &str, default: Duration) -> Duration {
 }
 
 /// Les disques sans journal que l'index contient déjà (ceux de la dernière fois) : (numéro de la racine, dernière lecture).
-type Extras = std::collections::HashMap<String, (u32, Option<Instant>)>;
+type Extras = HashMap<String, (u32, Option<Instant>)>;
 
-fn adopt_extras(s: &SearchIndex, plan: &Plan) -> Extras {
-    let fixed: HashSet<String> = plan.roots.iter().map(|r| root_key(r)).collect();
+/// `read_at`: when each drive was last read, for what the index in memory holds of it (None: not known).
+fn adopt_extras(s: &SearchIndex, plan: &Plan, read_at: impl Fn(&str) -> Option<Instant>) -> Extras {
+    let followed: HashSet<String> = plan.roots.iter().map(|r| root_key(r)).collect();
     let ix = s.index.read().unwrap();
-    ix.roots().into_iter().filter(|(_, name)| !fixed.contains(&name.to_lowercase())).map(|(id, name)| (name.to_lowercase(), (id, None))).collect()
+    let extras = ix.roots().into_iter().map(|(id, name)| (id, name.to_lowercase())).filter(|(_, name)| !followed.contains(name));
+    extras.map(|(id, name)| (name.clone(), (id, read_at(&name)))).collect()
 }
 
-/// Met l'index d'accord avec les disques sans journal présents. Vrai si quelque chose a changé.
-fn follow_extras(s: &SearchIndex, extras: &mut Extras, every: Duration) -> bool {
-    let present: std::collections::HashMap<String, PathBuf> = extra_roots().into_iter().map(|p| (root_key(&p), p)).collect();
+/// Met l'index d'accord avec les disques sans journal présents (`roots`). Vrai si quelque chose a changé.
+fn follow_extras(s: &SearchIndex, extras: &mut Extras, roots: Vec<PathBuf>, every: Duration) -> bool {
+    let present: HashMap<String, PathBuf> = roots.into_iter().map(|p| (root_key(&p), p)).collect();
     let mut changed = false;
     let gone: Vec<String> = extras.keys().filter(|k| !present.contains_key(*k)).cloned().collect();
     for k in gone {
@@ -200,42 +218,38 @@ fn volume_of(root: &Path) -> PathBuf {
 /// Démarre le service de l'index. `dir` : dossier des données de Plume FEx (l'index y est enregistré).
 /// `App::on_index_ready` est appelé dès qu'on peut chercher.
 pub fn start(sender: Sender, dir: PathBuf) -> Arc<SearchIndex> {
-    let shared = Arc::new(SearchIndex {
-        index: RwLock::new(Index::default()),
-        ready: AtomicBool::new(false),
-        progress: Progress::default(),
-        cancel: AtomicBool::new(false),
-        version: AtomicU64::new(0),
-        service: Mutex::new(None),
-        used: Mutex::new(Instant::now()),
-        asleep: AtomicBool::new(false),
-        wanted: AtomicBool::new(false),
-    });
+    let shared = Arc::new(SearchIndex::new());
     let s = shared.clone();
-    let handle = std::thread::spawn(move || service(&s, sender, &dir));
+    let handle = std::thread::spawn(move || {
+        let ready = || {
+            sender.send(|h, cx| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.on_index_ready(cx);
+                }
+            });
+        };
+        service(&s, &ready, &dir, &Disks::of_this_pc());
+    });
     *shared.service.lock().unwrap() = Some(handle);
     shared
 }
 
-fn publish(s: &SearchIndex, ix: Index, sender: Sender) {
+fn publish(s: &SearchIndex, ix: Index, ready: &dyn Fn()) {
     *s.index.write().unwrap() = ix;
     s.ready.store(true, Ordering::Relaxed);
     s.version.fetch_add(1, Ordering::Relaxed);
-    sender.send(|h, cx| {
-        if let Some(app) = h.as_any().downcast_mut::<App>() {
-            app.on_index_ready(cx);
-        }
-    });
+    ready();
 }
 
-fn save(s: &SearchIndex, file: &Path, roots: &[PathBuf], positions: &[Option<usn::Position>]) {
+/// Writes the index to its file; false if that failed.
+fn save(s: &SearchIndex, file: &Path, roots: &[PathBuf], positions: &[Option<usn::Position>]) -> bool {
     let volumes: Vec<(String, u64, i64)> =
         roots.iter().zip(positions).map(|(r, p)| (r.display().to_string(), p.map_or(0, |p| p.journal), p.map_or(-1, |p| p.next))).collect();
     if let Some(parent) = file.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let ix = s.index.read().unwrap();
-    let _ = ix.save(file, &volumes);
+    ix.save(file, &volumes).is_ok()
 }
 
 /// Reporte dans l'index ce que le journal du volume signale depuis `from`.
@@ -255,7 +269,10 @@ fn catch_up(s: &SearchIndex, volume: &Path, from: usn::Position) -> std::io::Res
     // parent fera découvrir
     let mut todo: Vec<(u32, bool)> = {
         let ix = s.index.read().unwrap();
-        touched.iter().filter_map(|f| ix.dir_ids.get(f).copied()).filter(|&d| ix.flags[d as usize] & F_DELETED == 0).map(|d| (d, false)).collect()
+        // (an identifier says something on its own volume only)
+        let here = |name: &str| volume_of(Path::new(name)).as_os_str().eq_ignore_ascii_case(volume);
+        let roots: Vec<u32> = ix.roots_with_ids().into_iter().filter(|(_, name)| here(name)).map(|(root, _)| root).collect();
+        touched.iter().flat_map(|&f| roots.iter().filter_map(|&root| ix.dir_by_id(root, f)).collect::<Vec<_>>()).map(|d| (d, false)).collect()
     };
     let mut changed = false;
     while !todo.is_empty() && !s.stopping() {
@@ -293,19 +310,80 @@ fn catch_up(s: &SearchIndex, volume: &Path, from: usn::Position) -> std::io::Res
     Ok(Some((to, changed)))
 }
 
+/// The drives the service looks after, and how often (the tests give folders and short times).
+struct Disks {
+    fixed: Vec<PathBuf>,
+    /// Does this volume (« C:\\ ») keep a journal of its changes? A disk in exFAT or FAT32 does not.
+    journal: fn(&Path) -> bool,
+    /// Drives that come and go.
+    extra: Box<dyn Fn() -> Vec<PathBuf>>,
+    /// Without a search for this long, the index leaves memory.
+    idle: Duration,
+    /// Drives without a journal: how often to look which ones are there, and to read them in full.
+    extra_check: Duration,
+    extra_every: Duration,
+}
+
+impl Disks {
+    fn of_this_pc() -> Disks {
+        Disks {
+            fixed: roots(),
+            journal: |volume| usn::position(volume).is_ok(),
+            extra: Box::new(extra_roots),
+            // PLUME_FEX_INDEX_IDLE_MS : délai de mise en sommeil (essais)
+            idle: ms_env("PLUME_FEX_INDEX_IDLE_MS", IDLE),
+            // clés USB, cartes, lecteurs réseau : regardés toutes les 10 s, relus en entier toutes les 15 min
+            extra_check: ms_env("PLUME_FEX_EXTRA_CHECK_MS", Duration::from_secs(10)),
+            extra_every: ms_env("PLUME_FEX_EXTRA_EVERY_MS", Duration::from_secs(15 * 60)),
+        }
+    }
+
+    /// Every drive without a journal that answers now.
+    fn unfollowed(&self, plan: &Plan) -> Vec<PathBuf> {
+        (self.extra)().into_iter().chain(plan.unfollowed.iter().filter(|p| p.is_dir()).cloned()).collect()
+    }
+}
+
 /// Ce qu'il faut pour ouvrir et suivre l'index.
 struct Plan {
     file: PathBuf,
+    /// Fixed drives the journal follows, their volumes and their names.
     roots: Vec<PathBuf>,
     volumes: Vec<PathBuf>,
     names: Vec<String>,
+    /// Fixed drives without a journal: looked after like USB sticks. Among the others, they would have every drive read
+    /// again each time the index comes back, since nothing says what changed on them.
+    unfollowed: Vec<PathBuf>,
     threads: usize,
 }
 
+impl Plan {
+    fn new(dir: &Path, disks: &Disks) -> Plan {
+        let (roots, unfollowed): (Vec<PathBuf>, Vec<PathBuf>) = disks.fixed.iter().cloned().partition(|r| (disks.journal)(&volume_of(r)));
+        Plan {
+            file: dir.join("index.bin"),
+            volumes: roots.iter().map(|r| volume_of(r)).collect(),
+            names: roots.iter().map(|r| r.display().to_string()).collect(),
+            unfollowed,
+            threads: std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 12),
+            roots,
+        }
+    }
+}
+
+/// The index just put in memory.
+struct Opened {
+    /// Position du journal de chaque volume.
+    positions: Vec<Option<usn::Position>>,
+    /// L'index diffère de celui du fichier.
+    dirty: bool,
+    /// Every fixed drive has just been read, those without a journal included.
+    built: bool,
+}
+
 /// Met l'index en mémoire : celui de la dernière fois, rattrapé par le journal, sinon un parcours complet.
-/// Renvoie la position du journal de chaque volume, et dit si l'index diffère de celui du fichier.
 /// None : arrêt demandé en cours de route.
-fn open(s: &SearchIndex, plan: &Plan, sender: Sender) -> Option<(Vec<Option<usn::Position>>, bool)> {
+fn open(s: &SearchIndex, plan: &Plan, ready: &dyn Fn()) -> Option<Opened> {
     let mut positions: Vec<Option<usn::Position>> = vec![None; plan.roots.len()];
     let mut dirty = false;
     // 1. l'index de la dernière fois, s'il porte sur les mêmes disques et n'est pas encombré d'éléments supprimés
@@ -315,7 +393,7 @@ fn open(s: &SearchIndex, plan: &Plan, sender: Sender) -> Option<(Vec<Option<usn:
         && ix.deleted() * 5 < ix.len().max(1)
     {
         positions = saved.iter().map(|(_, journal, next)| (*next >= 0).then_some(usn::Position { journal: *journal, next: *next })).collect();
-        publish(s, ix, sender);
+        publish(s, ix, ready);
         current = true;
         for (position, volume) in positions.iter_mut().zip(&plan.volumes) {
             let caught = position.and_then(|from| catch_up(s, volume, from).ok().flatten());
@@ -333,12 +411,13 @@ fn open(s: &SearchIndex, plan: &Plan, sender: Sender) -> Option<(Vec<Option<usn:
     //    ce qui aura changé pendant le parcours
     if !current && !s.stopping() {
         let before: Vec<Option<usn::Position>> = plan.volumes.iter().map(|v| usn::position(v).ok()).collect();
-        let mut ix = index::build(&plan.roots, plan.threads, &s.progress, &s.cancel);
+        let all: Vec<PathBuf> = plan.roots.iter().chain(&plan.unfollowed).cloned().collect();
+        let mut ix = index::build(&all, plan.threads, &s.progress, &s.cancel);
         if s.stopping() {
             return None;
         }
         ix.compute_rank(plan.threads);
-        publish(s, ix, sender);
+        publish(s, ix, ready);
         positions = before;
         for (position, volume) in positions.iter_mut().zip(&plan.volumes) {
             *position = position.and_then(|from| catch_up(s, volume, from).ok().flatten()).map(|(to, _)| to);
@@ -346,47 +425,38 @@ fn open(s: &SearchIndex, plan: &Plan, sender: Sender) -> Option<(Vec<Option<usn:
         save(s, &plan.file, &plan.roots, &positions);
         dirty = false;
     }
-    (!s.stopping()).then_some((positions, dirty))
+    (!s.stopping()).then_some(Opened { positions, dirty, built: !current })
 }
 
-fn service(s: &SearchIndex, sender: Sender, dir: &Path) {
-    let roots = roots();
-    if roots.is_empty() {
+fn service(s: &SearchIndex, ready: &dyn Fn(), dir: &Path, disks: &Disks) {
+    if disks.fixed.is_empty() {
         return;
     }
     // en retrait : l'indexation ne doit pas gêner ce que l'utilisateur fait pendant ce temps
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
-    let plan = Plan {
-        file: dir.join("index.bin"),
-        volumes: roots.iter().map(|r| volume_of(r)).collect(),
-        names: roots.iter().map(|r| r.display().to_string()).collect(),
-        threads: std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 12),
-        roots,
-    };
-    // PLUME_FEX_INDEX_IDLE_MS : délai de mise en sommeil (essais)
-    let idle = std::env::var("PLUME_FEX_INDEX_IDLE_MS").ok().and_then(|v| v.parse().ok()).map_or(IDLE, Duration::from_millis);
-    let Some((mut positions, mut dirty)) = open(s, &plan, sender) else { return };
+    let mut plan = Plan::new(dir, disks);
+    let Some(Opened { mut positions, mut dirty, built }) = open(s, &plan, ready) else { return };
     s.touch();
     let (mut last_save, mut last_watch) = (Instant::now(), Instant::now());
-    // clés USB, cartes, lecteurs réseau : regardés toutes les 10 s, relus en entier toutes les 15 min
-    let (extra_check, extra_every) =
-        (ms_env("PLUME_FEX_EXTRA_CHECK_MS", Duration::from_secs(10)), ms_env("PLUME_FEX_EXTRA_EVERY_MS", Duration::from_secs(15 * 60)));
-    let mut extras = adopt_extras(s, &plan);
-    dirty |= follow_extras(s, &mut extras, extra_every);
+    let mut extras = adopt_extras(s, &plan, |_| built.then(Instant::now));
+    // what the drives without a journal brought since the index was last saved: nothing else would give it back
+    let mut extras_unsaved = follow_extras(s, &mut extras, disks.unfollowed(&plan), disks.extra_every);
+    dirty |= extras_unsaved;
     let mut last_extra = Instant::now();
     while !s.stopping() {
         std::thread::sleep(Duration::from_millis(100));
         // en sommeil : l'index n'est plus en mémoire ; il y revient (en une demi-seconde) dès qu'on veut chercher
         if s.sleeping() {
             if s.wanted.swap(false, Ordering::Relaxed) {
-                match open(s, &plan, sender) {
-                    Some((p, d)) => (positions, dirty) = (p, d),
-                    None => return,
-                }
-                extras = adopt_extras(s, &plan);
-                dirty |= follow_extras(s, &mut extras, extra_every);
+                // (a disk may have lost its journal, or received one)
+                plan = Plan::new(dir, disks);
+                let Some(o) = open(s, &plan, ready) else { return };
+                (positions, dirty) = (o.positions, o.dirty);
+                extras = adopt_extras(s, &plan, |name| if o.built { Some(Instant::now()) } else { extras.get(name).and_then(|e| e.1) });
+                extras_unsaved = follow_extras(s, &mut extras, disks.unfollowed(&plan), disks.extra_every);
+                dirty |= extras_unsaved;
                 last_extra = Instant::now();
                 s.asleep.store(false, Ordering::Relaxed);
                 s.touch();
@@ -394,9 +464,10 @@ fn service(s: &SearchIndex, sender: Sender, dir: &Path) {
             }
             continue;
         }
-        if last_extra.elapsed() >= extra_check {
+        if last_extra.elapsed() >= disks.extra_check {
             last_extra = Instant::now();
-            dirty |= follow_extras(s, &mut extras, extra_every);
+            extras_unsaved |= follow_extras(s, &mut extras, disks.unfollowed(&plan), disks.extra_every);
+            dirty |= extras_unsaved;
         }
         // veille : le journal dit quels dossiers ont changé
         if last_watch.elapsed() >= WATCH_EVERY {
@@ -421,14 +492,23 @@ fn service(s: &SearchIndex, sender: Sender, dir: &Path) {
         // L'enregistrement (des dizaines de mégaoctets) n'a pas lieu à chaque changement : le fichier peut avoir
         // un peu de retard, le journal le rattrape à la prochaine ouverture.
         let stale = dirty && last_save.elapsed() > SAVE_EVERY;
-        let unused = s.used.lock().unwrap().elapsed() > idle;
-        if stale {
-            save(s, &plan.file, &plan.roots, &positions);
+        let unused = || s.used.lock().unwrap().elapsed() > disks.idle;
+        if stale || (extras_unsaved && unused()) {
+            if save(s, &plan.file, &plan.roots, &positions) {
+                extras_unsaved = false;
+            }
             dirty = false;
             last_save = Instant::now();
         }
         // personne ne cherche plus depuis un moment : l'index quitte la mémoire
-        if unused && !s.stopping() {
+        // (asked again: saving takes a moment, somebody may have come to search)
+        if unused() && !s.stopping() {
+            if extras_unsaved {
+                // the file does not have what was read last: those drives are to be read again
+                extras.values_mut().for_each(|e| e.1 = None);
+            }
+            // (somebody who asked while the index was coming back has had it)
+            s.wanted.store(false, Ordering::Relaxed);
             s.ready.store(false, Ordering::Relaxed);
             s.asleep.store(true, Ordering::Relaxed);
             *s.index.write().unwrap() = Index::default();
@@ -443,6 +523,8 @@ pub struct Request {
     pub tab: u64,
     pub generation: u64,
     pub query: String,
+    /// The date and size filters chosen in the interface, in the syntax of the search; read apart from `query`.
+    pub extra: String,
     /// Dossier où chercher (None : partout).
     pub scope: Option<PathBuf>,
     pub order: Order,
@@ -460,11 +542,18 @@ pub struct Results {
     pub took_ms: f32,
     /// Version de l'index au moment de la recherche.
     pub version: u64,
+    /// The search read the contents of files: it is not run again by itself.
+    pub in_contents: bool,
+}
+
+fn query_of(req: &Request) -> Query {
+    let clock = Clock::system();
+    Query::parse_with(&req.query, &clock, &req.options).and(Query::parse(&req.extra, &clock))
 }
 
 /// Les numéros des éléments trouvés dans l'index (déjà prêt), `limit` au plus, et leur nombre total.
 fn find(ix: &Index, req: &Request, limit: usize) -> Found {
-    let query = Query::parse_with(&req.query, &Clock::system(), &req.options);
+    let query = query_of(req);
     // un dossier de départ que l'index ne connaît pas (lecteur non indexé) : aucun résultat plutôt que tout le disque
     let scope = match &req.scope {
         Some(p) => match ix.find(p) {
@@ -570,6 +659,7 @@ pub fn spawn(shared: Arc<SearchIndex>, sender: Sender, req: Request) {
         wake(&shared, &req.cancel);
         let t0 = Instant::now();
         let version = shared.version.load(Ordering::Relaxed);
+        let in_contents = query_of(&req).reads_content();
         let (items, total) = {
             let ix = shared.index.read().unwrap();
             search(&ix, &req)
@@ -577,7 +667,7 @@ pub fn spawn(shared: Arc<SearchIndex>, sender: Sender, req: Request) {
         if req.cancel.load(Ordering::Relaxed) {
             return;
         }
-        let results = Results { tab: req.tab, generation: req.generation, items, total, took_ms: t0.elapsed().as_secs_f32() * 1000.0, version };
+        let results = Results { tab: req.tab, generation: req.generation, items, total, took_ms: t0.elapsed().as_secs_f32() * 1000.0, version, in_contents };
         sender.send(move |h, cx| {
             if let Some(app) = h.as_any().downcast_mut::<App>() {
                 app.on_search(results, cx);
@@ -605,6 +695,7 @@ mod tests {
             tab: 1,
             generation: 1,
             query: q.into(),
+            extra: String::new(),
             scope: scope.map(PathBuf::from),
             order: Order::Name,
             descending: false,
@@ -622,6 +713,87 @@ mod tests {
         assert_eq!(search(&ix, &req("md", Some(r"C:\"))).1, 1);
         assert_eq!(search(&ix, &req("plan", Some(r"D:\Nope"))).1, 0);
         assert!(search(&ix, &req("c:", None)).0.is_empty());
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> TempDir {
+            let d = std::env::temp_dir().join(format!("fex-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            TempDir(d)
+        }
+
+        fn sub(&self, name: &str, files: &[&str]) -> PathBuf {
+            let d = self.0.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            files.iter().for_each(|f| std::fs::write(d.join(f), b"x").unwrap());
+            d
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn wait(what: &str, ok: impl Fn() -> bool) {
+        let t0 = Instant::now();
+        while !ok() {
+            assert!(t0.elapsed() < Duration::from_secs(20), "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Two disks without a journal, one fixed and one that comes and goes: the index falls asleep and comes back without
+    /// reading them again before their time, and it never comes back unasked.
+    #[test]
+    fn drives_without_a_journal_are_not_read_at_each_wake() {
+        let d = TempDir::new("index-wake");
+        let (fixed, usb) = (d.sub("fixed", &["first.txt"]), d.sub("usb", &["stick.txt"]));
+        let has = |s: &SearchIndex, p: PathBuf| s.index.read().unwrap().find(&p).is_some();
+        let run = |every: Duration, test: &dyn Fn(&SearchIndex)| {
+            let s = SearchIndex::new();
+            let (fixed, usb) = (fixed.clone(), usb.clone());
+            std::thread::scope(|t| {
+                t.spawn(|| {
+                    let disks = Disks {
+                        fixed: vec![fixed],
+                        journal: |_| false,
+                        extra: Box::new(move || vec![usb.clone()]),
+                        idle: Duration::from_millis(300),
+                        extra_check: Duration::from_secs(60),
+                        extra_every: every,
+                    };
+                    service(&s, &|| {}, &d.0.join("data"), &disks)
+                });
+                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&s)));
+                s.cancel.store(true, Ordering::Relaxed);
+                out.unwrap();
+            });
+        };
+        let long = Duration::from_secs(600);
+        run(long, &|s| {
+            wait("both are read", || has(s, fixed.join("first.txt")) && has(s, usb.join("stick.txt")));
+            wait("asleep", || s.sleeping());
+            std::fs::write(fixed.join("second.txt"), b"x").unwrap();
+            std::fs::write(usb.join("other.txt"), b"x").unwrap();
+            wake(s, &s.cancel);
+            wait("awake", || !s.sleeping());
+            // what was known is back at once, and nothing was read again
+            assert!(has(s, fixed.join("first.txt")) && has(s, usb.join("stick.txt")));
+            assert!(!has(s, fixed.join("second.txt")) && !has(s, usb.join("other.txt")));
+            wait("asleep again", || s.sleeping());
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(s.sleeping() && !s.is_ready(), "it came back although nobody searched");
+        });
+        // their time has come: they are read again, from the saved index
+        run(Duration::from_millis(1), &|s| {
+            wait("the new files are found", || has(s, fixed.join("second.txt")) && has(s, usb.join("other.txt")));
+            assert!(has(s, usb.join("stick.txt")));
+        });
     }
 
     #[test]

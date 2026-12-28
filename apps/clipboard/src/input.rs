@@ -28,6 +28,18 @@ pub fn log_fake(line: &str) -> bool {
     true
 }
 
+/// Whether something opened outside "worked", in a test: yes, at once; or as PLUME_CLIPBOARD_OPEN says, "2000" (the
+/// answer takes that many milliseconds) or "2000 fails".
+pub fn open_fake() -> bool {
+    #[cfg(feature = "test-hook")]
+    if let Ok(how) = std::env::var("PLUME_CLIPBOARD_OPEN") {
+        let mut words = how.split(' ');
+        std::thread::sleep(std::time::Duration::from_millis(words.next().and_then(|ms| ms.parse().ok()).unwrap_or(0)));
+        return words.next() != Some("fails");
+    }
+    true
+}
+
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,

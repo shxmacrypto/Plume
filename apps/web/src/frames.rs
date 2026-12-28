@@ -146,6 +146,12 @@ pub fn accepted(body: &Value) -> bool {
     matches!(body["c"].as_str(), Some("pw-get" | "pw-save"))
 }
 
+/// May a login typed in a frame of `host` take the place of the bar the tab shows? Only of that frame's own bar about
+/// passwords: another one (the login of the page itself, an extension to add…) waits for the person.
+pub fn may_offer(bar: Option<&Value>, host: &str) -> bool {
+    bar.is_none_or(|b| matches!(b["k"].as_str(), Some("save" | "unlock" | "choose")) && b["host"] == host)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +166,18 @@ mod tests {
             assert!(!accepted(&json!({"c": c})), "{c}");
         }
         assert!(!accepted(&json!({})) && !accepted(&json!("pw-get")));
+    }
+
+    #[test]
+    fn a_frame_replaces_only_its_own_bar() {
+        assert!(may_offer(None, "ads.example"));
+        for k in ["save", "unlock", "choose"] {
+            assert!(may_offer(Some(&json!({"k": k, "host": "login.example"})), "login.example"), "{k}");
+            assert!(!may_offer(Some(&json!({"k": k, "host": "shop.example"})), "ads.example"), "{k}");
+        }
+        for k in ["ext-ok", "store", "crash", "gen", "site"] {
+            assert!(!may_offer(Some(&json!({"k": k})), "ads.example"), "{k}");
+        }
     }
 
     #[test]

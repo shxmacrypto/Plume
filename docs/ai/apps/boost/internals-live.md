@@ -2,13 +2,17 @@
 
 Read this when you change what Overview, the sidebar, the Processor page or the monitor window show, or how a number is measured.
 
-Source: `src/live.rs` (`Live`, `History`, `Wake`, `start`, `measure_wake`, `Pdh`, `Nvml`), `src/ui/mod.rs` (`take_snap`, `on_live`).
+Source: `src/live.rs` (`Live`, `History`, `Control`, `Wake`, `start`, `measure_wake`, `Pdh`, `Nvml`), `src/ui/mod.rs` (`take_snap`, `on_live`).
 
 ## The reader thread (`live::start`)
 
-One thread, COM multithreaded, loops every 1000 ms until `Control.stop`. Each tick:
+One thread, COM multithreaded, loops every 1000 ms (`TURN`) until `Control.stop`.
+
+While nobody looks (`Control::watch(false)`), nothing is read: `deliver(None)` every 5 s (`IDLE_TURN`), for the crash guard only. `App::watch` decides: window not minimized, or monitor open, or a try or a stability test under way, or the first reading not there yet; called at `Event::Resized` and at each turn. `watch(true)` wakes the thread at once; away for more than 3 s, the curves start again empty (`Live::resume`), everything is read at the first tick, and `samples` starts so that this tick also refreshes the window and checks the guard.
+
+Each tick:
 - PDH (English counter names, `PdhAddEnglishCounterW`): `\Processor Information(_Total)\Processor Frequency` (base MHz) and `\Processor Information(_Total)\% Processor Performance`; effective clock = base × perf / 100; `peak_mhz` = max seen since start; load = `\Processor(_Total)\% Processor Time` clamped 0-100. If the two frequency counters cannot be added, no processor numbers at all.
-- Telemetry of the card chosen on the Graphics page (`Control.card`, set by `reload_gpu`) via `Backend::gpu_telemetry`.
+- Telemetry of the card chosen on the Graphics page (`Control.card`, set by `reload_gpu`) via `Backend::gpu_telemetry`. Another card: the graphics curves start again (`Live::read_card`, `History::forget_card`), the others go on.
 - `History::add` (after timer and memory, before the plan of this tick): 120 values (`HISTORY`) per series, NaN for missing: cpu %, cpu MHz, memory %, gpu %, gpu MHz, gpu temp, gpu W, gpu fan (% or rpm).
 - Timer resolution via `ntdll!NtQueryTimerResolution` (100 ns units → ms): (current, finest, coarsest).
 - Memory: `GlobalMemoryStatusEx` (used = total − available).
@@ -18,8 +22,9 @@ One thread, COM multithreaded, loops every 1000 ms until `Control.stop`. Each ti
 
 `cpu_name()` = `HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0` `ProcessorNameString`.
 
-## What the window does with a tick (`App::on_live`)
+## What the window does with a tick (`App::on_live(Option<Live>)`)
 
+- `None`: only `check_guard`.
 - `samples % 3 == 1` and not busy: `refresh()` (statuses, log copy, plan limits, attribute visibility, admin) and, if no try/test and no unsaved draft, `reload_gpu()`.
 - First tick: opens the monitor if `Settings.monitor`; toasts refused log entries; toasts an unreadable log kept aside (last, so it wins).
 - `samples % 5 == 1`: `check_guard`.

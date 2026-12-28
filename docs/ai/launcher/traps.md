@@ -23,6 +23,10 @@ Read this before changing the installer: the rules that must hold, why, and what
 | A copy of the installer stays in the folder | Plume Suite installs an app later without downloading (header comment) |
 | Rename-aside instead of overwrite | a loaded exe/DLL/font cannot be replaced but can be renamed (`put` comment) |
 | Notepad kept while it replaces Windows Notepad (exit 6) | removing it would leave `notepad.exe` pointing at a missing file, for every account (`NOTEPAD_STILL_ON` comment) |
+| Boost kept when it could not put Windows' settings back (exit 8), unless the person says "Remove it anyway" | only Plume Boost can put them back; "anyway" is needed for a setting that never can be, or an account without administrator (`boost_off`) |
+| Boost's program written back if it is missing and its `undo.json` still has entries | so that it can put the settings back |
+| `plume-suite.exe` written back at the start of `--uninstall-all` | its `--unregister` undoes the suite's own set-up, and Plume Web's uninstall looks for it to know it is not alone in the folder |
+| The replaced installer kept as `PlumeSetup.previous.exe` by the installer itself (`keep_before`) | "Go back" must work whoever started the update: Plume Suite, Plume Web, or a person |
 | Notepad's program written back if missing | so its `--unregister` can give Notepad back (`notepad_off` comment) |
 | Clean-ups also run when the program is already gone | a program deleted or quarantined must not leave Windows pointing at it (`uninstall` comment) |
 | `PLUME_SETUP_SANDBOX` honoured only with a non-real `LOCALAPPDATA` | left set in a person's environment it would skip every clean-up on uninstall (`sandbox` comment) |
@@ -34,11 +38,11 @@ Read this before changing the installer: the rules that must hold, why, and what
 ## Things that look wrong but are right
 
 - `App::parse` looks at the raw command line for `--uninstall`: an app not carried (old Mail) can still be removed, never installed.
-- `uninstall_all` calls `uninstall` with `quiet = true` and shows its own boxes.
+- `uninstall_all` calls `uninstall` with `quiet = true` and shows its own boxes; only Plume Boost's question comes from `uninstall` (`ask`), which must do its undo again after "Try again".
 - `--repair` writes an app that is not installed if it is named (Plume Suite only names installed ones).
 - `register` returns true in the sandbox without doing anything.
 - `plume-music.exe --register-links`'s exit code is ignored on purpose (not part of `ok`).
-- Web is removed by its own `--uninstall`, which deletes `plume.exe` a moment after it exits (delayed `cmd`).
+- Web is removed by its own `--uninstall`, which deletes `plume.exe` a moment after it exits (delayed `cmd`). The installer waits for that (`gone_within`, at most 6 s) rather than delete it at once: the command would still be waiting, and would delete a Plume Web installed again meanwhile.
 
 ## Traps
 

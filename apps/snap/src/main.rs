@@ -43,7 +43,11 @@ mod ui;
 
 use cli::{Ask, Goal, Pick};
 use i18n::tr;
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use settings::Settings;
 use std::{
     cell::Cell,
@@ -131,25 +135,15 @@ fn tray_menu(win: window::Window) -> Option<Ask> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = launch::args();
     if args.iter().any(|a| a.eq_ignore_ascii_case("--unregister")) {
         unregister();
         return;
     }
     let ask = Ask::parse(&args);
     // already running: it does what was asked
-    if std::env::var_os("PLUME_SNAP_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        if ask != Ask::Background {
-            // (what it opens may come in front: this launch has the right to it, and gives it)
-            unsafe {
-                let mut pid = 0;
-                GetWindowThreadProcessId(w.hwnd, Some(&mut pid));
-                let _ = AllowSetForegroundWindow(pid);
-            }
-            w.send_text(&cli::to_text(&args));
-        }
+    let line = cli::to_text(&args);
+    if std::env::var_os("PLUME_SNAP_TEST_PORT").is_none() && launch::start(MARK, (ask != Ask::Background).then_some(&line)) != Start::Open {
         return;
     }
     if matches!(ask, Ask::Quit | Ask::Stop) {
@@ -159,6 +153,7 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = OleInitialize(None);
     }
+    sys::keep_parts();
     sys::go_first();
     let Ok(gfx) = Gfx::new().map(Rc::new) else { return };
     let dir = files::dir();
@@ -213,7 +208,21 @@ fn main() {
                 });
                 Some(LRESULT(0))
             }
+            // (Print Screen for the shortcut being typed)
+            WM_KEYUP | WM_SYSKEYUP if wp.0 == keys::PRINT as usize => {
+                win.with(|h, cx| {
+                    if let Some(a) = ui::with_app(h) {
+                        a.print_typed(keys::Hotkey::held(), cx);
+                    }
+                });
+                None
+            }
             WM_CLOSE if !q.get() => {
+                win.with(|h, _| {
+                    if let Some(a) = ui::with_app(h) {
+                        a.stop_typing();
+                    }
+                });
                 sys::show(hwnd, false);
                 Some(LRESULT(0))
             }

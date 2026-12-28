@@ -376,6 +376,17 @@ impl Store {
     pub fn remove_account(&self, id: &str) {
         let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         self.forget_password(id);
+        self.drop_account(id);
+    }
+
+    /// Forgets the folders and messages kept for an account, not the account nor its password: it leads to another mailbox
+    /// now, where the same numbers are other messages.
+    pub fn clear_account(&self, id: &str) {
+        let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        self.drop_account(id);
+    }
+
+    fn drop_account(&self, id: &str) {
         if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) {
             let _ = std::fs::remove_dir_all(self.dir.join(id));
         }
@@ -441,6 +452,7 @@ impl Store {
                             role: role_from(&text("role").unwrap_or_default()),
                             no_select: f.get("no_select").and_then(Value::as_bool).unwrap_or(false),
                             depth: f.get("depth").and_then(Value::as_u64).unwrap_or(0) as usize,
+                            chosen: f.get("chosen").and_then(Value::as_bool).unwrap_or(false),
                         })
                     })
                     .collect()
@@ -452,7 +464,9 @@ impl Store {
         let Some(_writing) = self.writing() else { return };
         let list: Vec<Value> = folders
             .iter()
-            .map(|f| json!({ "raw": f.raw, "name": f.name, "path": f.path, "role": role_name(f.role), "no_select": f.no_select, "depth": f.depth }))
+            .map(|f| {
+                json!({ "raw": f.raw, "name": f.name, "path": f.path, "role": role_name(f.role), "no_select": f.no_select, "depth": f.depth, "chosen": f.chosen })
+            })
             .collect();
         let _ = write(&self.dir.join(account).join("folders.json"), Value::Array(list).to_string().as_bytes());
     }
@@ -485,6 +499,7 @@ impl Store {
 
     /// Oublie les messages gardés qui ne sont plus dans la liste (supprimés ou déplacés sur le serveur).
     pub fn prune_bodies(&self, account: &str, folder: &str, keep: &[u32]) {
+        let Some(_writing) = self.writing() else { return };
         let Ok(entries) = std::fs::read_dir(self.folder_dir(account, folder)) else { return };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -526,6 +541,7 @@ impl Store {
 
     /// Les numéros de messages ne valent plus (le serveur a refait le dossier) : tout ce qu'on en gardait part.
     pub fn clear_folder(&self, account: &str, folder: &str) {
+        let Some(_writing) = self.writing() else { return };
         let _ = std::fs::remove_dir_all(self.folder_dir(account, folder));
     }
 }
@@ -908,7 +924,7 @@ mod tests {
     #[test]
     fn a_damaged_mailbox_never_breaks() {
         let store = scratch("hostile");
-        let folder = Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0 };
+        let folder = Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0, chosen: false };
         store.save_folders("a1", std::slice::from_ref(&folder));
         store.save_listing(
             "a1",
@@ -933,8 +949,8 @@ mod tests {
     fn contacts_come_from_the_mailbox() {
         let store = scratch("contacts");
         let folders = vec![
-            Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0 },
-            Folder { raw: "Sent".into(), name: "Sent".into(), path: "Sent".into(), role: Role::Sent, no_select: false, depth: 0 },
+            Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0, chosen: false },
+            Folder { raw: "Sent".into(), name: "Sent".into(), path: "Sent".into(), role: Role::Sent, no_select: false, depth: 0, chosen: false },
         ];
         store.save_folders("a1", &folders);
         let msg = |uid: u32, date: i64, from: (&str, &str), to: &str| Summary {
@@ -980,8 +996,10 @@ mod tests {
     fn the_mailbox_is_kept_on_disk() {
         let store = scratch("cache");
         let folders = vec![
-            Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0 },
-            Folder { raw: "Work/&AMk-t&AOk-".into(), name: "Été".into(), path: "Work/Été".into(), role: Role::Other, no_select: false, depth: 1 },
+            Folder { raw: "INBOX".into(), name: "INBOX".into(), path: "INBOX".into(), role: Role::Inbox, no_select: false, depth: 0, chosen: false },
+            Folder {
+                raw: "Work/&AMk-t&AOk-".into(), name: "Été".into(), path: "Work/Été".into(), role: Role::Other, no_select: false, depth: 1, chosen: true
+            },
         ];
         store.save_folders("a1", &folders);
         assert_eq!(store.folders("a1"), folders);
@@ -1010,6 +1028,19 @@ mod tests {
         assert_eq!((store.body("a1", "INBOX", 7), store.body("a1", "INBOX", 8).is_some()), (None, true));
         store.clear_folder("a1", "INBOX");
         assert_eq!(store.body("a1", "INBOX", 8), None);
+        // the thread of an account that was let go neither writes nor clears anything any more
+        store.save_body("a1", "INBOX", 8, b"z");
+        let gone = store.until(Arc::new(AtomicBool::new(true)));
+        gone.prune_bodies("a1", "INBOX", &[]);
+        gone.clear_folder("a1", "INBOX");
+        assert!(store.body("a1", "INBOX", 8).is_some());
+        // the account leads to another mailbox: nothing of the former one stays, but it is still an account
+        assert!(store.set_password("a1", "sam", "pw"));
+        store.save_body("a2", "INBOX", 8, b"other");
+        store.clear_account("a1");
+        assert_eq!((store.body("a1", "INBOX", 8), store.listing("a1", "Work/&AMk-t&AOk-")), (None, Listing::default()));
+        assert!(store.folders("a1").is_empty() && store.body("a2", "INBOX", 8).is_some());
+        assert_eq!(store.password("a1").as_deref(), Some("pw"));
         let _ = std::fs::remove_dir_all(&store.dir);
     }
 }

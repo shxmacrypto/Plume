@@ -7,9 +7,9 @@
 //!   `plume-<app>.old` (or `plume.old` for Plume Web), with whether each shows a window;
 //! - the Apps tab says so on one line with a "Restart them" button ([`Hub::paint_stale`]);
 //! - [`restart`] asks each one to close as a person would (`WM_CLOSE`), ends a background one that stays (never
-//!   the apps of [`NEVER_FORCE`]; first told to save, as Windows tells every program at sign-out), starts the app
-//!   again from its new file, then the `.old` files that are free go
-//!   ([`apps::tidy_old`], the same clean-up as at start).
+//!   the apps of [`NEVER_FORCE`]; first told to save, as Windows tells every program at sign-out, and left alone if it
+//!   answers no), starts the app again from its new file, then the `.old` files that are free go
+//!   ([`apps::tidy_old`], the same clean-up as at start). An app of [`WRITTEN_IN`] is not asked while it shows its window.
 //!
 //! Only processes whose program file is inside the install folder are ever listed, closed or ended, always by
 //! process id, never the hub itself. Only the installed hub does any of it; a test build only with
@@ -49,6 +49,11 @@ use windows::{
 /// connected (Viewer), a song may be playing (Music), an export may be running (Cut, Convert), the screen may be being
 /// recorded (Snap), and Plume Web.
 pub const NEVER_FORCE: [App; 7] = [App::Backup, App::Viewer, App::Music, App::Cut, App::Convert, App::Snap, App::Web];
+
+/// The apps not even asked to close while their window is shown: closing it only hides it, and what the person is writing
+/// there (a login, its new password) is nowhere but in memory. Once they closed it themselves, it is restarted like the
+/// others.
+const WRITTEN_IN: [App; 1] = [App::Passwords];
 
 /// How long a process has to close after `WM_CLOSE`, and to be gone after `TerminateProcess`.
 const CLOSE_WAIT: Duration = Duration::from_secs(4);
@@ -112,6 +117,14 @@ pub struct Proc {
     pub windowed: bool,
 }
 
+impl Proc {
+    /// "Restart them" may close it: not an app the person may be writing in ([`WRITTEN_IN`]), nor one in the background
+    /// that cannot be started again in the background.
+    fn may_close(&self) -> bool {
+        if self.windowed { !WRITTEN_IN.contains(&self.app) } else { background_args(self.app).is_some() }
+    }
+}
+
 /// What became of a process on "Restart them".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -121,8 +134,8 @@ pub enum Outcome {
     Closed,
     /// It stayed in the background and was ended.
     Ended,
-    /// It is still running (a window that did not close, an app never ended by force, no way to start it again in
-    /// the background, or it could not be ended).
+    /// It is still running (a window that did not close or that the person may be writing in, an app never ended by
+    /// force or that answered no, no way to start it again in the background, or it could not be ended).
     Left,
 }
 
@@ -161,6 +174,15 @@ impl Status {
         let still = apps_of(self.list.iter().filter(|p| !self.tried.contains(&p.pid)));
         let by_hand: Vec<App> = apps_of(self.list.iter().filter(|p| self.tried.contains(&p.pid))).into_iter().filter(|a| !still.contains(a)).collect();
         (still, by_hand)
+    }
+
+    /// The list, read again: a number tried before and now given to another old program is a new case; so is an app left
+    /// alone for its window ([`WRITTEN_IN`]) that the person closed since. One that stayed in the background is not: the
+    /// person is told to close it.
+    fn update(&mut self, list: Vec<Proc>) {
+        let before = std::mem::replace(&mut self.list, list);
+        let closed = |p: &Proc| WRITTEN_IN.contains(&p.app) && !p.windowed && before.iter().any(|b| b.pid == p.pid && b.windowed);
+        self.tried.retain(|t| self.list.iter().any(|p| p.pid == *t && !closed(p)));
     }
 }
 
@@ -336,19 +358,22 @@ fn ask_to_close(pid: u32) {
 }
 
 /// Before a background app is ended: what Windows tells every program when the person signs out, so that it writes
-/// what it still holds (Plume Clipboard its history, Plume Notepad its unsaved tabs). Only to its own Plume windows,
-/// and each answer is waited for, a few seconds at most.
-fn tell_to_save(pid: u32) {
+/// what it still holds (Plume Clipboard its history, Plume Notepad its unsaved tabs). `windows`: its own Plume windows;
+/// each answer is waited for, a few seconds at most. False: one of them answered no, it holds something that would be
+/// lost; they are told that nothing ends, as Windows does.
+fn tell_to_save(windows: &[HWND]) -> bool {
     const CLOSE_APP: isize = 1; // ENDSESSION_CLOSEAPP: the program is closed to be replaced, the session goes on
-    for (h, _, plume) in windows_of(pid) {
-        if plume {
-            unsafe {
-                let mut answer = 0usize;
-                SendMessageTimeoutW(h, WM_QUERYENDSESSION, WPARAM(0), LPARAM(CLOSE_APP), SMTO_ABORTIFHUNG, 2000, Some(&mut answer));
-                SendMessageTimeoutW(h, WM_ENDSESSION, WPARAM(1), LPARAM(CLOSE_APP), SMTO_ABORTIFHUNG, 5000, Some(&mut answer));
-            }
-        }
+    // (None: no answer, the program does not respond)
+    let tell = |h: HWND, msg: u32, w: usize, wait: u32| {
+        let mut answer = 0usize;
+        let came = unsafe { SendMessageTimeoutW(h, msg, WPARAM(w), LPARAM(CLOSE_APP), SMTO_ABORTIFHUNG, wait, Some(&mut answer)) };
+        (came.0 != 0).then_some(answer)
+    };
+    let agreed = windows.iter().all(|&h| tell(h, WM_QUERYENDSESSION, 0, 2000) != Some(0));
+    for &h in windows {
+        tell(h, WM_ENDSESSION, agreed as usize, 5000);
     }
+    agreed
 }
 
 /// The process runs an app's old program from the install folder `dir`: which app, and that program.
@@ -378,8 +403,8 @@ pub fn scan() -> Vec<Proc> {
 }
 
 /// "Restart them": each process asked to close (all at once), then ended if it stayed in the background (never an
-/// app of [`NEVER_FORCE`]), then its app started again from the new file, once per app. Runs on its own thread
-/// (it waits for the processes).
+/// app of [`NEVER_FORCE`]), then its app started again from the new file, once per app. An app that is closed starts
+/// again at once: it does not wait for a slower one. Runs on its own thread (it waits for the processes).
 pub fn restart(list: &[Proc]) -> Vec<Done> {
     let dir = apps::install_dir();
     // a process that is no longer the one listed (gone, or its number given to another program) is not touched:
@@ -392,45 +417,66 @@ pub fn restart(list: &[Proc]) -> Vec<Done> {
         })
         .collect();
     let mut done: Vec<Done> = Vec::new();
-    // an app in the background that cannot be started again in the background is left as it is
-    let can_ask = |p: &Proc| p.windowed || background_args(p.app).is_some();
     for (p, h) in &open {
-        if h.is_some() && can_ask(p) {
+        if h.is_some() && p.may_close() {
             ask_to_close(p.pid);
         }
     }
     let until = Instant::now() + CLOSE_WAIT;
-    for (p, h) in &open {
+    let mut waiting = apps_of(list.iter());
+    while !waiting.is_empty() {
+        let over = Instant::now() >= until;
+        let still = |(p, h): &(Proc, Option<Handle>)| p.may_close() && h.as_ref().is_some_and(|h| !h.ended(Duration::ZERO));
+        let (later, ready): (Vec<App>, Vec<App>) = waiting.into_iter().partition(|app| !over && open.iter().filter(|(p, _)| p.app == *app).any(still));
+        for app in ready {
+            restart_app(app, &open, &mut done);
+        }
+        waiting = later;
+        if !waiting.is_empty() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    // in the order asked
+    done.sort_by_key(|d| list.iter().position(|p| p.pid == d.pid));
+    done
+}
+
+/// The processes of `app` had their time to close: the ones that stayed in the background are ended, and the app
+/// starts again.
+fn restart_app(app: App, open: &[(Proc, Option<Handle>)], done: &mut Vec<Done>) {
+    let mine = || open.iter().filter(|(p, _)| p.app == app);
+    for (p, h) in mine() {
         let outcome = match h {
             // gone already
             None => Outcome::Gone,
-            Some(_) if !can_ask(p) => Outcome::Left,
-            Some(h) if h.ended(until.saturating_duration_since(Instant::now())) => Outcome::Closed,
+            Some(_) if !p.may_close() => Outcome::Left,
+            Some(h) if h.ended(Duration::ZERO) => Outcome::Closed,
             // still there: ended only in the background, and never an app that may be busy
             Some(h) if !shows_window(p.pid) && !never_force(p.app) => {
-                tell_to_save(p.pid);
-                let _ = unsafe { TerminateProcess(h.0, 1) };
-                if h.ended(END_WAIT) { Outcome::Ended } else { Outcome::Left }
+                let own: Vec<HWND> = windows_of(p.pid).into_iter().filter(|w| w.2).map(|w| w.0).collect();
+                if tell_to_save(&own) {
+                    let _ = unsafe { TerminateProcess(h.0, 1) };
+                    if h.ended(END_WAIT) { Outcome::Ended } else { Outcome::Left }
+                } else {
+                    Outcome::Left
+                }
             }
             Some(_) => Outcome::Left,
         };
         done.push(Done { pid: p.pid, app: p.app, outcome, started: None });
     }
-    // started again once per app: with its window if one of its processes had one, otherwise in the background
-    for app in apps_of(list.iter()) {
-        let gone: Vec<&Proc> =
-            list.iter().filter(|p| p.app == app && done.iter().any(|d| d.pid == p.pid && matches!(d.outcome, Outcome::Closed | Outcome::Ended))).collect();
-        if gone.is_empty() || !app.installed() {
-            continue;
-        }
-        let args: &[&str] = if gone.iter().any(|p| p.windowed) { &[] } else { background_args(app).unwrap_or(&[]) };
-        if start(app, args)
-            && let Some(d) = done.iter_mut().find(|d| d.app == app && matches!(d.outcome, Outcome::Closed | Outcome::Ended))
-        {
-            d.started = Some(args.iter().map(|a| a.to_string()).collect());
-        }
+    // started again once: with its window if one of its processes had one, otherwise in the background
+    let gone: Vec<&Proc> =
+        mine().map(|(p, _)| p).filter(|p| done.iter().any(|d| d.pid == p.pid && matches!(d.outcome, Outcome::Closed | Outcome::Ended))).collect();
+    if gone.is_empty() || !app.installed() {
+        return;
     }
-    done
+    let args: &[&str] = if gone.iter().any(|p| p.windowed) { &[] } else { background_args(app).unwrap_or(&[]) };
+    if start(app, args)
+        && let Some(d) = done.iter_mut().find(|d| d.app == app && matches!(d.outcome, Outcome::Closed | Outcome::Ended))
+    {
+        d.started = Some(args.iter().map(|a| a.to_string()).collect());
+    }
 }
 
 /// Starts the app from its new file in the install folder.
@@ -446,10 +492,7 @@ impl Hub {
         if self.stale.busy {
             return;
         }
-        self.stale.list = scan();
-        // a number tried before and now given to another old program is a new case
-        let pids: Vec<u32> = self.stale.list.iter().map(|p| p.pid).collect();
-        self.stale.tried.retain(|p| pids.contains(p));
+        self.stale.update(scan());
     }
 
     /// "Restart them".
@@ -466,6 +509,8 @@ impl Hub {
         cx.repaint();
         let sender = self.win.sender();
         std::thread::spawn(move || {
+            // an app asked to close is started again even if this window closes meanwhile
+            let Some(_hold) = apps::must_finish() else { return };
             let done = restart(&list);
             // the old programs that are free now go, like at start
             apps::tidy_old();
@@ -594,6 +639,69 @@ mod tests {
         s.tried = vec![7, 3];
         // a process of Plume Launcher not tried yet keeps it in the first group
         assert_eq!(s.groups(), (vec![App::Launcher, App::Clipboard], vec![App::Music]));
+    }
+
+    /// A login being filled is in Plume Passwords' memory only: its window is left alone, and it is offered again once the
+    /// person closed it (it goes on near the clock).
+    #[test]
+    fn a_login_being_filled_is_left_alone() {
+        let p = |app, windowed| Proc { pid: 5, app, exe: PathBuf::new(), windowed };
+        assert!(!p(App::Passwords, true).may_close() && p(App::Passwords, false).may_close());
+        assert!(p(App::Clipboard, true).may_close() && p(App::Pdf, true).may_close() && !p(App::Pdf, false).may_close());
+        let mut s = Status { list: vec![p(App::Passwords, true)], tried: vec![5], ..Default::default() };
+        s.update(vec![p(App::Passwords, true)]);
+        assert_eq!(s.groups(), (vec![], vec![App::Passwords]));
+        s.update(vec![p(App::Passwords, false)]);
+        assert_eq!(s.groups(), (vec![App::Passwords], vec![]));
+        // tried in the background and still there: said, not offered for ever; until its window was opened and closed
+        s.tried.push(5);
+        s.update(vec![p(App::Passwords, false)]);
+        assert_eq!(s.groups(), (vec![], vec![App::Passwords]));
+        s.update(vec![p(App::Passwords, true)]);
+        s.update(vec![p(App::Passwords, false)]);
+        assert_eq!(s.groups(), (vec![App::Passwords], vec![]));
+        // the others stay with the person, and a number that is gone is forgotten
+        s = Status { list: vec![p(App::Backup, true)], tried: vec![5, 6], ..Default::default() };
+        s.update(vec![p(App::Backup, false)]);
+        assert_eq!(s.tried, [5]);
+    }
+
+    /// A program that answers no holds something nobody kept: it is not ended, and it is told so.
+    #[test]
+    fn a_program_that_answers_no_is_not_ended() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use windows::Win32::{Foundation::LRESULT, UI::WindowsAndMessaging::*};
+        use windows::core::w;
+        static ENDED: AtomicUsize = AtomicUsize::new(9);
+        // (its answer is the window's own number: 0 for no)
+        unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            match m {
+                WM_QUERYENDSESSION => LRESULT(unsafe { GetWindowLongPtrW(h, GWLP_USERDATA) }),
+                WM_ENDSESSION => {
+                    ENDED.store(wp.0, Ordering::SeqCst);
+                    LRESULT(0)
+                }
+                _ => unsafe { DefWindowProcW(h, m, wp, lp) },
+            }
+        }
+        unsafe {
+            let c = WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: w!("PlumeStaleTest"), ..Default::default() };
+            assert_ne!(RegisterClassW(&c), 0);
+            // (never shown)
+            let window = |answer: isize| {
+                let h = CreateWindowExW(Default::default(), c.lpszClassName, None, WS_OVERLAPPED, 0, 0, 9, 9, None, None, None, None).unwrap();
+                SetWindowLongPtrW(h, GWLP_USERDATA, answer);
+                h
+            };
+            let (yes, no) = (window(1), window(0));
+            assert!(tell_to_save(&[yes]) && ENDED.load(Ordering::SeqCst) == 1);
+            assert!(!tell_to_save(&[yes, no]) && ENDED.load(Ordering::SeqCst) == 0);
+            for h in [yes, no] {
+                let _ = DestroyWindow(h);
+            }
+            // a window that is gone gives no answer: that is not a no
+            assert!(tell_to_save(&[no]));
+        }
     }
 
     #[test]

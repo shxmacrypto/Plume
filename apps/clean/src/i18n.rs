@@ -26,7 +26,7 @@ fn system_french() -> bool {
     plume_ui::lang::Lang::system() == plume_ui::lang::Lang::Fr
 }
 
-/// `{n}`-style holes filled in order.
+/// `{n}`-style holes filled in order: for a text with one value (several: `filled`, `named`).
 pub fn fill(s: &str, args: &[&str]) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -42,18 +42,29 @@ pub fn fill(s: &str, args: &[&str]) -> String {
     out
 }
 
-/// 123,456 (English) or 123 456 (French).
+/// `tr(en)`, its holes filled: `args` as the holes come in the English text. A translation may need another order.
+pub fn filled(en: &'static str, args: &[&str]) -> String {
+    named(en, tr(en), args)
+}
+
+/// The holes of `said` filled by their names: `args` as the holes come in `order` (the English text, or its holes alone).
+pub fn named(order: &str, said: &str, args: &[&str]) -> String {
+    let own: Vec<&str> = holes(said).map(|h| holes(order).position(|e| e == h).and_then(|i| args.get(i)).copied().unwrap_or("")).collect();
+    fill(said, &own)
+}
+
+fn holes(s: &str) -> impl Iterator<Item = &str> {
+    s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|h| h.0))
+}
+
+/// 123,456 (English), 123 456 (French), 123.456 (German).
 pub fn count(n: u64) -> String {
-    let s = n.to_string();
-    let sep = if french() { '\u{202F}' } else { ',' };
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(ch);
-    }
-    out
+    plume_ui::lang::count(plume_ui::dates::lang(french()), n)
+}
+
+/// "1.2 s", with the decimal mark of the language ("1,2 s").
+pub fn decimal(english: &str) -> String {
+    plume_ui::lang::decimal(plume_ui::dates::lang(french()), english)
 }
 
 /// How long ago a FILETIME was: "today", "3 days ago", "5 months ago", "2 years ago".
@@ -292,5 +303,33 @@ mod tests {
         assert_eq!(ago(now - 5 * day, now), "5 days ago");
         assert_eq!(ago(now - 400 * day, now), "13 months ago");
         assert_eq!(ago(now - 800 * day, now), "2 years ago");
+    }
+
+    #[test]
+    fn a_translation_may_move_the_holes() {
+        let en = "{free} free of {total}";
+        assert_eq!(named(en, en, &["100 GB", "500 GB"]), "100 GB free of 500 GB");
+        assert_eq!(named(en, "{total} 中 {free} 空き", &["100 GB", "500 GB"]), "500 GB 中 100 GB 空き");
+        assert_eq!(named("{free} {after}", "{after}: {free}", &["{after}", "2"]), "2: {after}", "a value is never read as a hole");
+        assert_eq!(named(en, "{free} {other}", &["1", "2"]), "1 ");
+    }
+
+    /// Every text with several values is filled by their names, never by their places.
+    #[test]
+    fn no_text_with_several_holes_is_filled_by_place() {
+        for src in [
+            include_str!("clean.rs"),
+            include_str!("ui/cleanup.rs"),
+            include_str!("ui/map.rs"),
+            include_str!("ui/mod.rs"),
+            include_str!("ui/paint.rs"),
+            include_str!("ui/settings_view.rs"),
+        ] {
+            let flat: String = src.split_whitespace().collect::<Vec<_>>().join(" ").replace("( ", "(");
+            for (at, open) in ["fill(tr(\"", "fill(tf(\""].iter().flat_map(|o| flat.match_indices(o)) {
+                let text = flat[at + open.len()..].split('"').next().unwrap();
+                assert!(holes(text).count() < 2, "{text}");
+            }
+        }
     }
 }

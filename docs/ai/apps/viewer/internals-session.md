@@ -52,7 +52,7 @@ Counters `capture::stats` (frames, tiles, bytes, grab µs, encode µs) appear in
 | Message | Effect |
 |---|---|
 | `{t:"mm", x, y}` | absolute move (`MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK`), coordinates are pixels of the image sent, clamped, scaled, offset by the screen origin, mapped to 0..65535 of the virtual desktop |
-| `{t:"mb", b, d, x, y}` | button 0 left, 1 middle, 2 right, 3 back, 4 forward; down/up, with a move first; an up never pressed here is ignored |
+| `{t:"mb", b, d, x, y}` | button 0 the main one, 1 middle, 2 the other, 3 back, 4 forward; down/up, with a move first; an up never pressed here is ignored. When the main button of this PC is the right one (`SM_SWAPBUTTON`), 0 and 2 are played swapped (`button`), since Windows swaps them again; a button comes up as it went down |
 | `{t:"wh", dx, dy}` | wheel: browser pixels × 1.2, clamped ±2400; horizontal wheel uses `-dx` |
 | `{t:"kd"/"ku", c, k, x?}` | `c` = `KeyboardEvent.code`, the place; `k` = `KeyboardEvent.key`, what the viewer typed; `x` = that key writes `k`. See "Keys" below; an up never pressed here is ignored |
 | `{t:"tx", s}` | text (first 500 chars) as `KEYEVENTF_UNICODE` pairs; `\n`/`\r` as Enter |
@@ -78,16 +78,18 @@ Dead keys are left to this PC (`after_dead`). A message without `k` (an older pa
 
 Nothing is read or written before `App::clip_wanted` has a yes: "Share the clipboard" in the window, or the sheet's answer, which counts for that session only.
 
+The question takes the front, so `ClipAsk::front` keeps the window that had it. After a yes, that window gets the front back (`sys::give_front`), and `App::paste_soon` (timer `PASTE`) presses Ctrl+V and says `ok` only once it is in front (`paste_now`, 1 s at most). If it closed, did not come back, or if Plume Viewer's own window is the one in front, nothing is pressed and the answer is `no: "busy"`: the text is on the clipboard all the same.
+
 ## Viewer page side (`relay/public/viewer.js`)
 
 - `RTCPeerConnection` with the relay's `iceServers` when it sent `{t:"ice"}`, else `PC_CONFIG` (STUN `stun.cloudflare.com:3478` and `stun.l.google.com:19302`).
 - With a PC that asks for a proof, the page sends `proof` and waits for `go` (the relay's `ice` list arrives just before it) before building the connection; otherwise it builds it at the challenge.
 - Creates the `screen` and `input` channels (ordered), gathers candidates (complete, or 2.5 s; 4 s with TURN), sends the whole offer signed. After a verified answer: 15 s to link. Once `input` opens the relay WebSocket is closed (not needed any more).
 - Drawing: tiles decoded with `createImageBitmap` into an off-screen canvas, drawn on each frame end, then `ack`. The remote pointer is drawn unless the local mouse moved within 1.5 s.
-- Touch: tap = click (or right click when the bar's right-click toggle is on), long press 550 ms = right click, one-finger drag = left drag (8 px threshold), two fingers = zoom 1..6× around the fingers, or wheel when not zooming.
-- Keyboard: `keydown`/`keyup` send `kd`/`ku` with place and character (`keys.js`; F5, F11, F12 without Ctrl are left to the browser; everything held is let go when the page loses the keyboard). The hidden `kbd` field is always filled with a few characters: what changed there is what was typed or erased (`typedChange`), corrected words included; languages composed on screen wait for the end of the word (`waitsForEnd`).
-- `#keys`: the special keys. `#clip`: the clipboard sheet. `#covered`: what cannot be shown.
-- Every step has a time limit (12 s for the relay, then for the PC; 15 s to link). A cut (`lost`) goes to `comeBack` while the PC's ticket is valid.
+- Touch: tap = click (or right click when the bar's right-click toggle is on), long press 550 ms = right click, one-finger drag = left drag (8 px threshold), two fingers = zoom 1..6× around the fingers, or wheel when not zooming. A touch that does not end as one (a second finger, `touchcancel`, the page left) goes through `dropTouch`: the button comes up where the drag began.
+- Keyboard: `keydown`/`keyup` send `kd`/`ku` with place and character (`keys.js`; F5, F11, F12 without Ctrl are left to the browser; everything held is let go when the page loses the keyboard). The hidden `kbd` field is always filled with a few characters: what changed there is what was typed or erased (`typedChange`), corrected words included; an emoji of several characters is one Backspace (`backspaceStops`), other signs one each; languages composed on screen wait for the end of the word (`waitsForEnd`).
+- `#keys`: the special keys. `#clip`: the clipboard sheet. `#covered`: what cannot be shown (hidden at a cut: the PC says it again after the return if it is still so).
+- Every step has a time limit, set by the step before (`limit`, `patience`): 12 s for the relay, 12 s for the challenge, 15 s after the proof, 20 s after the offer, 75 s once the PC says `wait` (its person has 60 s), 15 s to link. A page that slept past its limit first reads what came (3 s). While coming back, a limit leads to the next try. A cut (`lost`) goes to `comeBack` while the PC's ticket is valid.
 - Bar: keyboard, special keys, clipboard (when the PC says `can`), Next screen ("1/2", only when count > 1), right-click toggle, full screen, Disconnect (`bye`).
 - Screen Wake Lock is held while connecting and connected.
 - `window.__viewer()` returns page state for tests; `window.__cut()` cuts the link as a lost network does.

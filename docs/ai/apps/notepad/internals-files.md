@@ -19,7 +19,7 @@ Tests: `failed_save_keeps_the_original`, `save_replaces_and_falls_back`, `a_file
 - ANSI characters that do not fit → `DialogKind::Ansi`; file read with invalid bytes → `DialogKind::Lossy` (see [internals-codec.md](internals-codec.md)).
 - Success: `mark_saved`, new stamp, `lossy = false`, backup removed, session refresh; `then_close` removes the tab.
 - "Save all" (… menu, `App::go_on_saving_all`) saves every dirty tab that has a path, one after the other; when one asks a question, the next ones wait for the answer (any button or Escape) and then go on. `App.save_all` holds the ids already done.
-- `App::save_to(i, path)` (after Save as): new path, `number = 0`, `disk = None` (Windows already asked before replacing), `lossy` cleared when the path differs. What the tab was before is kept in `App.renamed` and put back when nothing was written in the end (error, "Cancel", Escape: `App::settle_name`).
+- `App::save_to(i, path)` (after Save as): new path, `number = 0`, `disk = None` (Windows already asked before replacing), `lossy` cleared when the path differs. What the tab was before is kept in `App.renamed` (`App::remember`) and put back when nothing was written in the end (error, "Cancel", Escape: `App::settle_name`; the program ending on a question: `App::leave_question`). The answers "Save mine", "Save" (file gone) and "Save anyway" (invalid bytes) go the same way; a tab read again from its file (`App::reload`) has nothing to put back.
 
 ## Data folder
 
@@ -29,25 +29,25 @@ Tests: `failed_save_keeps_the_original`, `save_replaces_and_falls_back`, `a_file
 
 ## Session (`session.json`, `Session { tabs: Vec<TabInfo>, active }`)
 
-`TabInfo { id, path, enc, eol, caret: (line, byte col), top: (line, row), unsaved, number, no_bom, disk: Option<Stamp>, fresh, away }`. Written by `App::flush` when it changed: tabs that have a path, or text, or changes, plus `held` ones. `unsaved` = dirty or no path.
+`TabInfo { id, path, enc, eol, caret: (line, byte col), top: (line, row), unsaved, number, no_bom, disk: Option<Stamp>, fresh, lossy, away }`. Written by `App::flush` when it changed: tabs that have a path, or text, or changes, plus `held` ones. `unsaved` = dirty or no path. `lossy` (dirty tabs only) = `Tab.lossy`, so that saving still asks after a restart.
 
 ### Unsaved text: `tabs\<id>.txt`
 
-UTF-8 text of a tab that is dirty, or has no path and is not empty. Written by `App::flush` when the doc version changed since the last backup (`Tab.backed`); removed when the tab is clean, saved or closed (`store::drop_backup`). `App::flush` runs on the `SAVE` timer (armed 1.5 s after the first change, not pushed back by further typing: `Shared::arm_save`), when the window loses focus, on close, at the end of the session, and before hiding the window.
+UTF-8 text of a tab that is dirty, or has no path and is not empty. Written by `App::flush` when the doc version changed since the last backup (`Tab.backed`); removed when the tab is clean, saved or closed (`store::drop_backup`). `App::flush` runs on the `SAVE` timer (armed 1.5 s after the first change, not pushed back by further typing: `Shared::arm_save`; later for a text over 1 MB slow to write, `App.slow`, `model::save_delay`, `model::save_in`), when the window loses focus, on close, at the end of the session, and before hiding the window.
 
 `flush` answers false when such a text, the list that names it, or the pads could not be written. Then: a toast once and a new try every 5 s (`App::keep_texts`); closing, quitting and Windows shutting down stop at a question (`App::may_end`, `DialogKind::Unkept`).
 
 ### Restore at start (`App::restore`)
 
-- `store::open_session`: missing file → empty; unreadable or unparsable → moved aside to `session.json.bad` (`.bad2`…, `keep_aside`), `lost = true`, every backup id becomes an orphan tab. Reads retry 5 × 150 ms (`read_patiently`) for files held by an antivirus or sync program.
+- `store::open_session`: missing file → empty, or, when there are backups, `lost` as below; unreadable or unparsable → moved aside to `session.json.bad` (`.bad2`…, `keep_aside`), `lost = true`, every backup id becomes an orphan tab. Reads retry 5 × 150 ms (`read_patiently`) for files held by an antivirus or sync program.
 - For each `TabInfo`: the file is read again; a saved tab whose encoding was chosen by "Reopen as" is decoded that way if the file's stamp is unchanged; saved tabs take the encoding/eol/BOM found now; unsaved tabs keep the remembered ones and their backup text (else the file's text). An unsaved tab whose backup exists but cannot be read is kept in `App.held` (listed in the next session as is, its id reserved, its backup never swept). A saved tab whose file is gone (`store::there` = `No`) is dropped; one that cannot be read now (`Unknown`: drive or server not there; each asked once, 3 s at most) is kept in `App.held` with `away` one more, up to `AWAY_MAX`, and a toast says so.
-- Orphan backups (session lost) come back as `Untitled n` unsaved tabs; a toast says `"Your list of open tabs couldn't be read. Unsaved texts were reopened."`.
+- Orphan backups (session lost) come back as `Untitled n` unsaved tabs (one that cannot be read goes to `App.held`), and a new `session.json` is written 1.5 s later; a toast says `"Your list of open tabs couldn't be read. Unsaved texts were reopened."`.
 - `store::end_restore` deletes backups no tab uses, except when the session was lost.
 - No tab → one new tab.
 
 ## Changes made by other programs
 
-`App::check_disk` runs whenever the window becomes active: every clean tab whose file stamp changed is reloaded (`App::reload`; previous text stays in undo history). Dirty tabs are left alone (saving will ask). Lossy reloads show the toast.
+`App::check_disk` runs whenever the window becomes active: the files of the clean tabs are looked at on a thread, one per drive or server (`App.looking`: those not answered yet), and every tab whose file stamp changed, if it is still clean, is reloaded (`App::reload_changed`, `App::reload`; only the lines that differ go in the undo history, `Doc::set_text`). Dirty tabs are left alone (saving will ask). Lossy reloads show the toast.
 
 ## Size limit
 

@@ -28,9 +28,15 @@ const MIN: u32 = 160;
 /// Pictures that may wait for the encoder at once.
 const POOL: u32 = 10;
 
-/// The size of the video of a game of (w, h), at most `tall` rows high (0: as the game): even, never larger.
-pub fn size_for(w: u32, h: u32, tall: u32) -> (u32, u32) {
+/// A picture of (w, h) as a screen that shows it `wide` times wider does: none of its lines is lost.
+fn seen(w: u32, h: u32, wide: f64) -> (f64, f64) {
     let (w, h) = (w.max(1) as f64, h.max(1) as f64);
+    if wide >= 1.0 { (w * wide, h) } else { (w, h / wide) }
+}
+
+/// The size of the video of a game of (w, h), at most `tall` rows high (0: as the game): even, never larger than seen.
+pub fn size_for(w: u32, h: u32, wide: f64, tall: u32) -> (u32, u32) {
+    let (w, h) = seen(w, h, wide);
     let tall = if tall == 0 { MAX.1 } else { tall.min(MAX.1) };
     // ("1080p" of a tall window means its shorter side)
     let short = w.min(h);
@@ -41,10 +47,11 @@ pub fn size_for(w: u32, h: u32, tall: u32) -> (u32, u32) {
 
 /// Where a picture of (w, h) goes in a video of (ow, oh): whole, in the middle, black around. A line or two missing is
 /// not worth a black line: the picture fills the video.
-pub fn inside(w: u32, h: u32, ow: u32, oh: u32) -> RECT {
-    let k = (ow as f64 / w.max(1) as f64).min(oh as f64 / h.max(1) as f64);
-    let fit = |v: u32, most: u32| {
-        let n = (v as f64 * k).round() as u32;
+pub fn inside(w: u32, h: u32, wide: f64, ow: u32, oh: u32) -> RECT {
+    let (w, h) = seen(w, h, wide);
+    let k = (ow as f64 / w).min(oh as f64 / h);
+    let fit = |v: f64, most: u32| {
+        let n = (v * k).round() as u32;
         if most.saturating_sub(n) <= 3 { most } else { (n & !1).clamp(2, most) }
     };
     let (pw, ph) = (fit(w, ow), fit(h, oh));
@@ -343,7 +350,7 @@ impl Paint {
 
 /// Where this part of a picture goes in the video.
 fn placed(part: &RECT, v: &Video) -> RECT {
-    inside((part.right - part.left).max(1) as u32, (part.bottom - part.top).max(1) as u32, v.w, v.h)
+    inside((part.right - part.left).max(1) as u32, (part.bottom - part.top).max(1) as u32, v.wide, v.w, v.h)
 }
 
 fn place(ctx: &ID3D11VideoContext, p: &ID3D11VideoProcessor, part: &RECT, v: &Video) {
@@ -360,15 +367,19 @@ mod tests {
 
     #[test]
     fn sizes_encoders_take() {
-        assert_eq!(size_for(1920, 1080, 0), (1920, 1080));
-        assert_eq!(size_for(2560, 1440, 1080), (1920, 1080));
-        assert_eq!(size_for(1280, 720, 1080), (1280, 720), "never larger than the game");
-        assert_eq!(size_for(3440, 1440, 1080), (2580, 1080));
-        assert_eq!(size_for(5120, 1440, 0), (4096, 1152), "as wide as a card can");
-        assert_eq!(size_for(1080, 1920, 1080), (1080, 1920), "a standing window keeps its size");
+        assert_eq!(size_for(1920, 1080, 1.0, 0), (1920, 1080));
+        assert_eq!(size_for(2560, 1440, 1.0, 1080), (1920, 1080));
+        assert_eq!(size_for(1280, 720, 1.0, 1080), (1280, 720), "never larger than the game");
+        assert_eq!(size_for(3440, 1440, 1.0, 1080), (2580, 1080));
+        assert_eq!(size_for(5120, 1440, 1.0, 0), (4096, 1152), "as wide as a card can");
+        assert_eq!(size_for(1080, 1920, 1.0, 1080), (1080, 1920), "a standing window keeps its size");
+        // on a screen that stretches: as it is seen
+        assert_eq!(size_for(1280, 1080, 1.5, 1080), (1920, 1080));
+        assert_eq!(size_for(1440, 1080, 4.0 / 3.0, 720), (1280, 720));
+        assert_eq!(size_for(1920, 1080, 0.9, 0), (1920, 1200));
         for (w, h) in [(1, 1), (1367, 769), (9999, 9999), (161, 3000)] {
             for tall in [0, 720, 1080, 1440] {
-                let (a, b) = size_for(w, h, tall);
+                let (a, b) = size_for(w, h, 1.0, tall);
                 assert!(a % 2 == 0 && b % 2 == 0 && a >= MIN && b >= MIN && a <= MAX.0 && b <= MAX.1, "{w} {h} {tall}: {a} {b}");
             }
         }
@@ -377,9 +388,11 @@ mod tests {
     #[test]
     fn a_game_that_changes_shape_stays_whole() {
         let r = |left, top, right, bottom| RECT { left, top, right, bottom };
-        assert_eq!(inside(1920, 1080, 1280, 720), r(0, 0, 1280, 720));
-        assert_eq!(inside(1366, 768, 1280, 720), r(0, 0, 1280, 720), "a missing line is not a black line");
-        assert_eq!(inside(1024, 768, 1920, 1080), r(240, 0, 1680, 1080));
-        assert_eq!(inside(3440, 1440, 1920, 1080), r(0, 138, 1920, 942));
+        assert_eq!(inside(1920, 1080, 1.0, 1280, 720), r(0, 0, 1280, 720));
+        assert_eq!(inside(1366, 768, 1.0, 1280, 720), r(0, 0, 1280, 720), "a missing line is not a black line");
+        assert_eq!(inside(1024, 768, 1.0, 1920, 1080), r(240, 0, 1680, 1080));
+        assert_eq!(inside(3440, 1440, 1.0, 1920, 1080), r(0, 138, 1920, 942));
+        assert_eq!(inside(1280, 1080, 1.5, 1920, 1080), r(0, 0, 1920, 1080), "no black: stretched as on the screen");
+        assert_eq!(inside(1440, 1080, 4.0 / 3.0, 1280, 720), r(0, 0, 1280, 720));
     }
 }

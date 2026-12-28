@@ -1,13 +1,13 @@
 """Plume Convert's window, through the test socket (a `--features test-hook` build): a folder with its sub-folders,
-the results in the same sub-folders, closing while files are converted.
+the results in the same sub-folders, closing while files are converted, a time that is none, pictures made while FFmpeg is
+fetched (from a server of this script).
 
   python apps/convert/tests/window.py <plume-convert.exe> [--shots DIR]
 
 Makes its own media with FFmpeg's test sources in a temp folder; the window takes no focus; only the program started
-here is ended. FFmpeg: PLUME_TOOLS_DIR, else the suite's tools folder (only read). Screenshots need Pillow.
+here is ended. FFmpeg: PLUME_TOOLS_DIR, else the suite's tools folder (only read).
 """
-import ctypes, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
-from ctypes import wintypes
+import ctypes, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
 EXE = os.path.abspath(sys.argv[1])
 SHOTS = os.path.abspath(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
@@ -15,8 +15,7 @@ TOOLS = os.environ.get("PLUME_TOOLS_DIR") or os.path.join(os.environ["LOCALAPPDA
 FFMPEG = os.path.join(TOOLS, "ffmpeg.exe")
 LOW = 0x00004000 | 0x08000000  # BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW
 PORT = 47653
-user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
-user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+user32 = ctypes.windll.user32
 ok = fail = 0
 
 
@@ -32,10 +31,11 @@ def make(path, *args):
 
 
 class Convert:
-    def __init__(self, root, lang="en", theme="dark"):
+    def __init__(self, root, lang="en", theme="dark", **more):
         env = dict(os.environ, PLUME_CONVERT_TEST_PORT=str(PORT), PLUME_CONVERT_DIR=os.path.join(root, "data"), PLUME_CONVERT_NOACTIVATE="1",
                    PLUME_CONVERT_REG_ROOT="Software\\PlumeConvertWindowTest", PLUME_TOOLS_DIR=TOOLS, PLUME_SUITE_LANG=lang, PLUME_SUITE_THEME=theme,
                    LOCALAPPDATA=os.path.join(root, "local"), APPDATA=os.path.join(root, "roaming"))
+        env.update(more)
         self.proc = subprocess.Popen([EXE], env=env, creationflags=0x00004000)
         for _ in range(150):
             try:
@@ -62,27 +62,13 @@ class Convert:
     def shot(self, name):
         if not SHOTS:
             return
-        from PIL import Image
         os.makedirs(SHOTS, exist_ok=True)
-        self("repaint")
-        time.sleep(0.5)
-        hw, r = wintypes.HWND(self("state")["hwnd"]), wintypes.RECT()
-        user32.GetWindowRect(hw, ctypes.byref(r))
-        w, h = r.right - r.left, r.bottom - r.top
-        user32.GetWindowDC.restype = gdi32.CreateCompatibleDC.restype = wintypes.HDC
-        gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
-        dc = user32.GetWindowDC(hw)
-        m = gdi32.CreateCompatibleDC(wintypes.HDC(dc))
-        b = gdi32.CreateCompatibleBitmap(wintypes.HDC(dc), w, h)
-        gdi32.SelectObject(wintypes.HDC(m), wintypes.HBITMAP(b))
-        user32.PrintWindow(hw, wintypes.HDC(m), 2)
-        bi = struct.pack("IiiHHIIiiII", 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
-        buf = ctypes.create_string_buffer(w * h * 4)
-        gdi32.GetDIBits(wintypes.HDC(m), wintypes.HBITMAP(b), 0, h, buf, bi, 0)
-        gdi32.DeleteObject(wintypes.HBITMAP(b))
-        gdi32.DeleteDC(wintypes.HDC(m))
-        user32.ReleaseDC(hw, wintypes.HDC(dc))
-        Image.frombuffer("RGB", (w, h), buf.raw, "raw", "BGRX", 0, 1).save(os.path.join(SHOTS, name + ".png"))
+        time.sleep(0.3)
+        picture = os.path.join(SHOTS, name + ".bmp")
+        self("shot", file=picture)
+        end = time.time() + 5
+        while not os.path.exists(picture) and time.time() < end:
+            time.sleep(0.05)
 
     def ended(self, secs=15):
         try:
@@ -170,11 +156,106 @@ def closing(root):
         app.kill()
 
 
+def times(root):
+    """Trim: a text that is not a time is said, and starts nothing."""
+    film = os.path.join(root, "clip.mp4")
+    make(film, "-f", "lavfi", "-i", "testsrc2=s=320x240:r=25:d=4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
+    app = Convert(root)
+    try:
+        app("set", key="out_dir", value=None)
+        app("set", key="hw", value=False)
+        app("add", paths=[film])
+        app("preset", name="trim")
+        for field, bad in (("trim_start", "1h30"), ("trim_end", "2m"), ("trim_start", "1:75")):
+            time.sleep(0.3)
+            app("click", id='Field("%s")' % field)
+            time.sleep(0.3)
+            app("type", text=bad)
+            app("start")
+            st = app("state")
+            check(st["items"][0]["state"] == "Ready" and "cannot be read" in (st["toast"] or ""), "%s %s: said, nothing starts: %s" % (field, bad, st["toast"]))
+            app.shot("43-not-a-time-" + field)
+            app("type", text="")
+        time.sleep(0.3)
+        app("click", id='Field("trim_start")')
+        app("type", text="0:01")
+        app("click", id='Field("trim_end")')
+        app("type", text="0:03,5")
+        app("start")
+        st = app.wait(lambda s: s["items"][0]["state"] in ("Done", "Failed"), 60, "cut")
+        check(st["items"][0]["state"] == "Done" and st["opts"]["trim_start"] == 1 and st["opts"]["trim_end"] == 3.5, "with two times it is cut: %s" % st["items"][0]["error"])
+        # a text left there does not hold the other presets
+        app("click", id='Field("trim_start")')
+        app("type", text="1h30")
+        app("add", paths=[film])
+        app("preset", name="mute")
+        app("start")
+        st = app.wait(lambda s: s["items"][-1]["state"] in ("Done", "Failed"), 60, "muted")
+        check(st["items"][-1]["state"] == "Done", "another preset does not look at them")
+        app("add", paths=[film])
+        app("preset", name="discord")
+        app.shot("44-discord-sizes")
+        ids = [h["id"] for h in app("hits")]
+        app("click", id='Chip("discord", 1)')
+        check('Chip("discord", 2)' in ids and app("state")["opts"]["discord_mb"] == 20, "20 MB is offered for Discord")
+    finally:
+        app.kill()
+
+
+def without_ffmpeg(root):
+    """FFmpeg is fetched for a film (slowly, then refused): the photos beside it are made at once and do not fail with it."""
+    go = threading.Event()
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b"x" * 500)
+            self.wfile.flush()
+            go.wait(60)
+            self.wfile.write(b"x" * 500)
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    photos = [os.path.join(root, "photo %d.png" % n) for n in (1, 2)]
+    for p in photos:
+        make(p, "-f", "lavfi", "-i", "color=c=red:s=320x200", "-frames:v", "1")
+    film = os.path.join(root, "clip.mp4")
+    empty = os.path.join(root, "no tools")
+    os.makedirs(empty)
+    app = Convert(root, PLUME_TOOLS_DIR=empty, PLUME_TEST_FFMPEG_URL="http://127.0.0.1:%d/f.zip" % server.server_port, PLUME_TEST_FFMPEG_SHA256="0" * 64)
+    try:
+        app("set", key="out_dir", value=None)
+        app("add", paths=[film])
+        app("preset", name="phone")
+        app("start")
+        app("add", paths=photos)
+        app("preset", name="images")
+        app("opt", key="img_fmt", value="jpeg")
+        app("start")
+        st = app.wait(lambda s: [i["state"] for i in s["items"][1:]] == ["Done"] * 2, 30, "the photos, made meanwhile")
+        check(st["items"][0]["state"] == "Waiting" and st["tools"].startswith("Installing"), "the film waits for FFmpeg, the photos are made: %s" % st["tools"])
+        app.shot("45-waiting-for-ffmpeg")
+        go.set()
+        st = app.wait(lambda s: s["tools"].startswith("Failed"), 30, "the download is refused")
+        check([i["state"] for i in st["items"]] == ["Failed", "Done", "Done"], "only the film fails: %s" % st["items"][0]["error"])
+        time.sleep(1)
+        check(app("state")["tools"].startswith("Failed"), "and it is not fetched again by itself")
+    finally:
+        go.set()
+        app.kill()
+        server.shutdown()
+
+
 if __name__ == "__main__":
     root = tempfile.mkdtemp(prefix="plume-convert-window-")
     try:
-        folders(root)
-        closing(root)
+        for part in (folders, closing, times, without_ffmpeg):
+            part(root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("\n%d ok, %d failed" % (ok, fail))

@@ -46,7 +46,8 @@ pub fn parse_combo(s: &str) -> Option<(u32, bool, bool, bool)> {
             "ctrl" | "control" => c = true,
             "shift" | "maj" => sh = true,
             "alt" => al = true,
-            k if k.len() == 1 => vk = k.to_ascii_uppercase().as_bytes()[0] as u32,
+            // (a letter or a digit is its own virtual key; the other characters are not)
+            k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => vk = k.to_ascii_uppercase().as_bytes()[0] as u32,
             k if k.starts_with('f') && k[1..].parse::<u32>().is_ok_and(|n| (1..=24).contains(&n)) => vk = 0x6F + k[1..].parse::<u32>().ok()?,
             "escape" | "esc" => vk = 0x1B,
             "space" | " " => vk = 0x20,
@@ -197,14 +198,17 @@ impl App {
         self.close_peek();
         let unload = self.cfg["spacesUnload"] == true;
         let mut cur = std::mem::take(&mut self.tabs);
+        if let Some(t) = cur.get_mut(self.active) {
+            t.left();
+        }
         for t in cur.iter_mut() {
             if let Some(v) = &t.view {
                 let _ = v.set_visible(false);
             }
-            // un onglet qui télécharge garde sa page (sinon on ne suit plus le téléchargement)
-            if unload && !self.dl_running(t.id) {
+            // (a page with something to lose stays: a form, a call, a sound, a download)
+            if unload && self.may_unload(t) {
                 t.view = None;
-                t.ram = 0;
+                t.still();
             }
         }
         let prev = self.x.space;
@@ -245,11 +249,12 @@ impl App {
 
     /// Spaces switched off: every tab of a window shows again in it.
     pub fn spaces_off(&mut self) {
-        for (x, tabs) in std::iter::once((&mut self.x, &mut self.tabs)).chain(self.others.iter_mut().map(|w| (&mut w.x, &mut w.tabs))) {
-            x.space = 0;
-            tabs.extend(x.stash.drain(..).flat_map(|s| s.1));
-        }
-        self.order_pins();
+        self.in_every_window(|app| {
+            app.x.space = 0;
+            app.tabs.extend(app.x.stash.drain(..).flat_map(|s| s.1));
+            app.order_pins();
+            app.push();
+        });
     }
 
     pub fn space_nth(&mut self, n: usize) {
@@ -288,22 +293,22 @@ impl App {
         let ids: Vec<u32> = self.tabs.iter().enumerate().filter(|(i, t)| *i != self.active && old(self, t)).map(|(_, t)| t.id).collect();
         for id in ids {
             if let Some(i) = self.idx(id) {
-                let t = &self.tabs[i];
-                gone.push(json!({"u": t.url, "t": t.title, "f": t.fav, "closed": now}));
+                gone.extend(self.tabs[i].to_reopen());
                 self.close_tab(i);
             }
         }
         let mut stash = std::mem::take(&mut self.x.stash);
         for s in stash.iter_mut() {
             let (keep, out): (Vec<Tab>, Vec<Tab>) = std::mem::take(&mut s.1).into_iter().partition(|t| !old(self, t));
-            gone.extend(out.iter().map(|t| json!({"u": t.url, "t": t.title, "f": t.fav, "closed": now})));
+            gone.extend(out.iter().filter_map(Tab::to_reopen));
             s.2 = s.2.min(keep.len().saturating_sub(1));
             s.1 = keep;
         }
         stash.retain(|s| !s.1.is_empty());
         self.x.stash = stash;
         if !gone.is_empty() {
-            for g in gone.into_iter().rev() {
+            for mut g in gone.into_iter().rev() {
+                g["closed"] = json!(now);
                 self.archive.insert(0, g);
             }
             self.archive.truncate(2000);
@@ -398,6 +403,7 @@ impl App {
             && let Some(v) = &self.tabs[i].view
         {
             let _ = v.set_visible(false);
+            self.tabs[i].left();
         }
         self.relayout();
         self.push();
@@ -467,7 +473,7 @@ impl App {
             // comme une fenêtre popup ; les raccourcis restent ceux de la fenêtre
             let pid = self.next();
             unsafe {
-                let _ = hook_tab(&v, pid, &self.proxy);
+                let _ = hook_tab(&v, pid, wid, private, &self.proxy);
                 let _ = hook_accel(&v.controller(), &self.proxy, Who::Win(wid));
                 // la barre du coup d'œil suit le document affiché (redirections, liens suivis dans l'aperçu)
                 let mut tok = 0i64;
@@ -478,6 +484,9 @@ impl App {
                             s.Source(&mut u)?;
                             let u = webview2_com::take_pwstr(u);
                             let _ = p3.send_event(Ev::Do(Box::new(move |app: &mut App| {
+                                if !private {
+                                    app.note_visit(cont, &u);
+                                }
                                 if app.focus_win(wid) && app.x.peek.is_some() && app.x.peek_url != u && u != "about:blank" {
                                     app.x.peek_url = u.clone();
                                     app.js(&format!("peekUrl({})", json!(u)));
@@ -546,12 +555,12 @@ impl App {
     }
 
     /* ---------- #12 Sessions ---------- */
-    fn session_tabs(&self, tabs: &[Tab]) -> Vec<Value> {
+    fn session_tabs<'a>(&self, tabs: impl IntoIterator<Item = &'a Tab>) -> Vec<Value> {
         let notes = self.cfg["notesInSess"] == true;
-        tabs.iter()
+        tabs.into_iter()
             .filter(|t| !t.url.is_empty() && !t.private)
             .map(|t| {
-                let mut v = json!({"u": t.url, "t": t.title, "f": t.fav, "g": t.group, "pin": t.pinned});
+                let mut v = json!({"u": t.url, "t": t.title, "f": t.fav, "g": t.group, "pin": t.pinned, "c": t.cont});
                 if notes && let Some(n) = self.note_of(&t.url) {
                     v["note"] = json!(n);
                 }
@@ -584,11 +593,27 @@ impl App {
         save_json("sessions.json", &json!(self.sessions));
     }
 
+    /// The tabs of the last normal window, closed before the InPrivate ones (`App::kept`), as `session_tabs` gives them.
+    fn kept_tabs(&self) -> Vec<Value> {
+        let notes = self.cfg["notesInSess"] == true;
+        let mut tabs: Vec<Value> = self.kept.iter().filter_map(|w| w["session"].as_array()).flatten().cloned().collect();
+        for t in tabs.iter_mut() {
+            if let Some(m) = t.as_object_mut() {
+                m.retain(|k, _| k != "sp" && k != "lv");
+            }
+            if let Some(n) = self.note_of(&str_of(&t["u"])).filter(|_| notes) {
+                t["note"] = json!(n);
+            }
+        }
+        tabs
+    }
+
     /// Plume se ferme : dernière session gardée automatiquement (#12).
     pub fn on_quit(&mut self) {
         self.close_peek();
         if self.cfg["sessions"] == true && self.cfg["sessAuto"] == true {
-            let mut tabs = self.session_tabs(&self.tabs);
+            let mut tabs = self.kept_tabs();
+            tabs.extend(self.session_tabs(&self.tabs));
             for (_, t, _) in &self.x.stash {
                 tabs.extend(self.session_tabs(t));
             }
@@ -729,9 +754,7 @@ impl App {
                     self.push();
                 }
                 // favourites kept for that space only would show nowhere
-                for b in self.bookmarks.iter_mut().filter(|b| b["sp"] == sid) {
-                    b["sp"] = json!(0);
-                }
+                marks::to_main(&mut self.bookmarks, sid);
                 self.spaces.retain(|x| x["id"].as_u64() != Some(sid as u64));
                 self.save();
                 self.push();
@@ -747,8 +770,12 @@ impl App {
                     if let Some(w) = &t.view {
                         let _ = w.set_visible(false);
                     }
-                    if self.cfg["spacesUnload"] == true && !self.dl_running(t.id) {
+                    if i == self.active {
+                        t.left();
+                    }
+                    if self.cfg["spacesUnload"] == true && self.may_unload(&t) {
                         t.view = None;
+                        t.still();
                     }
                     match self.x.stash.iter_mut().find(|s| s.0 == sp) {
                         Some(s) => s.1.push(t),
@@ -768,7 +795,7 @@ impl App {
                     let a = self.archive.remove(i);
                     save_json("archive.json", &json!(self.archive));
                     if c == "archive-open" {
-                        self.new_tab(Some(str_of(&a["u"])), true, false);
+                        self.open_kept(&a);
                     }
                 }
                 self.js(&format!("ARCH({})", json!(self.archive)));
@@ -799,11 +826,9 @@ impl App {
             "all-tabs" => self.js(&format!("ALLTABS({})", self.all_tabs())),
             "goto-tab" => self.goto_tab(id),
             "reopen-url" => {
-                let u = s("u");
-                if let Some(p) = self.closed.iter().rposition(|x| x["u"] == u.as_str()) {
-                    self.closed.remove(p);
-                }
-                self.new_tab(Some(u), true, false);
+                let one = |x: &Value| x["u"] == v["u"] && (v["cn"].is_null() || x["c"] == v["cn"]);
+                let x = self.closed.iter().rposition(one).map(|p| self.closed.remove(p));
+                self.open_kept(&x.unwrap_or_else(|| json!({"u": s("u"), "c": v["cn"]})));
             }
             // coup d'œil
             "peek-close" => self.close_peek(),
@@ -821,12 +846,10 @@ impl App {
             "sess-list" => self.js(&format!("SESS({})", json!(self.sessions))),
             "sess-save" => {
                 let g = v["g"].as_u64().unwrap_or(0) as u32;
-                let list = if g > 0 {
-                    let mine: Vec<&Tab> = self.tabs.iter().filter(|t| t.group == g).collect();
-                    mine.iter().map(|t| json!({"u": t.url, "t": t.title, "f": t.fav, "g": t.group, "pin": t.pinned})).collect()
-                } else {
-                    self.session_tabs(&self.tabs)
-                };
+                let list = self.session_tabs(self.tabs.iter().filter(|t| g == 0 || t.group == g));
+                if list.is_empty() {
+                    return; // (nothing but empty or InPrivate tabs: the interface does not offer it)
+                }
                 let name = s("name");
                 self.save_session(if name.trim().is_empty() { "Session" } else { name.trim() }, list, false);
                 self.js(&format!("SESS({})", json!(self.sessions)));
@@ -888,7 +911,10 @@ impl App {
                     let mut next = self.sessions.iter().filter_map(|s| s["id"].as_u64()).max().unwrap_or(0);
                     let mut n = 0;
                     for mut x in list.into_iter().filter(|x| x["tabs"].is_array()) {
-                        x["tabs"] = json!(session_tabs_ok(x["tabs"].as_array().cloned().unwrap_or_default()));
+                        let mut tabs = session_tabs_ok(x["tabs"].as_array().cloned().unwrap_or_default());
+                        // (the containers of another PC have their own numbers)
+                        tabs.iter_mut().filter_map(Value::as_object_mut).for_each(|t| drop(t.remove("c")));
+                        x["tabs"] = json!(tabs);
                         if x["tabs"].as_array().is_none_or(|t| t.is_empty()) {
                             continue;
                         }
@@ -911,7 +937,8 @@ impl App {
                 self.js(&format!("NOTE({})", json!({"id": id, "u": u, "key": self.note_key(&u), "text": txt, "locked": locked})));
             }
             "note-set" => {
-                let u = self.idx(id).map(|i| self.tabs[i].url.clone()).unwrap_or_else(|| s("u"));
+                // the page the note was opened for: the tab may show another one since
+                let u = Some(s("u")).filter(|u| !u.is_empty()).or_else(|| self.idx(id).map(|i| self.tabs[i].url.clone())).unwrap_or_default();
                 let key = self.note_key(&u);
                 if let Some(n) = self.notes.as_mut() {
                     let t = s("text");
@@ -966,6 +993,19 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_is_read_as_the_keys_it_names() {
+        assert_eq!(parse_combo("Ctrl+K"), Some((0x4B, true, false, false)));
+        assert_eq!(parse_combo("Ctrl+Shift+Z"), Some((0x5A, true, true, false)));
+        assert_eq!(parse_combo("Alt+1"), Some((0x31, false, false, true)));
+        assert_eq!(parse_combo("Shift+F9"), Some((0x78, false, true, false)));
+        assert_eq!(parse_combo("Alt+ArrowUp"), Some((0x26, false, false, true)));
+        // the code of a character is not the number of its key
+        for bad in ["Alt+&", "Ctrl+,", "Ctrl+.", "Ctrl+Shift+!", "Ctrl++", "Alt+É", "Ctrl+", "Alt+PageDown", ""] {
+            assert_eq!(parse_combo(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn sessions_kept_by_hand_outlive_the_automatic_ones() {

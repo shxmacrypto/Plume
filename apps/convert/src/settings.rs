@@ -51,7 +51,15 @@ impl Settings {
         data_dir().join("settings.json")
     }
     pub fn load() -> Settings {
-        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        std::fs::read(Self::file()).ok().and_then(|b| Self::read(&b)).unwrap_or_default()
+    }
+    fn read(json: &[u8]) -> Option<Settings> {
+        let mut s: Settings = serde_json::from_slice(json).ok()?;
+        // (up to 2.3.0 the choices were 10, 25 and 50 MB)
+        if s.opts.discord_mb == 25 {
+            s.opts.discord_mb = 20;
+        }
+        Some(s)
     }
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
@@ -70,9 +78,12 @@ mod tests {
 
     #[test]
     fn old_or_partial_files_still_load() {
-        let s: Settings = serde_json::from_str(r#"{"theme":"dark","opts":{"discord_mb":25}}"#).unwrap();
+        let size = |mb: u32| Settings::read(format!(r#"{{"theme":"dark","opts":{{"discord_mb":{mb}}}}}"#).as_bytes()).unwrap();
+        let s = size(50);
         assert_eq!(s.theme, "dark");
-        assert_eq!(s.opts.discord_mb, 25);
+        // a size that is no longer offered becomes the one that took its place
+        assert_eq!([10, 20, 25, 50].map(|mb| size(mb).opts.discord_mb), [10, 20, 20, 50]);
+        assert!(Settings::read(b"{").is_none());
         assert_eq!(s.opts.audio_fmt, "mp3");
         assert!(s.keep_meta && s.hw);
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();

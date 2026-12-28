@@ -8,8 +8,8 @@ Paths start at `apps/cut/src/`.
 | What | Path | Override |
 |---|---|---|
 | Settings, Today line | `%LOCALAPPDATA%\Plume\Cut` (`settings::data_dir`) | `PLUME_CUT_DIR` |
-| Projects | `%USERPROFILE%\Documents\Plume Cut` (`project::projects_dir`) | `PLUME_CUT_PROJECTS` |
-| Exports | `Settings::out_dir` if it is a folder, else `%USERPROFILE%\Videos\Plume Cut` (`Settings::out_dir()`) | `PLUME_CUT_OUT` (only when no valid `out_dir`) |
+| Projects | `Documents\Plume Cut` (`project::projects_dir`), where Windows has Documents (`settings::known_folder`) | `PLUME_CUT_PROJECTS` |
+| Exports | `Settings::out_dir` if it is a folder, else `Videos\Plume Cut`, where Windows has Videos (`Settings::out_dir()`) | `PLUME_CUT_OUT` (only when no valid `out_dir`) |
 | FFmpeg | `%LOCALAPPDATA%\Plume\tools` (`tools::tools_dir`) | `PLUME_TOOLS_DIR` |
 | FFmpeg run folders | `%TEMP%\plume-cut\<tag>-<pid>-<seq>` (`export::prepare`; tags `export`, `play`, `sound`) | |
 | Pictures FFmpeg cannot read as they are (`source.rs`) | `Stills` in the data folder: PNGs made by Windows, at most 1 GB, the oldest go first | |
@@ -17,7 +17,7 @@ Paths start at `apps/cut/src/`.
 
 ## settings.json (`settings::Settings`, `#[serde(default)]`)
 
-Written pretty through `settings.tmp`, then renamed (`Settings::save`). Unreadable file → defaults.
+Written pretty through `settings.tmp`, flushed, then renamed (`Settings::save`). Unreadable file → defaults.
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
@@ -45,13 +45,13 @@ Pretty JSON of `model::Project` (see [internals-model.md](internals-model.md) fo
  "next_id":7,"duck":false}
 ```
 
-Media paths (`project::to_json`): `abs` = absolute path; `rel` = path relative to the project's folder (`project::relative`, case-insensitive; empty across drives). Reading (`project::from_json`): `rel` joined to the folder and tidied (`tidy` removes `.` and `a\..`), used if it is a file, else `abs`; a path that is not on a drive letter and not on the very share/device prefix of the project is never probed (`trusted`) and is marked `missing`. Reason (comment): probing `\\server\share\…` would make Windows connect to that server and offer the user's sign-in. `fps` 0 → 30, an aspect with 0 → 16:9, `next_id` raised above every id. `version` is not checked.
+Media paths (`project::to_json`): `abs` = absolute path (a missing file keeps the one it had); `rel` = path relative to the project's folder (`project::relative`, case-insensitive; empty across drives). Reading (`project::from_json`): `rel` joined to the folder and tidied (`tidy` removes `.` and `a\..`), used if it is a file, else `abs`; a path that is not on a drive letter and not on the very share/device prefix of the project is never probed (`trusted`) and is marked `missing`. Reason (comment): probing `\\server\share\…` would make Windows connect to that server and offer the user's sign-in. `fps` 0 → 30, an aspect with 0 → 16:9, `next_id` raised above every id. `version` is not checked.
 
-Writing (`project::save`): create the folder, write a new temporary file beside it, "~<file name>.<pid>-<n>.plume-tmp", made with `create_new` (a file already there is never written over), rename it over the file; on failure the temp file is removed and the project file stays as it was.
+Writing (`project::save`): create the folder, write a new temporary file beside it, "~<file name>.<pid>-<n>.plume-tmp", made with `create_new` (a file already there is never written over), flush it to the disk (`sync_all`), rename it over the file; on failure the temp file is removed and the project file stays as it was.
 
 When:
 - New project (`App::new_project`): `project::new_file` takes the first free "Project N.plumecut" (localised "Project") by creating it (`create_new`), then saves the empty project into it.
-- Autosave: every edit sets `App::dirty` to now; the 250 ms timer saves when the last change is older than 1.5 s (`App::save_now` → `ui::autosave`). Also saved before opening another project, going home, exporting, on Ctrl+S and on close.
+- Autosave: every edit sets `App::dirty` to now; the 250 ms timer saves when the last change is older than 1.5 s (`App::save_now` → `ui::autosave`; during a drag, the project of before the press). Also saved before opening another project, going home, exporting, on Ctrl+S and on close.
 - A save that fails keeps `dirty` (tried again 1.5 s later); "Could not save: …" is said once (`save_failed`), "Saved" when it works again; Ctrl+S always says one or the other.
 - Leaving the project (close, home, new, open, files from another program) while it cannot be saved asks first (`App::may_leave` → `Dialog::Unsaved`): Save project as… (another place, which becomes the project file), Don't save, Cancel. The window's close is held by the hook on `WM_CLOSE` (`App::ask_close`).
 

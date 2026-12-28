@@ -4,11 +4,14 @@ Read this when a change touches the engine, the undo log, snapshots, GPU writes 
 
 ## Invariants
 
-- **Log before change.** Every change goes through `Engine::change_logged`: the old value is saved to `undo.json` before the write; if saving fails nothing changes (`SAVE_FAILED`). The same for `gpu_guard.json` (`under_guard`) and `restoring.json`. A direct `be.reg_set` from new code breaks Undo and the uninstaller's `--undo-all`.
+- **Log before change.** Every change goes through `Engine::change_logged`: the old value is saved to `undo.json` before the write; if saving fails nothing changes (`engine::save_failed()`). The same for `gpu_guard.json` (`under_guard`) and `restoring.json`. A direct `be.reg_set` from new code breaks Undo and the uninstaller's `--undo-all`.
+- **The undo list only shrinks when the PC did go back.** After a snapshot restored in part, `merge_log`, never `replace_log`; a snapshot that can't be read changes nothing.
 - **Whole or not at all.** A tweak, a card's settings or a try that fails half way is put back; an entry leaves the log only when the setting really is as it was (`is_still`).
 - **Undo everything walks backwards.** Order matters: it restores the original state whatever happened in between (module comment of `engine.rs`).
 - **Single undo hands its value forward** to a later entry of the same key; never "just restore" an entry that has a newer sibling.
 - **Allow-list.** Undo and snapshot restore only write what Boost can write (`Before::trusted`, `snapshot::vet`). Reason (comment in `engine.rs`): those files are in the user's folder, writable by any program, and Undo may run as administrator. Anything new Boost writes must be added to these lists or its own undo will be refused.
+- **The window never waits for the engine while `busy`.** The worker holds it, maybe for a minute: a button that needs `engine.lock()` checks `self.busy` first and is drawn off (`set_signin`, `profile_delete`).
+- **Never write over a file that could not be read.** A damaged one is kept aside first (`engine::keep_aside`: the undo log, the graphics profiles).
 - **Never delete from `RETIRED`.** Old logs need its ids.
 - **GPU values are always clamped** to what the driver reported (`Caps::clamp`), when trying, undoing, restoring snapshots, reverting the guard and applying at sign-in. Reason (comment on `revert_guard`): `gpu_guard.json` and profiles are user-writable.
 - **Libraries only from System32 by full path** (`system_dll`), never the current folder.

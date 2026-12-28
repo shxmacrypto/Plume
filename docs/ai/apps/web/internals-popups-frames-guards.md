@@ -32,6 +32,8 @@ See [messages-page.md](messages-page.md). Every frame is followed (`FRAMES` thre
 | `clamp_rect` | Popups on screen, never larger than the work area |
 | `reader_pref` | Size 12–40 and one of 4 themes |
 | `page_cfg_for(full, host)` | What an open page receives: its own booleans and its own CSS, never the lists of sites (`allow`, `dark`, `cc` keys, `ccjs`, `peekSites`) |
+| `page_cfg_code(full)` | The same rule as a script for the pages to come, whose address is not known yet: `src/page_cfg.js` with the lists written in as code ([messages-page.md](messages-page.md)) |
+| `nearest(host, keys)` | The key of a list that stands closest to `host` (itself, then its parents): custom CSS and JS, here and in `look07::cc_run` |
 | `Asks` | Plume-requested answers (`md`, `rl`, `dq`, `priv`) accepted once, within a time limit; entries expire after 60 s |
 | `Rate` | Per-tab budget: `open-bg` 4 per 3 s; gesture checks 30 per 10 s (key `tab + 2^31`); frames 30 per 10 s (key `tab + 2^30`) |
 | `ext_hosts` | Host permissions shown before adding an extension |

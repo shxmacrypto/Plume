@@ -21,7 +21,7 @@ use forms::{Confirm, Sheet};
 use i18n::Strings;
 use mail_core::{
     engine::{Command, Engine, News, Work},
-    imap::{Folder, Role},
+    imap::{Folder, Role, folder_of},
     message::{self, Parsed, Summary, fold},
     providers::Kind,
     store::{Account, Contact, Store},
@@ -395,6 +395,8 @@ pub struct App {
     /// s'ouvre dès que la place est libre.
     pub outgoing: Vec<outbox::Outgoing>,
     pub returned: Vec<(forms::ComposeForm, Option<std::path::PathBuf>)>,
+    /// The accounts to remove once they have done what was asked of them: their names, since their places can change.
+    pub parting: Vec<String>,
     /// La fenêtre est fermée, mais un message n'est pas encore parti.
     pub closing: bool,
     /// How far the sends had gone when they last moved, for a window that waits for them to close.
@@ -430,6 +432,8 @@ pub struct App {
     pub kept: Option<forms::Mark>,
     /// Where the message being written was kept before it came back: forgotten once it is kept in its new place.
     pub behind: Option<std::path::PathBuf>,
+    /// The message kept by the last session is there and could not be read: what is in its place is not erased.
+    pub unread: bool,
     /// Essais automatiques : les adresses qui se seraient ouvertes dans le navigateur.
     #[cfg(feature = "test-hook")]
     pub opened: Vec<String>,
@@ -590,6 +594,7 @@ impl App {
             previews: Default::default(),
             outgoing: vec![],
             returned: vec![],
+            parting: vec![],
             closing: false,
             moved: (0, Instant::now()),
             quitting: false,
@@ -614,6 +619,7 @@ impl App {
             tries: 0,
             kept: None,
             behind: None,
+            unread: false,
             #[cfg(feature = "test-hook")]
             opened: vec![],
             #[cfg(feature = "test-hook")]
@@ -1124,6 +1130,7 @@ impl App {
                 }
             }
         }
+        self.part_ways(false);
         self.check_leave();
         cx.repaint();
     }
@@ -1170,7 +1177,7 @@ impl App {
     pub fn archive_of(&self) -> Option<String> {
         let (b, folder) = self.cur.as_ref()?;
         let folders = &self.boxes.get(*b)?.folders;
-        let raw = [Role::Archive, Role::All].iter().find_map(|r| folders.iter().find(|f| f.role == *r && !f.no_select))?.raw.clone();
+        let raw = [Role::Archive, Role::All].iter().find_map(|r| folder_of(folders, *r).filter(|f| !f.no_select))?.raw.clone();
         (raw != *folder).then_some(raw)
     }
 
@@ -1183,7 +1190,7 @@ impl App {
     /// Supprime ces messages : à la corbeille ; s'ils y sont déjà (ou s'il n'y en a pas), pour de bon, après confirmation.
     fn delete(&mut self, uids: Vec<u32>) {
         let Some((b, folder)) = self.cur.clone().filter(|_| !uids.is_empty()) else { return };
-        let trash = self.boxes[b].folders.iter().find(|f| f.role == Role::Trash).map(|f| f.raw.clone());
+        let trash = folder_of(&self.boxes[b].folders, Role::Trash).map(|f| f.raw.clone());
         match trash {
             Some(trash) if trash != folder => self.take_out(uids, Some(trash)),
             _ => {
@@ -1704,6 +1711,8 @@ impl App {
         if self.sheet.is_some() {
             match vk {
                 K_ESCAPE => self.close_sheet(),
+                // (a message leaves with Ctrl+Enter, as from its fields: a new line was meant, and the field had lost the keyboard)
+                K_RETURN if !ctrl && matches!(self.sheet, Some(Sheet::Compose(_))) => self.win.edit_focus(),
                 K_RETURN => self.sheet_ok(cx),
                 // Tab va d'une commande de la boîte à l'autre (le kit s'en charge)
                 K_TAB => return false,
@@ -1851,7 +1860,13 @@ impl Handler for App {
                 }
             }
             Event::MouseDown { p, button, mods, .. } => self.mouse_down(p, button, mods, cx),
-            Event::MouseUp { p, button, .. } => self.mouse_up(p, button, cx),
+            Event::MouseUp { p, button, .. } => {
+                self.mouse_up(p, button, cx);
+                // (a click takes the keyboard to the window: the open field of a dialog has it back, wherever the click was)
+                if self.sheet.is_some() {
+                    self.win.edit_focus();
+                }
+            }
             Event::MouseLeave => {
                 if self.drag.is_none() && self.hover.take().is_some() {
                     cx.repaint();
@@ -1960,8 +1975,9 @@ impl Handler for App {
             }
             _ => {}
         }
-        // un message revenu attendait que la place soit libre
+        // un message revenu attendait que la place soit libre ; an account to remove, that no dialog was open
         self.bring_next();
+        self.part_ways(false);
     }
 
     fn area(&self, p: Pt) -> Area {

@@ -6,7 +6,7 @@
 
 use super::{
     App, TIMER_LEAVE, TIMER_SEND,
-    forms::{ComposeForm, KEPT, keep_form, kept_form},
+    forms::{ComposeForm, KEPT, Sheet, keep_form, kept_form},
     words,
 };
 use mail_core::{engine::Command, providers::Kind, trouble::Trouble};
@@ -63,14 +63,48 @@ impl App {
         // celui d'avant n'attend plus : on ne peut annuler que le dernier
         self.release();
         form.error = None;
-        let last = kept_dirs(&self.store.dir).last().and_then(|p| p.file_name()?.to_str()?.strip_prefix("unsent-")?.parse::<u64>().ok()).unwrap_or(0);
-        let dir = self.store.dir.join(format!("{KEPT}-{}", last + 1));
+        let dir = self.next_dir();
         // (not kept, on a full disk: it is still here, and the window waits for it)
         keep_form(&dir, &account, &form, form.doubt);
         self.outgoing.push(Outgoing { account, form, waiting: true, dir });
         self.toast = None;
         self.win.timer(TIMER_SEND, Some(self.set.undo_send * 1000));
         self.win.repaint();
+    }
+
+    /// A free place for one more message on its way.
+    fn next_dir(&self) -> PathBuf {
+        let last = kept_dirs(&self.store.dir).last().and_then(|p| p.file_name()?.to_str()?.strip_prefix("unsent-")?.parse::<u64>().ok()).unwrap_or(0);
+        self.store.dir.join(format!("{KEPT}-{}", last + 1))
+    }
+
+    /// The message kept by the last session that could not be read ([`App::unread`]) goes with those on their way: they are
+    /// read again at each start, and never erased for that. False: not even that can be done for now.
+    pub fn set_aside(&mut self) -> bool {
+        let dir = self.store.dir.join(KEPT);
+        self.unread = self.unread && dir.exists() && std::fs::rename(&dir, self.next_dir()).is_err();
+        !self.unread
+    }
+
+    /// The account leads to another mailbox now: what is known of the former one goes. The same numbers are other messages
+    /// there, and nothing must be read, moved or replaced by them. `place`: its place in the list, to have it back.
+    pub fn forget_mailbox(&mut self, account: &str, place: usize) {
+        self.leaves.retain(|l| l.account != account);
+        self.previews.retain(|(id, _), _| id != account);
+        if self.notice.as_ref().is_some_and(|n| n.account == account) {
+            self.seen_notice();
+        }
+        for o in self.outgoing.iter_mut().filter(|o| o.account == account && o.form.draft.is_some()) {
+            o.form.draft = None;
+            keep_form(&o.dir, account, &o.form, !o.waiting || o.form.doubt);
+        }
+        for (form, dir) in self.returned.iter_mut().filter(|(form, _)| form.account == place && form.draft.is_some()) {
+            form.draft = None;
+            if let Some(dir) = dir {
+                keep_form(dir, account, form, form.doubt);
+            }
+        }
+        self.store.clear_account(account);
     }
 
     /// Le délai est passé (ou la fenêtre se ferme) : ce qui attendait part au serveur.
@@ -116,7 +150,7 @@ impl App {
         }
         let (mut form, dir) = self.returned.remove(0);
         // il compte comme écrit : fermer sa boîte en fait un brouillon
-        form.initial_rev = 0;
+        form.count_as_written();
         form.active = 3;
         self.open_compose(form, Some((0, 0)));
         // la boîte ouverte le garde maintenant elle-même : sa place d'avant s'en va une fois que c'est fait
@@ -127,7 +161,8 @@ impl App {
     /// Au lancement : les messages qui étaient en route quand Plume Mail s'est arrêté reviennent.
     pub fn bring_back_outgoing(&mut self) {
         for dir in kept_dirs(&self.store.dir) {
-            let Some((form, sending)) = kept_form(&dir, |id| self.boxes.iter().position(|mb| mb.account.id == id)) else { continue };
+            // (one that cannot be read for now stays there, for the next start)
+            let Ok(Some((form, sending))) = kept_form(&dir, |id| self.boxes.iter().position(|mb| mb.account.id == id)) else { continue };
             let mut form = ComposeForm { doubt: sending, ..form };
             form.error = self.what_is_wrong(&form);
             if !sending && self.returned.is_empty() {
@@ -152,27 +187,99 @@ impl App {
                 self.toast(self.s.sent_ok.to_string());
             }
             Err(why) => {
+                // (the account stays, to send it again)
+                self.parting.retain(|id| id != account);
                 let kind = self.boxes.iter().find(|mb| mb.account.id == account).map_or(Kind::Other, |mb| mb.account.kind());
                 let text = words::trouble(self.s, why, kind);
                 if self.sheet.is_some() {
                     self.toast(text.clone());
                 }
-                self.give_back(o, Some(text));
+                self.give_back(o, Some(text.clone()));
                 self.bring_next();
+                self.tell_not_sent(account, why, &text);
             }
         }
         true
     }
 
-    /// Le compte est retiré : ce qui attendait part encore, mais plus rien ne revient ici.
-    pub fn forget_outgoing(&mut self, account: &str) {
+    /// « Retirer » : the account goes once it has done what was asked of it (a message still leaving needs its password, and
+    /// comes back here if it is refused); at once, when it owes nothing.
+    pub fn remove_account(&mut self, b: usize) {
+        let Some(id) = self.boxes.get(b).map(|mb| mb.account.id.clone()) else { return };
+        // one of its messages was refused while the question was open: it is given back, and the account stays for it
+        if self.returned.iter().any(|(form, _)| form.account == b) {
+            return;
+        }
         self.release();
-        self.outgoing.retain(|o| {
-            if o.account == account {
-                let _ = std::fs::remove_dir_all(&o.dir);
+        self.commit_moves(true);
+        if self.outgoing.iter().any(|o| o.account == id) {
+            self.toast(self.s.sending.to_string());
+        }
+        if !self.parting.contains(&id) {
+            self.parting.push(id);
+        }
+        self.part_ways(true);
+    }
+
+    /// Removes the accounts that wait for it and owe nothing any more. `now`: the person has just asked for it.
+    pub fn part_ways(&mut self, now: bool) {
+        // (a menu and a message that comes back know an account by its place in the list: it does not change under them)
+        if self.parting.is_empty() || self.menu.is_some() || !self.returned.is_empty() {
+            return;
+        }
+        for id in std::mem::take(&mut self.parting) {
+            let Some(b) = self.boxes.iter().position(|mb| mb.account.id == id) else { continue };
+            // a message being written from another account, in front of its messages, goes on; any other dialog is waited for
+            let busy = match &self.sheet {
+                Some(Sheet::Compose(f)) => f.account == b || self.cur.as_ref().is_some_and(|cur| cur.0 == b),
+                other => other.is_some(),
+            };
+            if busy || self.boxes[b].engine.owes() || self.outgoing.iter().any(|o| o.account == id) {
+                self.parting.push(id);
+            } else {
+                self.forget_account(b, now);
             }
-            o.account != account
-        });
+        }
+    }
+
+    /// Takes an account out of the window and of this PC. `now`: the first of the others is shown; later, the person may be
+    /// reading in another one, and stays there.
+    fn forget_account(&mut self, b: usize, now: bool) {
+        let gone = self.boxes[b].account.id.clone();
+        self.leaves.retain(|l| l.account != gone);
+        self.boxes.remove(b);
+        // son fil est lâché : il n'écrira plus rien après le ménage
+        self.store.remove_account(&gone);
+        self.pushed.clear();
+        let moved = |place: &mut usize| *place -= (*place > b) as usize;
+        if let Some(Sheet::Compose(f)) = self.sheet.as_mut() {
+            moved(&mut f.account);
+        }
+        match self.cur.as_mut().filter(|cur| !now && cur.0 != b) {
+            Some(cur) => {
+                moved(&mut cur.0);
+                if let Some(r) = self.reading.as_mut() {
+                    moved(&mut r.account);
+                }
+            }
+            None => {
+                (self.cur, self.sel, self.reading) = (None, None, None);
+                self.messages.clear();
+                self.extras.clear();
+                self.picked.clear();
+                self.shown.clear();
+                if !self.boxes.is_empty() {
+                    let (inbox, page) = (self.inbox_of(0), self.page);
+                    self.open_folder(0, inbox);
+                    if !now {
+                        self.page = page;
+                    }
+                }
+            }
+        }
+        self.update_title();
+        self.keep_accounts();
+        self.win.repaint();
     }
 
     /// La fenêtre se ferme : tout de suite, ou une fois que les serveurs ont fait ce qu'on leur a demandé.
@@ -189,6 +296,7 @@ impl App {
         }
         self.release();
         self.commit_moves(true);
+        self.part_ways(false);
         if !self.busy() {
             return Leaving::Now;
         }
@@ -252,6 +360,7 @@ mod tests {
         let at = dir.join("unsent-3");
         keep_form(&at, "a2", &form, true);
         let find = |id: &str| (id == "a2").then_some(4);
+        let kept_form = |dir: &std::path::Path, find: fn(&str) -> Option<usize>| super::kept_form(dir, find).expect("readable");
         let (back, sending) = kept_form(&at, find).expect("kept");
         assert!(sending);
         assert_eq!((back.account, &back.fields, &back.files, &back.draft), (4, &form.fields, &form.files, &form.draft));
@@ -284,6 +393,14 @@ mod tests {
             std::fs::remove_file(e.path()).unwrap();
         }
         assert_eq!(kept_form(&at, find).unwrap().0.lost, ["b.txt"]);
+        // held by another program, it is not taken for "there is none"
+        use std::os::windows::fs::OpenOptionsExt;
+        form.files_rev = new_rev();
+        assert!(keep_form(&at, "a2", &form, false));
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(at.join("message.json")).unwrap();
+        assert!(super::kept_form(&at, find).is_err());
+        drop(held);
+        assert!(kept_form(&at, find).is_some() && kept_form(&dir.join("unsent-2"), find).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

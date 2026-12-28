@@ -9,9 +9,13 @@ Code: `src/apps.rs`.
 
 - `App` enum, 22 variants, `COUNT` = 22. `ALL` is the order of logos and texts (`LOGOS` in `src/ui.rs`, `Strings::desc`
   in `src/i18n.rs`, and every per-app array of the hub are indexed by `app as usize`).
-- `SHOWN: [usize; COUNT]` = `[0, 2, 6, 7, 16, 12, 13, 14, 1, 5, 15, 11, 4, 8, 20, 21, 17, 18, 3, 9, 10, 19]`: the order
-  of the page, group after group (`list::GROUPS`: Every day, Files, Sound and pictures, The PC), and of the sentences
-  that name apps. Tests check it is a permutation, that Mail is in the first 8, and that the groups hold it exactly.
+- `RETIRED: [App; 5]` = PDF, Media, Calendar, Notepad, Task: no more updates since 2.3.1 (`App::retired`). The Apps page
+  keeps them in a closed section at its end, "Install all" leaves them out; everything else (open, menu, repair, move,
+  start with Windows, `apps.json`, the installer) treats them like the others: whoever has one keeps it.
+  `tools/versions.py` `RETIRED` holds their last version.
+- `SHOWN: [usize; COUNT]` = `[0, 2, 6, 7, 12, 1, 5, 15, 11, 4, 20, 21, 17, 18, 3, 10, 19, 13, 8, 14, 16, 9]`: the order
+  of the page, group after group (`list::GROUPS`: Every day, Files, Sound and pictures, The PC), then `RETIRED`, and of the sentences
+  that name apps. Tests check it is a permutation, that Mail is in the first 8, and that the groups then `RETIRED` hold it exactly.
 - `INFO`: per app (key, name, program, Start menu shortcut): key = installer command-line name (`web`, `fex`…),
   name `Plume X`, program `plume.exe` for Web, else `plume-<key>.exe`, shortcut `<name>.lnk`.
 - Methods: `key`, `name`, `exe_name`, `exe()` (in `install_dir()`), `installed()` (= program file exists),

@@ -44,7 +44,7 @@ The foot (`paint_foot`) draws the keys of the selected result as keys: the first
 
 | Row | Default | Effect |
 |---|---|---|
-| Shortcut "Open Plume Launcher" | `Alt+Space` | click, then press keys; needs Ctrl, Alt or Win; Esc cancels; refused if these keys write a sign on the keyboard in use (AltGr); error line if another app owns it |
+| Shortcut "Open Plume Launcher" | `Alt+Space` | click, then press keys; needs Ctrl, Alt or Win; Esc cancels; an arrow, Home or a key of the numeric pad is refused; refused if these keys write a sign on the keyboard in use (AltGr); error line if another app owns it |
 | Apps / Open windows / Files and folders / Windows settings / Commands / Calculator / Web search | all on | sources; turning Files on builds the index, off deletes it |
 | Search engine | Google | Google, Bing, DuckDuckGo, Ecosia |
 | File index | — | Rebuild button; line shows "N items, updated … ago" or "Indexing your folders…"; with Files off, no button and "Off: their names are not read nor kept" |
@@ -57,7 +57,7 @@ The settings window also shows "Plume Launcher <version>" (`plume_update::VERSIO
 
 ## Look
 
-Theme from the setting, else Plume Suite / Plume Web / Windows; accent from Plume Suite, else indigo `#6366f1` (`ui::theme_for`). With Plume Suite's Glass look, the box uses the window background and draws the search bar as a frosted field (`ui::surface`, `paint_box`). Size follows Plume Suite's interface zoom (`plume_ui::window::zoom`).
+Theme from the setting, else Plume Suite / Plume Web / Windows; accent from Plume Suite, else indigo `#6366f1` (`ui::theme_for`). With Plume Suite's Glass look, the box uses the window background and draws the search bar as a frosted field (`ui::surface`, `paint_box`). Size follows Plume Suite's interface zoom (`plume_ui::window::zoom`). A change made in Plume Suite shows the next time the box opens (`Shared::follow_suite`).
 
 ## Network
 

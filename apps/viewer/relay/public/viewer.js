@@ -71,14 +71,24 @@ function connect(id, secret, back) {
   const nv = rand(16);
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/join?id=' + id);
   const s = (S = { id, ws, nv, secret, back });
-  // neither the relay nor the PC may leave us waiting for ever
-  const limit = (text) => { clearTimeout(s.limit); s.limit = setTimeout(() => { if (S === s) fail(text); }, 12000); };
-  limit(t('relay'));
+  // neither the relay nor the PC may leave us waiting for ever: each step sets the limit of the next one
+  const limit = (text, ms = 12000, woke = false) => {
+    clearTimeout(s.limit);
+    const due = Date.now() + ms;
+    s.limit = setTimeout(() => {
+      if (S !== s) return;
+      // (well past its time: this page was asleep, what came meanwhile is read first)
+      if (!woke && Date.now() - due > 1000) return limit(text, 3000, true);
+      fail(text());
+    }, ms);
+  };
+  s.patience = (ms) => limit(() => (s.hidden ? t('asleep') : t('offline')), ms);
+  limit(() => t('relay'));
   ws.onerror = () => { if (S === s && !s.linked) fail(t('relay')); };
   ws.onclose = () => { if (S === s && !s.linked) fail(s.lastErr || (s.hidden ? t('asleep') : t('relay'))); };
   awake(true);
   ws.onopen = () => {
-    limit(t('offline'));
+    limit(() => t('offline'));
     ws.send(JSON.stringify({ t: 'hello', name: deviceName(), nv, ...(back ? { back: true } : {}) }));
   };
   ws.onmessage = async (ev) => {
@@ -145,6 +155,7 @@ const WAITS = [300, 2000, 4000, 7000, 10000];
 function lost() {
   if (!S || !S.linked) return;
   drop();
+  $('covered').hidden = true; // (the PC says it again if its lock screen is still there when we are back)
   if (!again) return fail(t('ended'));
   again.until = Date.now() + again.secs * 1000;
   again.tries = 0;
@@ -183,15 +194,18 @@ async function onSignal(m) {
       const text = 'proof\n' + S.nh + '\n' + S.nv;
       const msg = { t: 'proof', mode: s.mode, mac: await mac(s.key, text) };
       if (s.alt) msg.alt = { mode: s.alt.mode, mac: await mac(s.alt.key, text) };
-      return s.ws.send(JSON.stringify(msg));
+      s.ws.send(JSON.stringify(msg));
+      return s.patience(15000);
     }
     return offer();
   }
-  if (m.t === 'go') return offer();
-  if (m.t === 'wait') return showWait(t('wait'));
+  if (m.t === 'go') { clearTimeout(s.limit); return offer(); }
+  // (the person at the PC has 60 s to answer)
+  if (m.t === 'wait') { s.patience(75000); return showWait(t('wait')); }
   // (a PC that is still busy with the link that was cut, or that did not hear us: another try; else its word is final)
   if (m.t === 'refused') return fail(t(m.why in T ? m.why : 'denied'), m.why !== 'busy');
   if (m.t === 'answer') {
+    clearTimeout(s.limit);
     // the PC signs with the key that was right (the code's or the password's)
     const text = 'answer\n' + S.nv + '\n' + S.nh + '\n' + m.sdp;
     const ok = m.mac === (await mac(s.key, text)) || (s.alt && m.mac === (await mac(s.alt.key, text)));
@@ -236,6 +250,7 @@ async function offer() {
   const msg = { t: 'offer', mode: s.mode, sdp, mac: await mac(s.key, text) };
   if (s.alt) msg.alt = { mode: s.alt.mode, mac: await mac(s.alt.key, text) };
   s.ws.send(JSON.stringify(msg));
+  s.patience(20000); // (the PC may look for its own public address before it answers)
 }
 
 function showWait(text) {
@@ -410,6 +425,7 @@ view.addEventListener('mousedown', (e) => {
 window.addEventListener('mousemove', (e) => { if (buttons.size && e.target !== view) { const p = toRemote(e.clientX, e.clientY); send({ t: 'mm', x: p.x, y: p.y }); } });
 window.addEventListener('mouseup', (e) => {
   if (!buttons.delete(e.button)) return;
+  e.preventDefault(); // the side buttons: this browser would go back or forward, and leave the session
   const p = toRemote(e.clientX, e.clientY);
   send({ t: 'mb', b: e.button, d: false, x: p.x, y: p.y });
 });
@@ -428,6 +444,7 @@ function letGo() {
   const p = moveTo || { x: Math.max(0, remote.cx), y: Math.max(0, remote.cy) };
   for (const b of buttons) send({ t: 'mb', b, d: false, x: p.x, y: p.y });
   buttons.clear();
+  dropTouch();
 }
 window.addEventListener('blur', letGo);
 const elsewhere = (e) => !S || !S.linked || !!(e.target && e.target.closest && e.target.closest('#clip'));
@@ -552,13 +569,20 @@ $('clip').addEventListener('click', async (e) => {
 
 /* ---------- touch (phone): tap = click, long press = right click, drag = drag, two fingers = zoom / scroll ---------- */
 const touch = { start: null, moved: false, long: null, down: false, pinch: null };
+// a touch that does not end as one (a second finger, a call, the notifications): what was dragged goes back where it was
+function dropTouch() {
+  clearTimeout(touch.long);
+  if (touch.down && touch.start) { const r = toRemote(touch.start.x, touch.start.y); send({ t: 'mb', b: 0, d: false, x: r.x, y: r.y }); }
+  touch.start = null; touch.down = false; touch.pinch = null;
+}
+view.addEventListener('touchcancel', dropTouch);
 view.addEventListener('touchstart', (e) => {
   e.preventDefault();
   if (e.touches.length === 1) {
+    dropTouch();
     const p = e.touches[0];
     touch.start = { x: p.clientX, y: p.clientY, t: Date.now() };
-    touch.moved = false; touch.down = false;
-    clearTimeout(touch.long);
+    touch.moved = false;
     touch.long = setTimeout(() => {
       if (touch.moved || !touch.start) return;
       const r = toRemote(touch.start.x, touch.start.y);
@@ -568,9 +592,7 @@ view.addEventListener('touchstart', (e) => {
       if (navigator.vibrate) navigator.vibrate(15);
     }, 550);
   } else if (e.touches.length === 2) {
-    clearTimeout(touch.long);
-    if (touch.down) { const r = toRemote(touch.start.x, touch.start.y); send({ t: 'mb', b: 0, d: false, x: r.x, y: r.y }); touch.down = false; }
-    touch.start = null;
+    dropTouch();
     const [a, b] = e.touches;
     touch.pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2, zoom: camera.zoom, cam: { ...camera }, scrolled: 0 };
   }

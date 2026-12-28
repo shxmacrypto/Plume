@@ -14,7 +14,7 @@ Source: `src/engine.rs` (`Engine`, `Before`, `Whole`, `Entry`, `UndoLog`, `Repor
 
 ## Saving before changing
 
-`Engine::record`: if the newest entry with the same key belongs to the same tweak, nothing is added (a second click on the Processor page keeps the first value). Otherwise push, then `save()`; if saving fails the entry is popped and the change is refused with "Plume Boost could not save its undo list, so nothing was changed." (`SAVE_FAILED`).
+`Engine::record`: if the newest entry with the same key belongs to the same tweak, nothing is added (a second click on the Processor page keeps the first value), except for a plan copy about to be made (`Plan { created: Some }`), always written down: only its entry knows it. Otherwise push, then `save()` (flushed to the disk: the change that follows may freeze the PC); if saving fails the entry is popped and the change is refused with "Plume Boost could not save its undo list, so nothing was changed." (`save_failed()`).
 `change_logged(tweak, before, change)`: record, then run the change. A change that fails may have done part of its work: the old value is put back, and the entry is popped only once the setting is as it was (`is_still`); otherwise it stays in the log and the error says so.
 `save()`: JSON pretty to `undo.tmp`, then rename. When the engine is `locked` (unreadable log that could not be moved) every save fails, so nothing can be changed.
 
@@ -67,7 +67,7 @@ Comment in `engine.rs`: `undo.json` and snapshots live in the user's folder, wri
 
 ## Unreadable log
 
-`Engine::new`: a missing file is an empty log. A file that cannot be read or parsed is renamed to `undo.bad.json` (or `undo.bad (2).json` ... up to 99, `keep_aside`) and a new log starts (`bad_log`, toast on first live tick). If it cannot be renamed, `locked = true`: nothing can be changed.
+`Engine::new`: a missing file is an empty log. A file that cannot be read or parsed is renamed to `undo.bad.json` (or `undo.bad (2).json` ... up to 99, `keep_aside`) and a new log starts (`bad_log`, toast on first live tick). A run without a window (sign-in, `--undo-all`) may be the one that moves it: the next window finds it with `untold_log` and says it; `Settings.told_logs` holds the names already told (a window's start drops those of deleted files: the next damaged list may take the name). If it cannot be renamed, `locked = true`: nothing can be changed.
 
 ## What something else undid (`Engine::drifted`)
 
@@ -75,4 +75,4 @@ The tweaks with an entry in the log that are no longer in place, though no later
 
 ## Other engine entry points
 
-`made_plans()` (the plan copies in the log), `set_power` (logged "cpu"), `set_attrib` (logged "cpu"), `set_reg` (logged under any id; used for "gpu_signin"), `set_gpu` / `reset_gpu` / `revert_gpu` (see [internals-gpu.md](internals-gpu.md)), `replace_log` (after a full snapshot restore), `restore_point` (System Restore point named "Plume Boost", appended to `restore_points`), `admin_needed(ids)` (ticked tweaks needing admin and not On), `undo_needs_admin`.
+`made_plans()` (the plan copies in the log), `set_power` (logged "cpu"), `set_attrib` (logged "cpu"), `set_reg` (logged under any id; used for "gpu_signin"), `set_gpu` / `reset_gpu` / `revert_gpu` (see [internals-gpu.md](internals-gpu.md)), `replace_log` (after a full snapshot restore), `merge_log` (after a partial one: the snapshot's entries first, then those of this log about other settings and the plan copies still there; what is as before Boost goes), `restore_point` (System Restore point named "Plume Boost", appended to `restore_points` when Windows really made one; `Ok(false)` when it kept the one of the last 24 hours), `admin_needed(ids)` (ticked tweaks needing admin and not On), `undo_needs_admin`.

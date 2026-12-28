@@ -3,7 +3,7 @@
 //! comparing the two sounds (`align`). Only the times of the words heard that are also in the lyrics are used; the
 //! captions are never shown nor kept. What was found is kept per song (times only), and a search in vain waits a week.
 
-use super::{Lyrics, Word, heard};
+use super::{Lyrics, Word, heard, lyrics_dir, record_stem};
 use crate::{
     library::{Track, data_dir, now},
     yt,
@@ -33,7 +33,7 @@ struct Kept {
 }
 
 fn file(key: &str) -> PathBuf {
-    data_dir().join("lyrics").join(format!("{:016x}.words.json", yt::fnv(key)))
+    lyrics_dir().join(format!("{}.words.json", record_stem(key)))
 }
 
 /// What the kept times are for: the lines and their times.
@@ -54,6 +54,15 @@ fn rebuild(l: &Lyrics, times: &[Vec<(f64, f64)>]) -> Option<Vec<Vec<Word>>> {
         out.push(t.iter().zip(parts).map(|((s, e), p)| Word { start: *s, end: *e, text: p.to_string() }).collect());
     }
     Some(out)
+}
+
+/// The song has another key: its word times follow, unless the new key has some.
+pub fn rekey(old: &str, new: &str) {
+    let Some(k) = std::fs::read(file(old)).ok().and_then(|b| serde_json::from_slice::<Kept>(&b).ok()).filter(|k| k.key == old) else { return };
+    let taken = file(new).exists() || serde_json::to_vec(&Kept { key: new.into(), ..k }).is_ok_and(|b| crate::library::write_atomic(&file(new), &b).is_ok());
+    if taken {
+        let _ = std::fs::remove_file(file(old));
+    }
 }
 
 /// The word times kept for these lyrics, without searching (quick: one small file).

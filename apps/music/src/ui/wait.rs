@@ -21,6 +21,8 @@ const AHEAD_TRIES: u32 = 4;
 const AHEAD_AGAIN: Duration = Duration::from_secs(15);
 /// This close to its end, the song of last time starts over.
 const NEARLY_OVER: f64 = 10.0;
+/// Without any output for this long while a song should be heard, it is paused (a change of output takes a moment too).
+const NO_OUTPUT: Duration = Duration::from_secs(3);
 /// The place in the song is written this often while it plays.
 const KEEP_EVERY: Duration = Duration::from_secs(30);
 
@@ -39,12 +41,23 @@ pub struct Trouble {
     ahead: Option<(String, u32, Option<Instant>)>,
     /// When the place in the song was last written.
     kept: Option<Instant>,
+    /// Since when the song has no output to be heard on, and whether the person was told.
+    mute: Option<(Instant, bool)>,
 }
 
 pub struct Waiting {
     pub key: String,
     at: Instant,
     asking: bool,
+}
+
+impl Trouble {
+    /// Songs whose files were moved have another key.
+    pub fn rename(&mut self, one: &impl Fn(&mut String)) {
+        self.wait.iter_mut().for_each(|w| one(&mut w.key));
+        self.broke.iter_mut().for_each(|b| one(&mut b.0));
+        self.ahead.iter_mut().for_each(|a| one(&mut a.0));
+    }
 }
 
 /// Where a song kept from last time starts: its place, or its beginning when it was hardly begun or nearly over.
@@ -94,20 +107,30 @@ impl App {
         if self.trouble.failures >= most {
             self.trouble.failures = 0;
             self.say(fill(tr("Several songs in a row could not be played: {s}"), &[e]), cx);
-            // (Play tries this one again)
-            if self.st.id.is_none() || self.cur.is_none() {
-                self.cur = None;
-                self.resume = Some((key, 0.0));
-            }
-            self.update_smtc();
+            self.wait_for_play(key, pos);
             cx.repaint();
             return;
         }
         self.say(fill(tr("Could not play this song: {s}"), &[e]), cx);
         if self.qpos + 1 < self.queue.len() {
             self.play_at(self.qpos + 1, cx);
+        } else {
+            self.wait_for_play(key, pos);
         }
         cx.repaint();
+    }
+
+    /// A song that failed, with nothing after it: Play tries it again, where it was (its file was in use, or away: it can
+    /// be there by then). Another song still heard meanwhile (this one was asked for, and never came) goes on.
+    fn wait_for_play(&mut self, key: String, pos: f64) {
+        if self.cur.as_ref().is_none_or(|c| c.1 == key) || self.st.id.is_none() {
+            self.engine.send(Cmd::Pause);
+            self.st.playing = false;
+            self.cur = None;
+            self.resume = Some((key, pos));
+            self.queue_dirty = true;
+        }
+        self.update_smtc();
     }
 
     /// The song playing broke off (its download stopped, its file is damaged).
@@ -117,7 +140,7 @@ impl App {
         self.engine.send(Cmd::Pause);
         self.st.playing = false;
         if t.local() {
-            self.song_failed(key, 0.0, &e, true, false, cx);
+            self.song_failed(key, pos, &e, true, false, cx);
             return;
         }
         // is it the network? Asked on a thread; the song stays on screen meanwhile
@@ -147,6 +170,27 @@ impl App {
     pub(super) fn ahead_failed(&mut self, what: &str) {
         let n = self.trouble.ahead.as_ref().filter(|a| a.0 == what).map_or(0, |a| a.1) + 1;
         self.trouble.ahead = Some((what.to_string(), n, (n <= AHEAD_TRIES).then(|| Instant::now() + AHEAD_AGAIN * n)));
+    }
+
+    /// Every tick: no output is left while a song plays (headphones unplugged on a PC that has nothing else). Said once,
+    /// and the song waits for the next Play: Windows, Discord and the history must not go on saying it is heard. In a
+    /// Jam the others go on: only said, the sound is back with the output.
+    pub(super) fn output_tick(&mut self, cx: &mut Cx) {
+        if !self.st.playing || self.st.device_ok {
+            self.trouble.mute = None;
+            return;
+        }
+        let (since, told) = *self.trouble.mute.get_or_insert((Instant::now(), false));
+        // (a Bluetooth device asked for in "Play on" may be on its way)
+        if told || since.elapsed() < NO_OUTPUT || self.outs.connecting.is_some() {
+            return;
+        }
+        self.trouble.mute = Some((since, true));
+        self.note("no output".into());
+        self.say(tr("The sound cannot be played: no output is available."), cx);
+        if !self.in_jam() {
+            self.set_playing(false, cx);
+        }
     }
 
     /// Every tick.

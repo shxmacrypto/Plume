@@ -6,12 +6,12 @@ Read this before changing Plume Calendar: rules that must hold, decisions that l
 
 - **All-day values are floating midnights, not instants** (`date.days() * DAY`, end exclusive). Convert to the PC's midnights only for display (`Store::occurrences`), and back with `App::to_store`. Mixing the two shifts all-day events by the UTC offset.
 - **Repeating events expand on the wall clock of their own zone** (`Event::zone`), so 09:00 stays 09:00 across DST; never expand in UTC for timed events.
-- **EXDATE, RDATE and RECURRENCE-ID must be in the series' form** (date versus time, same time of day), else they match nothing: `ics::finish` converts on read, `write` writes RECURRENCE-ID like its series.
+- **EXDATE, RDATE and RECURRENCE-ID must be in the series' form** (date versus time, same time of day), else they match nothing: `ics::form_of` converts on read (RECURRENCE-ID at the end of `parse`, once the series is known), `write` writes RECURRENCE-ID like its series.
 - **`Store::version` must change with every edit** (`touch`), or `occs` (cached by range and version) shows stale events.
 - **Each change saves its calendar file at once** (`save_cal`); what failed is in `Store::unsaved` and is tried again: never ignore its `false` by clearing that list.
 - **Series move on the wall clock** (`shift_series`, `save_series`, `shift_overrides`), never by adding seconds to instants: an hour would be gained or lost across a clock change.
 - **`OccRef` names an event by calendar id, UID and occurrence**, not by place: `Store::find` gives the place now.
-- **`events` and `cals` share indices**; `Occ.cal`/`Occ.ev` and `OccRef` are indices: recompute after any removal. Anything kept across user actions names its calendar by id (`Removed::cal` for Undo).
+- **`events` and `cals` share indices**; `Occ.cal`/`Occ.ev` and `OccRef` are indices: recompute after any removal (`save_series` and `send_to` return the new place). Anything kept across user actions names its calendar by id (`Removed::cal` for Undo).
 - **Undo puts back only what its delete removed** (`Store::restore`): never a whole-calendar snapshot, which would undo changes made meanwhile.
 - **Kept file lines must stay one line each**: `safe_line` refuses CR, LF and other control characters on reading and on writing.
 - **An address from the command line or another launch is never subscribed to directly**: it only fills the Subscribe dialog (a subscription contacts that address every hour).
@@ -25,6 +25,7 @@ Read this before changing Plume Calendar: rules that must hold, decisions that l
 ## Looks wrong, is right
 
 - `calendars.json` is rebuilt from `events\*.ics` when it is damaged: subscription addresses are lost but events are not (comment in `Store::load_in`).
+- One Windows notification for all the reminders of a check: a click does not say which notification it was on.
 - Reminders that fell due before start are shown only if less than 15 minutes late (`App::new` clamps `last_check`).
 - The test port disables single-instance hand-off so tests can run beside the user's instance.
 - `Zone::Fixed` for a described zone is the last resort: only when no zone of Windows has the same changes this year.

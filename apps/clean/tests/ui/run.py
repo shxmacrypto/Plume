@@ -2,12 +2,12 @@
 # real Recycle Bin, mouse, keyboard and settings are not touched.
 #   cargo build --profile fast -p plume-clean --features test-hook
 #   python apps/clean/tests/ui/run.py [program] [folder for the pictures]
-import json, os, shutil, socket, subprocess, sys, tempfile, time
+import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time
+from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "target", "fast", "plume-clean.exe")
-CAP = os.path.join(ROOT, "apps", "fex", "tests", "ui", "capture.ps1")
 PORT = int(os.environ.get("CLEAN_PORT") or 47741)
 T = tempfile.mkdtemp(prefix="plume-clean-ui-")
 PICS = sys.argv[2] if len(sys.argv) > 2 else os.path.join(T, "pictures")
@@ -24,14 +24,25 @@ def check(what, ok, more=""):
         bad.append(what)
 
 
+def put_there(path, t):
+    """The date a file was created, or put where it is (`os.utime` only sets when it was written)."""
+    k = ctypes.WinDLL("kernel32")
+    k.CreateFileW.restype = wintypes.HANDLE
+    h = wintypes.HANDLE(k.CreateFileW(path, 0x100, 7, None, 3, 0, None))
+    ticks = int((t + 11644473600) * 10_000_000)
+    k.SetFileTime(h, ctypes.byref(wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)), None, None)
+    k.CloseHandle(h)
+
+
 def put(rel, size, days=0, fill=None):
-    p = os.path.join(BOX, rel)
+    p = os.path.normpath(os.path.join(BOX, rel))
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "wb") as f:
         f.write((fill or b"x") * size)
     if days:
         t = time.time() - days * 86400
         os.utime(p, (t, t))
+        put_there(p, t)
     return p
 
 
@@ -75,8 +86,11 @@ def run(lang, theme, body):
 
         def shot(name):
             time.sleep(0.4)
-            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", CAP, "-ProcId", str(p.pid), "-Out", os.path.join(PICS, name + ".png")],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            picture = os.path.join(PICS, name + ".bmp")
+            cmd("shot", file=picture)
+            end = time.time() + 5
+            while not os.path.exists(picture) and time.time() < end:
+                time.sleep(0.05)
 
         body(cmd, until, shot)
     finally:
@@ -159,6 +173,84 @@ def main(cmd, until, shot):
     check("the PC may sleep again", st["awake"] == 0, st["awake"])
 
 
+def questions(cmd, until, shot):
+    """A question, a menu and the list being looked at, when a new scan or a new measure comes."""
+    three = [put("Files/Again/%s.bin" % n, size) for n, size in (("one", 3000), ("two", 2000), ("three", 1000))]
+    here = os.path.dirname(three[0])
+
+    def rows():
+        return [r["name"] for r in cmd("state")["rows"]]
+
+    def scans():
+        return sum(l.startswith("scan ") for l in cmd("state")["log"])
+
+    cmd("scan", path=here)
+    until(lambda s: s["tree"] and not s["scanning"], "scanned")
+    cmd("click", id="Row(2)")
+    cmd("key", vk=0x2E)
+    until(lambda s: s["modal"], "the question")
+    was = scans()
+    for vk, ctrl in ((0x74, False), (0x33, True), (0xBC, True)):
+        cmd("key", vk=vk, ctrl=ctrl)
+    st = cmd("state")
+    check("a question open: F5 and the pages wait for the answer", st["modal"] and st["view"] == "Map" and scans() == was, (st["modal"], st["view"], scans()))
+    # (a scan asked from elsewhere)
+    cmd("scan", path=here)
+    st = until(lambda s: s["tree"] and not s["scanning"], "scanned again")
+    check("a new scan closes the question", not st["modal"], st["modal"])
+    cmd("key", vk=0x1B)
+    check("nothing was sent, the map is whole", all(map(os.path.isfile, three)) and rows() == ["one.bin", "two.bin", "three.bin"], rows())
+    cmd("rclick", id="Row(1)")
+    check("a menu is open", cmd("state")["menu"])
+    cmd("key", vk=0x74)
+    st = until(lambda s: s["tree"] and not s["scanning"], "scanned by F5")
+    check("F5 closes the menu and scans", not st["menu"] and scans() == was + 2, (st["menu"], scans()))
+
+    # the cleanup: the list looked at is followed, the Recycle Bin goes first
+    temp, old = put("LocalAppData/Temp/old.tmp", 5000, 5), put("Downloads/setup.exe", 7000, 200)
+    copied = put("Downloads/copied.exe", 6000)
+    os.utime(copied, (time.time() - 200 * 86400,) * 2)
+    deleted = put("RecycleBin/deleted.txt", 300)
+
+    def place(kind):
+        return [s["kind"] for s in cmd("state")["suggestions"]].index(kind)
+
+    def measured():
+        return sum(l.startswith("measured") for l in cmd("state")["log"])
+
+    cmd("go", view="cleanup")
+    until(lambda s: not s["measuring"] and s["suggestions"], "measured")
+    cmd("click", id="Refresh")
+    st = until(lambda s: not s["measuring"], "measured")
+    downloads = [s for s in st["suggestions"] if s["kind"] == "old_downloads"][0]
+    check("a file copied today is no old download", [os.path.basename(i["path"]) for i in downloads["items"]] == ["setup.exe"], downloads)
+    before = place("old_downloads")
+    cmd("click", id="Review(%d)" % before)
+    os.remove(temp)
+    n0 = measured()
+    cmd("key", vk=0x74)
+    st = until(lambda s: not s["measuring"] and measured() > n0, "measured again")
+    check("the list looked at is still the same", st["review"] == place("old_downloads") == before - 1, (before, st["review"], place("old_downloads")))
+    shot("review-after-a-measure")
+    cmd("click", id="ReviewAll(true)")
+    cmd("click", id="ReviewDone")
+    put("LocalAppData/Temp/old.tmp", 5000, 5)
+    n0 = measured()
+    cmd("key", vk=0x74)
+    until(lambda s: not s["measuring"] and measured() > n0, "measured with a temporary file")
+    for kind in ("temp", "recycle_bin"):
+        if not [s for s in cmd("state")["suggestions"] if s["kind"] == kind][0]["selected"]:
+            cmd("click", id="Tick(%d)" % place(kind))
+    cmd("click", id="Clean")
+    until(lambda s: s["modal"], "Clean now?")
+    shot("clean-now")
+    cmd("key", vk=0x0D)
+    st = until(lambda s: s["result"] and not s["cleaning"] and not s["measuring"], "cleaned")
+    order = [l for l in st["log"] if l.startswith("clean ")][-1]
+    check("the Recycle Bin is emptied before anything is sent there", order.startswith("clean recycle_bin,") and "temp" in order, order)
+    check("what was ticked is gone, the rest stays", not any(map(os.path.exists, (temp, old, deleted))) and os.path.isfile(copied), st["result"])
+
+
 def picture(name):
     def body(cmd, until, shot):
         cmd("scan", path=os.path.join(BOX, "LocalAppData", "Game"))
@@ -173,6 +265,7 @@ def picture(name):
 
 try:
     run("en", "dark", main)
+    run("en", "dark", questions)
     run("de", "light", picture("bin-question-de-light"))
     run("pl", "dark", picture("bin-question-pl-dark"))
 finally:

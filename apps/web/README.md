@@ -75,5 +75,5 @@ address), `PLUME_UBOL_SHA`, `PLUME_UBOL_VER` and `PLUME_UBOL_RETRY_S` replace th
   private ones).
 - `tests/ubol_e2e.py <test plume.exe> [scenarios] [--real <uBOLite.chromium.zip>] [--base <1.9.0 plume.exe>]`:
   uBlock Origin Lite by default, end to end, with a fake release on 127.0.0.1 (new and existing profiles, removed,
-  switched off, already there, extensions off, offline, damaged file, two windows, update, start time, screenshots),
-  and with the real file on local pages (what it blocks, the shield, InPrivate).
+  switched off, already there, extensions off, offline, damaged file, two windows, update, data brought from another PC, start
+  time, screenshots), and with the real file on local pages (what it blocks, the shield, InPrivate).

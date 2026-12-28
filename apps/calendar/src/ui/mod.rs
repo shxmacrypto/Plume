@@ -35,6 +35,12 @@ pub const TOAST: usize = 2;
 /// How long subscriptions are kept before downloading again.
 pub const REFRESH_EVERY: i64 = 3600;
 
+/// Is a subscription last downloaded at `refreshed` to be downloaded again? A time still to come was written while the
+/// PC's clock was ahead (a minute off is only the clock being put right).
+fn refresh_is_due(refreshed: i64, now: i64) -> bool {
+    refreshed > now + 60 || now - refreshed >= REFRESH_EVERY
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     Day,
@@ -448,6 +454,8 @@ pub struct App {
     pub alerts: Vec<Due>,
     pub snoozed: Vec<Due>,
     pub last_check: i64,
+    /// When `last_check` was last written on the disk.
+    checked_saved: i64,
     /// Tests: the clock is moved.
     pub now_override: Option<i64>,
     /// Quick-add text.
@@ -459,8 +467,10 @@ pub struct App {
     pub refreshing: Vec<String>,
     pub log: Vec<String>,
     pub autostart: bool,
-    /// Tests: reminders only in the window and in the log, never on the screen outside it.
+    /// Tests: reminders only in the window and in the log, never on the screen outside it (`popups`: except the popup, for
+    /// a test that runs on a desktop of its own).
     pub quiet: bool,
+    pub popups: bool,
     /// Read by the window hook: closing the window hides it (Plume Calendar stays near the clock).
     pub keep: Rc<Cell<bool>>,
     pub quitting: bool,
@@ -471,6 +481,8 @@ pub struct App {
     pub undo: Option<Undo>,
     /// Something is not on the disk: said to the person; read by the window hook before it closes for good.
     pub trouble: Rc<Cell<bool>>,
+    /// The person said to quit all the same: nothing asks again.
+    lose_changes: bool,
     pub tray: bool,
     /// Tests: the window never takes the keyboard (the native field would bring it to the front).
     pub no_focus: bool,
@@ -550,6 +562,7 @@ impl App {
             alerts: Vec::new(),
             snoozed,
             last_check: last,
+            checked_saved: 0,
             now_override: None,
             quick: String::new(),
             edit_for: None,
@@ -559,12 +572,14 @@ impl App {
             log: Vec::new(),
             autostart: sys::autostart(),
             quiet,
+            popups: false,
             keep,
             quitting: false,
             popup: None,
             toast_due: None,
             undo: None,
             trouble: Rc::new(Cell::new(false)),
+            lose_changes: false,
             tray: false,
             no_focus: std::env::var_os("PLUME_CALENDAR_NOACTIVATE").is_some(),
             set,
@@ -946,15 +961,16 @@ impl App {
                 self.done(before, fill(tr("Event added: {}"), &[&title]), cx);
             }
             Some(r) => {
-                let series = self.store.events[r.cal][r.ev].repeats() || self.store.events[r.cal][r.ev].recurrence_id.is_some();
-                if series && r.rid.is_some() {
+                if self.store.in_series(r.cal, r.ev) && r.rid.is_some() {
                     let act = ScopeAct::Save { ev: Box::new(ev), cal: ed.cal, keep_days };
                     self.scope = Some(Scope { occ: r, act, delete: false });
                     self.edit_for = None;
                 } else {
                     let cal = ed.cal;
                     let before = self.store.picture(&[r.cal, cal]);
-                    self.replace_event(&r, ev, cal);
+                    let title = self.store.events[r.cal][r.ev].title.clone();
+                    self.store.replace_event(r.cal, r.ev, ev, cal);
+                    self.note(format!("saved: {title}"));
                     self.editor = None;
                     self.edit_for = None;
                     self.done(before, tr("Event saved"), cx);
@@ -962,30 +978,6 @@ impl App {
             }
         }
         cx.repaint();
-    }
-
-    /// Replaces a single event (it may change calendar).
-    fn replace_event(&mut self, r: &OccRef, mut ev: Event, cal: usize) {
-        let old = self.store.events[r.cal][r.ev].clone();
-        ev.uid = old.uid.clone();
-        ev.recurrence_id = old.recurrence_id;
-        // the lines of its file that the card does not show stay
-        ev.extra = old.extra.clone();
-        ev.exdates = if ev.rrule.is_some() { old.exdates.clone() } else { Vec::new() };
-        // the same moments, written in the zone it was written in
-        if ev.all_day == old.all_day && ev.rrule.is_none() {
-            ev.tzid = old.tzid.clone();
-        }
-        if cal != r.cal && !self.store.cals[cal].read_only() {
-            // there first: a cut in between leaves it twice, never nowhere
-            self.store.merge(cal, vec![ev]);
-            self.store.delete_event(r.cal, r.ev);
-        } else {
-            self.store.events[r.cal][r.ev] = ev;
-            self.store.save_cal(r.cal);
-            self.store.touch();
-        }
-        self.note(format!("saved: {}", old.title));
     }
 
     /// "This event", "this and the following" or "all events" was chosen.
@@ -998,9 +990,12 @@ impl App {
             _ => r.cal,
         };
         let before = self.store.picture(&[r.cal, to]);
-        // the series' own event
-        let uid = self.store.events[r.cal][r.ev].uid.clone();
-        let mut master = self.store.events[r.cal].iter().position(|e| e.uid == uid && e.recurrence_id.is_none()).unwrap_or(r.ev);
+        // the series' own event (without it, there is only this one)
+        let own = self.store.series_of(r.cal, &self.store.events[r.cal][r.ev].uid);
+        if own.is_none() {
+            span = Span::This;
+        }
+        let mut master = own.unwrap_or(r.ev);
         let count = self.store.events[r.cal][master].rrule.as_ref().and_then(|x| x.count);
         if span == Span::Following {
             // (nothing before this one: the following ones are all of them)
@@ -1056,9 +1051,9 @@ impl App {
                     {
                         rule.count = left;
                     }
-                    self.store.save_series(r.cal, master, *ev, occ_start, keep_days);
+                    let now = self.store.save_series(r.cal, master, *ev, occ_start, keep_days);
                     if to != r.cal {
-                        self.store.send_to(r.cal, master, to);
+                        self.store.send_to(r.cal, now, to);
                     }
                 } else if to != r.cal {
                     // into another calendar: an event of its own there, one occurrence less here
@@ -1103,7 +1098,7 @@ impl App {
             return;
         }
         let e = &self.store.events[r.cal][r.ev];
-        if (e.repeats() || e.recurrence_id.is_some()) && r.rid.is_some() {
+        if self.store.in_series(r.cal, r.ev) && r.rid.is_some() {
             self.scope = Some(Scope { occ: r, act: ScopeAct::Delete, delete: true });
         } else {
             let title = e.title.clone();
@@ -1136,6 +1131,7 @@ impl App {
                 let (s0, e0) = self.to_store(start, end, e.all_day);
                 self.store.events[o.cal][o.ev].start = s0;
                 self.store.events[o.cal][o.ev].end = e0;
+                self.store.events[o.cal][o.ev].stamp = tz::now();
                 self.store.save_cal(o.cal);
                 self.store.touch();
                 self.done(before, tr("Event moved"), cx);
@@ -1290,13 +1286,13 @@ impl App {
     fn refresh_due(&mut self, cx: &mut Cx) {
         let now = tz::now();
         let due: Vec<usize> =
-            (0..self.store.cals.len()).filter(|&i| self.store.cals[i].url.is_some() && now - self.store.cals[i].refreshed >= REFRESH_EVERY).collect();
+            (0..self.store.cals.len()).filter(|&i| self.store.cals[i].url.is_some() && refresh_is_due(self.store.cals[i].refreshed, now)).collect();
         if due.is_empty() {
             return;
         }
         for &i in &due {
             // a download that fails is tried again five minutes later; a success waits the full hour
-            self.store.cals[i].refreshed = self.store.cals[i].refreshed.max(now - REFRESH_EVERY + 300).min(now);
+            self.store.cals[i].refreshed = now - REFRESH_EVERY + 300;
         }
         // on disk before the download: if reading it ever stopped the program, the next start would not try
         // again at once
@@ -1473,28 +1469,36 @@ impl App {
             // the PC's clock was set back: reminders go on from there, not after the time it had reached
             if now < self.last_check - 60 {
                 self.last_check = now;
+                self.save_reminders();
             }
             return;
         }
         let mut due = reminders::due(&self.store, self.last_check, now);
         let (ready, later): (Vec<Due>, Vec<Due>) = std::mem::take(&mut self.snoozed).into_iter().partition(|d| d.at <= now);
         self.snoozed = later;
-        due.extend(ready);
+        // at once when something rang (never twice, even after a power cut), else now and then
+        let news = !due.is_empty() || !ready.is_empty();
+        due.extend(ready.into_iter().filter_map(|d| reminders::again(&self.store, d)));
         self.last_check = now;
-        self.save_reminders();
-        for d in due {
-            self.deliver(d, cx);
+        if reminders::to_write(self.checked_saved, now, news) {
+            self.save_reminders();
         }
+        self.deliver(due, cx);
     }
 
-    fn save_reminders(&self) {
+    fn save_reminders(&mut self) {
         if self.now_override.is_none() {
-            reminders::save_last(self.last_check, &self.snoozed);
+            // (not written, the file being held or the disk full: again at the next check)
+            self.checked_saved = if reminders::save_last(self.last_check, &self.snoozed) { self.last_check } else { 0 };
         }
     }
 
     /// What could not be written is tried again; the person is told once, and once more when it is done.
     fn look_after(&mut self, retry: bool, cx: &mut Cx) {
+        // (closing without them: `shutdown` makes the last try)
+        if self.lose_changes {
+            return;
+        }
         if retry && self.store.trouble() {
             self.store.retry();
         }
@@ -1520,58 +1524,36 @@ impl App {
         cx.repaint();
     }
 
-    fn deliver(&mut self, d: Due, cx: &mut Cx) {
-        self.note(format!("reminder: {} ({}s before)", d.title, d.before));
-        let in_window = self.quiet || (sys::visible(self.win.hwnd) && self.win.is_active());
+    /// Shows the reminders of a check: in the window when it is in front, else outside it.
+    fn deliver(&mut self, due: Vec<Due>, cx: &mut Cx) {
+        for d in &due {
+            self.note(format!("reminder: {} ({}s before)", d.title, d.before));
+        }
+        let in_window = (self.quiet && !self.popups) || (sys::visible(self.win.hwnd) && self.win.is_active());
         if in_window {
-            if !self.alerts.iter().any(|a| a.key() == d.key()) {
-                self.alerts.push(d);
-            }
-            cx.repaint();
-            return;
-        }
-        if self.set.reminder_style == "toast" {
-            self.notify_toast(d);
-            return;
-        }
-        let main = self.win;
-        match self.popup {
-            Some(p) => {
-                let h24 = self.h24();
-                let shown = p.with(move |h, cx| {
-                    if let Some(pp) = h.as_any().downcast_mut::<popup::Popup>() {
-                        pp.add(d, h24, cx);
-                    }
-                });
-                if shown.is_none() {
-                    self.popup = None;
+            for d in due {
+                if !self.alerts.iter().any(|a| a.key() == d.key()) {
+                    self.alerts.push(d);
                 }
+                cx.repaint();
             }
-            None => {
-                let t = self.t.clone();
-                let h24 = self.h24();
-                let gfx = self.gfx.clone();
-                cx.after(move |_| {
-                    if let Some(w) = popup::open(main, gfx, t, d, h24) {
-                        main.with(|h, _| {
-                            if let Some(app) = with_app(h) {
-                                app.popup = Some(w);
-                            }
-                        });
-                    }
-                });
+        } else if self.set.reminder_style == "toast" {
+            self.notify_toast(due);
+        } else {
+            for d in due {
+                cx.after(move |main| show_popup(*main, d));
             }
         }
     }
 
-    /// A reminder as a Windows notification (tests: only remembered and logged). A click on it comes back to
-    /// `toast_clicked`.
-    pub fn notify_toast(&mut self, d: Due) {
-        let when = popup::when(&d, self.now(), self.h24());
-        let text = if d.location.is_empty() { when } else { format!("{when} · {}", d.location) };
-        self.note(format!("notification: {}", d.title));
+    /// The reminders of a check as one Windows notification (tests: only remembered and logged). A click on it comes
+    /// back to `toast_clicked`: Windows does not say which one was clicked, so the first of them is the one it opens.
+    pub fn notify_toast(&mut self, due: Vec<Due>) {
+        let (title, text) = popup::notice(&due, self.now(), self.h24());
+        let Some(d) = due.into_iter().next() else { return };
+        self.note(format!("notification: {title}"));
         // (an icon added for the notification is removed when Plume Calendar quits)
-        if !self.quiet && sys::notify(self.win.hwnd, &d.title, &text) {
+        if !self.quiet && sys::notify(self.win.hwnd, &title, &text) {
             self.tray = true;
         }
         self.toast_due = Some(d);
@@ -1612,6 +1594,14 @@ impl App {
         self.go(v, date);
         self.scroll_to_hour((z.to_wall(d.start).secs as f32 / 3600.0 - 1.0).max(0.0));
         sys::show(self.win.hwnd, true);
+    }
+
+    /// The question is answered by no. It was to quit: Plume Calendar stays, and closing its window hides it again.
+    fn confirm_cancel(&mut self) {
+        if let Some(Confirm { act: ConfirmAct::QuitUnsaved, .. }) = self.confirm.take() {
+            self.quitting = false;
+            self.update_keep();
+        }
     }
 
     // ───────────────────────── clicks ─────────────────────────
@@ -1809,6 +1799,7 @@ impl App {
                             self.peek = None;
                         }
                         ConfirmAct::QuitUnsaved => {
+                            self.lose_changes = true;
                             self.trouble.set(false);
                             self.quitting = true;
                             self.update_keep();
@@ -1817,7 +1808,7 @@ impl App {
                     }
                 }
             }
-            Id::ConfirmCancel => self.confirm = None,
+            Id::ConfirmCancel => self.confirm_cancel(),
             Id::Undo => self.undo_last(),
             Id::AlertSnooze(i, mins) => {
                 if i < self.alerts.len() {
@@ -2199,7 +2190,7 @@ impl App {
                 } else if self.scope.is_some() {
                     self.scope = None;
                 } else if self.confirm.is_some() {
-                    self.confirm = None;
+                    self.confirm_cancel();
                 } else if self.dialog.is_some() {
                     self.dialog_cancel();
                 } else if self.search.is_some() {
@@ -2364,6 +2355,30 @@ impl App {
         if let Some(p) = self.popup.take() {
             p.close();
         }
+    }
+}
+
+/// A reminder in the popup: added to the one that is there, else a popup opens with it. Called once the event is over
+/// (`Cx::after`): several reminders of one check find the popup that the first one opened.
+fn show_popup(main: Window, d: Due) {
+    let Some((popup, gfx, t, h24)) = main.with(|h, _| with_app(h).map(|a| (a.popup, a.gfx.clone(), a.t.clone(), a.h24()))).flatten() else { return };
+    let mut left = Some(d);
+    if let Some(p) = popup {
+        p.with(|h, cx| {
+            if let Some(pp) = h.as_any().downcast_mut::<popup::Popup>() {
+                left = left.take().and_then(|d| pp.add(d, h24, cx));
+            }
+        });
+    }
+    // (none, or it was closing)
+    if let Some(d) = left
+        && let Some(w) = popup::open(main, gfx, t, d, h24)
+    {
+        main.with(|h, _| {
+            if let Some(app) = with_app(h) {
+                app.popup = Some(w);
+            }
+        });
     }
 }
 
@@ -2578,6 +2593,18 @@ mod lang_tests {
         s.replace(c, vec![one("z"), one("a")]);
         assert!(!r.follow(&s));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A subscription refreshed while the clock was ahead is not stuck until that date.
+    #[test]
+    fn a_time_to_come_does_not_stop_the_refresh() {
+        let now = 1_800_000_000;
+        assert!(refresh_is_due(now + 366 * DAY, now) && refresh_is_due(now + 7200, now));
+        assert!(refresh_is_due(0, now) && refresh_is_due(now - REFRESH_EVERY, now));
+        assert!(!refresh_is_due(now, now) && !refresh_is_due(now + 5, now) && !refresh_is_due(now - 600, now));
+        // (what `refresh_due` writes before the download: again in five minutes if it fails)
+        let tried = now - REFRESH_EVERY + 300;
+        assert!(!refresh_is_due(tried, now + 299) && refresh_is_due(tried, now + 300));
     }
 
     #[test]

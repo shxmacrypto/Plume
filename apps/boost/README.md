@@ -122,7 +122,8 @@ Command line:
 plume-boost.exe                       the window
 plume-boost.exe --elevated            the same, started again as administrator at the user's request
 plume-boost.exe --undo-all            puts back everything (uninstaller): exit 0 when everything is back, 1 otherwise;
-                                      takes a snapshot first; asks for administrator rights (UAC) when needed
+                                      takes a snapshot first; asks for administrator rights (UAC) when needed;
+                                      refused, it still puts back what does not need them
 plume-boost.exe --apply-gpu-profile   the Run value at sign-in: the crash guard first, then the chosen profile
 --user <SID>                          added to --elevated and --undo-all by the copy that asks for the rights: when
                                       Windows gives another account's rights, the settings changed are still this

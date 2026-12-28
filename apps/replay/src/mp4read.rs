@@ -634,9 +634,10 @@ impl Movie {
 /// Clips made up for the tests, written as the app writes them.
 #[cfg(test)]
 pub mod sample {
+    use super::{boxes, inside};
     use crate::engine::{
         clock::SECOND,
-        mp4::{self, AAC, About, SOUND, Shape, Sound},
+        mp4::{self, AAC, About, SOUND, Shape, Sound, be32, boxed, full},
         ring::Ring,
     };
 
@@ -658,6 +659,48 @@ pub mod sample {
         let mut out = vec![];
         mp4::write(&mut out, &cut, &About { shape: &shape, sounds: &sounds, title: "A clip", when: 3_800_000_000 }, 0).unwrap();
         out
+    }
+
+    /// A file written little by little: an empty index, then three pieces of 30 pictures of 40 bytes each, their data right after.
+    pub fn pieces() -> Vec<u8> {
+        let mut d = vec![];
+        let blank = {
+            let whole = clip(1, 30, |_| 50);
+            let track = boxes(inside(&whole, b"moov").unwrap()).find(|b| b.0 == *b"trak").unwrap().2.to_vec();
+            let from = track.windows(4).position(|w| w == b"stts").unwrap() - 4;
+            let mut t = track[..from].to_vec();
+            for (n, zeros) in [(b"stts", 1), (b"stsc", 1), (b"stsz", 2), (b"stco", 1)] {
+                full(&mut t, n, 0, 0, |o| (0..zeros).for_each(|_| be32(o, 0)));
+            }
+            // the boxes around it are shorter now
+            for name in [&b"trak"[..], b"mdia", b"minf", b"stbl"] {
+                let at = t.windows(4).position(|w| w == name).unwrap() - 4;
+                let n = (t.len() - at) as u32;
+                t[at..at + 4].copy_from_slice(&n.to_be_bytes());
+            }
+            t
+        };
+        boxed(&mut d, b"moov", |o| {
+            full(o, b"mvhd", 0, 0, |o| (0..24).for_each(|_| be32(o, 1000)));
+            o.extend(&blank);
+            boxed(o, b"mvex", |o| full(o, b"trex", 0, 0, |o| [1, 1, 3000, 40, 0x1_0000].iter().for_each(|v| be32(o, *v))));
+        });
+        for n in 0..3u32 {
+            let from = d.len() as u32;
+            let size = 8 + 16 + 8 + 16 + 16 + 24;
+            boxed(&mut d, b"moof", |o| {
+                full(o, b"mfhd", 0, 0, |o| be32(o, n + 1));
+                boxed(o, b"traf", |o| {
+                    full(o, b"tfhd", 0, 0x2_0000, |o| be32(o, 1));
+                    full(o, b"tfdt", 0, 0, |o| be32(o, n * 90_000));
+                    // 30 of them, the first a whole one
+                    full(o, b"trun", 0, 5, |o| [30, size + 8, 0].iter().for_each(|v| be32(o, *v)));
+                })
+            });
+            assert_eq!(d.len() as u32 - from, size);
+            boxed(&mut d, b"mdat", |o| o.extend([n as u8; 1200]));
+        }
+        d
     }
 
     /// Numbers that always come in the same order.
@@ -776,44 +819,7 @@ mod tests {
 
     #[test]
     fn a_file_written_little_by_little() {
-        // an empty index, then pieces: 30 pictures of 40 bytes each, their data right after
-        let mut d = vec![];
-        let blank = {
-            let whole = clip(1, 30, |_| 50);
-            let track = boxes(inside(&whole, b"moov").unwrap()).find(|b| b.0 == *b"trak").unwrap().2.to_vec();
-            let from = track.windows(4).position(|w| w == b"stts").unwrap() - 4;
-            let mut t = track[..from].to_vec();
-            for (n, zeros) in [(b"stts", 1), (b"stsc", 1), (b"stsz", 2), (b"stco", 1)] {
-                full(&mut t, n, 0, 0, |o| (0..zeros).for_each(|_| be32(o, 0)));
-            }
-            // the boxes around it are shorter now
-            for name in [&b"trak"[..], b"mdia", b"minf", b"stbl"] {
-                let at = t.windows(4).position(|w| w == name).unwrap() - 4;
-                let n = (t.len() - at) as u32;
-                t[at..at + 4].copy_from_slice(&n.to_be_bytes());
-            }
-            t
-        };
-        boxed(&mut d, b"moov", |o| {
-            full(o, b"mvhd", 0, 0, |o| (0..24).for_each(|_| be32(o, 1000)));
-            o.extend(&blank);
-            boxed(o, b"mvex", |o| full(o, b"trex", 0, 0, |o| [1, 1, 3000, 40, 0x1_0000].iter().for_each(|v| be32(o, *v))));
-        });
-        for n in 0..3u32 {
-            let from = d.len() as u32;
-            let size = 8 + 16 + 8 + 16 + 16 + 24;
-            boxed(&mut d, b"moof", |o| {
-                full(o, b"mfhd", 0, 0, |o| be32(o, n + 1));
-                boxed(o, b"traf", |o| {
-                    full(o, b"tfhd", 0, 0x2_0000, |o| be32(o, 1));
-                    full(o, b"tfdt", 0, 0, |o| be32(o, n * 90_000));
-                    // 30 of them, the first a whole one
-                    full(o, b"trun", 0, 5, |o| [30, size + 8, 0].iter().for_each(|v| be32(o, *v)));
-                })
-            });
-            assert_eq!(d.len() as u32 - from, size);
-            boxed(&mut d, b"mdat", |o| o.extend([n as u8; 1200]));
-        }
+        let d = pieces();
         let m = read(&d).unwrap();
         assert_eq!((m.facts().secs, m.facts().whole, m.pieces), (3.0, vec![0.0, 1.0, 2.0], true));
         let p = m.picture.places(60, 61)[0];

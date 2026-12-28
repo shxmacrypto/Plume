@@ -162,5 +162,8 @@
  "160": "30 sekund",
  "161": "2 minuty",
  "162": "Część czasu, w której ten dysk pracuje",
- "163": "Wolne miejsce"
+ "163": "Wolne miejsce",
+ "164": "Zamiast tego zamknij jego okno.",
+ "165": "Windows wciąż zamyka {}.",
+ "166": "{} używa {} procesora."
 }

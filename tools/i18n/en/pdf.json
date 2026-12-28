@@ -798,6 +798,11 @@
    "fr": "« {name} » a été modifié par un autre programme depuis son ouverture. Le remplacer perd ces modifications. Vous pouvez plutôt enregistrer une copie."
   },
   {
+   "id": 169,
+   "en": "This file is digitally signed: once it is replaced, its signature will no longer be valid.",
+   "fr": "Ce fichier est signé numériquement : une fois remplacé, sa signature ne sera plus valable."
+  },
+  {
    "id": 157,
    "en": "The author limited what can be done with “{name}”. Enter the author's password to change that.",
    "fr": "L'auteur a limité ce qu'on peut faire de « {name} ». Entrez le mot de passe de l'auteur pour changer cela."

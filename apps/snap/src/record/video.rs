@@ -4,8 +4,15 @@
 
 use super::mf::{self, Video};
 use crate::area::Px;
-use std::mem::ManuallyDrop;
+use std::{
+    mem::ManuallyDrop,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+};
 use windows::{
+    Foundation::TypedEventHandler,
     Graphics::{
         Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
         DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
@@ -138,13 +145,22 @@ pub struct Shown {
 struct Wgc {
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
-    _item: GraphicsCaptureItem,
+    item: GraphicsCaptureItem,
     device: IDirect3DDevice,
     size: SizeInt32,
+    /// Windows says that what is recorded is gone (a window closed, a screen unplugged), and how to stop hearing it.
+    gone: Arc<AtomicBool>,
+    heard: Option<i64>,
+    /// The screen recorded, and how many looks in a row did not find it.
+    screen: Option<String>,
+    missed: u32,
 }
 
 impl Drop for Wgc {
     fn drop(&mut self) {
+        if let Some(t) = self.heard {
+            let _ = self.item.RemoveClosed(t);
+        }
         let _ = self.session.Close();
         let _ = self.pool.Close();
     }
@@ -179,10 +195,22 @@ impl Source {
             let _ = session.SetIsCursorCaptureEnabled(pointer);
             // (the yellow border of Windows 10: Plume Snap shows its own red one)
             let _ = session.SetIsBorderRequired(false);
+            let gone = Arc::new(AtomicBool::new(false));
+            let tell = gone.clone();
+            let heard = item
+                .Closed(&TypedEventHandler::new(move |_, _| {
+                    tell.store(true, Relaxed);
+                    Ok(())
+                }))
+                .ok();
             session.StartCapture()?;
+            let screen = match target {
+                Target::Screen { handle, .. } => crate::screen::name_of(handle),
+                Target::Window { .. } => None,
+            };
             Ok(Source {
                 target,
-                wgc: Some(Wgc { pool, session, _item: item, device, size }),
+                wgc: Some(Wgc { pool, session, item, device, size, gone, heard, screen, missed: 0 }),
                 shown: None,
                 #[cfg(feature = "test-hook")]
                 count: 0,
@@ -190,8 +218,23 @@ impl Source {
         }
     }
 
-    /// What is recorded is still there.
-    pub fn alive(&self) -> bool {
+    /// What is recorded is still there. To be asked once in a while: a screen that changes its resolution may be away for
+    /// a moment.
+    pub fn alive(&mut self) -> bool {
+        #[cfg(feature = "test-hook")]
+        if std::env::var("PLUME_SNAP_FAKE_GONE").ok().and_then(|n| n.parse().ok()).is_some_and(|n: u32| self.count > n) {
+            return false;
+        }
+        if let Some(g) = &mut self.wgc {
+            if g.gone.load(Relaxed) {
+                return false;
+            }
+            if let Some(name) = &g.screen {
+                let there: Vec<String> = crate::screen::monitors().iter().filter_map(|m| crate::screen::name_of(m.handle)).collect();
+                g.missed = if crate::screen::unplugged(name, &there) { g.missed + 1 } else { 0 };
+                return g.missed < 2;
+            }
+        }
         match self.target {
             Target::Window { hwnd } => unsafe { IsWindow(Some(HWND(hwnd as _))).as_bool() },
             Target::Screen { .. } => true,

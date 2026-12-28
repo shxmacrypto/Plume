@@ -184,6 +184,8 @@ pub enum Modal {
         back: Vec<&'static str>,
         failed: Vec<(String, String)>,
         after: Option<After>,
+        /// A restore point was asked for, and Windows kept the one of the last 24 hours.
+        older_point: bool,
     },
     /// Plume Backup isn't installed: install it, or go on without it.
     BackupMissing {
@@ -207,8 +209,10 @@ pub enum Modal {
     GpuReverted {
         reason: crate::gpu::Reason,
     },
-    /// Intel's overclocking waiver, before an Arc card is changed.
-    Waiver,
+    /// Intel's overclocking waiver, before an Arc card is changed. `stock`: "Stock settings" was asked for, not a try.
+    Waiver {
+        stock: bool,
+    },
 }
 
 /// Numbers taken just before and just after a batch.
@@ -305,6 +309,8 @@ pub struct App {
     pub backup_bad: bool,
     /// The crash guard could not put a card back: when it tries again.
     pub guard_again: Option<Instant>,
+    /// Another thread is finding out what to do with the guard.
+    pub guard_looking: bool,
     /// "Apply without Plume Backup" was chosen: not asked again until Plume Boost restarts.
     pub backup_skip: bool,
     pub monitor: Option<Window>,
@@ -393,6 +399,7 @@ impl App {
             backup_line: String::new(),
             backup_bad: false,
             guard_again: None,
+            guard_looking: false,
             backup_skip: false,
             monitor: None,
             sliders: Vec::new(),
@@ -488,7 +495,20 @@ impl App {
         (ids.iter().filter(|id| self.status_of(id) == Status::On).count(), ids.len())
     }
 
-    fn on_live(&mut self, l: Live, cx: &mut Cx) {
+    /// Tells the thread of the live numbers whether somebody looks at them.
+    pub fn watch(&self) {
+        // (the first reading always comes: it opens the monitor, and says what the start has to say)
+        let used = self.first_live || self.monitor.is_some() || self.trying.is_some() || self.stress.is_some();
+        self.live_ctl.watch(used || !self.win.is_minimized());
+    }
+
+    /// New live numbers; None: nobody looks at them, and only the crash guard goes on.
+    fn on_live(&mut self, l: Option<Live>, cx: &mut Cx) {
+        let Some(l) = l else {
+            self.check_guard(cx);
+            self.watch();
+            return;
+        };
         let samples = l.samples;
         self.live = l;
         if samples % 3 == 1 && self.busy.is_none() {
@@ -521,7 +541,15 @@ impl App {
             }
             self.restore_again(cx);
             // shown last: it matters more (the toast shows one message)
-            let bad = self.engine.try_lock().ok().and_then(|e| e.bad_log.clone());
+            // (or moved earlier by a run without a window, at sign-in for example, which could not say it)
+            let dir = crate::settings::data_dir();
+            // (one that was deleted since: the next damaged list may take its name)
+            let kept = crate::engine::kept_aside(&dir);
+            if self.set.told_logs.iter().any(|n| !kept.contains(n)) {
+                self.set.told_logs.retain(|n| kept.contains(n));
+                self.set.save();
+            }
+            let bad = self.engine.try_lock().ok().and_then(|e| e.bad_log.clone().or_else(|| crate::engine::untold_log(&dir, &self.set.told_logs)));
             if let Some(bad) = bad {
                 self.say(
                     fill(
@@ -533,6 +561,8 @@ impl App {
                     ),
                     cx,
                 );
+                self.set.told_logs = kept;
+                self.set.save();
             }
         }
         if samples % 5 == 1 {
@@ -549,6 +579,7 @@ impl App {
                 self.set.save();
             }
         }
+        self.watch();
         cx.repaint();
     }
 
@@ -708,10 +739,11 @@ impl App {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
-            let pr = flows::protect(&pbe, why, &detail, backup);
+            let pr = flows::protect(&pbe, why, &detail, backup, None);
             let before = take_snap(&be);
             let mut e = engine.lock().unwrap();
-            if restore && let Err(f) = e.restore_point() {
+            let point = if restore { e.restore_point() } else { Ok(true) };
+            if let Err(f) = point {
                 drop(e);
                 let reason = f.text();
                 sender.send(move |h, cx| {
@@ -737,6 +769,7 @@ impl App {
                 if let Some(app) = with_app(h) {
                     app.busy = None;
                     app.on_protected(&pr);
+                    app.note(format!("restore point asked {restore}, made {point:?}"));
                     app.note(format!("applied {:?}, already {:?}, failed {:?}, put back {undone:?}", r.applied, r.already, r.failed));
                     app.snaps = Some((before, after));
                     app.refresh();
@@ -751,7 +784,13 @@ impl App {
                     } else {
                         // (a setting put back waits for what turning it on waited for)
                         let after = back.iter().filter_map(|id| by_id(id)).map(|t| t.after).chain(r.after).max();
-                        Modal::Done { applied: r.applied.clone(), back, failed: failed.iter().map(|(id, f)| (changed_title(id), f.text())).collect(), after }
+                        Modal::Done {
+                            applied: r.applied.clone(),
+                            back,
+                            failed: failed.iter().map(|(id, f)| (changed_title(id), f.text())).collect(),
+                            after,
+                            older_point: point == Ok(false),
+                        }
                     });
                     cx.repaint();
                 }
@@ -804,7 +843,7 @@ impl App {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
-            let pr = prot.map(|(be, why, detail, backup)| flows::protect(&be, why, &detail, backup));
+            let pr = prot.map(|(be, why, detail, backup)| flows::protect(&be, why, &detail, backup, None));
             // (`gpu`: the graphics cards are as before Plume Boost, so the crash guard has nothing left to watch)
             let (fails, gpu, notices): (Vec<Fail>, bool, Vec<String>) = {
                 let mut e = engine.lock().unwrap();
@@ -838,6 +877,10 @@ impl App {
                         msg = format!("{msg} {n}");
                     }
                     app.say(msg, cx);
+                    // (a card's driver may refuse for want of rights that nothing announced)
+                    if fails.contains(&Fail::NeedsAdmin) && !app.admin {
+                        app.modal = Some(Modal::Elevate(Why::Undo));
+                    }
                 }
             });
         });
@@ -972,6 +1015,8 @@ pub fn limit_index(setting: &str) -> usize {
 impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         self.handle(ev, cx);
@@ -1098,7 +1143,11 @@ impl App {
                 }
             }
             Event::Opened(_) => self.win.bring_to_front(),
-            Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
+            Event::Resized => {
+                self.watch();
+                cx.repaint();
+            }
+            Event::Scale | Event::Active(_) => cx.repaint(),
             Event::Close | Event::EndSession => {
                 self.live_ctl.stop.store(true, Ordering::Relaxed);
                 self.stress_stop();
@@ -1222,7 +1271,7 @@ impl App {
                 Some(Modal::Keep) => self.keep(cx),
                 Some(Modal::Stress) => self.stress_stop(),
                 Some(Modal::Restore { .. }) => self.restore_ok(cx),
-                Some(Modal::Waiver) => self.accept_waiver(cx),
+                Some(Modal::Waiver { .. }) => self.accept_waiver(cx),
                 Some(Modal::StressDone { .. }) | Some(Modal::GpuReverted { .. }) => {
                     self.modal = None;
                     cx.repaint();

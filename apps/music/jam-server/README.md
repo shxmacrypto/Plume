@@ -131,7 +131,7 @@ of Cloudflare's free plan they were set against are in LINK-PROTOCOL.md, section
 ```
 npm install          # or nothing: the tests also find the wrangler of apps/viewer/relay
 npm run dev          # 127.0.0.1:8795
-npm test             # the page (node --test), then two local Workers: 160 checks, about two minutes, stops them
+npm test             # the page (node --test), then two local Workers: 161 checks, about two minutes, stops them
 ```
 
 `JAM_*_MS` and `JAM_TEST` variables (src/limits.js, src/worker.js) shorten the times and let the tests play several

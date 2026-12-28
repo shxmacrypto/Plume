@@ -38,6 +38,6 @@ Modules: `listing` (read a folder in few system calls), `sort` (Explorer's order
 
 1. A child's id must stay greater than its parent's: every one-pass algorithm and the file loader depend on it.
 2. Deleted items stay in the arrays with `F_DELETED`; any new loop must skip them.
-3. Changing the saved layout without changing `MAGIC` (`PFEXIDX5`) loads old files wrongly.
+3. Changing the saved layout without changing `MAGIC` (`PFEXIDX6`) loads old files wrongly.
 4. `KINDS` is referenced by position from FEx's interface: append only.
 5. Regexes run on the raw name: accents always count there, unlike every other text test.

@@ -131,6 +131,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Everything stays on this PC: Plume Boost sends nothing online." => "Tout reste sur ce PC : Plume Boost n'envoie rien en ligne.",
         "Evidence" => "Sources",
         "Graphics" => "Graphiques",
+        "Installing Plume Backup…" => "Installation de Plume Backup…",
         "How eagerly the processor goes above its base clock." => "À quel point le processeur monte volontiers au-dessus de sa fréquence de base.",
         "How slow the processor may go when idle. Higher wakes faster, uses more power." => {
             "Jusqu'où le processeur peut ralentir au repos. Plus haut, il se réveille plus vite et consomme plus."
@@ -206,6 +207,7 @@ fn fr(en: &str) -> Option<&'static str> {
         }
         "Restart as administrator" => "Relancer en administrateur",
         "Restart the game" => "Relancer le jeu",
+        "Restoring…" => "Restauration…",
         "Restore points made by Plume Boost" => "Points de restauration créés par Plume Boost",
         "Safe and reversible: these are Windows' own power settings. A change applies at once, and Changes can undo it." => {
             "Sûr et réversible : ce sont les réglages d'alimentation de Windows. Un changement s'applique tout de suite, et Changements peut l'annuler."
@@ -308,5 +310,21 @@ mod tests {
     fn holes() {
         assert_eq!(fill("{} of {}", &["3", "10"]), "3 of 10");
         assert_eq!(fill("no holes", &["x"]), "no holes");
+    }
+
+    /// What the window says while it works is set far from the `tr` that shows it: each of these texts is in the table.
+    #[test]
+    fn what_is_said_while_working_is_translated() {
+        let mut n = 0;
+        for src in [include_str!("ui/mod.rs"), include_str!("ui/flows.rs")] {
+            for set in src.split("self.busy = Some(").skip(1) {
+                let set = &set[..set.find(");\n").unwrap()];
+                for text in set.split('"').skip(1).step_by(2) {
+                    assert!(fr(text).is_some(), "{text}");
+                    n += 1;
+                }
+            }
+        }
+        assert_eq!(n, 6, "Installing, Restoring, Applying (twice), Creating, Undoing");
     }
 }

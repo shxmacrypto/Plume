@@ -14,6 +14,7 @@ Crate `plume-ui` (`crates/plume-ui`), library, MIT, version of the workspace. Us
 | the text field | `src/edit.rs` (`Edit`, `EditStyle`, `edit_proc`) | `api-edit.md` |
 | colours, dark/light, accent, size, language, dates | `src/theme.rs` (`Theme`), `src/look.rs`, `src/lang.rs`, `src/dates.rs` | `api-look.md` |
 | liquid glass, shared glass | `src/glass.rs`, `src/glass/shape.rs` | `internals-glass.md` |
+| what happens when the program is started twice; its arguments | `src/launch.rs` (`start`, `args`) | `architecture.md` |
 | `today.json`, files and registry read, dialogs, show in folder | `src/today.rs`, `src/dialogs.rs`, `src/folder.rs` | `data.md` |
 | "Start with Windows" of an app, the name of a program | `src/startup.rs` (`on`, `set`), `src/program.rs` (`description`) | `data.md` |
 | the line kept when a fault closes an app | `src/crash.rs` (`watch`) | `data.md` |

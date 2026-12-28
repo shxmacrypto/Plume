@@ -10,7 +10,7 @@ use super::{
 use crate::{
     art,
     history::{self, History},
-    i18n::{fill, tr},
+    i18n::{fill, filled, tr},
     library::{Track, now},
     recap::{self, Period, Recap},
     taste::{self, Genres, Heard},
@@ -21,6 +21,7 @@ use plume_ui::{
     rect,
 };
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -114,7 +115,7 @@ pub fn hour_name(h: u8) -> String {
 /// "12 h 34 min", "25 min".
 pub fn duration_text(secs: u64) -> String {
     let (h, m) = (secs / 3600, secs / 60 % 60);
-    if h > 0 { fill(tr("{h} h {m} min"), &[&h.to_string(), &m.to_string()]) } else { fill(tr("{m} min"), &[&m.to_string()]) }
+    if h > 0 { filled("{h} h {m} min", &[&h.to_string(), &m.to_string()]) } else { fill(tr("{m} min"), &[&m.to_string()]) }
 }
 
 fn plays_text(n: usize) -> String {
@@ -147,7 +148,12 @@ fn pictures() -> PathBuf {
 
 impl App {
     fn history(&mut self) -> &mut History {
-        self.recap.history.get_or_insert_with(History::load)
+        let known = self.lib.tracks.keys();
+        self.recap.history.get_or_insert_with(|| {
+            let mut h = History::load();
+            h.complete(known);
+            h
+        })
     }
 
     /// Every tick: the seconds of the song playing are counted (not while paused or waiting for the network); a new
@@ -195,6 +201,17 @@ impl App {
             self.homemix.added += 1;
         }
         self.history().add(l.at, l.heard.round() as u32, &l.key, &l.title, &l.artist);
+    }
+
+    /// Songs whose files were moved have another key (old to new).
+    pub(super) fn recap_moved(&mut self, to: &HashMap<String, String>) {
+        if let Some(l) = &mut self.recap.listening
+            && let Some(n) = to.get(&l.key)
+        {
+            l.key.clone_from(n);
+        }
+        self.history().rekey(to);
+        self.recap.made = None;
     }
 
     /// Keeps what "For you" learns from the history up to date (once a day, or when the history grows).
@@ -317,8 +334,11 @@ impl App {
             "erase" => {
                 if self.recap.erase_armed.is_some_and(|t| t.elapsed() < Duration::from_secs(6)) {
                     self.recap.erase_armed = None;
+                    if !self.history().erase() {
+                        self.say(tr("The listening history could not be erased: another program is using it."), cx);
+                        return;
+                    }
                     self.recap.listening = None;
-                    self.history().erase();
                     self.recap.made = None;
                     self.recap.heard = None;
                     self.rows_for = None;

@@ -5,11 +5,11 @@
 
 use crate::capture::Geom;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use windows::Win32::UI::{
     Input::KeyboardAndMouse::*,
     WindowsAndMessaging::{
-        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, MSG, PM_NOREMOVE, PeekMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, MSG, PM_NOREMOVE, PeekMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
         SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     },
 };
@@ -302,7 +302,8 @@ pub struct Injector {
     keys: BTreeMap<String, Press>,
     /// The key before was an accent that waits for its letter.
     after_dead: bool,
-    buttons: HashSet<u8>,
+    /// The buttons held, and whether left and right were swapped in Windows when each was pressed.
+    buttons: BTreeMap<u8, bool>,
     /// Tests: what would be played is written here instead (the user's mouse and keyboard are left alone).
     #[cfg(feature = "test-hook")]
     fake: Option<std::path::PathBuf>,
@@ -319,6 +320,27 @@ fn key(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
 /// Which side button (XBUTTON1, XBUTTON2) `b` is; 0 for the three others.
 fn side(b: u8) -> i32 {
     if (3..=4).contains(&b) { b as i32 - 2 } else { 0 }
+}
+
+/// The viewer's button `b` (0: the main one, 1: the middle, 2: the other, 3 and 4: the sides) as Windows takes it.
+/// `swapped`: the main button of this PC is the right one. Windows swaps what is played, as for a real mouse: the main
+/// button is then the right one here too.
+fn button(b: u8, down: bool, swapped: bool) -> Option<MOUSE_EVENT_FLAGS> {
+    let b = match b {
+        0 | 2 if swapped => 2 - b,
+        _ => b,
+    };
+    Some(match (b, down) {
+        (0, true) => MOUSEEVENTF_LEFTDOWN,
+        (0, false) => MOUSEEVENTF_LEFTUP,
+        (1, true) => MOUSEEVENTF_MIDDLEDOWN,
+        (1, false) => MOUSEEVENTF_MIDDLEUP,
+        (2, true) => MOUSEEVENTF_RIGHTDOWN,
+        (2, false) => MOUSEEVENTF_RIGHTUP,
+        (3 | 4, true) => MOUSEEVENTF_XDOWN,
+        (3 | 4, false) => MOUSEEVENTF_XUP,
+        _ => return None,
+    })
 }
 
 /// A character typed as it is, whatever the layout.
@@ -351,7 +373,7 @@ impl Injector {
         Injector {
             keys: BTreeMap::new(),
             after_dead: false,
-            buttons: HashSet::new(),
+            buttons: BTreeMap::new(),
             #[cfg(feature = "test-hook")]
             fake: std::env::var_os("PLUME_VIEWER_FAKE_INPUT").map(Into::into),
         }
@@ -510,22 +532,8 @@ impl Injector {
                 // 3 and 4: the side buttons, "back" and "forward"
                 let b = m["b"].as_u64().unwrap_or(0).min(255) as u8;
                 let down = m["d"].as_bool().unwrap_or(false);
-                let flags = match (b, down) {
-                    (3 | 4, true) => MOUSEEVENTF_XDOWN,
-                    (3 | 4, false) => MOUSEEVENTF_XUP,
-                    (0, true) => MOUSEEVENTF_LEFTDOWN,
-                    (0, false) => MOUSEEVENTF_LEFTUP,
-                    (1, true) => MOUSEEVENTF_MIDDLEDOWN,
-                    (1, false) => MOUSEEVENTF_MIDDLEUP,
-                    (2, true) => MOUSEEVENTF_RIGHTDOWN,
-                    (2, false) => MOUSEEVENTF_RIGHTUP,
-                    _ => return,
-                };
-                if down {
-                    self.buttons.insert(b);
-                } else if !self.buttons.remove(&b) {
-                    return;
-                }
+                let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+                let Some(flags) = self.press(b, down, swapped) else { return };
                 let mut list = Vec::new();
                 if let Some(i) = self.move_to(g, m) {
                     list.push(i);
@@ -566,6 +574,17 @@ impl Injector {
         }
     }
 
+    /// A button goes down or up. It comes up as it went down, even if the setting of Windows changed meanwhile; one that
+    /// was not pressed here has nothing to release.
+    fn press(&mut self, b: u8, down: bool, swapped: bool) -> Option<MOUSE_EVENT_FLAGS> {
+        let flags = button(b, down, swapped)?;
+        if down {
+            let was = *self.buttons.entry(b).or_insert(swapped);
+            return if was == swapped { Some(flags) } else { button(b, down, was) };
+        }
+        button(b, down, self.buttons.remove(&b)?)
+    }
+
     /// Releases what the viewer still holds (it left in the middle of a drag or a shortcut).
     pub fn release_all(&mut self) {
         for (name, p) in std::mem::take(&mut self.keys) {
@@ -574,15 +593,10 @@ impl Injector {
                 self.play(&format!("release key {name} {}", shown(p)), &list);
             }
         }
-        let buttons: Vec<_> = self.buttons.drain().collect();
-        for b in buttons {
-            let flags = match b {
-                0 => MOUSEEVENTF_LEFTUP,
-                1 => MOUSEEVENTF_MIDDLEUP,
-                2 => MOUSEEVENTF_RIGHTUP,
-                _ => MOUSEEVENTF_XUP,
-            };
-            self.play(&format!("release button {b}"), &[mouse(0, 0, side(b), flags)]);
+        for (b, swapped) in std::mem::take(&mut self.buttons) {
+            if let Some(flags) = button(b, false, swapped) {
+                self.play(&format!("release button {b}"), &[mouse(0, 0, side(b), flags)]);
+            }
         }
     }
 }
@@ -591,6 +605,7 @@ impl Injector {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::collections::HashSet;
 
     /// A small French (AZERTY) keyboard, and a small American one.
     struct Fr;
@@ -713,6 +728,27 @@ F24 NumpadEnter ControlRight NumpadDivide PrintScreen AltRight Home ArrowUp Page
         assert_eq!(l, vec![(0xe8, 0, 0), (0xe8, 0, 2), (0, 0x38, 8 | 2 | 1), (0, 0x1d, 8 | 2)]);
         assert!(i.keys.is_empty());
         assert_eq!(json!({ "x": true })["x"].as_bool(), Some(true));
+    }
+
+    /// A left-handed mouse: a tap stays a click, a long press stays the other button.
+    #[test]
+    fn the_main_button_is_the_one_windows_says() {
+        assert_eq!([button(0, true, false), button(0, false, false)], [Some(MOUSEEVENTF_LEFTDOWN), Some(MOUSEEVENTF_LEFTUP)]);
+        assert_eq!([button(2, true, false), button(2, false, false)], [Some(MOUSEEVENTF_RIGHTDOWN), Some(MOUSEEVENTF_RIGHTUP)]);
+        assert_eq!([button(0, true, true), button(0, false, true)], [Some(MOUSEEVENTF_RIGHTDOWN), Some(MOUSEEVENTF_RIGHTUP)]);
+        assert_eq!([button(2, true, true), button(2, false, true)], [Some(MOUSEEVENTF_LEFTDOWN), Some(MOUSEEVENTF_LEFTUP)]);
+        for swapped in [false, true] {
+            assert_eq!([button(1, true, swapped), button(1, false, swapped)], [Some(MOUSEEVENTF_MIDDLEDOWN), Some(MOUSEEVENTF_MIDDLEUP)]);
+            assert_eq!([button(3, true, swapped), button(4, false, swapped)], [Some(MOUSEEVENTF_XDOWN), Some(MOUSEEVENTF_XUP)]);
+            assert_eq!(button(5, true, swapped), None);
+        }
+        // the setting changes in the middle of a drag: the button that went down is the one that comes up
+        let mut i = Injector::new();
+        assert_eq!(i.press(0, true, false), Some(MOUSEEVENTF_LEFTDOWN));
+        assert_eq!(i.press(0, false, true), Some(MOUSEEVENTF_LEFTUP));
+        assert_eq!(i.press(0, false, true), None, "never pressed here: nothing to release");
+        assert_eq!(i.press(2, true, true), Some(MOUSEEVENTF_LEFTDOWN));
+        assert_eq!(i.buttons, BTreeMap::from([(2, true)]), "remembered for the end of the session");
     }
 
     /// The layout really in use on this PC answers (read only).

@@ -76,7 +76,9 @@ try:
     for address in ("sam@hotmail.com", "sam@outlook.fr", "sam@live.ca", "sam@msn.com"):
         x.field(1, address)
         s = sheet(x)
-        hits = [h["id"] for h in x.cmd("hits")]
+        until = time.time() + 1   # (drawn again a moment later)
+        while "Field(2)" in (hits := [h["id"] for h in x.cmd("hits")]) and time.time() < until:
+            time.sleep(0.02)
         check("%s: not supported yet, said at once, no password field" % address, s["blocked"] and "not supported yet" in s["advice"][0] and "Field(2)" not in hits, s)
     x.shot("03-microsoft-dark-en")
     check("its Add button is off", "SheetOk" not in [h["id"] for h in x.cmd("hits")])

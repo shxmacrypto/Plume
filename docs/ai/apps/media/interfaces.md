@@ -16,7 +16,7 @@ plume-media.exe --unregister-open-with    removes them, exit 0
 
 ## Single instance
 
-Window mark `"PlumeMediaWindow"` (`MARK`). A second start (unless `PLUME_MEDIA_TEST_PORT` is set) sends every argument quoted and space-joined with `send_text` and exits. The running window gets `Event::Opened(text)` → `App::open_args`: splits it (`ui::split_args`), opens the first existing file with `open_file`, and comes to the front unless `PLUME_MEDIA_NOACTIVATE`.
+Window mark `"PlumeMediaWindow"` (`MARK`). A second start (unless `PLUME_MEDIA_TEST_PORT` is set) sends every argument quoted and space-joined with `launch::start` and exits. The running window gets `Event::Opened(text)` → `App::open_args`: splits it (`ui::split_args`), opens the first existing file with `open_file`, and comes to the front unless `PLUME_MEDIA_NOACTIVATE`.
 
 ## File associations
 
@@ -69,7 +69,7 @@ Package and binary `plume-media`. Feature `test-hook` = `plume-ui/test-hook` (an
 | `go` | `page`: timeline, videos, folders, favorites, settings, `folder:<path>` |
 | `set` | `key`, `value` (a setting) |
 | `seek` | `t` |
-| `scroll` | `y` |
+| `scroll` | `y`, `glide` (true: the page has still to go there) |
 | `pin`, `unpin` | `path` |
 | `move_pin` | `from`, `to` |
 | `pin_opt` | `key` (sort/show/subfolders), `value` |

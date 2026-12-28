@@ -25,8 +25,31 @@ function element(id) {
   };
 }
 
-// one page load; `languages`: the browser's; `hash`: the QR code's part of the address
-async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file = viewerPath } = {}) {
+// a clock the test moves: the page's timers and its Date
+function handClock() {
+  const c = { now: 1_000_000, list: new Map(), n: 0 };
+  c.set = (f, ms = 0) => (c.list.set(++c.n, { f, at: c.now + ms }), c.n);
+  c.clear = (id) => c.list.delete(id);
+  // `ms` later: what is due is called in its order (`asleep`: the page was frozen, everything is late at once)
+  c.go = async (ms, asleep) => {
+    const end = c.now + ms;
+    if (asleep) c.now = end;
+    for (;;) {
+      const next = [...c.list].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      c.list.delete(next[0]);
+      if (!asleep) c.now = Math.max(c.now, next[1].at);
+      next[1].f();
+      await tick();
+    }
+    c.now = end;
+  };
+  return c;
+}
+
+// one page load; `languages`: the browser's; `hash`: the QR code's part of the address; `clock`: one of `handClock`
+async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file = viewerPath, clock = null } = {}) {
+  const win = {};
   const els = {};
   const sockets = [];
   const peers = [];
@@ -54,7 +77,8 @@ async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file 
     location: { hash, protocol: 'https:', host: 'relay.test', pathname: '/' }, history: { replaceState() {} },
     WebSocket: FakeWebSocket, RTCPeerConnection: FakePeer, TextEncoder, crypto, performance, console,
     setTimeout, clearTimeout, setInterval: () => 0, Blob, createImageBitmap: async () => ({ close() {} }),
-    addEventListener: () => {},
+    addEventListener: (t, f) => ((win[t] ||= []).push(f)),
+    ...(clock ? { setTimeout: clock.set, clearTimeout: clock.clear, Date: { now: () => clock.now } } : {}),
   };
   const context = vm.createContext(sandbox);
   sandbox.window = vm.runInContext('this', context);
@@ -63,7 +87,7 @@ async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file 
     try { vm.runInContext(src(new URL(f, dir)), context, { filename: f }); } catch { /* the page as it was had no words.js */ }
   }
   vm.runInContext(src(file), context, { filename: 'viewer.js' });
-  return { els, sockets, peers, doc, context };
+  return { els, sockets, peers, doc, context, win, view: () => context.__viewer() };
 }
 
 // the relay and the PC, played by the test
@@ -136,6 +160,169 @@ for (const [langs, lang, word] of [[['de-DE', 'en'], 'de', 'Verbindung mit 123 4
   ok(input.sent.some((m) => m.t === 'screen'), 'a tap asks the PC for the next screen', input.sent);
   screen.onmessage({ data: msg(5, 1, 2) });
   ok(btn && btn.textContent === '2/2', 'then shows 2/2', btn && btn.textContent);
+}
+
+// ---- a session that is on, played by the test ----
+const bytes = (...b) => new Uint8Array(b).buffer;
+const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); return f(); };
+const OPEN = { ...CHALLENGE, proof: true };
+/// The relay's link `n` of the page, taken to the point named: "hello", "proof", "offer", "wait".
+async function upTo(p, n, point) {
+  const ws = p.sockets[n];
+  const say = (m) => ws.onmessage({ data: JSON.stringify(m) });
+  ws.onopen();
+  if (point === 'hello') return ws;
+  await say(OPEN);
+  await until(() => ws.sent.some((m) => m.t === 'proof'));
+  if (point === 'proof') return ws;
+  await say({ t: 'go' });
+  await until(() => ws.sent.some((m) => m.t === 'offer'));
+  if (point === 'wait') await say({ t: 'wait' });
+  return ws;
+}
+/// Link `n` on, with a picture of 100 × 100 (one pixel of the PC for one of the page).
+async function link(p, n = 0) {
+  await upTo(p, n, 'offer');
+  const { screen, input } = p.peers.at(-1).channels;
+  input.readyState = 'open';
+  input.onopen();
+  input.onmessage({ data: JSON.stringify({ t: 'can', clip: true, back: '11'.repeat(32), secs: 180 }) });
+  screen.onmessage({ data: bytes(2, 1, 0, 0, 0, 100, 0, 100, 0, 0, 0, 0, 0, 0) });
+  await until(() => p.view().w === 100);
+  input.sent.length = 0;
+  return { screen, input };
+}
+const finger = (x, y) => ({ clientX: x, clientY: y });
+const touchOn = (p, type, on, changed = on) => (p.els.screen.handlers[type] || []).forEach((f) => f({ preventDefault() {}, touches: on, changedTouches: changed }));
+const buttonsOf = (input) => input.sent.filter((m) => m.t === 'mb').map((m) => `${m.b} ${m.d ? 'down' : 'up'} ${m.x},${m.y}`);
+
+// a touch that the phone takes away (a call, the notifications): the drag ends where it began, nothing stays pressed
+{
+  const clock = handClock();
+  const p = await load({ clock });
+  const { input } = await link(p);
+  touchOn(p, 'touchstart', [finger(20, 20)]);
+  touchOn(p, 'touchmove', [finger(60, 60)]);
+  touchOn(p, 'touchcancel', [], [finger(60, 60)]);
+  ok(same(buttonsOf(input), ['0 down 20,20', '0 up 20,20']), 'a drag the phone interrupts is let go where it began', buttonsOf(input));
+  input.sent.length = 0;
+  touchOn(p, 'touchmove', [finger(70, 70)]);
+  touchOn(p, 'touchstart', [finger(50, 50)]);
+  touchOn(p, 'touchend', [], [finger(50, 50)]);
+  ok(same(buttonsOf(input), ['0 down 50,50', '0 up 50,50']), 'the next tap is one click', buttonsOf(input));
+  input.sent.length = 0;
+  touchOn(p, 'touchstart', [finger(30, 30)]);
+  touchOn(p, 'touchcancel', [], [finger(30, 30)]);
+  await clock.go(1000);
+  ok(buttonsOf(input).length === 0, 'a touch taken away is no long press', buttonsOf(input));
+  // the same when the page loses the focus in the middle of a drag, and when the end of a touch was never told
+  touchOn(p, 'touchstart', [finger(20, 20)]);
+  touchOn(p, 'touchmove', [finger(60, 60)]);
+  p.win.blur.forEach((f) => f({}));
+  ok(same(buttonsOf(input), ['0 down 20,20', '0 up 20,20']), 'a page that loses the focus lets the drag go', buttonsOf(input));
+  input.sent.length = 0;
+  touchOn(p, 'touchstart', [finger(20, 20)]);
+  touchOn(p, 'touchmove', [finger(60, 60)]);
+  touchOn(p, 'touchstart', [finger(40, 40)]);
+  ok(same(buttonsOf(input), ['0 down 20,20', '0 up 20,20']), 'a new touch never finds the button pressed', buttonsOf(input));
+  touchOn(p, 'touchend', [], [finger(40, 40)]);
+  input.sent.length = 0;
+  // as before: an ordinary drag ends where the finger leaves, a second finger ends it where it began
+  touchOn(p, 'touchstart', [finger(20, 20)]);
+  touchOn(p, 'touchmove', [finger(60, 60)]);
+  touchOn(p, 'touchend', [], [finger(60, 60)]);
+  touchOn(p, 'touchstart', [finger(20, 20)]);
+  touchOn(p, 'touchmove', [finger(60, 60)]);
+  touchOn(p, 'touchstart', [finger(60, 60), finger(80, 60)]);
+  touchOn(p, 'touchend', [], [finger(60, 60)]);
+  ok(same(buttonsOf(input), ['0 down 20,20', '0 up 60,60', '0 down 20,20', '0 up 20,20']), 'the end of a drag and the second finger, as before', buttonsOf(input));
+}
+
+// the side buttons are for the PC: the browser does not go back at their release; its own bar keeps its clicks
+{
+  const p = await load();
+  const { input } = await link(p);
+  const mouse = (b) => ({ button: b, clientX: 10, clientY: 10, kept: true, preventDefault() { this.kept = false; } });
+  p.els.screen.handlers.mousedown[0](mouse(3));
+  const up = mouse(3), other = mouse(0);
+  p.win.mouseup[0](up);
+  p.win.mouseup[0](other);
+  ok(!up.kept && other.kept && same(buttonsOf(input), ['3 down 10,10', '3 up 10,10']), 'the Back button is the PC\'s, press and release', [up.kept, other.kept, buttonsOf(input)]);
+}
+
+// "the PC shows its lock screen": gone with the link, said again by the PC when it still does
+{
+  const clock = handClock();
+  const p = await load({ clock });
+  let c = await link(p);
+  c.screen.onmessage({ data: bytes(6, 1) });
+  ok(p.view().covered, 'the lock screen of the PC is said');
+  p.context.__cut();
+  ok(!p.view().covered && p.view().coming, 'the link is cut: nothing is said of the PC\'s screen any more', p.view());
+  await clock.go(400);
+  c = await link(p, 1);
+  ok(p.view().linked && !p.view().covered, 'back on a PC unlocked meanwhile: no banner', p.view());
+  c.screen.onmessage({ data: bytes(6, 1) });
+  ok(p.view().covered, 'back on a PC still locked: said again', p.view());
+}
+
+// the PC stops answering after a step: the page gives up, whatever the step
+for (const [point, before, after] of [['hello', 11, 13], ['proof', 14, 16], ['offer', 19, 21], ['wait', 64, 76]]) {
+  const clock = handClock();
+  const p = await load({ clock });
+  await upTo(p, 0, point);
+  await clock.go(before * 1000);
+  const el = (id) => p.doc.getElementById(id);
+  const still = p.view().status, waiting = !!el('go').disabled;
+  await clock.go((after - before) * 1000);
+  ok(waiting && !el('go').disabled && !el('connect').hidden && /not reachable/.test(p.view().status), `silence after ${point}: still waiting at ${before} s, given up at ${after} s`, [still, waiting, p.view()]);
+}
+{
+  // an answer in time ends that wait: only the 15 s of the link itself count
+  const clock = handClock();
+  const p = await load({ clock });
+  const ws = await upTo(p, 0, 'wait');
+  await clock.go(59_000);
+  const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('plume-viewer code\n123456789\nabcd2345')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const nv = ws.sent.find((m) => m.t === 'hello').nv;
+  const mac = Buffer.from(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`answer\n${nv}\n${OPEN.nh}\nSDP`))).toString('hex');
+  await ws.onmessage({ data: JSON.stringify({ t: 'answer', sdp: 'SDP', mac }) });
+  ok(p.peers[0].remoteDescription, 'a yes after 59 s is still a yes', p.view());
+  await clock.go(14_000);
+  ok(p.view().waiting, 'the link has its 15 s', p.view());
+  await clock.go(2000);
+  ok(/direct|link|connect/i.test(p.view().status) && !/not reachable/.test(p.view().status), 'then the page says there is no link', p.view());
+}
+{
+  // the phone slept while the person said yes: the message that waits is read before the page gives up
+  const clock = handClock();
+  const p = await load({ clock });
+  const ws = await upTo(p, 0, 'wait');
+  await clock.go(90_000, true);
+  ok(!p.sockets[0].closed && p.view().waiting, 'a page that wakes up late looks first at what came', p.view());
+  {
+    const c2 = handClock(), q = await load({ clock: c2 });
+    await upTo(q, 0, 'wait');
+    await c2.go(90_000, true);
+    await c2.go(20_000, true);
+    ok(/not reachable/.test(q.view().status), 'nothing came: it gives up, even late again', q.view());
+  }
+  await ws.onmessage({ data: JSON.stringify({ t: 'refused', why: 'denied' }) });
+  ok(/refused|said no|declined|denied/i.test(p.view().status), 'and reads it', p.view());
+}
+{
+  // coming back after a cut: a try nobody answers makes place for the next one
+  const clock = handClock();
+  const p = await load({ clock });
+  await link(p);
+  p.context.__cut();
+  await clock.go(400);
+  await upTo(p, 1, 'proof');
+  await clock.go(16_000);
+  await clock.go(5000);
+  ok(p.sockets.length === 3 && p.view().coming, 'a silent try to come back is followed by another', [p.sockets.length, p.view()]);
+  await link(p, 2);
+  ok(p.view().linked, 'which links', p.view());
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

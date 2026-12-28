@@ -14,7 +14,7 @@ plume-cut.exe --register-defaults | --register-links | --unregister-defaults   d
 plume-cut.exe --install-tools [--check] [--hub]                                FFmpeg without a window (tools::command)
 ```
 
-Order in `main`: `plume_defaults::switch` (first argument only), then `tools::command` (any argument `--install-tools`), then the window. The other arguments are re-quoted into one line and given to `App::open_args`, which splits it (`split_args`, quotes group words), ignores anything starting with `--` except `--add`, opens the first `.plumecut` if any, else makes a new project and imports the files (appended to the timeline). Single instance: window mark `"PlumeCutWindow"` (`MARK`); a second start (unless `PLUME_CUT_TEST_PORT` is set) sends its quoted arguments with `send_text` and exits; the window gets `Event::Opened` → brought to front, `App::open_args` (the open project is saved first, or asked about). One window, so two never write the same project.
+Order in `main`: `plume_defaults::switch` (first argument only), then `tools::command` (any argument `--install-tools`), then the window. The other arguments are re-quoted into one line and given to `App::open_args`, which splits it (`split_args`, quotes group words), ignores anything starting with `--` except `--add`, opens the first `.plumecut` if any, else makes a new project and imports the files (appended to the timeline). Single instance: window mark `"PlumeCutWindow"` (`MARK`); a second start (unless `PLUME_CUT_TEST_PORT` is set) sends its quoted arguments with `launch::start` and exits; the window gets `Event::Opened` → brought to front, `App::open_args` (the open project is saved first, or asked about). One window, so two never write the same project.
 
 ## File associations
 
@@ -42,6 +42,7 @@ Only the FFmpeg archive, once, from `tools::FFMPEG_URL` (see [internals-ffmpeg.m
 | `PLUME_CUT_NOACTIVATE` | window shown without activation |
 | `PLUME_CUT_MUTE` | preview plays without sound |
 | `PLUME_CUT_TEST_PORT` | test socket port (`test-hook` builds) |
+| `PLUME_CUT_TEST_SLOW` | a `test-hook` build reads a project that lies in a folder named "slow disk" after that many ms |
 | `PLUME_CUT_TEST_NO_MIC` | a `test-hook` build answers as if there were no microphone (it never opens the real one: it writes a made-up voice) |
 | `PLUME_TEST_SAVE`, `PLUME_TEST_FILES`, `PLUME_TEST_FOLDER` | answers of the file dialogs in a `test-hook` build |
 | `PLUME_TOOLS_DIR` | FFmpeg folder (also enables FFmpeg-running unit tests) |
@@ -61,7 +62,8 @@ Package and binary `plume-cut`. Feature `test-hook` = `plume-ui/test-hook`. Depe
 | `state` | screen, project as saved, selection, playhead, export state… |
 | `ui_lang`, `hits`, `repaint` | |
 | `click` | `id` (as `hits` names it) |
-| `drag` | `id`, `fx`, `fy` (where on it, 0.5), `dx`, `dy`, `steps` (6), mods, `esc` (Esc before the button is released) |
+| `drag` | `id`, `fx`, `fy` (where on it, 0.5), `dx`, `dy`, `steps` (6), mods, `esc` (Esc before the button is released), `hold` (it is not released) |
+| `mouse` | `what`: `move`, `up` or `lost` (let go where the window hears nothing), `x`, `y`: what follows a drag held |
 | `wheel` | `id`, `dy` |
 | `rclick` | `id`: a right click |
 | `type` | `text`, `vk` (13 Enter, 27 Esc): types in the open field and ends it |

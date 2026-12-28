@@ -209,6 +209,12 @@ impl Gate {
         self.ticket = None;
     }
 
+    /// The permanent password was changed or removed: a device that came in with the old one needs the new one to come
+    /// back.
+    pub fn password_changed(&mut self) {
+        self.ticket.take_if(|t| t.mode == Mode::Password);
+    }
+
     fn ticket(&self) -> Option<&Ticket> {
         self.ticket.as_ref().filter(|t| t.until.is_none_or(|u| Instant::now() < u))
     }
@@ -390,6 +396,8 @@ impl Gate {
                 if back {
                     // the same device, already let in: nobody is asked again, and it keeps the name it was accepted with
                     ready.name = self.ticket().map_or(name, |t| t.name.clone());
+                    // the old link is over: its time to come back runs from here, until a new link is made (a new ticket)
+                    self.cut();
                     self.pending.remove(from);
                     self.busy = true;
                     return vec![Action::Start(ready)];
@@ -759,6 +767,43 @@ mod tests {
         assert_eq!(attempt(&mut g, "c-8", "203.0.113.30", &crypto::code_key("123456789", "abcdefgh"), "code", &sec), "ask");
         assert!(matches!(&g.accept("c-8")[0], Action::Start(_)));
         assert_eq!(come_back(&mut g, "c-9", &key2, &sec), "ended");
+    }
+
+    /// A return that never links leaves the device the time it had, not more: only a link that is made starts afresh.
+    #[test]
+    fn a_return_that_does_not_link_ends_with_its_time() {
+        let sec = Secrets { id: "123456789", code: "abcdefgh", password: None };
+        let mut g = Gate { busy: true, ..Gate::default() };
+        let key = crypto::unhex(&g.new_ticket("Phone", Mode::Code)).unwrap();
+        // it is back before the PC noticed the cut, and nothing links
+        assert_eq!(come_back(&mut g, "c-1", &key, &sec), "start Phone Code");
+        g.busy = false;
+        let until = g.ticket.as_ref().unwrap().until.expect("its time is counted from the return");
+        assert!(g.away().is_some_and(|(n, d)| n == "Phone" && d <= BACK_FOR));
+        // more tries do not give it more time
+        assert_eq!(come_back(&mut g, "c-2", &key, &sec), "start Phone Code");
+        g.busy = false;
+        assert_eq!(g.ticket.as_ref().unwrap().until, Some(until));
+        g.ticket.as_mut().unwrap().until = Some(Instant::now() - Duration::from_secs(1));
+        assert_eq!(come_back(&mut g, "c-3", &key, &sec), "ended");
+        // linked this time: a fresh ticket, without a limit while the session lasts
+        let key = crypto::unhex(&g.new_ticket("Phone", Mode::Code)).unwrap();
+        assert_eq!(come_back(&mut g, "c-4", &key, &sec), "start Phone Code");
+        g.new_ticket("Phone", Mode::Code);
+        assert!(g.away().is_none());
+    }
+
+    #[test]
+    fn another_password_asks_for_it_again() {
+        let sec = Secrets { id: "123456789", code: "abcdefgh", password: None };
+        let mut g = Gate::default();
+        let key = crypto::unhex(&g.new_ticket("Phone", Mode::Password)).unwrap();
+        g.password_changed();
+        assert_eq!(come_back(&mut g, "c-1", &key, &sec), "ended");
+        // a device let in with a code has nothing to do with the password
+        let key = crypto::unhex(&g.new_ticket("Phone", Mode::Code)).unwrap();
+        g.password_changed();
+        assert_eq!(come_back(&mut g, "c-2", &key, &sec), "start Phone Code");
     }
 
     #[test]

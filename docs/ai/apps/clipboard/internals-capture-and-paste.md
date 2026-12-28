@@ -50,8 +50,9 @@ Registered names are cached once in `clip::formats()` (`Formats`: exclude, inclu
 | Text, Link | `CF_UNICODETEXT`; plus HTML and RTF unless `plain` |
 | Files | `CF_HDROP` (`make_dropfiles`, wide) and `Preferred DropEffect` = 1 (copy); `plain`: the paths as text joined by CRLF |
 | Image | `PNG` and `CF_DIB` (from the stored PNG; fails if the file is gone) |
-| Snippet (`put_snippet`) | `CF_UNICODETEXT` only |
+| Snippet (`put_snippet`) | `CF_UNICODETEXT` only, its lines ended by CRLF |
 
+- Texts Plume makes itself (a snippet, tidy JSON, the text of a picture) go through `clip::crlf`: classic text fields show a lone LF on one line. A text copied elsewhere is given back as it came, and a snippet is kept as it was written.
 - `write_ex` opens the clipboard with up to 10 retries 15 ms apart, empties it, writes, and when `private` adds the three `clip::private_marks` with value 0: `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`. A sensitive item is always written private. Memory refused by `SetClipboardData` is freed.
 - The new sequence number goes to `Model.own_seq`, so the listener ignores this change. `put` also moves the item to the top (`Store::touch`).
 - Test builds with `PLUME_CLIPBOARD_FAKE_INPUT`: no clipboard write; a line `clipboard <- #{id} {kind}[ plain] {preview}[ fnv …]` is logged (sensitive text shows as the mask plus a hash fingerprint).
@@ -69,6 +70,16 @@ Nothing leaves the PC: the reader is Windows' own.
 
 `Panel::marks` keeps the lines in the order they were chosen (Ctrl+Space, Ctrl+click). Files alone: one `CF_HDROP` of all of them. Otherwise the texts, one under the other (CRLF), files as their paths. A picture cannot be marked. One sensitive item makes the whole write private.
 
+## Opening a link or a folder (`Model::open_item`)
+
+On a thread (`sys::Open::go`): a server can be long to answer, and Windows reads the window's messages while it opens something, which must not happen with the `Model` borrowed. Links by `ShellExecuteExW` without Windows' own message, files by `plume_ui::folder::show` if they are there. The window that asked is told: the panel then closes, or "Could not open it". The same item is not opened twice while it is being opened. An answer that comes back into a panel opened again since then is dropped (`Panel::turn`).
+
+## The chosen line of the panel
+
+`Panel::refresh` makes the list again when the history, the search or the kind changed. When only the history did, `sel` follows its item to its new place; if the item is gone, the line that took its place is chosen. `open` and `typed` choose the first line. `pick` pastes the line as it was last drawn: it does not refresh first.
+
+A key that did its work and also writes a sign (Ctrl+Space, a digit in the menu of Ctrl+E) sets `skip_char`: the `Event::Char` that follows is not typed. Nothing is typed in a closed panel.
+
 ## Paste (`Panel::pick`, `input::paste`)
 
 1. Item or snippet put on the clipboard; panel hidden.
@@ -84,5 +95,5 @@ Nothing leaves the PC: the reader is Windows' own.
 - `Hotkey::parse("Ctrl+Shift+V")`: modifiers `ctrl`/`control`, `shift`, `alt`, `win`/`windows`; key names from `key_name` (A-Z, 0-9, F1-F24, Space, Insert, Home, End, PageUp, PageDown, `` ` ``, `;`, `,`, `.`, `/`, `\`). Valid only with Ctrl, Alt or Win.
 - `Hotkey::label` order: Ctrl+, Alt+, Shift+, Win+, key.
 - `hotkey::wanted(setting)`: `PLUME_CLIPBOARD_HOTKEY` overrides the setting (`none` = no shortcut); read in every build.
-- Capture in Settings (`Hit::Hotkey`): the old shortcut is unregistered while waiting; Esc gives up; modifier-only keys ignored; a combination with Ctrl or Alt is saved (`Win` cannot be captured from the keyboard) unless it writes a sign on the keyboard in use (`plume_ui::window::altgr_character`: Ctrl+Alt is AltGr); failure to register shows "Another app uses it: try other keys."
+- Capture in Settings (`Hit::Hotkey`): the old shortcut is unregistered while waiting; Esc gives up; modifier-only keys ignored; a combination with Ctrl or Alt is saved (`Win` cannot be captured from the keyboard) unless it writes a sign on the keyboard in use (`plume_ui::window::altgr_character`: Ctrl+Alt is AltGr) or is Ctrl+V itself, which Plume presses to paste (`Hotkey::pastes`; one already in a settings file is not registered); failure to register shows "Another app uses it: try other keys."
 - `WM_HOTKEY` with `ID` → `open_panel`: `panel::anchor()` = foreground window and its caret position (`GetGUIThreadInfo`, `rcCaret` bottom-left to screen) or else the mouse position.

@@ -406,6 +406,12 @@ impl App {
         self.scanning = Some(prog.clone());
         self.target = Some(scan::normalize(&path));
         self.tree = None;
+        // what was about to be done with a file of the previous scan is over: its number means nothing in the next one
+        self.menu = None;
+        if matches!(self.modal, Some(Modal::Bin(_))) {
+            self.modal = None;
+        }
+        self.hits.clear();
         self.view = View::Map;
         self.note(format!("scan {}", path.display()));
         let sender = cx.sender();
@@ -550,6 +556,11 @@ impl App {
         }
         // what holds nothing goes to the end
         list.sort_by_key(|s| s.count == 0 && s.kind != Kind::Duplicates);
+        // the list being looked at stays the same one, wherever it is now
+        self.review = self.review.and_then(|i| clean::place_after(&self.sugg, i, &list));
+        if let Some(i) = self.review {
+            self.review_cur = self.review_cur.min(list[i].items.len().saturating_sub(1));
+        }
         self.sugg = list;
         self.note(format!("measured {} suggestions", self.sugg.len()));
         if std::mem::take(&mut self.measure_again) {
@@ -669,7 +680,7 @@ impl App {
 
     /// Something of the map to the Recycle Bin: first what it is and weighs now (on another thread), then the question.
     pub fn ask_bin(&mut self, node: u32, cx: &mut Cx) {
-        let Some(t) = self.tree.clone().filter(|_| !self.binning && !self.cleaning && node != 0) else { return };
+        let Some(t) = self.tree.clone().filter(|t| !self.binning && !self.cleaning && node != 0 && (node as usize) < t.len()) else { return };
         let path = t.path(node);
         if t.node(node).flags & (scan::SYSTEM | scan::CLOUD) != 0 || !clean::removable(&path, &self.places) {
             self.say(tr("Windows, a program or your account needs it. Plume Clean leaves it alone."), cx);
@@ -691,6 +702,7 @@ impl App {
                     app.say(tr("It changed since the scan. Scan again."), cx);
                     return;
                 }
+                app.menu = None;
                 app.modal = Some(Modal::Bin(Chosen { node, path, size, files, id }));
                 cx.repaint();
             });
@@ -765,6 +777,8 @@ impl App {
         let exe = std::env::current_exe().unwrap_or_default();
         let ew: Vec<u16> = exe.to_string_lossy().encode_utf16().chain(Some(0)).collect();
         let args: Vec<u16> = "--cleanup".encode_utf16().chain(Some(0)).collect();
+        // (the new copy waits for this one to end, instead of handing it what it was asked)
+        self.win.unmark(crate::MARK);
         let ok = unsafe {
             ShellExecuteW(
                 Some(self.win.hwnd),
@@ -780,6 +794,7 @@ impl App {
         if ok {
             self.win.close();
         } else {
+            self.win.mark(crate::MARK);
             self.say(tr("Windows did not give administrator rights."), cx);
         }
     }
@@ -1160,9 +1175,18 @@ impl App {
     }
 
     fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
+        // a question is answered before anything else is done: Enter, or Esc
+        if self.modal.is_some() {
+            match vk {
+                0x0D => self.act(Hit::ModalOk, Pt::default(), cx),
+                0x1B => self.act(Hit::ModalCancel, Pt::default(), cx),
+                _ => return,
+            }
+            cx.handled();
+            return;
+        }
         // an open menu: the arrows move in it, Enter chooses (Esc closes it, below)
-        if self.modal.is_none()
-            && let Some(m) = self.menu.as_mut()
+        if let Some(m) = self.menu.as_mut()
             && matches!(vk, 0x26 | 0x28 | 0x24 | 0x23 | 0x0D)
         {
             let last = m.items.len().saturating_sub(1);
@@ -1179,7 +1203,7 @@ impl App {
             return;
         }
         // the lists: the arrows move, Space ticks (the review), Enter opens (the map)
-        if self.modal.is_none() && self.menu.is_none() && !mods.ctrl && !mods.alt {
+        if self.menu.is_none() && !mods.ctrl && !mods.alt {
             if let Some(i) = self.review.filter(|_| self.view == View::Cleanup) {
                 let n = self.sugg.get(i).map_or(0, |s| s.items.len());
                 if let Some((k, scroll)) = Self::list_step(vk, Some(self.review_cur), n, cleanup::REVIEW_ROW, self.review_rect, self.review_scroll) {
@@ -1231,7 +1255,7 @@ impl App {
         }
         match vk {
             0x1B => {
-                if self.menu.take().is_none() && self.modal.take().is_none() {
+                if self.menu.take().is_none() {
                     self.review = None;
                 }
             }
@@ -1243,7 +1267,6 @@ impl App {
                 View::Drives => self.drives = drives::list(),
                 View::Settings => {}
             },
-            0x0D if self.modal.is_some() => self.act(Hit::ModalOk, Pt::default(), cx),
             0x31..=0x33 if mods.ctrl => self.go([View::Drives, View::Map, View::Cleanup][(vk - 0x31) as usize], cx),
             0xBC if mods.ctrl => self.go(View::Settings, cx),
             _ => return,
@@ -1378,6 +1401,8 @@ impl App {
 impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

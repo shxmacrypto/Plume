@@ -24,6 +24,8 @@ Entry points: the Install FFmpeg button (`Hit::InstallTools` → `App::install_t
 
 `ffmpeg::command(exe)`: `CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS` (`SPAWN_FLAGS`), stdin null. Media paths are always separate arguments after `-i`.
 
+`ffmpeg::MEDIA` (`-format_whitelist` and the readers of films, sounds and pictures, by their names in `ffmpeg -demuxers`) goes before the `-i` of every file of the person, and to ffprobe: a file is read as a media or not at all. Playlists and lists of files (`hls`, `dash`, `concat`…) are not in it. Never on the app's own inputs (`list.txt`, `sound.pcm`, `lavfi`). A new kind of file to import: add its reader's name there and a sample to the test `only_media_are_read`.
+
 `ffmpeg::run(args, dir, ctl, at)`: spawns in `dir`, stderr read on a thread, stdout parsed by `progress_line` (`out_time_us`/`out_time_ms`, a block ends at `progress=`), child kept in `Ctl` so `Ctl::cancel` kills it. Errors: `last_error` = the last non-empty stderr line, 240 chars max, else "FFmpeg stopped with an error". `CANCELLED` = "cancelled".
 
 `Ctl`: `cancel` flag + child + `out` (the export file being written). `Ctl::abandon(wait)` (window closing): cancel, then delete `out`, retrying up to `wait` (3 s at close) while FFmpeg still holds it.
@@ -34,8 +36,10 @@ Entry points: the Install FFmpeg button (`Hit::InstallTools` → `App::install_t
 - First video stream that is not an attached picture: width, height, fps (`avg_frame_rate`, else `r_frame_rate`, "a/b" parsed by `rate`); width and height swapped when the rotation (tag `rotate` or side data `rotation`) is ±90/270.
 - First audio stream sets `has_audio`.
 - Duration from format, else stream.
-- Kind: `Image` if video and (extension is a picture per `ffmpeg::is_picture`, or no duration and no audio); else `Video`, else `Audio`; neither → "No picture or sound in this file". Unknown length (non-image) → "The length of this file is unknown". Images get duration 0 and no audio.
+- Kind: `Image` if video and (extension is a picture per `ffmpeg::is_picture`, or no duration and no audio); else `Video`, else `Audio`; neither → "No picture or sound in this file". Unknown length (non-image) → "The length of this file is unknown". Images get duration 0 and no audio; one without a size is refused.
 - Picture extensions: png jpg jpeg jpe jfif bmp tif tiff webp heic heif avif (no `-ss` when grabbing them).
 - A picture is then looked at by Windows (`source::look`): still to be turned (`plume_ui::colour::turn`), in another colour space, or of a kind FFmpeg cannot repeat → decoded once into `Stills`, and its size is that of the PNG. An HDR film (transfer `smpte2084` or `arib-std-b67`) is remembered as such (`source::film`): the grabs, the filmstrip and the graph bring it to the ordinary range.
 
-Probing runs on a thread, in the order the files were given (`App::import`); a dropped folder imports its files (not sub-folders), sorted by name. The same path twice is one media.
+Probing runs on a thread, in the order the files were given (`App::import`); a dropped folder imports its files (not sub-folders), sorted by name. The same path twice is one media: imported again when it was missing or has changed (`Media::same_file`, or its length and date in `source.rs`), it takes the place of the old one under the same id (`App::replace_media`), if it is of the same kind.
+
+Files given before FFmpeg is there wait in `App::waiting` and are imported by `App::tools_ready`, if their project is still open.

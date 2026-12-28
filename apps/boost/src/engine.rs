@@ -9,7 +9,7 @@
 use crate::backend::{Fail, Hive, Res, Shared, Val, guids};
 use crate::tweaks::{After, Needs, Op, TWEAKS, Tweak, by_id};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 
 const DX_PATH: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 const DX_NAME: &str = "DirectXUserGlobalSettings";
@@ -370,25 +370,40 @@ pub struct Engine {
     /// The undo.json found unreadable at start, kept aside under this name (a new log was started).
     pub bad_log: Option<PathBuf>,
     /// undo.json is unreadable and could not be kept aside: it is never written, so nothing can change.
-    locked: bool,
+    pub locked: bool,
     /// What an undo did differently from the log and the person should know (taken by the window after an undo).
     pub notices: Vec<String>,
+}
+
+/// Before a card gets back settings it had, or its stock ones: a program that runs anew may have to tell Intel's driver
+/// again that its waiver was accepted (the other makers have none). What the driver then says to the change itself is
+/// what counts.
+pub fn going_back(be: &Shared, card: &str) {
+    if be.gpus().iter().any(|c| c.id == card && c.needs_waiver) {
+        let _ = be.gpu_waiver(card);
+    }
 }
 
 /// The error when an Intel card is changed before its waiver was accepted.
 pub const NO_WAIVER: &str = "waiver";
 
-/// When the old value could not be saved (English, French).
-const SAVE_FAILED: (&str, &str) = (
-    "Plume Boost could not save its undo list, so nothing was changed.",
-    "Plume Boost n'a pas pu enregistrer sa liste d'annulation, donc rien n'a été changé.",
-);
+/// The error when the old value could not be saved.
+fn save_failed() -> Fail {
+    let text = crate::i18n::tf(
+        "Plume Boost could not save its undo list, so nothing was changed.",
+        "Plume Boost n'a pas pu enregistrer sa liste d'annulation, donc rien n'a été changé.",
+    );
+    Fail::Other(text.into())
+}
 
-/// A change was refused half-way and what it had already done could not be put back (English, French).
-const HALF: (&str, &str) = (
-    "{} Part of it was already done and could not be put back: undo it from Changes.",
-    "{} Une partie était déjà faite et n'a pas pu être remise : annulez-la depuis Changements.",
-);
+/// The error when a change was refused half-way (`why`) and what it had already done could not be put back.
+fn half_done(why: &Fail) -> Fail {
+    let text = crate::i18n::tf(
+        "{} Part of it was already done and could not be put back: undo it from Changes.",
+        "{} Une partie était déjà faite et n'a pas pu être remise : annulez-la depuis Changements.",
+    );
+    Fail::Other(crate::i18n::fill(text, &[&why.text()]))
+}
 
 /// A new GUID for a power plan, written to the undo list before the plan is made.
 fn new_guid() -> String {
@@ -403,10 +418,25 @@ fn card_model(id: &str) -> Option<(&str, &str)> {
     Some((maker, rest.split_once('-')?.1))
 }
 
-/// Renames `f` to a free "undo.bad.json" ("undo.bad (2).json"…) next to it. None if it couldn't be moved.
-fn keep_aside(f: &std::path::Path) -> Option<PathBuf> {
-    for n in 1..100 {
-        let name = if n == 1 { "undo.bad.json".to_string() } else { format!("undo.bad ({n}).json") };
+/// The names an unreadable file ("undo" for undo.json) is kept under, in the order they are used.
+fn aside_names(of: &str) -> impl DoubleEndedIterator<Item = String> {
+    (1..100).map(move |n| if n == 1 { format!("{of}.bad.json") } else { format!("{of}.bad ({n}).json") })
+}
+
+/// The unreadable undo lists kept aside in `dir` (names).
+pub fn kept_aside(dir: &std::path::Path) -> Vec<String> {
+    aside_names("undo").filter(|n| dir.join(n).is_file()).collect()
+}
+
+/// The last undo list kept aside in `dir` that the person was not told about (`told`: see
+/// [`crate::settings::Settings::told_logs`]): a run without a window may have moved it.
+pub fn untold_log(dir: &std::path::Path, told: &[String]) -> Option<PathBuf> {
+    kept_aside(dir).iter().rev().find(|n| !told.contains(n)).map(|n| dir.join(n))
+}
+
+/// Renames `f` (undo.json) to a free "undo.bad.json" ("undo.bad (2).json"…) next to it. None if it couldn't be moved.
+pub fn keep_aside(f: &std::path::Path) -> Option<PathBuf> {
+    for name in aside_names(&f.file_stem()?.to_string_lossy()) {
         let to = f.with_file_name(name);
         if std::fs::symlink_metadata(&to).is_ok() {
             continue;
@@ -442,21 +472,15 @@ impl Engine {
         Engine { be, log, file, waiver_ok: false, refused, bad_log, locked, notices: Vec::new() }
     }
 
-    /// Writes the log (to a temporary file, then in place). An error when it could not be written: callers that are
-    /// about to change a setting then don't.
+    /// Writes the log: on the disk when this returns (see [`crate::settings::put`]). An error when it could not be
+    /// written: callers that are about to change a setting then don't.
     fn save(&self) -> Res {
         let Some(f) = &self.file else { return Ok(()) };
-        let failed = || Fail::Other(crate::i18n::tf(SAVE_FAILED.0, SAVE_FAILED.1).to_string());
         if self.locked {
-            return Err(failed());
+            return Err(save_failed());
         }
-        if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let b = serde_json::to_vec_pretty(&self.log).map_err(|_| failed())?;
-        let tmp = f.with_extension("tmp");
-        std::fs::write(&tmp, b).map_err(|_| failed())?;
-        std::fs::rename(&tmp, f).map_err(|_| failed())
+        let b = serde_json::to_vec_pretty(&self.log).map_err(|_| save_failed())?;
+        crate::settings::put(f, &b, true).map_err(|_| save_failed())
     }
 
     // ── reading ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -566,10 +590,11 @@ impl Engine {
     /// for this tweak (nothing added). An error, and nothing added, when the log could not be saved.
     fn record(&mut self, tweak: &str, before: Before) -> Res<bool> {
         // the same tweak changing the same setting again (a second click on the Processor page): the first value
-        // is the one to restore
+        // is the one to restore (a plan about to be made is always written down: only its entry knows it)
         let key = before.key();
         if let Some(last) = self.log.entries.iter().rev().find(|e| e.before.key() == key)
             && last.tweak == tweak
+            && !matches!(before, Before::Plan { created: Some(_), .. })
         {
             return Ok(false);
         }
@@ -591,7 +616,7 @@ impl Engine {
         if !self.is_still(&before) {
             let _ = self.restore(&before);
             if !self.is_still(&before) {
-                return Err(Fail::Other(crate::i18n::fill(crate::i18n::tf(HALF.0, HALF.1), &[&e.text()])));
+                return Err(half_done(&e));
             }
         }
         if logged {
@@ -888,6 +913,7 @@ impl Engine {
                 if !c.caps.tunable() {
                     return Err(Fail::Missing); // it is there, its driver is not (being updated…): later
                 }
+                going_back(be, &c.id);
                 be.gpu_set(&c.id, &c.caps.clamp(old))
             }
             Before::Attrib { setting, old } => be.set_power_attrib(guids::SUB_PROCESSOR, setting, *old),
@@ -1046,12 +1072,14 @@ impl Engine {
     /// Back to the card's stock settings (logged like any change).
     pub fn reset_gpu(&mut self, card: &str) -> Res<crate::gpu::Tuning> {
         let prev = self.be.gpu_get(card).ok_or(Fail::Missing)?;
+        going_back(&self.be, card);
         self.change_logged("gpu", Before::Gpu { card: card.into(), old: prev.clone() }, |be| be.gpu_reset(card))?;
         Ok(prev)
     }
 
     /// Undoes a try: the card gets `prev` back, and the log entry the try added (if any) goes.
     pub fn revert_gpu(&mut self, card: &str, prev: &crate::gpu::Tuning, logged: bool) -> Res {
+        going_back(&self.be, card);
         self.be.gpu_set(card, prev)?;
         if logged {
             let key = format!("gpu|{card}");
@@ -1104,12 +1132,48 @@ impl Engine {
         let _ = self.save();
     }
 
-    pub fn restore_point(&mut self) -> Res {
-        let name = "Plume Boost";
-        self.be.restore_point(name)?;
-        self.log.restore_points.push((now(), name.into()));
+    /// The log of a snapshot that was restored only in part. Its entries come first (they are the older ones), then those
+    /// of this log about settings it says nothing of, and the plans made since that are still there. What is as it was
+    /// before Plume Boost has nothing left to undo and goes.
+    pub fn merge_log(&mut self, mut log: UndoLog) {
+        self.refused.extend(log.take_untrusted());
+        let plans = self.be.plans();
+        let made = |b: &Before| matches!(b, Before::Plan { created: Some(c), .. } if plans.iter().any(|p| p.guid.eq_ignore_ascii_case(c)));
+        let known: HashSet<String> = log.entries.iter().map(|e| e.before.key()).collect();
+        let mine = std::mem::replace(&mut self.log.entries, log.entries);
+        self.log.entries.extend(mine.into_iter().filter(|e| !known.contains(&e.before.key()) || made(&e.before)));
+        let mut seen = HashSet::new();
+        let back: HashSet<String> = self
+            .log
+            .entries
+            .iter()
+            .filter(|e| seen.insert(e.before.key()))
+            .filter(|e| match &e.before {
+                // (its own name: the others of the DirectX value may still be changed)
+                Before::DxFlag { name, old, .. } => dx_get(&self.dx_string(), name) == *old,
+                Before::Plan { old, .. } => self.be.active_plan().as_ref() == Some(old) && !self.log.entries.iter().any(|e| made(&e.before)),
+                Before::Power { plan, .. } if !plans.iter().any(|p| &p.guid == plan) => true,
+                b => self.is_still(b),
+            })
+            .map(|e| e.before.key())
+            .collect();
+        for i in (0..self.log.entries.len()).rev() {
+            if back.contains(&self.log.entries[i].before.key()) {
+                self.take_entry(i);
+            }
+        }
         let _ = self.save();
-        Ok(())
+    }
+
+    /// Asks Windows for a restore point. False: Windows kept the one made in the last 24 hours instead of making another.
+    pub fn restore_point(&mut self) -> Res<bool> {
+        let name = "Plume Boost";
+        let new = self.be.restore_point(name)?;
+        if new {
+            self.log.restore_points.push((now(), name.into()));
+            let _ = self.save();
+        }
+        Ok(new)
     }
 }
 
@@ -1391,6 +1455,12 @@ mod tests {
         let e2 = Engine::new(fake.clone(), Some(dir.clone()));
         assert_eq!(e2.bad_log.as_deref(), Some(dir.join("undo.bad (2).json").as_path()));
         assert_eq!(std::fs::read(dir.join("undo.bad.json")).unwrap(), garbage);
+        // a run without a window moved it: the next one opens a good list, and can still say what happened, once
+        let e2b = Engine::new(fake.clone(), Some(dir.clone()));
+        assert!(e2b.bad_log.is_none());
+        assert_eq!(untold_log(&dir, &["undo.bad.json".into()]), Some(dir.join("undo.bad (2).json")));
+        assert_eq!(untold_log(&dir, &kept_aside(&dir)), None);
+        assert_eq!(kept_aside(&dir).len(), 2);
         // held by another program (antivirus, sync): neither read nor moved, so never written and nothing changes
         drop(e2);
         std::fs::write(dir.join("undo.json"), b"{}").unwrap();
@@ -1429,9 +1499,81 @@ mod tests {
         let (mut e, fake) = engine(false);
         assert_eq!(e.restore_point(), Err(Fail::NeedsAdmin));
         fake.set_admin(true);
-        assert!(e.restore_point().is_ok());
+        assert_eq!(e.restore_point(), Ok(true));
         assert_eq!(fake.snapshot().restore_points, vec!["Plume Boost".to_string()]);
         assert_eq!(e.log.restore_points.len(), 1);
+        // the same day Windows says yes but keeps the first one: no second line; the day after, a new one
+        assert_eq!(e.restore_point(), Ok(false));
+        assert_eq!((fake.snapshot().restore_points.len(), e.log.restore_points.len()), (1, 1));
+        fake.poke(|s| s.point_at -= 25 * 3600);
+        assert_eq!(e.restore_point(), Ok(true));
+        assert_eq!((fake.snapshot().restore_points.len(), e.log.restore_points.len()), (2, 2));
+    }
+
+    /// The copy of Ultimate Performance was deleted (or renamed) by the person: Apply again makes another one, and undoing
+    /// takes away what Plume Boost made, all of it.
+    #[test]
+    fn a_plan_made_again_is_undone_too() {
+        for (renamed, all) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (mut e, fake) = engine(false);
+            let start = fake.snapshot();
+            assert!(e.apply(&["plan_ultimate"]).failed.is_empty());
+            let first = fake.snapshot().active;
+            e.be.set_active_plan(guids::BALANCED).unwrap();
+            if renamed {
+                fake.poke(|s| s.plans.iter_mut().find(|p| p.guid == first).unwrap().name = "Mine".into());
+            } else {
+                e.be.delete_plan(&first).unwrap();
+            }
+            assert_eq!(e.apply(&["plan_ultimate"]).applied, ["plan_ultimate"]);
+            let second = fake.snapshot().active;
+            assert!(e.made_plans().contains(&second) && second != first, "the restore of a snapshot knows it too");
+            // with the copy there, once more adds nothing
+            e.be.set_active_plan(guids::BALANCED).unwrap();
+            assert_eq!(e.apply(&["plan_ultimate"]).applied, ["plan_ultimate"]);
+            assert_eq!(e.log.entries.len(), 2);
+            if all {
+                assert_eq!(e.undo_all(), []);
+            } else {
+                assert_eq!(e.undo("plan_ultimate"), []);
+            }
+            let end = fake.snapshot();
+            assert_eq!((end.plans, end.active), (start.plans, start.active), "renamed {renamed}, everything {all}");
+            assert!(e.log.entries.is_empty());
+        }
+    }
+
+    /// The PC as an Arc card's next program finds it: its driver has forgotten the waiver.
+    #[test]
+    fn an_arc_card_goes_back_in_a_new_run_too() {
+        use crate::{backend::fake::fake_gpu, gpu::Knob};
+        let arc = "intel-3-arca770";
+        let pc = Arc::new(Fake::memory(State { gpus: vec![fake_gpu("arc").unwrap()], ..State::default() }));
+        let mut e = Engine::new(pc.clone(), None);
+        let stock = e.be.gpu_get(arc).unwrap();
+        let mut t = stock.clone();
+        t.knobs.insert(Knob::CoreOffset, 100.0);
+        assert_eq!(e.set_gpu(arc, &t), Err(Fail::Other(NO_WAIVER.into())), "never without the person's yes");
+        assert!(!pc.snapshot().gpus[0].waiver);
+        e.waiver_ok = true;
+        e.set_gpu(arc, &t).unwrap();
+        let log = e.log.clone();
+        let again = || {
+            let be = Arc::new(Fake::memory(pc.snapshot()));
+            assert!(!be.snapshot().gpus[0].waiver);
+            let mut e = Engine::new(be, None);
+            e.log = log.clone();
+            e
+        };
+        let mut e = again();
+        assert_eq!((e.undo("gpu"), e.be.gpu_get(arc)), (vec![], Some(stock.clone())));
+        let mut e = again();
+        assert_eq!((e.undo_all(), e.be.gpu_get(arc)), (vec![], Some(stock.clone())));
+        let mut e = again();
+        assert!(e.reset_gpu(arc).is_ok());
+        assert_eq!(e.be.gpu_get(arc), Some(stock.clone()));
+        let mut e = again();
+        assert_eq!((e.revert_gpu(arc, &stock, true), e.be.gpu_get(arc)), (Ok(()), Some(stock)));
     }
 
     /// An update of Windows changes a setting back: it is said, "Apply again" puts it in place, and Undo still gives back

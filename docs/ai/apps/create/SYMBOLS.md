@@ -11,21 +11,23 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 23: const CF_HDROP: u32 = 15;
 24: const CF_DIBV5: u32 = 17;
 27: pub enum Pasted — What a paste found.
-35: pub fn sequence() -> u32 — The clipboard's change counter: a copy of ours is still there while it has not moved.
-39: fn png_format() -> u32
-44: pub fn to_dib(img: &Img) -> Vec<u8> — The picture as a clipboard DIB: a BITMAPINFOHEADER, 32 bits a pixel (blue, green, red, alpha), rows from the bottom.
-65: pub fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> — A clipboard DIB (a BITMAPINFO, then the pixels) as a BMP file, which WIC reads in all its forms: the file header says where the pi
-97: fn opaque_if_no_alpha(img: &mut Img) — A DIB whose alpha is zero everywhere (most apps leave that byte empty) is meant to be seen: opaque.
-106: pub fn decode_dib(dib: &[u8], max: u32) -> Option<Img> — Pixels of a clipboard DIB (at most `max` pixels on the long side).
-113: fn global(data: &[u8]) -> Option<HGLOBAL> — Global memory holding `data`, for SetClipboardData (which then owns it).
-128: struct Open; — The clipboard, opened for this window for as long as the value lives (a few tries: another app may hold it).
-131: Open::fn new(hwnd: HWND) -> Option<Open>
-143: Open::fn drop(&mut self)
-151: fn put(format: u32, data: &[u8]) -> bool — Puts a format on the open clipboard.
-165: pub fn copy(hwnd: HWND, img: &Img) -> Option<u32> — Puts a picture on the clipboard (PNG and DIB).
-185: fn get(format: u32) -> Option<Vec<u8>> — The bytes of a format on the open clipboard.
-204: fn files() -> Option<Vec<PathBuf>> — The files of a CF_HDROP on the open clipboard.
-225: pub fn paste(hwnd: HWND, max: u32) -> Option<Pasted> — What the clipboard holds that Plume Create can use (pictures at most `max` pixels on the long side).
+36: static PRETEND: std::sync::Mutex<(u32, Option<Img>)> = std::sync::Mutex::new((1, None)); — A build driven by a test has a clipboard of its own, in memory: the person's is neither read nor written.
+39: fn pretend() -> Option<std::sync::MutexGuard<'static, (u32, Option<Img>)>>
+44: pub fn sequence() -> u32 — The clipboard's change counter: a copy of ours is still there while it has not moved.
+52: fn png_format() -> u32
+57: pub fn to_dib(img: &Img) -> Vec<u8> — The picture as a clipboard DIB: a BITMAPINFOHEADER, 32 bits a pixel (blue, green, red, alpha), rows from the bottom.
+78: pub fn dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> — A clipboard DIB (a BITMAPINFO, then the pixels) as a BMP file, which WIC reads in all its forms: the file header says where the pi
+110: fn opaque_if_no_alpha(img: &mut Img) — A DIB whose alpha is zero everywhere (most apps leave that byte empty) is meant to be seen: opaque.
+119: pub fn decode_dib(dib: &[u8], max: u32) -> Option<Img> — Pixels of a clipboard DIB (at most `max` pixels on the long side).
+126: fn global(data: &[u8]) -> Option<HGLOBAL> — Global memory holding `data`, for SetClipboardData (which then owns it).
+141: struct Open; — The clipboard, opened for this window for as long as the value lives (a few tries: another app may hold it).
+144: Open::fn new(hwnd: HWND) -> Option<Open>
+156: Open::fn drop(&mut self)
+164: fn put(format: u32, data: &[u8]) -> bool — Puts a format on the open clipboard.
+178: pub fn copy(hwnd: HWND, img: &Img) -> Option<u32> — Puts a picture on the clipboard (PNG and DIB).
+203: fn get(format: u32) -> Option<Vec<u8>> — The bytes of a format on the open clipboard.
+222: fn files() -> Option<Vec<PathBuf>> — The files of a CF_HDROP on the open clipboard.
+243: pub fn paste(hwnd: HWND, max: u32) -> Option<Pasted> — What the clipboard holds that Plume Create can use (pictures at most `max` pixels on the long side).
 
 ## apps/create/src/engine/adjust.rs
 6: const LUT: usize = 1024;
@@ -117,20 +119,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 524: Layer::pub fn frame(&self) -> Xf — The box of a group (its children's bounds) or the layer's own.
 534: Layer::pub fn translate(&mut self, dx: f32, dy: f32) — Moves the layer (groups: all their children).
 544: Layer::pub fn rotate_about(&mut self, px: f32, py: f32, deg: f32) — Turns the layer around a point of the document (groups: all their children).
-557: Layer::pub fn scale_about(&mut self, px: f32, py: f32, kx: f32, ky: f32) — Scales the layer from a point of the document (groups: all their children).
-595: Layer::pub fn walk<'a>(&'a self, out: &mut Vec<&'a Layer>) — The layer and all the layers inside it.
-603: pub fn norm_deg(d: f32) -> f32
-615: pub struct Doc
-624: Doc::pub fn new(w: u32, h: u32) -> Doc
-627: Doc::pub fn id(&mut self) -> Id
-633: Doc::pub fn find(&self, id: Id) -> Option<&Layer> — A layer anywhere in the stack.
-647: Doc::pub fn find_mut(&mut self, id: Id) -> Option<&mut Layer>
-664: Doc::pub fn parent_of(&self, id: Id) -> Option<(Option<Id>, usize)> — The list holding a layer (the stack, or a group's children) and its place in it.
-678: Doc::pub fn list_mut(&mut self, parent: Option<Id>) -> Option<&mut Vec<Layer>>
-688: Doc::pub fn remove(&mut self, id: Id) -> Option<Layer> — Takes a layer out of the stack.
-694: Doc::pub fn all(&self) -> Vec<&Layer> — All layers, depth first, bottom first (groups before their children).
-702: Doc::pub fn pick(&self, x: f32, y: f32) -> Option<Id> — The top-most visible, unlocked layer under a point (inside groups: the child).
-723: Doc::pub fn group_of(&self, id: Id) -> Option<Id> — The group a layer is in, if any.
+559: Layer::pub fn scale_about(&mut self, px: f32, py: f32, kx: f32, ky: f32) — Scales the layer from a point of the document (groups: all their children).
+599: Layer::pub fn walk<'a>(&'a self, out: &mut Vec<&'a Layer>) — The layer and all the layers inside it.
+607: pub fn norm_deg(d: f32) -> f32
+619: pub struct Doc
+628: Doc::pub fn new(w: u32, h: u32) -> Doc
+631: Doc::pub fn id(&mut self) -> Id
+637: Doc::pub fn find(&self, id: Id) -> Option<&Layer> — A layer anywhere in the stack.
+651: Doc::pub fn find_mut(&mut self, id: Id) -> Option<&mut Layer>
+668: Doc::pub fn parent_of(&self, id: Id) -> Option<(Option<Id>, usize)> — The list holding a layer (the stack, or a group's children) and its place in it.
+682: Doc::pub fn list_mut(&mut self, parent: Option<Id>) -> Option<&mut Vec<Layer>>
+692: Doc::pub fn remove(&mut self, id: Id) -> Option<Layer> — Takes a layer out of the stack.
+698: Doc::pub fn all(&self) -> Vec<&Layer> — All layers, depth first, bottom first (groups before their children).
+706: Doc::pub fn pick(&self, x: f32, y: f32) -> Option<Id> — The top-most visible, unlocked layer under a point (inside groups: the child).
+727: Doc::pub fn group_of(&self, id: Id) -> Option<Id> — The group a layer is in, if any.
 
 ## apps/create/src/engine/history.rs
 7: pub struct History
@@ -193,25 +195,28 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 380: fn box_radius(radius: f32) -> f32 — The radius of each of the three box passes: their combined spread matches the gaussian's sigma = radius / 2.
 387: pub fn blur_reach(radius: f32) -> i32 — How far (pixels) [`blur`] with this radius carries a pixel: each of the three passes reaches its whole radius plus one (the fracti
 391: fn box_line<const N: usize>(line: &[[f32; N]], out: &mut [[f32; N]], r: f32)
-418: fn box_h<const N: usize>(px: &mut [[f32; N]], w: usize, _h: usize, r: f32)
-428: fn box_v<const N: usize>(px: &mut [[f32; N]], w: usize, h: usize, r: f32)
+419: fn box_h<const N: usize>(px: &mut [[f32; N]], w: usize, _h: usize, r: f32)
+429: fn box_v<const N: usize>(px: &mut [[f32; N]], w: usize, h: usize, r: f32)
 
 ## apps/create/src/engine/ops.rs
-8: pub fn crop(doc: &mut Doc, cx: f32, cy: f32, w: f32, h: f32, angle: f32) — Crops the canvas to a `w` × `h` rectangle centred on (`cx`, `cy`), the picture first turned by `-angle` degrees around that centre
-21: pub fn resize_canvas(doc: &mut Doc, w: u32, h: u32) — Changes the canvas size keeping the layers centred.
-31: pub fn step(doc: &mut Doc, id: Id, up: bool) -> bool — Moves a layer one place up (towards the top, `up`) or down in its list.
-43: pub fn move_to(doc: &mut Doc, id: Id, parent: Option<Id>, index: usize) -> bool — Puts a layer at a place of a list (`parent` None: the stack), counted bottom first.
-68: fn contains(l: &Layer, id: Id) -> bool
-73: pub fn group(doc: &mut Doc, ids: &[Id], name: &str) -> Option<Id> — Puts layers (in the same list) into a new group, where the top-most of them was.
-96: pub fn ungroup(doc: &mut Doc, id: Id) -> Vec<Id> — Takes the children out of a group, in its place.
-115: pub fn renumber(l: &mut Layer, doc: &mut Doc) — Gives a layer (and the layers inside it) new ids of the document.
-125: pub fn duplicate(doc: &mut Doc, id: Id, offset: f32) -> Option<Id> — A copy of a layer (new ids), just above it.
-136: pub enum AlignTo
-145: fn bounds_of(doc: &Doc, id: Id) -> Option<(f32, f32, f32, f32)>
-150: pub fn align(doc: &mut Doc, ids: &[Id], to: AlignTo) — Aligns layers: to each other when there are several, to the canvas when there is one.
-176: pub fn distribute(doc: &mut Doc, ids: &[Id], horizontal: bool) — Spreads three or more layers so the gaps between them are equal, across (`horizontal`) or down.
-204: pub struct Snap — Where a moved box snaps: the shift to add and the guide lines met (document x and y).
-213: pub fn snap(doc: &Doc, moving: &[Id], b: (f32, f32, f32, f32), within: f32, grid: f32) -> Snap — Snaps a box (x0, y0, x1, y1) to the canvas edges and centre, to the other layers' edges and centres, and to the grid (`grid` > 0),
+11: pub fn crop(doc: &mut Doc, cx: f32, cy: f32, w: f32, h: f32, angle: f32) — Crops the canvas to a `w` × `h` rectangle centred on (`cx`, `cy`), the picture first turned by `-angle` degrees around that centre
+24: pub fn crop_size(c: (f32, f32), w: f32, h: f32, angle: f32) -> (u32, u32) — The size of the canvas once cropped so.
+30: fn crop_side(c: f32, len: f32, angle: f32) -> (f32, f32) — One side of a crop frame: where it starts and its length.
+42: pub fn resize_canvas(doc: &mut Doc, w: u32, h: u32) — Changes the canvas size keeping the layers centred (to the whole pixel: they stay sharp, and the size before puts them back where
+53: pub fn onto_canvas(layers: &mut [Layer], w: u32, h: u32) — Layers about to be pasted that would fall wholly outside a `w` × `h` canvas: brought together to its middle, by whole pixels.
+67: pub fn step(doc: &mut Doc, id: Id, up: bool) -> bool — Moves a layer one place up (towards the top, `up`) or down in its list.
+79: pub fn move_to(doc: &mut Doc, id: Id, parent: Option<Id>, index: usize) -> bool — Puts a layer at a place of a list (`parent` None: the stack), counted bottom first.
+104: fn contains(l: &Layer, id: Id) -> bool
+109: pub fn group(doc: &mut Doc, ids: &[Id], name: &str) -> Option<Id> — Puts layers (in the same list) into a new group, where the top-most of them was.
+132: pub fn ungroup(doc: &mut Doc, id: Id) -> Vec<Id> — Takes the children out of a group, in its place.
+151: pub fn renumber(l: &mut Layer, doc: &mut Doc) — Gives a layer (and the layers inside it) new ids of the document.
+161: pub fn duplicate(doc: &mut Doc, id: Id, offset: f32) -> Option<Id> — A copy of a layer (new ids), just above it.
+172: pub enum AlignTo
+181: fn bounds_of(doc: &Doc, id: Id) -> Option<(f32, f32, f32, f32)>
+187: pub fn align(doc: &mut Doc, ids: &[Id], to: AlignTo) — Aligns layers: to each other when there are several, to the canvas when there is one.
+214: pub fn distribute(doc: &mut Doc, ids: &[Id], horizontal: bool) — Spreads three or more layers so the gaps between them are equal, across (`horizontal`) or down.
+242: pub struct Snap — Where a moved box snaps: the shift to add and the guide lines met (document x and y).
+251: pub fn snap(doc: &Doc, moving: &[Id], b: (f32, f32, f32, f32), within: f32, grid: f32) -> Snap — Snaps a box (x0, y0, x1, y1) to the canvas edges and centre, to the other layers' edges and centres, and to the grid (`grid` > 0),
 
 ## apps/create/src/engine/paint.rs
 13: pub enum Brush
@@ -244,49 +249,61 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/create/src/engine/project.rs
 13: pub const EXT: &str = "plumecreate";
-15: pub const MAX_CANVAS: u32 = 16_000; — The largest canvas side a project may ask for.
+15: pub const MAX_CANVAS: u32 = 16_000; — The largest canvas side.
 19: pub fn export_size(dw: u32, dh: u32, v: u32, by_height: bool) -> (u32, u32) — The export size of a `dw` × `dh` document from a width `v` (a height when `by_height`): in its proportions and at most [`MAX_CANVA
-29: struct File
-37: pub fn to_string(doc: &Doc) -> String
-72: fn mend(doc: &mut Value) -> usize — Projects saved before 1.9.0 may hold empty numbers (`null`): "nan" typed in a value field got into the document, and JSON has no "
-141: pub fn from_str(s: &str) -> Result<Doc, String>
-146: pub fn read(s: &str) -> Result<(Doc, usize), String> — The document of a project, and how many empty numbers of an older project took their default ([`mend`]).
-195: pub fn temp_beside(path: &Path) -> std::io::Result<std::path::PathBuf> — A new empty file beside `path`, for writing it whole before it takes `path`'s place: "~name.ext.<pid>-<n>.plume-tmp", made with `c
-209: pub fn save(doc: &Doc, path: &Path) -> Result<(), String> — Writes through a temporary file: a failure leaves the old project as it was, and nothing behind.
-218: pub fn load(path: &Path) -> Result<(Doc, usize), String> — The document, and how many empty numbers of an older project took their default.
+30: pub struct Mended — What a project needed to open.
+38: struct File
+46: pub fn to_string(doc: &Doc) -> String
+81: fn mend(doc: &mut Value) -> usize — Projects saved before 1.9.0 may hold empty numbers (`null`): "nan" typed in a value field got into the document, and JSON has no "
+150: pub fn from_str(s: &str) -> Result<Doc, String>
+155: pub fn read(s: &str) -> Result<(Doc, Mended), String> — The document of a project, and what it needed to open.
+207: pub fn temp_beside(path: &Path) -> std::io::Result<std::path::PathBuf> — A new empty file beside `path`, for writing it whole before it takes `path`'s place: "~name.ext.<pid>-<n>.plume-tmp", made with `c
+222: pub fn write_through(path: &Path, bytes: &[u8]) -> std::io::Result<()> — Writes a whole file and has it on the disk, not only in Windows' memory, when it returns: a file renamed over another before that
+229: pub fn save(doc: &Doc, path: &Path) -> Result<(), String> — Writes through a temporary file: a failure leaves the old project as it was, and nothing behind.
+238: pub fn load(path: &Path) -> Result<(Doc, Mended), String> — The document of a project file, and what it needed to open.
 
 ## apps/create/src/engine/render.rs
 20: pub const MAX_GLYPHS: u32 = 16_384; — The largest side of the bitmap a text is drawn into at once (Direct2D on WIC).
 22: const BAND_PX: usize = 4 << 20; — The pixels of one band of an export (at least one row): a few times 16 bytes each while it is drawn.
-25: pub trait TextRaster — Draws text as coverage: `width` (pixels) is where lines wrap;
-26: TextRaster::fn glyphs(&self, t: &TextL, width: f32, scale: f32, pad: u32) -> Option<Glyphs>;
-28: TextRaster::fn measure(&self, t: &TextL, width: f32) -> f32; — Height (document pixels) of the text wrapped in `width` document pixels.
-32: pub struct Local — A raster in a layer's own box: pixel (i, j) covers box point ((i + .5) / ppu + ou, (j + .5) / ppu + ov).
-43: Local::fn sample(&self, u: f32, v: f32) -> P4
-63: fn sharpen_radius(s: f32) -> f32 — The softening that sharpening takes away, at `s` output pixels per document pixel.
-68: fn own_spread(l: &Layer, s: f32) -> i32 — How far (output pixels) a layer's own blur and sharpening carry its pixels.
-76: fn spread(l: &Layer, s: f32) -> i32 — How far (output pixels) a layer's drawing reaches past its bounds: its own blur and sharpening, and in a group, its layers' as wel
-81: pub struct NoText; — Text that draws nothing (tests of other parts, and a fallback).
-83: NoText::fn glyphs(&self, _t: &TextL, _w: f32, _s: f32, _p: u32) -> Option<Glyphs>
-86: NoText::fn measure(&self, t: &TextL, _w: f32) -> f32
-91: type Mips = (Weak<Img>, Vec<Arc<Img>>);
-93: pub struct Renderer
-99: fn text_key(t: &TextL, w: f32, s: f32) -> u64
-108: Renderer::pub fn new(text: Box<dyn TextRaster>) -> Renderer
-113: Renderer::fn level(&self, img: &Arc<Img>, k: usize) -> Arc<Img> — Smaller copies of a picture (each half the last), made when first needed.
-137: Renderer::pub fn refresh(&self, img: &Arc<Img>, area: (u32, u32, u32, u32)) — A picture was painted on in place (same allocation): its smaller copies are brought up to date over the changed area (x0, y0, x1, 
-165: Renderer::fn text_local(&self, t: &TextL, w: f32, s: f32) -> Option<Arc<Local>>
-198: Renderer::pub fn measure(&self, t: &TextL, width: f32) -> f32 — Height of a text in a box `width` wide (document pixels).
-203: Renderer::pub fn render(&self, doc: &Doc, scale: f32, region: IRect) -> Buf — The document at `scale` (output pixels per document pixel), the part `region` of the output.
-212: Renderer::pub fn size(doc: &Doc, scale: f32) -> (u32, u32) — The size of the document drawn at `scale`.
-219: Renderer::pub fn image(&self, doc: &Doc, scale: f32) -> Img — The whole document at `scale`, straight RGBA.
-225: Renderer::fn image_in_bands(&self, doc: &Doc, scale: f32, band_px: usize) -> Img — [`Renderer::image`], `band_px` pixels at most a band (at least one row).
-239: Renderer::pub fn bands<'a>(&'a self, doc: &'a Doc, scale: f32) -> impl Iterator<Item = Img> + 'a — The whole document at `scale` (its [`Renderer::size`]) in bands of rows, top first, straight RGBA, each band drawn when it is aske
-244: Renderer::fn bands_of<'a>(&'a self, doc: &'a Doc, scale: f32, band_px: usize) -> impl Iterator<Item = Img> + 'a — [`Renderer::bands`], `band_px` pixels at most a band (at least one row).
-251: Renderer::pub fn layer_alone(&self, l: &Layer, scale: f32, region: IRect) -> Buf — One layer drawn alone (thumbnails, previews of looks).
-257: Renderer::fn layer(&self, l: &Layer, s: f32, out: &mut Buf)
-343: Renderer::fn content(&self, l: &Layer, s: f32, buf: &mut Buf) — The layer's own pixels into `buf` (normal mode, full opacity).
-417: Renderer::pub fn pick(&self, doc: &Doc, x: f32, y: f32) -> [u8; 4] — The colour of the document at a point (eyedropper), straight RGBA.
+25: const TEXT_BYTES: usize = 512 << 20; — The drawn texts kept (bytes, 16 a pixel): enough for all the texts of a large export, which asks for them at every band.
+28: pub trait TextRaster — Draws text as coverage: `width` (pixels) is where lines wrap;
+29: TextRaster::fn glyphs(&self, t: &TextL, width: f32, scale: f32, pad: u32) -> Option<Glyphs>;
+31: TextRaster::fn measure(&self, t: &TextL, width: f32) -> f32; — Height (document pixels) of the text wrapped in `width` document pixels.
+35: pub struct Local — A raster in a layer's own box: pixel (i, j) covers box point ((i + .5) / ppu + ou, (j + .5) / ppu + ov).
+46: Local::fn sample(&self, u: f32, v: f32) -> P4
+66: fn sharpen_radius(s: f32) -> f32 — The softening that sharpening takes away, at `s` output pixels per document pixel.
+71: fn own_spread(l: &Layer, s: f32) -> i32 — How far (output pixels) a layer's own blur and sharpening carry its pixels.
+79: fn spread(l: &Layer, s: f32) -> i32 — How far (output pixels) a layer's drawing reaches past its bounds: its own blur and sharpening, and in a group, its layers' as wel
+84: pub struct NoText; — Text that draws nothing (tests of other parts, and a fallback).
+86: NoText::fn glyphs(&self, _t: &TextL, _w: f32, _s: f32, _p: u32) -> Option<Glyphs>
+89: NoText::fn measure(&self, t: &TextL, _w: f32) -> f32
+94: type Mips = (Weak<Img>, Vec<Arc<Img>>);
+98: struct Texts — The texts drawn, kept for the next picture of the window or the next band of an export.
+109: Texts::fn get(&mut self, key: u64) -> Option<Arc<Local>>
+115: Texts::fn bytes(&self) -> usize
+119: Texts::fn begin(&mut self) — Another picture (or band) is begun.
+125: Texts::fn room(&mut self, more: usize) — Lets go of the texts asked for the longest ago until one of `more` bytes fits (it is kept whatever its size).
+134: Texts::fn keep(&mut self, key: u64, l: Arc<Local>)
+140: pub struct Renderer
+146: fn text_key(t: &TextL, w: f32, s: f32) -> u64
+155: Renderer::pub fn new(text: Box<dyn TextRaster>) -> Renderer
+160: Renderer::pub fn forget(&self) — Another document, or none: what was kept to draw the last one goes.
+166: Renderer::fn level(&self, img: &Arc<Img>, k: usize) -> Arc<Img> — Smaller copies of a picture (each half the last), made when first needed.
+188: Renderer::pub fn lend(&self, img: &Arc<Img>) -> Vec<Arc<Img>> — Takes the smaller copies of a picture about to be painted on, to be given back to [`Renderer::painted`].
+196: Renderer::pub fn painted(&self, img: &Arc<Img>, mut levels: Vec<Arc<Img>>, area: Option<(u32, u32, u32, u32)>) — A picture was painted on: its smaller copies (of the picture before, from [`Renderer::lend`]) are brought up to date over the chan
+208: Renderer::fn refresh(img: &Arc<Img>, levels: &mut [Arc<Img>], area: (u32, u32, u32, u32))
+233: Renderer::fn text_local(&self, t: &TextL, w: f32, s: f32) -> Option<Arc<Local>>
+273: Renderer::pub fn measure(&self, t: &TextL, width: f32) -> f32 — Height of a text in a box `width` wide (document pixels).
+278: Renderer::pub fn render(&self, doc: &Doc, scale: f32, region: IRect) -> Buf — The document at `scale` (output pixels per document pixel), the part `region` of the output.
+288: Renderer::pub fn size(doc: &Doc, scale: f32) -> (u32, u32) — The size of the document drawn at `scale`.
+295: Renderer::pub fn image(&self, doc: &Doc, scale: f32) -> Img — The whole document at `scale`, straight RGBA.
+301: Renderer::fn image_in_bands(&self, doc: &Doc, scale: f32, band_px: usize) -> Img — [`Renderer::image`], `band_px` pixels at most a band (at least one row).
+315: Renderer::pub fn bands<'a>(&'a self, doc: &'a Doc, scale: f32) -> impl Iterator<Item = Img> + 'a — The whole document at `scale` (its [`Renderer::size`]) in bands of rows, top first, straight RGBA, each band drawn when it is aske
+320: Renderer::fn bands_of<'a>(&'a self, doc: &'a Doc, scale: f32, band_px: usize) -> impl Iterator<Item = Img> + 'a — [`Renderer::bands`], `band_px` pixels at most a band (at least one row).
+327: Renderer::pub fn layer_alone(&self, l: &Layer, scale: f32, region: IRect) -> Buf — One layer drawn alone (thumbnails, previews of looks).
+333: Renderer::fn layer(&self, l: &Layer, s: f32, out: &mut Buf)
+419: Renderer::fn content(&self, l: &Layer, s: f32, buf: &mut Buf) — The layer's own pixels into `buf` (normal mode, full opacity).
+494: Renderer::pub fn pick(&self, doc: &Doc, x: f32, y: f32) -> [u8; 4] — The colour of the document at a point (eyedropper), straight RGBA.
 
 ## apps/create/src/engine/select.rs
 8: pub enum SelShape
@@ -322,7 +339,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 67: B::fn rect(&mut self, name: &str, (x, y, w, h): (f32, f32, f32, f32), fill: Paint, radius: f32) -> &mut Layer
 70: B::fn ellipse(&mut self, name: &str, (x, y, w, h): (f32, f32, f32, f32), fill: Option<Paint>, stroke: Option<(Rgba, f32)>) -> &mut Layer
 74: B::fn text(&mut self, name: &str, x: f32, y: f32, w: f32, t: TextL) -> &mut Layer — Text whose box starts at (x, y), `w` wide;
-82: B::fn title(&mut self, name: &str, x: f32, y: f32, w: f32, mut t: TextL) -> &mut Layer — A title keeps its lines: words longer in another language make it smaller, not one line more, which would come over what is under 
+82: B::fn title(&mut self, name: &str, x: f32, y: f32, w: f32, mut t: TextL) -> &mut Layer — A title keeps its lines: words longer in another language make it smaller, not one line more, which would come over what is under
 91: fn t(text: &str, size: f32, weight: u16, color: Rgba, align: TextAlign) -> TextL
 96: pub fn template(key: &str, fr: bool, measure: &dyn Fn(&TextL, f32) -> f32) -> Option<Doc> — A starter design, its words in English or French.
 228: pub const PALETTES: [(&str, [u32; 6]); 6] = [ — Colour palettes offered next to the colour picker.
@@ -347,11 +364,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 2: fn fr(en: &'static str) -> &'static str
 
 ## apps/create/src/main.rs
-34: const MARK: &str = "PlumeCreateWindow";
-35: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-create-256.png");
-39: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-44: fn dropped(drop: HDROP) -> (Vec<PathBuf>, POINT) — The paths of files dropped on the window, and where they fell (pixels of the window's client area).
-61: fn main()
+38: const MARK: &str = "PlumeCreateWindow";
+39: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-create-256.png");
+43: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+48: fn dropped(drop: HDROP) -> (Vec<PathBuf>, POINT) — The paths of files dropped on the window, and where they fell (pixels of the window's client area).
+65: fn main()
 
 ## apps/create/src/recovery.rs
 13: pub fn dir() -> PathBuf
@@ -381,11 +398,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 81: Settings::pub fn add_colour(&mut self, hex: String)
 
 ## apps/create/src/test_hook.rs
-39: pub fn start(win: Window)
-62: fn click(app: &mut App, want: &str, clicks: u8, mods: Mods, cx: &mut plume_ui::Cx) -> Value
-77: fn slider_of(name: &str) -> Option<Sl>
-103: fn run(sender: &Sender, line: &str) -> String
-241: fn state(app: &mut App) -> Value
+42: pub fn start(win: Window)
+65: fn click(app: &mut App, want: &str, clicks: u8, mods: Mods, cx: &mut plume_ui::Cx) -> Value
+80: fn slider_of(name: &str) -> Option<Sl>
+106: fn run(sender: &Sender, line: &str) -> String
+260: fn state(app: &mut App) -> Value
 
 ## apps/create/src/text.rs
 32: pub struct DwText
@@ -409,27 +426,28 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 419: fn bar_hint(c: &mut Canvas, s: &str, r: Rect, col: Color) — A hint in the options bar: on one line when it fits, else on two (the bar is tall enough for two lines of text), so that longer la
 
 ## apps/create/src/ui/canvas.rs
-19: const HANDLE_UV: [(f32, f32); 8] — Handles: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left, 8 turn.
-22: App::pub fn paint_editor(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-35: App::pub fn sel_frame(&self) -> Option<Xf> — The frame the handles follow: a single layer's own box, else the bounds of all selected layers.
-51: App::fn handle_points(&self, f: &Xf) -> ([Pt; 8], Pt)
-67: App::pub fn paint_canvas(&mut self, c: &mut Canvas, st: Rect)
-297: App::pub fn top_of(&self, id: Id, deep: bool) -> Id — A layer chosen on the canvas: inside a group, the group (Ctrl: the layer itself).
-308: App::fn marquee_shape(&self, a: (f32, f32), b: (f32, f32), square: bool) -> SelShape
-320: App::fn target_px(l: &Layer, w: u32, h: u32) -> Affine — Document → pixels of what a stroke paints on (the picture, or the mask).
-326: App::pub fn canvas_down(&mut self, p: Pt, mods: Mods, clicks: u8, cx: &mut Cx)
-411: App::fn moving_layers(&self) -> Vec<(Id, Layer)> — The layers a move or a transform takes, as they are now (children of a selected group are left to it).
-428: App::pub fn handle_down(&mut self, h: u8, p: Pt)
-443: App::pub fn start_crop(&mut self)
-449: App::fn start_stroke(&mut self, x: f32, y: f32, mods: Mods, cx: &mut Cx)
-526: App::fn stroke_to(&mut self, x: f32, y: f32) — The stroke goes on, and its pixels go into the document.
-572: App::fn bucket(&mut self, x: f32, y: f32, cx: &mut Cx)
-617: App::pub fn canvas_move(&mut self, p: Pt, mods: Mods)
-755: App::fn scale_drag(&mut self, h: u8, orig: &[(Id, Layer)], frame: &Xf, x: f32, y: f32, mods: Mods)
-842: App::fn crop_drag(&mut self, h: u8, start: (f32, f32), orig: CropState, p: Pt)
-904: App::pub fn canvas_up(&mut self, mods: Mods, cx: &mut Cx)
-964: App::pub fn cancel_drag(&mut self) — Esc during a drag: what it did is taken back, the document exactly as before it (no undo step, changed or not as before).
-992: App::pub fn settle(&mut self) — Keeps the change made while a slider moved or a colour was picked, as one undo step.
+20: const HANDLE_UV: [(f32, f32); 8] — Handles: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left, 8 turn.
+24: fn crop_pulled(orig: CropState, h: u8, mx: f32, my: f32, own: f32) -> CropState — The crop frame `orig` with its handle `h` (9: the whole frame) pulled by (`mx`, `my`) document pixels along its own axes, within t
+84: App::pub fn paint_editor(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+97: App::pub fn sel_frame(&self) -> Option<Xf> — The frame the handles follow: a single layer's own box, else the bounds of all selected layers.
+113: App::fn handle_points(&self, f: &Xf) -> ([Pt; 8], Pt)
+129: App::pub fn paint_canvas(&mut self, c: &mut Canvas, st: Rect)
+360: App::pub fn top_of(&self, id: Id, deep: bool) -> Id — A layer chosen on the canvas: inside a group, the group (Ctrl: the layer itself).
+371: App::fn marquee_shape(&self, a: (f32, f32), b: (f32, f32), square: bool) -> SelShape
+383: App::fn target_px(l: &Layer, w: u32, h: u32) -> Affine — Document → pixels of what a stroke paints on (the picture, or the mask).
+389: App::pub fn canvas_down(&mut self, p: Pt, mods: Mods, clicks: u8, cx: &mut Cx)
+474: App::fn moving_layers(&self) -> Vec<(Id, Layer)> — The layers a move or a transform takes, as they are now (children of a selected group are left to it).
+491: App::pub fn handle_down(&mut self, h: u8, p: Pt)
+506: App::pub fn start_crop(&mut self)
+512: App::fn start_stroke(&mut self, x: f32, y: f32, mods: Mods, cx: &mut Cx)
+589: App::fn stroke_to(&mut self, x: f32, y: f32) — The stroke goes on, and its pixels go into the document.
+635: App::fn bucket(&mut self, x: f32, y: f32, cx: &mut Cx)
+680: App::pub fn canvas_move(&mut self, p: Pt, mods: Mods)
+817: App::fn scale_drag(&mut self, h: u8, orig: &[(Id, Layer)], frame: &Xf, x: f32, y: f32, mods: Mods)
+904: App::fn crop_drag(&mut self, h: u8, orig: CropState, p: Pt)
+911: App::pub fn canvas_up(&mut self, mods: Mods, cx: &mut Cx)
+971: App::pub fn cancel_drag(&mut self) — Esc during a drag: what it did is taken back, the document exactly as before it (no undo step, changed or not as before).
+999: App::pub fn settle(&mut self) — Keeps the change made while a slider moved or a colour was picked, as one undo step.
 
 ## apps/create/src/ui/draw.rs
 24: fn col(c: Color) -> D2D1_COLOR_F
@@ -470,25 +488,26 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 26: const VK_OEM_1: u16 = 0xBA; // ;
 30: pub fn typed_number(text: &str) -> Option<f32> — A number typed in a field ("12,5", "40 %", "15°", "1080 px").
 35: App::pub fn handle(&mut self, ev: Event, cx: &mut Cx)
-148: App::fn down(&mut self, hit: Option<Hit>, p: Pt, mods: Mods, clicks: u8, cx: &mut Cx)
-347: App::pub fn set_tool(&mut self, t: Tool)
-358: App::fn drag_move(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
-382: App::pub fn slider_from_x(&mut self, sl: Sl, track: plume_ui::Rect, x: f32)
-395: App::fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx)
-433: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-590: App::fn step_layer(&mut self, up: bool)
-597: App::fn open_app_menu(&mut self)
-621: App::pub fn open_lang_menu(&mut self) — The menu of languages, under the Language setting, the current one ticked and under the arrow keys.
-629: App::fn menu_pick(&mut self, i: usize, cx: &mut Cx)
-653: App::pub fn close_popup(&mut self)
-672: App::pub fn field_is_multiline(&self) -> bool
-677: App::pub fn field_text(&self, f: &Field) -> String — The text a field starts with.
-706: App::pub fn place_field(&mut self, c: &mut plume_ui::Canvas) — Opens Windows' edit box over the field's place (once its place is known: after painting).
-750: App::fn edit_changed(&mut self, s: String, cx: &mut Cx)
-799: App::fn field_enter(&mut self, cx: &mut Cx) — Enter in a field: its value is taken.
-852: App::fn font_scroll_for_current(&self) -> f32
-859: App::pub fn font_list(&self) -> Vec<String> — The fonts the list shows (filtered by the search).
-867: App::fn font_pick(&mut self, i: usize)
+164: App::fn down(&mut self, hit: Option<Hit>, p: Pt, mods: Mods, clicks: u8, cx: &mut Cx)
+362: App::pub fn set_tool(&mut self, t: Tool)
+373: App::fn drag_move(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
+397: App::pub fn slider_from_x(&mut self, sl: Sl, track: plume_ui::Rect, x: f32)
+410: App::fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx)
+448: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+605: App::fn step_layer(&mut self, up: bool)
+612: App::fn open_app_menu(&mut self)
+636: App::pub fn open_lang_menu(&mut self) — The menu of languages, under the Language setting, the current one ticked and under the arrow keys.
+644: App::fn menu_pick(&mut self, i: usize, cx: &mut Cx)
+668: App::pub fn close_popup(&mut self)
+687: App::pub fn field_is_multiline(&self) -> bool
+692: App::pub fn field_text(&self, f: &Field) -> String — The text a field starts with.
+721: App::pub fn place_field(&mut self, c: &mut plume_ui::Canvas) — Opens Windows' edit box over the field's place (once its place is known: after painting).
+765: App::fn edit_changed(&mut self, s: String, cx: &mut Cx)
+815: App::pub fn take_field(&mut self, cx: &mut Cx) — What is being typed belongs to the document: taken before a question about it (a field left as it was opened changes nothing).
+825: App::fn field_enter(&mut self, cx: &mut Cx) — Enter in a field: its value is taken.
+878: App::fn font_scroll_for_current(&self) -> f32
+885: App::pub fn font_list(&self) -> Vec<String> — The fonts the list shows (filtered by the search).
+893: App::fn font_pick(&mut self, i: usize)
 
 ## apps/create/src/ui/home.rs
 20: const PIC_R: f32 = 9.0; — Corners of a picture of this page.
@@ -548,72 +567,78 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 534: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
 538: pub fn theme_dark(set: &Settings) -> bool
 546: pub struct App
-632: App::pub fn new(win: Window, set: Settings) -> App
-709: App::pub fn note(&mut self, s: impl Into<String>)
-716: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-723: App::pub fn hovered(&self, h: &Hit) -> bool
-730: App::pub fn touch(&mut self) — The document changed (no new undo step).
-736: App::pub fn change(&mut self, label: &str, f: impl FnOnce(&mut Doc)) — Changes the document as one undo step (none when nothing changed: a layer already in place, a locked one…).
-745: App::pub fn commit(&mut self, before: Doc, label: &str) — Keeps the document as it was before a change made in several moves (a drag, typing), as one undo step;
-753: App::fn clean_sel(&mut self)
-758: App::pub fn primary(&self) -> Option<&Layer>
-762: App::pub fn undo(&mut self, cx: &mut Cx)
-773: App::pub fn redo(&mut self, cx: &mut Cx)
-785: App::pub fn start(&mut self, doc: Doc, name: String, path: Option<PathBuf>) — Opens a document in the editor.
-813: App::pub fn new_design(&mut self, w: u32, h: u32, name: &str)
-819: App::pub fn start_template(&mut self, key: &str) -> bool
-830: App::pub fn open_path(&mut self, p: &Path, cx: &mut Cx) -> bool — Opens a photo (a new document its size) or a project.
-878: App::pub fn start_picture(&mut self, img: Img, name: String) — A new document the size of a picture, the picture as its one layer.
-892: App::pub fn place_path(&mut self, p: &Path, cx: &mut Cx) -> bool — Puts a photo as a new layer, fitted in the canvas.
-898: App::pub fn place_paths(&mut self, paths: &[&Path], at: Option<(f32, f32)>, cx: &mut Cx) -> usize — Puts photos in as new layers (one undo step), each fitted in the canvas and centred on `at` (a point of the document) or on the ca
-914: App::pub fn place_images(&mut self, pictures: Vec<(String, Img)>, at: Option<(f32, f32)>, fit: bool, cx: &mut Cx) -> usize — Puts pictures in as new layers (one undo step), centred on `at` (a point of the document) or on the canvas;
-942: App::fn picked_layers(&self) -> Vec<Layer> — The selected layers (a selected group takes its children), in their order, shown even if hidden.
-967: App::pub fn copy(&mut self, cx: &mut Cx) -> bool — Copy (Ctrl+C): a picture of the selected layers as they look on their own, else of the whole document;
-1017: App::pub fn cut(&mut self, cx: &mut Cx) — Cut (Ctrl+X): copy, then what Delete does.
-1026: App::pub fn paste(&mut self, cx: &mut Cx) — Paste (Ctrl+V): layers copied in Plume Create come back as they were (a little aside when the originals are still in place);
-1064: App::fn paste_layers(&mut self, copied: Vec<Layer>) — Copies of layers on top (one undo step), selected;
-1082: App::pub fn dropped(&mut self, files: Vec<PathBuf>, at: Option<Pt>, cx: &mut Cx) — Files dropped from File Explorer (`at`: where they fell in the window).
-1126: App::pub fn save(&mut self, as_new: bool, cx: &mut Cx)
-1157: App::pub fn ask_unsaved(&mut self, then: Then) -> bool — Before what would leave the document (closing, the start page, opening another): when it has changes not saved, the question is as
-1168: App::pub fn ask_close(&mut self, cx: &mut Cx) -> bool — The window is about to close (WM_CLOSE): with changes not saved, it stays and asks first (true).
-1182: App::pub fn ask_end_session(&mut self, cx: &mut Cx) -> bool — Windows is about to stop the app (WM_QUERYENDSESSION: signing out, restarting, an update): with changes not saved, a copy is writt
-1195: App::fn unblock(&self) — The question is answered: nothing holds Windows back any more.
-1203: App::pub fn keep_copy(&mut self) — The minute has passed: a copy of the document if it has changes not saved.
-1209: App::fn open_copy(&mut self, i: usize, cx: &mut Cx) — Opens the copy `i` of a design that was not saved: it comes back as it was, still to be saved.
-1225: App::fn go_on(&mut self, then: Then, cx: &mut Cx) — What was asked for before the question about unsaved changes.
-1238: App::pub fn export_dialog(&mut self)
-1245: App::pub fn export_to(&mut self, path: &Path, format: Format, w: u32, quality: u32) -> Result<PathBuf, String> — Draws the document and writes it now, on this thread (tests).
-1249: App::pub fn export_now(&mut self, cx: &mut Cx)
-1297: App::pub fn paint_layer(&mut self, step: bool) -> Id — The image layer painting goes to: the selected one, else a new transparent layer the size of the canvas (`step`: as an undo step o
-1328: App::pub fn add_text_at(&mut self, x: f32, y: f32, text: &str) -> Id
-1344: App::pub fn add_shape(&mut self, kind: ShapeKind, x: f32, y: f32, w: f32, h: f32) -> Id
-1374: App::pub fn refit_text(&mut self, id: Id) — The height of a text layer follows its words (the top edge stays).
-1387: App::pub fn act(&mut self, a: Act, cx: &mut Cx)
-1680: App::pub fn set_look(&mut self, look: Look)
-1697: App::pub fn remove_background(&mut self, cx: &mut Cx)
-1724: App::fn fill_selection(&mut self, fill_it: bool, cx: &mut Cx)
-1744: App::fn selection_to_layer(&mut self, cx: &mut Cx)
-1779: App::pub fn apply_crop(&mut self, cx: &mut Cx)
-1788: App::pub fn apply_theme(&mut self)
-1799: App::pub fn stage(&self) -> Rect — The canvas area of the window (between the bars and panels).
-1812: App::pub fn fit(&mut self)
-1821: App::pub fn zoom_to(&mut self, z: f32, at: Option<Pt>) — Zooms keeping a window point (default: the stage's centre) on the same spot of the document.
-1832: App::pub fn to_doc(&self, p: Pt) -> (f32, f32) — Window point → document point (through the crop's turn when straightening).
-1846: App::pub fn to_win(&self, x: f32, y: f32) -> Pt — Document point → window point (no turn).
-1852: App::pub fn open_field(&mut self, f: Field, cx: &mut Cx)
-1865: App::pub fn end_field(&mut self) — Closes the edit box (its last value already applied).
-1876: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1914: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1918: App::fn area(&self, p: Pt) -> Area
-1929: App::fn cursor(&self, p: Pt) -> Cursor
-1939: App::fn as_any(&mut self) -> &mut dyn Any
-1945: fn text_raster() -> Box<dyn crate::engine::render::TextRaster> — What draws the texts of a document.
-1953: fn write_picture(renderer: &Renderer, doc: &Doc, path: &Path, format: Format, w: u32, quality: u32) -> Result<PathBuf, String> — Draws a document `w` pixels wide and writes it (never over a file).
-1967: pub fn insert_above(d: &mut Doc, above: Option<Id>, l: Layer) — Puts a new layer just above another (in the same list), or on top.
-1979: pub fn px_to_doc(l: &Layer, img: &Img) -> crate::engine::doc::Affine — Picture pixels → document.
-1985: pub fn mask_size(l: &Layer) -> (u32, u32) — The size a new mask gets: the picture's pixels, or the box's.
-1993: pub fn mask_from_selection(s: &Selection, xf: &Xf, mw: u32, mh: u32) -> crate::engine::img::Gray — A mask for a layer's box from a selection of the document.
-2005: pub fn flip(l: &mut Layer, horizontal: bool)
+634: App::pub fn new(win: Window, set: Settings) -> App
+712: App::pub fn note(&mut self, s: impl Into<String>)
+719: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+726: App::pub fn hovered(&self, h: &Hit) -> bool
+733: App::pub fn touch(&mut self) — The document changed (no new undo step).
+739: App::pub fn change(&mut self, label: &str, f: impl FnOnce(&mut Doc)) — Changes the document as one undo step (none when nothing changed: a layer already in place, a locked one…).
+748: App::pub fn commit(&mut self, before: Doc, label: &str) — Keeps the document as it was before a change made in several moves (a drag, typing), as one undo step;
+756: App::fn clean_sel(&mut self)
+761: App::pub fn primary(&self) -> Option<&Layer>
+765: App::pub fn undo(&mut self, cx: &mut Cx)
+780: App::pub fn redo(&mut self, cx: &mut Cx)
+795: App::pub fn start(&mut self, doc: Doc, name: String, path: Option<PathBuf>) — Opens a document in the editor.
+824: App::pub fn new_design(&mut self, w: u32, h: u32, name: &str)
+830: App::pub fn start_template(&mut self, key: &str) -> bool
+841: App::pub fn open_path(&mut self, p: &Path, cx: &mut Cx) -> bool — Opens a photo (a new document its size) or a project.
+892: App::fn say_smaller(&mut self, cx: &mut Cx) — A project opened with a canvas brought down to the largest one: still to be saved so.
+897: App::fn say_cropped(&mut self, cx: &mut Cx)
+902: App::pub fn start_picture(&mut self, img: Img, name: String) — A new document the size of a picture, the picture as its one layer.
+916: App::pub fn place_path(&mut self, p: &Path, cx: &mut Cx) -> bool — Puts a photo as a new layer, fitted in the canvas.
+922: App::pub fn place_paths(&mut self, paths: &[&Path], at: Option<(f32, f32)>, cx: &mut Cx) -> usize — Puts photos in as new layers (one undo step), each fitted in the canvas and centred on `at` (a point of the document) or on the ca
+938: App::pub fn place_images(&mut self, pictures: Vec<(String, Img)>, at: Option<(f32, f32)>, fit: bool, cx: &mut Cx) -> usize — Puts pictures in as new layers (one undo step), centred on `at` (a point of the document) or on the canvas;
+966: App::fn picked_layers(&self) -> Vec<Layer> — The selected layers (a selected group takes its children), in their order, shown even if hidden.
+991: App::pub fn copy(&mut self, cx: &mut Cx) -> bool — Copy (Ctrl+C): a picture of the selected layers as they look on their own, else of the whole document;
+1042: App::pub fn cut(&mut self, cx: &mut Cx) — Cut (Ctrl+X): copy, then what Delete does.
+1062: App::pub fn paste(&mut self, cx: &mut Cx) — Paste (Ctrl+V): layers copied in Plume Create come back as they were (a little aside when the originals are still in place);
+1102: App::fn paste_layers(&mut self, mut copied: Vec<Layer>) — Copies of layers on top (one undo step), selected;
+1123: App::pub fn dropped(&mut self, files: Vec<PathBuf>, at: Option<Pt>, cx: &mut Cx) — Files dropped from File Explorer (`at`: where they fell in the window).
+1167: App::pub fn save(&mut self, as_new: bool, cx: &mut Cx)
+1202: App::pub fn ask_unsaved(&mut self, then: Then, cx: &mut Cx) -> bool — Before what would leave the document (closing, the start page, opening another): when it has changes not saved, the question is as
+1220: App::pub fn ask_close(&mut self, cx: &mut Cx) -> bool — The window is about to close (WM_CLOSE): with changes not saved, it stays and asks first (true).
+1234: App::pub fn ask_end_session(&mut self, cx: &mut Cx) -> bool — Windows is about to stop the app (WM_QUERYENDSESSION: signing out, restarting, an update): with changes not saved, a copy is writt
+1247: App::fn unblock(&self) — The question is answered: nothing holds Windows back any more.
+1255: App::pub fn keep_copy(&mut self) — The minute has passed: a copy of the document if it has changes not saved.
+1261: App::fn open_copy(&mut self, i: usize, cx: &mut Cx) — Opens the copy `i` of a design that was not saved: it comes back as it was, still to be saved.
+1280: App::fn go_on(&mut self, then: Then, cx: &mut Cx) — What was asked for before the question about unsaved changes.
+1293: App::pub fn export_dialog(&mut self)
+1300: App::pub fn export_to(&mut self, path: &Path, format: Format, w: u32, quality: u32) -> Result<PathBuf, String> — Draws the document and writes it now, on this thread (tests).
+1304: App::pub fn export_now(&mut self, cx: &mut Cx)
+1352: App::pub fn paint_layer(&mut self, step: bool) -> Id — The image layer painting goes to: the selected one, else a new transparent layer the size of the canvas (`step`: as an undo step o
+1383: App::pub fn add_text_at(&mut self, x: f32, y: f32, text: &str) -> Id
+1399: App::pub fn add_shape(&mut self, kind: ShapeKind, x: f32, y: f32, w: f32, h: f32) -> Id
+1429: App::pub fn refit_text(&mut self, id: Id) — The height of a text layer follows its words (the top edge stays).
+1442: App::pub fn act(&mut self, a: Act, cx: &mut Cx)
+1743: App::pub fn set_look(&mut self, look: Look)
+1760: App::pub fn remove_background(&mut self, cx: &mut Cx)
+1787: App::fn fill_selection(&mut self, fill_it: bool, cx: &mut Cx)
+1803: App::fn clear_selected(&mut self, ids: &[Id]) — The selected part of these photos made see-through, as one undo step.
+1812: App::fn selection_to_layer(&mut self, cx: &mut Cx)
+1830: App::pub fn apply_crop(&mut self, cx: &mut Cx)
+1839: App::pub fn apply_theme(&mut self)
+1850: App::pub fn stage(&self) -> Rect — The canvas area of the window (between the bars and panels).
+1863: App::pub fn fit(&mut self)
+1872: App::pub fn zoom_to(&mut self, z: f32, at: Option<Pt>) — Zooms keeping a window point (default: the stage's centre) on the same spot of the document.
+1883: App::pub fn to_doc(&self, p: Pt) -> (f32, f32) — Window point → document point (through the crop's turn when straightening).
+1897: App::pub fn to_win(&self, x: f32, y: f32) -> Pt — Document point → window point (no turn).
+1903: App::pub fn open_field(&mut self, f: Field, cx: &mut Cx)
+1916: App::pub fn end_field(&mut self) — Closes the edit box (its last value already applied).
+1927: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1965: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1969: App::fn area(&self, p: Pt) -> Area
+1980: App::fn cursor(&self, p: Pt) -> Cursor
+1991: App::fn drag_lost(&mut self, cx: &mut Cx) — (the button was let go where this window hears nothing: as Esc)
+1997: App::fn as_any(&mut self) -> &mut dyn Any
+2003: fn text_raster() -> Box<dyn crate::engine::render::TextRaster> — What draws the texts of a document.
+2011: fn write_picture(renderer: &Renderer, doc: &Doc, path: &Path, format: Format, w: u32, quality: u32) -> Result<PathBuf, String> — Draws a document `w` pixels wide and writes it (never over a file).
+2025: pub fn insert_above(d: &mut Doc, above: Option<Id>, l: Layer) — Puts a new layer just above another (in the same list), or on top.
+2037: pub fn px_to_doc(l: &Layer, img: &Img) -> crate::engine::doc::Affine — Picture pixels → document.
+2043: fn fill_pixels(d: &mut Doc, id: Id, sel: &Selection, colour: Option<Rgba>) — Fills (None: clears) the selected part of a photo layer.
+2054: fn selected_part(l: &Layer, sel: &Selection) -> Option<Layer> — A photo layer with only the selected part of its picture.
+2075: pub fn mask_size(l: &Layer) -> (u32, u32) — The size a new mask gets: the picture's pixels, or the box's.
+2083: pub fn mask_from_selection(s: &Selection, xf: &Xf, mw: u32, mh: u32) -> crate::engine::img::Gray — A mask for a layer's box from a selection of the document.
+2095: pub fn flip(l: &mut Layer, horizontal: bool)
 
 ## apps/create/src/ui/panel.rs
 21: pub const ADJ: [(&str, u8); 13] = [
@@ -623,27 +648,27 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 108: App::pub fn slider_text(&self, sl: Sl, v: f32) -> String
 126: App::pub fn slider_on_doc(sl: Sl) -> bool — Does the slider change the document (an undo step)?
 130: App::pub fn slider_set(&mut self, sl: Sl, v: f32)
-242: App::pub fn colour_get(&self, ct: Ct) -> Rgba
-259: App::pub fn colour_set(&mut self, ct: Ct, c: Rgba)
-297: App::pub fn toggle(&mut self, tg: Tg)
-363: App::pub fn segment(&mut self, sg: Sg, i: usize, cx: &mut plume_ui::Cx)
-442: App::fn layers_h(&self) -> f32 — How high the layers' part of the panel is.
-446: App::pub fn paint_panel(&mut self, c: &mut Canvas, cx: &PaintCx)
-494: App::fn words(&self, c: &mut Canvas, x: f32, y: f32, w: f32, s: &str) -> f32 — A sentence.
-501: App::fn switch_colour(&mut self, c: &mut Canvas, (x, y, w): (f32, f32, f32), label: &str, tg: Tg, colour: Option<(Rgba, Ct)>) -> f32 — A switch, with a colour beside it while it is on.
-509: App::fn paint_props(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32
-651: App::fn paint_align(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
-664: App::fn paint_adjust(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32
-690: App::fn paint_looks(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32
-726: App::fn ensure_looks(&mut self, c: &mut Canvas, l: &Layer) — Small previews of the document with each look on the selected layer.
-760: App::pub fn layer_rows(&self) -> Vec<(Id, usize)> — Rows shown: (layer, depth), top layer first.
-774: App::pub fn layers_list_rect(&self) -> Rect
-781: App::fn paint_layers(&mut self, c: &mut Canvas, area: Rect)
-926: App::pub fn geo_get(&self, which: u8) -> Option<f32> — 0 left, 1 top, 2 width, 3 height, in the document's pixels.
-939: App::pub fn geo_set(&mut self, which: u8, v: f32) — Moves or resizes what is selected (its top left corner stays): photos, groups and several layers keep their proportions, a shape t
-980: App::fn make_thumb(
-1001: App::pub fn drop_place(&self, y: f32, dragged: Id) -> Option<(Option<Id>, usize, f32)> — Where a layer dragged in the list would land: (list it goes in, index, line y).
-1018: App::pub fn blend_menu_items() -> Vec<Blend>
+249: App::pub fn colour_get(&self, ct: Ct) -> Rgba
+266: App::pub fn colour_set(&mut self, ct: Ct, c: Rgba)
+304: App::pub fn toggle(&mut self, tg: Tg)
+370: App::pub fn segment(&mut self, sg: Sg, i: usize, cx: &mut plume_ui::Cx)
+449: App::fn layers_h(&self) -> f32 — How high the layers' part of the panel is.
+453: App::pub fn paint_panel(&mut self, c: &mut Canvas, cx: &PaintCx)
+501: App::fn words(&self, c: &mut Canvas, x: f32, y: f32, w: f32, s: &str) -> f32 — A sentence.
+508: App::fn switch_colour(&mut self, c: &mut Canvas, (x, y, w): (f32, f32, f32), label: &str, tg: Tg, colour: Option<(Rgba, Ct)>) -> f32 — A switch, with a colour beside it while it is on.
+516: App::fn paint_props(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32
+658: App::fn paint_align(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
+671: App::fn paint_adjust(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32
+697: App::fn paint_looks(&mut self, c: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32
+733: App::fn ensure_looks(&mut self, c: &mut Canvas, l: &Layer) — Small previews of the document with each look on the selected layer.
+767: App::pub fn layer_rows(&self) -> Vec<(Id, usize)> — Rows shown: (layer, depth), top layer first.
+781: App::pub fn layers_list_rect(&self) -> Rect
+788: App::fn paint_layers(&mut self, c: &mut Canvas, area: Rect)
+933: App::pub fn geo_get(&self, which: u8) -> Option<f32> — 0 left, 1 top, 2 width, 3 height, in the document's pixels.
+946: App::pub fn geo_set(&mut self, which: u8, v: f32) — Moves or resizes what is selected (its top left corner stays): photos, groups and several layers keep their proportions, a shape t
+987: App::fn make_thumb(
+1008: App::pub fn drop_place(&self, y: f32, dragged: Id) -> Option<(Option<Id>, usize, f32)> — Where a layer dragged in the list would land: (list it goes in, index, line y).
+1025: App::pub fn blend_menu_items() -> Vec<Blend>
 
 ## apps/create/src/ui/popups.rs
 26: const FONT_ROW: f32 = 32.0;
@@ -713,6 +738,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 34: def make_photo(path):
 47: def win_of(a, x, y):
 52: def centre(a, hit_id):
+
+## apps/create/tests/ui/test_gestures.py
+19: def check(name, ok, info=""):
+25: def app(env=None):
+31: def kill(a):
+36: def close(a):
+41: def ctrl(a, ch, **kw):
+45: def win(a, x, y):
+50: def drag(a, p, q, **kw):
+55: def select(a, p, q):
+60: def px(a, x, y):
 
 ## apps/create/tests/ui/test_recovery.py
 21: def check(name, ok, info=""):

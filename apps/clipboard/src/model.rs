@@ -8,10 +8,20 @@ use crate::{
     origin::{self, Origin},
     settings::Settings,
     store::{self, Entry, Item, Kind, Store, Together},
+    sys::Open,
     transform::Change,
 };
-use plume_ui::{Color, Theme, Window};
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
+use plume_ui::{Color, Cx, Handler, Sender, Theme, Window};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 use windows::Win32::Foundation::HWND;
 
 /// Timers of the main window.
@@ -74,6 +84,8 @@ pub struct Model {
     refused: bool,
     /// The picture whose text is being read.
     pub reading: Option<u64>,
+    /// The item being opened outside (0: none).
+    opening: Arc<AtomicU64>,
     /// Writes the history on its own thread.
     pub saver: store::Saver,
     /// Grows at each change of the history: the windows rebuild their lists.
@@ -110,6 +122,7 @@ impl Model {
             settings_left: false,
             refused: false,
             reading: None,
+            opening: Arc::default(),
             saver: store::Saver::start(),
             dir,
             store,
@@ -195,7 +208,7 @@ impl Model {
         }
     }
 
-    /// Saves the history if it changed (or if the last write failed), on the saver's thread.
+    /// Saves the history if it changed (or if the last write failed), on the saver's thread; the pictures left too.
     pub fn save(&mut self) {
         if self.settings_left {
             self.save_settings();
@@ -203,6 +216,9 @@ impl Model {
         if self.dirty || self.saver.failed() {
             self.refused = !self.saver.save(&self.store, &self.dir, self.set.encrypt);
             self.dirty = self.refused;
+        }
+        if self.saver.pictures_failed() {
+            self.seal_pictures();
         }
     }
 
@@ -212,7 +228,7 @@ impl Model {
         if self.saver.busy() {
             return None;
         }
-        self.unsaved = self.refused || self.settings_left || self.saver.failed();
+        self.unsaved = self.refused || self.settings_left || self.saver.failed() || self.saver.pictures_failed();
         if self.unsaved
             && let Some(m) = self.main
         {
@@ -391,7 +407,11 @@ impl Model {
     }
 
     pub fn set_pin(&mut self, id: u64, on: bool) {
-        self.store.set_pin(id, on);
+        if on {
+            self.store.set_pin(id, true);
+        } else {
+            self.store.unpin(id, store::now());
+        }
         self.changed();
     }
 
@@ -468,6 +488,8 @@ impl Model {
     pub fn put_changed(&mut self, id: u64, change: Change) -> bool {
         let Some(it) = self.store.get(id) else { return false };
         let Some(text) = change.apply(&it.text, plume_ui::lang::current()) else { return false };
+        // (its lines are Plume's own)
+        let text = if change == Change::Json { clip::crlf(&text) } else { text };
         let secret = it.secret.is_some();
         let what = format!("#{id} {change:?} [fnv {:016x}]", store::hash(Kind::Text, text.as_bytes()));
         let ok = self.write(&Put::Text { text: &text, html: None, rtf: None }, &what, secret);
@@ -478,27 +500,31 @@ impl Model {
         ok
     }
 
-    /// Opens a link in the browser, or the folder of copied files with the first of them selected.
-    pub fn open_item(&self, id: u64) -> bool {
-        let Some(it) = self.store.get(id).filter(|i| i.can_open()) else { return false };
+    /// Opens a link in the browser, or the folder of copied files with the first of them selected. On a thread: a server
+    /// can be long to answer. The window `from` is then told whether it could. Nothing more while the same item is still
+    /// being opened (the keys held down).
+    pub fn open_item(&self, id: u64, from: Sender, told: impl FnOnce(bool, &mut dyn Handler, &mut Cx) + Send + 'static) {
+        let Some(it) = self.store.get(id).filter(|i| i.can_open()) else { return };
+        if self.opening.swap(id, Ordering::Relaxed) == id {
+            return;
+        }
         let target = if it.kind == Kind::Files { it.files.first().cloned() } else { it.address() }.unwrap_or_default();
         // (tests: only written down)
-        if input::log_fake(&format!("open {target}")) {
-            return true;
-        }
-        if it.kind == Kind::Files {
-            let path = std::path::Path::new(&target);
-            return path.exists() && {
-                plume_ui::folder::show(path);
-                true
-            };
-        }
-        self.main.is_some_and(|w| w.open(&target))
+        let fake = input::log_fake(&format!("open {target}"));
+        let what = if it.kind == Kind::Files { Open::File(target.into()) } else { Open::Address(target) };
+        let opening = self.opening.clone();
+        std::thread::spawn(move || {
+            let ok = if fake { input::open_fake() } else { what.go() };
+            let _ = opening.compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
+            from.send(move |h, cx| told(ok, h, cx));
+        });
     }
 
     pub fn put_snippet(&mut self, id: u64) -> bool {
         let Some(s) = self.store.snippet(id).cloned() else { return false };
-        self.write(&Put::Text { text: &s.text, html: None, rtf: None }, &format!("snippet {}", s.trigger), false)
+        let text = clip::crlf(&s.text);
+        let what = format!("snippet {} [fnv {:016x}]", s.trigger, store::hash(Kind::Text, text.as_bytes()));
+        self.write(&Put::Text { text: &text, html: None, rtf: None }, &what, false)
     }
 
     /// Several lines of the panel at once, one under the other.
@@ -538,6 +564,7 @@ impl Model {
     /// The text read in the picture `id`, on the clipboard; and in the history, unless nothing is kept now (paused), or
     /// it is sensitive and those are never kept. Whether it is on the clipboard, and its item.
     pub fn take_text(&mut self, id: u64, text: String) -> (bool, Option<u64>) {
+        let text = clip::crlf(&text);
         let app = self.store.get(id).map(|i| i.app.clone()).unwrap_or_default();
         let kept = if self.set.paused { None } else { self.add_text(text.clone(), None, None, &app) };
         match kept {
@@ -548,8 +575,17 @@ impl Model {
 
     /// The encryption setting changed: the history and its pictures are written again the new way.
     pub fn reseal(&mut self) {
-        store::reseal_images(&self.dir, &self.store, self.set.encrypt);
         self.dirty = true;
         self.save();
+        self.seal_pictures();
+    }
+
+    /// The pictures that do not have the form of the setting get it, on the saver's thread: after the setting changed, or
+    /// at start for those the last time left. A moment later, whether it worked is looked at as after a save.
+    pub fn seal_pictures(&self) {
+        self.saver.pictures(&self.store, &self.dir, self.set.encrypt);
+        if let Some(m) = self.main {
+            m.timer(SAVE, Some(1200));
+        }
     }
 }

@@ -206,6 +206,11 @@ pub fn get(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// This error of `get` is an answer: there is no such page (anything else may work another time).
+pub fn no_such_page(e: &str) -> bool {
+    matches!(e, "HTTP 400" | "HTTP 404" | "HTTP 410")
+}
+
 pub fn get_text(url: &str) -> Result<String, String> {
     get(url).map(|b| String::from_utf8_lossy(&b).into_owned())
 }

@@ -13,7 +13,8 @@ Files: `apps/media/src/image.rs`, `apps/media/src/exif_info.rs`; UI side `apps/m
 - Single frame: frame 0, scaled with the Fant scaler when its long side > `max`, then turned by the EXIF orientation (`exif_info::orientation`, read by kamadak-exif, 1 when absent, and 1 for HEIC, HEIF and AVIF: Windows' decoder has already followed the turn their container gives, of which the EXIF one is a copy; a WIC flip-rotator with `transform_of`), its colours converted to sRGB (`to_srgb`: the embedded profile, else EXIF's Adobe RGB; skipped when the profile is sRGB, absent, or refused by Windows), converted to `GUID_WICPixelFormat32bppPBGRA`.
 - `max`: the screen's long side in pixels (`App::screen_px`: monitor size clamped 1280..7680) for viewing; 16384 for a full decode; `THUMB` (360) for thumbnails. At start the file from the command line is decoded on a thread while the window is being made (`main` `early_size`: primary screen long side clamped 1280..7680).
 - Full size on demand (`App::want_full`): when the picture shown is more than 1.05 × the decoded size, it is decoded again at 16384 (once per open).
-- Neighbours ahead (`App::preload`): the next and previous photos of the sequence are decoded; cache `App::decoded` keeps at most 5 pictures and 400 MiB (oldest out).
+- Neighbours ahead (`App::preload`): the next and previous photos of the sequence are decoded; cache `App::decoded` (`Kept`) keeps at most 5 pictures and 400 MiB (oldest out), and is emptied when the viewer closes. Each has the date and size its file had just before it was read (`image::read`, `image::Stamp`): when one is shown again or is a neighbour, a worker looks at the file (`App::check_kept`), and one saved again by another program is decoded again (`App::changed_on_disk`, `Photo::changed`).
+- Paths of 248 characters or more are given to WIC in their raw form (`files::long`); what is kept, compared or shown is the plain path.
 - Workers: `App::decodes`, a `ui/pool.rs` `Pool` of `DECODERS` = 3, the newest request first; requests still waiting for a picture that is neither shown nor its neighbour are taken back (`Pool::keep`), so quick steps through large photos never pile up.
 
 ## Animated GIF (`gif_frames`)
@@ -45,6 +46,8 @@ The view turns at once; the file is changed on a background thread, one rotation
 Orientation math: `orientation_parts(o)` → (quarter turns clockwise, mirrored); `orientation_from(turns, mirrored)` back.
 
 The question (`App::ask`, `RotateAsk`, `rotate_question`): "Rotate the file itself?" listing what would be lost; answers 0 Cancel (view turned back), 1 "In Plume Media only" (Enter), 2 "Rewrite anyway" (`accept_loss`). Several turns asked while the question is open are merged into it.
+
+The turns asked for and not settled yet belong to the file, not to the view: `App::turning` (path → turns) is added when the photo is shown again; `App::settle` takes them out once written or kept in the app, `App::turn_back` when they fail or are given up.
 
 After a written rotation: the item's thumbnail file and bitmaps are dropped, its `ratio` read again and the list saved, the picture is decoded again (`Photo::written` counts turns already applied to the file so the view does not turn twice), the info panel reloads.
 

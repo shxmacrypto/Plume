@@ -5,7 +5,7 @@
 use super::{
     App, Hit, Page,
     draw::{self, ic},
-    paint::{gb, ghz, ms},
+    paint::{decimal, gb, ghz, ms},
 };
 use crate::{
     i18n::{fill, tf, tr},
@@ -258,5 +258,5 @@ impl App {
 
 /// Microseconds as milliseconds: "0.56 ms".
 pub fn us(v: f32) -> String {
-    format!("{:.2} ms", v / 1000.0)
+    decimal(&format!("{:.2} ms", v / 1000.0))
 }

@@ -225,6 +225,27 @@
    "n": 0,
    "en": "Plume Suite is installed, but these apps keep the version they had: {apps}.\n\n{error}",
    "fr": "Plume Suite est installée, mais ces applications gardent la version qu'elles avaient : {apps}.\n\n{error}"
+  },
+  {
+   "id": 32,
+   "field": "boost_title",
+   "n": 0,
+   "en": "Some Windows settings are still changed",
+   "fr": "Des réglages de Windows sont encore modifiés"
+  },
+  {
+   "id": 33,
+   "field": "boost_text",
+   "n": 0,
+   "en": "Plume Boost could not put back everything it had changed in Windows. It may need the administrator's permission: accept Windows' prompt.\n\nIf you remove it anyway, these settings stay as they are. To put them back later, install Plume Boost again.",
+   "fr": "Plume Boost n'a pas pu remettre tout ce qu'il avait changé dans Windows. Il lui faut peut-être l'autorisation d'administrateur : acceptez la demande de Windows.\n\nSi vous le retirez quand même, ces réglages restent tels quels. Pour les remettre plus tard, réinstallez Plume Boost."
+  },
+  {
+   "id": 34,
+   "field": "boost_anyway",
+   "n": 0,
+   "en": "Remove it anyway",
+   "fr": "Le retirer quand même"
   }
  ]
 }

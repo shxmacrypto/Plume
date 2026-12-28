@@ -1453,7 +1453,7 @@ fn to_zh(en: &str) -> Option<&'static str> {
         "Repeated lines removed: {n}" => "已删除重复行：{n}",
         "Lines cleaned: {n}" => "已清理的行：{n}",
         "The lines are already in this order" => "各行已是此顺序",
-        "Your unsaved texts couldn't be kept" => "无法保留您未保存的文本",
+        "Your unsaved texts couldn't be kept" => "无法保留你未保存的文本",
         "Your unsaved texts couldn't be kept on the disk. Is it full? Plume Notepad keeps trying." => "无法将未保存的文本保留在磁盘上。磁盘已满？Plume Notepad 会继续尝试。",
         "Plume Notepad couldn't write them on the disk: it may be full. Make some room or save them in files, then close again. If you close now, they are lost." => "Plume Notepad 无法将它们写入磁盘：磁盘可能已满。请腾出空间或将它们保存为文件，然后再关闭。如果现在关闭，它们将丢失。",
         "Close anyway" => "仍然关闭",

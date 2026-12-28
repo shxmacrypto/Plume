@@ -12,7 +12,7 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
 - **Presets**, one click each. Only those that can make something of the files are shown, and a fitting one is chosen
   when the last one used cannot (photos dropped after a video: *Images*):
   - **For phone**: MP4, H.264 + AAC, at most 1080p, fast start.
-  - **For Discord**: stays under 10, 25 or 50 MB. Two passes at a bitrate worked out from the length; if the result
+  - **For Discord**: stays under 10, 20 or 50 MB. Two passes at a bitrate worked out from the length; if the result
     is still too big, it tries again a little smaller.
   - **Smaller file**: H.264 at a lower constant quality, at most 1080p.
   - **Audio only**: MP3, M4A, WAV, FLAC or OGG.

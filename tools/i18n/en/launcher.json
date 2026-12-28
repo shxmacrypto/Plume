@@ -428,6 +428,11 @@
    "fr": "Ces touches écrivent « {c} » sur votre clavier : essayez-en d'autres."
   },
   {
+   "id": 164,
+   "en": "This key cannot be used: try another one.",
+   "fr": "Cette touche ne peut pas servir : essayez-en une autre."
+  },
+  {
    "id": 157,
    "en": "This window is closed",
    "fr": "Cette fenêtre est fermée"

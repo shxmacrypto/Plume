@@ -24,6 +24,7 @@ Minimal reader of the central directory (stored and deflate only, `miniz_oxide`)
 ## Listing and actions
 
 - `refresh_exts`: `ICoreWebView2Profile7::GetBrowserExtensions` of the interface's profile → `Ev::ExtList` → `ext::adopt` first gives a `meta.json` entry to any reported extension whose name matches the manifest of an unused folder in `extensions\` (lost or unreadable `meta.json`, `ext::load_meta` returns `{}`; `ubol-lite` gets `store = STORE_ID` and `auto` when `ubol.json`'s id matches) → kept only if `meta.json` has the id (WebView2's own built-in components are hidden) and enriched with `icon` `popup` `options` `store` `side` `auto` → `X(...)` and `U().exts` (enabled only).
+- An extension of `meta.json` that WebView2 does not have (its own list is in `EBWebView`, which Plume Suite's move file leaves on the old PC): at the first list of a session, `App::exts_missing`. `ext::missing` looks for the last name of its `dir` in this PC's `extensions\` (a plain name, with a `manifest.json`): `Add` → `AddBrowserExtension`, one after the other, switched off if `on` is false; `Known` → WebView2 has that folder already, under another id; `Gone` → no folder, or refused at 3 starts (`tries` in its entry). `App::ext_renamed` then puts the id of this PC in `meta.json`, `ubol.json` and `cfg.pinExt`, or takes the old one out. An extension that is switched off is in WebView2's list: it is not touched. `ext-remove` takes the entry out of `meta.json` first, so a removed one does not come back. `ext::at_home` corrects the `dir` of those WebView2 has. The settings an extension keeps itself (its storage) do not move.
 - `ext-toggle` / `ext-remove` → `with_ext` (`Enable` / `Remove` on the matching extension), then `ext-list`. Remove also deletes the folder 2 s later and the `meta.json` entry.
 - Pinned toolbar buttons: `cfg.pinExt` (list of ids, set by the interface).
 
@@ -33,7 +34,7 @@ Minimal reader of the central directory (stored and deflate only, `miniz_oxide`)
 - Side panel: `how: side` or the page calling `chrome.sidePanel.open` (shim `SIDE_PANEL_JS`, message `side-open`; page = asked path, else manifest `side_panel.default_path`, else the popup) → `open_side_panel`: 380 px column at the right under the header (`side_r`), hidden while a full overlay is open. `side-tab` moves its page to a tab; `side-close`.
 - Options or other pages: opened as a tab (`chrome-extension://<id>/<page>`), always in the normal profile even from a private window.
 - `ext_view`: new windows with a size or position are allowed as real WebView2 windows (sign-in, approval); other links open Plume tabs (`Src::Page`).
-- Containers: `cont_exts` adds every `meta.json` folder to a container's profile at its first opening in a session.
+- Containers: each has its own profile with its own copy of every extension. `cont_exts`, at the first opening of a container in a session, adds those whose `on` in `meta.json` is not false, switches off the others and takes out those removed since the start (`App::ext_gone`). The switch: `Ev::ExtList` keeps the state of the normal profile as `on` in `meta.json`, and `conts_follow` gives a change or a removal to the open containers; the others get it at their next opening. Only ids of Plume's extensions are touched.
 
 ## uBlock Origin Lite
 

@@ -175,11 +175,12 @@ pub enum MenuAct {
     Subs(Option<usize>),
     /// The subtitles sooner or later, in seconds.
     SubShift(f64),
-    Open(usize),
-    Favorite(usize),
-    Explorer(usize),
+    /// (a picture is known by its path: the list can change while the menu is open)
+    Open(PathBuf),
+    Favorite(PathBuf),
+    Explorer(PathBuf),
     /// Selects a tile, copies its file, or sends it to the Recycle Bin.
-    Pick(usize),
+    Pick(PathBuf),
     Copy(PathBuf),
     Delete(PathBuf),
     PinPath(PathBuf),
@@ -276,6 +277,8 @@ pub struct Photo {
     pub turns: u32,
     /// Quarter turns written into the file and not yet in `dec`.
     pub written: u32,
+    /// Its file was changed by another program since `dec` was read: the next picture decoded replaces it.
+    pub changed: bool,
     pub opened: Instant,
 }
 
@@ -295,6 +298,7 @@ impl Photo {
             oy: 0.0,
             turns,
             written: 0,
+            changed: false,
             opened: Instant::now(),
         }
     }
@@ -309,6 +313,19 @@ impl Photo {
         let (w, h) = (d.full_w as f32, d.full_h as f32);
         Some(if self.turns % 2 == 1 { (h, w) } else { (w, h) })
     }
+    /// How many of its turns a picture just decoded brings (it was read once `written` of them were in the file); None: what
+    /// shows is better. Those counted already, or before the photo was left and seen again, do not count twice.
+    fn brings(&self, full: bool, written: u32) -> Option<u32> {
+        let written = written.min(self.written);
+        self.dec.as_ref().is_none_or(|old| full || !old.full || written > 0 || self.changed).then_some(written)
+    }
+}
+
+/// A picture decoded ahead, and what its file was then.
+pub struct Kept {
+    pub path: PathBuf,
+    pub dec: Arc<Decoded>,
+    pub stamp: Option<image::Stamp>,
 }
 
 /// The video on screen.
@@ -503,8 +520,10 @@ pub struct App {
     pub pool: Pool<()>,
     /// The pictures being decoded for the viewer: (file, at full size).
     pub decodes: Pool<(PathBuf, bool)>,
-    /// How many times each file was turned: a picture decoded before the last turn is not shown.
+    /// How many times each file was turned, or found changed: a picture decoded before the last time is not shown.
     pub turned: HashMap<PathBuf, u32>,
+    /// Quarter turns asked for and not settled yet: neither written, nor kept by Plume Media, nor given up.
+    pub turning: HashMap<PathBuf, u32>,
     /// The screen stays on while a film or a slideshow plays.
     pub awake: Option<plume_ui::awake::Awake>,
     pub hits: plume_ui::Hits<Hit>,
@@ -514,7 +533,7 @@ pub struct App {
     pub mouse: Pt,
     pub open: Option<Open>,
     /// Pictures decoded ahead (the neighbours), newest last.
-    pub decoded: Vec<(PathBuf, Arc<Decoded>)>,
+    pub decoded: Vec<Kept>,
     pub decoding: HashSet<(PathBuf, bool)>,
     pub info: Option<InfoData>,
     pub menu: Option<Menu>,
@@ -524,10 +543,14 @@ pub struct App {
     pub full: Option<Saved>,
     pub slideshow: Option<Instant>,
     pub last_move: Instant,
-    pub preview_tx: Option<mpsc::Sender<(PathBuf, f64, u64)>>,
+    pub preview_tx: Option<mpsc::Sender<Option<Preview>>>,
     pub video_gen: u64,
     pub size: (f32, f32),
     pub scale: f32,
+    /// The stage (and the scale) the photo was last placed on.
+    pub staged: (Rect, f32),
+    /// The bars and the controls were there in the last image (they go by themselves).
+    pub timed: (bool, bool),
     pub log: Vec<String>,
     pub frames: u64,
     pub openwith: bool,
@@ -610,6 +633,7 @@ impl App {
             pool: Pool::new(thumb_workers()),
             decodes: Pool::new(DECODERS),
             turned: HashMap::new(),
+            turning: HashMap::new(),
             awake: None,
             hits: Default::default(),
             hover: None,
@@ -630,6 +654,8 @@ impl App {
             video_gen: 0,
             size: (1200.0, 800.0),
             scale: 1.0,
+            staged: (Rect::default(), 0.0),
+            timed: (true, true),
             log: vec![],
             frames: 0,
             openwith: crate::openwith::is_registered(),
@@ -676,11 +702,11 @@ impl App {
             if progress.stop.load(Ordering::Relaxed) {
                 return;
             }
-            library::save_index(&items);
             post(&s, move |app, cx| {
                 if app.scanning.as_ref().is_some_and(|p| Arc::ptr_eq(p, &progress)) {
                     app.scanning = None;
-                    app.lib = items;
+                    app.lib = app.merged(items, &progress);
+                    app.save_list();
                     app.words.clear();
                     app.refresh_list();
                     app.note(format!("scan: {} items", app.lib.len()));
@@ -688,6 +714,18 @@ impl App {
                 }
             });
         });
+    }
+
+    /// What a scan found, with what was done while it ran.
+    pub fn merged(&self, items: Vec<Item>, progress: &Progress) -> Vec<Item> {
+        let now = self.lib.iter().chain(self.pin_cache.values().flatten()).chain(&self.extra);
+        library::merge(items, now, &progress.deleted.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Keeps the library's list for the next start, away from the window.
+    fn save_list(&self) {
+        let (lib, number) = (self.lib.clone(), library::save_number());
+        std::thread::spawn(move || library::save_index(&lib, number));
     }
 
     /// Makes the page's list (and the folders) again from the library.
@@ -731,6 +769,11 @@ impl App {
     /// An item of the page's list (from the library, or from the pinned folder shown).
     pub fn item(&self, i: usize) -> &Item {
         if i < self.lib.len() { &self.lib[i] } else { &self.extra[i - self.lib.len()] }
+    }
+
+    /// Where a file is in the page's list.
+    fn place_of(&self, path: &Path) -> Option<usize> {
+        self.list.iter().position(|&k| self.item(k).path == path)
     }
 
     pub fn go(&mut self, page: Page, cx: &mut Cx) {
@@ -833,8 +876,12 @@ impl App {
         self.pool.run((), move || {
             // scrolled away meanwhile: asked again when seen again
             if !wanted.lock().unwrap().contains(&key) {
-                post(&s, move |app, _| {
+                post(&s, move |app, cx| {
                     app.thumbs.remove(&key);
+                    // (already back in sight)
+                    if app.wanted.lock().unwrap().contains(&key) {
+                        cx.repaint();
+                    }
                 });
                 return;
             }
@@ -843,11 +890,13 @@ impl App {
                 match r {
                     Some((px, dur)) => {
                         app.thumbs.remove(&key);
+                        let ratio = px.w as f32 / px.h.max(1) as f32;
                         app.thumb_px.insert(key, px);
                         if video {
                             // (its proportions count from the next time the page is laid out)
-                            if let Some(it) = app.lib.iter_mut().chain(&mut app.extra).find(|i| i.path == path) {
-                                it.ratio = app.thumb_px[&key].w as f32 / app.thumb_px[&key].h.max(1) as f32;
+                            let all = app.lib.iter_mut().chain(&mut app.extra).chain(app.pin_cache.values_mut().flatten());
+                            for it in all.filter(|i| i.path == path) {
+                                it.ratio = ratio;
                             }
                             app.durs.insert(key, dur);
                         }
@@ -923,29 +972,44 @@ impl App {
     // ---------------------------------------------------------------- opening files
 
     /// Opens a file given on the command line: its folder becomes the sequence for ← →.
-    pub fn open_file(&mut self, path: PathBuf, early: Option<std::thread::JoinHandle<Result<Decoded, String>>>, cx: &mut Cx) {
+    /// A folder that takes long to list (a network one) comes later: the file shows alone meanwhile.
+    pub fn open_file(&mut self, path: PathBuf, early: Option<std::thread::JoinHandle<image::Reading>>, cx: &mut Cx) {
+        self.slideshow = None;
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut seq = library::folder_files(&dir);
-        let n = library::norm(&path);
-        let pos = match seq.iter().position(|p| library::norm(p) == n) {
-            Some(i) => i,
-            None => {
-                seq.insert(0, path.clone());
-                0
-            }
-        };
+        let (s, p) = (self.win.sender(), path.clone());
+        let listed = soon(SOON, move || library::folder_files(&dir), move |seq| post(&s, move |app, cx| app.folder_listed(p, seq, cx)));
+        let (seq, pos) = among(listed.unwrap_or_default(), &path);
         if let Some(h) = early {
             // decoded while the window was being made
             self.decoding.insert((path.clone(), false));
             let s = self.win.sender();
             let p = path.clone();
             std::thread::spawn(move || {
-                let r = h.join().unwrap_or_else(|_| Err("decode".into()));
+                let r = h.join().unwrap_or_else(|_| (None, Err("decode".into())));
                 post(&s, move |app, cx| app.decoded_arrived(p, false, 0, 0, r, cx));
             });
         }
         self.open_seq(seq, pos, vec![], cx);
-        // the keys of their thumbnails: read from the files, away from the window
+        self.read_keys();
+    }
+
+    /// The files beside the one opened: they came after it.
+    fn folder_listed(&mut self, path: PathBuf, seq: Vec<PathBuf>, cx: &mut Cx) {
+        let Some(o) = self.open.as_mut().filter(|o| o.seq.len() == 1 && o.path() == path) else { return };
+        (o.seq, o.pos) = among(seq, &path);
+        // (what is being read for it goes by this name)
+        let pos = o.pos;
+        o.seq[pos] = path;
+        o.keys.clear();
+        if o.photo.is_some() {
+            self.preload();
+        }
+        self.read_keys();
+        cx.repaint();
+    }
+
+    /// The keys of the thumbnails of what is open: read from the files, away from the window.
+    fn read_keys(&mut self) {
         let Some(seq) = self.open.as_ref().map(|o| o.seq.clone()) else { return };
         let s = self.win.sender();
         std::thread::spawn(move || {
@@ -971,6 +1035,11 @@ impl App {
 
     /// Saves what must be (where a video stopped) and stops the current video.
     fn leave_current(&mut self) {
+        if self.video().is_some()
+            && let Some(tx) = &self.preview_tx
+        {
+            let _ = tx.send(None);
+        }
         if let Some(o) = &mut self.open
             && let Some(v) = o.video.take()
             && let Some(p) = &v.player
@@ -993,14 +1062,16 @@ impl App {
         o.pos = o.pos.min(o.seq.len() - 1);
         let path = o.seq[o.pos].clone();
         self.win.set_title(&format!("{} - Plume Media", path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()));
+        // (whatever brought it here, it has its whole time)
+        if self.slideshow.is_some() {
+            self.slideshow = Some(self.next_slide());
+        }
         if image::is_video(&path) {
             self.open_video(path, cx);
         } else {
-            let turns = self.store.rotation(&path);
-            let mut ph = Photo::new(turns);
-            if let Some((_, d)) = self.decoded.iter().find(|(p, _)| *p == path) {
-                ph.dec = Some(d.clone());
-            }
+            let turns = self.store.rotation(&path) + self.turning.get(&path).copied().unwrap_or(0);
+            let mut ph = Photo::new(turns % 4);
+            ph.dec = self.decoded.iter().find(|k| k.path == path).map(|k| k.dec.clone());
             ph.start_frames();
             let have = ph.dec.is_some();
             if let Some(o) = &mut self.open {
@@ -1010,7 +1081,9 @@ impl App {
             // (the newest request is served first: the neighbours are asked for before the picture itself)
             self.forget_far();
             self.preload();
-            if !have {
+            if have {
+                self.check_kept(path);
+            } else {
                 self.decode(path, false);
             }
             self.fit_photo();
@@ -1026,6 +1099,8 @@ impl App {
         self.leave_current();
         self.open = None;
         self.slideshow = None;
+        self.decoded.clear();
+        self.forget_far();
         if self.full.is_some() {
             self.set_fullscreen(false);
         }
@@ -1066,9 +1141,59 @@ impl App {
         let turned = self.times_turned(&path);
         let s = self.win.sender();
         self.decodes.run((path.clone(), full), move || {
-            let r = image::decode(&path, max);
+            let r = image::read(&path, max);
             post(&s, move |app, cx| app.decoded_arrived(path, full, written, turned, r, cx));
         });
+    }
+
+    /// Looks, away from the window, whether the file of a picture kept from before was changed since.
+    fn check_kept(&mut self, path: PathBuf) {
+        let Some(was) = self.decoded.iter().find(|k| k.path == path).map(|k| k.stamp) else { return };
+        let turned = self.times_turned(&path);
+        let s = self.win.sender();
+        self.decodes.run((path.clone(), false), move || {
+            let now = image::stamp(&path);
+            // (out of reach now: what is kept is all there is)
+            if now.is_none() || now == was {
+                return;
+            }
+            let key = library::file_key(&path);
+            post(&s, move |app, cx| app.changed_on_disk(path, turned, key, cx));
+        });
+    }
+
+    /// The file was saved again by another program since it was decoded.
+    fn changed_on_disk(&mut self, path: PathBuf, turned: u32, key: u64, cx: &mut Cx) {
+        if turned != self.times_turned(&path) {
+            // (already being read again)
+            return;
+        }
+        self.note(format!("changed on disk {}", path.display()));
+        self.read_again(&path);
+        self.decoded.retain(|k| k.path != path);
+        let Some(o) = &mut self.open else { return };
+        if let Some(i) = o.seq.iter().position(|p| *p == path)
+            && let Some(k) = o.keys.get_mut(i)
+        {
+            *k = key;
+        }
+        if o.path() == path
+            && let Some(ph) = &mut o.photo
+        {
+            ph.changed = true;
+            ph.full_requested = false;
+            self.decode(path, false);
+        } else {
+            self.preload();
+        }
+        cx.repaint();
+    }
+
+    /// What is being decoded of a file, or waits to be, no longer counts.
+    fn read_again(&mut self, path: &Path) {
+        *self.turned.entry(path.to_path_buf()).or_default() += 1;
+        self.decodes.keep(|(p, _)| p != path);
+        self.decoding.retain(|(p, _)| p != path);
     }
 
     fn times_turned(&self, path: &Path) -> u32 {
@@ -1091,7 +1216,7 @@ impl App {
     }
 
     /// `turned`: how many times the file had been turned when its decoding was asked for.
-    pub fn decoded_arrived(&mut self, path: PathBuf, full: bool, written: u32, turned: u32, r: Result<Decoded, String>, cx: &mut Cx) {
+    pub fn decoded_arrived(&mut self, path: PathBuf, full: bool, written: u32, turned: u32, (stamp, r): image::Reading, cx: &mut Cx) {
         if turned != self.times_turned(&path) {
             // read before the file was turned: another decoding was asked for since
             return;
@@ -1103,27 +1228,35 @@ impl App {
                 let d = Arc::new(d);
                 // (passed by meanwhile: it would take the place of a neighbour)
                 if !full && self.near().contains(&path) {
-                    self.decoded.retain(|(p, _)| *p != path);
-                    self.decoded.push((path.clone(), d.clone()));
+                    self.decoded.retain(|k| k.path != path);
+                    self.decoded.push(Kept { path: path.clone(), dec: d.clone(), stamp });
                     // a few screens' worth kept: the neighbours
-                    while self.decoded.len() > 5 || self.decoded.iter().map(|e| e.1.bytes()).sum::<usize>() > 400 << 20 {
+                    while self.decoded.len() > 5 || self.decoded.iter().map(|k| k.dec.bytes()).sum::<usize>() > 400 << 20 {
                         self.decoded.remove(0);
                     }
                 }
                 if current && let Some(ph) = self.open.as_mut().and_then(|o| o.photo.as_mut()) {
-                    let better = ph.dec.as_ref().is_none_or(|old| full || !old.full || written > 0);
-                    if better {
+                    if let Some(written) = ph.brings(full, written) {
                         let first = ph.dec.is_none();
+                        let was = ph.dims();
                         ph.dec = Some(d);
                         ph.bmps.clear();
                         ph.start_frames();
                         ph.error = None;
                         if written > 0 {
                             ph.turns = (ph.turns + 4 - written % 4) % 4;
-                            ph.written = ph.written.saturating_sub(written);
+                            ph.written -= written;
+                        }
+                        let changed = std::mem::take(&mut ph.changed);
+                        if changed && ph.dims() != was {
+                            // another picture: placed as when it opens
+                            ph.fit = true;
+                            ph.zoom = 1.0;
                         }
                         if first || ph.fit {
                             self.fit_photo();
+                        } else if changed {
+                            self.want_full();
                         }
                     }
                     self.note(format!("decoded {} full={full}", path.display()));
@@ -1153,7 +1286,9 @@ impl App {
             next.push(o.seq[(o.pos + n - 1) % n].clone());
         }
         for p in next {
-            if image::is_photo(&p) && !self.decoded.iter().any(|(q, _)| *q == p) {
+            if self.decoded.iter().any(|k| k.path == p) {
+                self.check_kept(p);
+            } else if image::is_photo(&p) {
                 self.decode(p, false);
             }
         }
@@ -1204,6 +1339,23 @@ impl App {
                 ph.ox = 0.0;
                 ph.oy = 0.0;
             }
+        }
+    }
+
+    /// Before each image: when the stage is no longer the one the photo was placed on (another size of the window, full
+    /// screen, a panel), a photo shown whole is whole again, and one zoomed by hand keeps its edges on the stage.
+    pub fn follow_stage(&mut self, st: Rect) {
+        if self.staged == (st, self.scale) {
+            return;
+        }
+        self.staged = (st, self.scale);
+        let whole = self.fit_zoom();
+        let scale = self.scale;
+        let Some(ph) = self.open.as_mut().and_then(|o| o.photo.as_mut()) else { return };
+        if let Some(z) = whole.filter(|_| ph.fit) {
+            (ph.zoom, ph.ox, ph.oy) = (z, 0.0, 0.0);
+        } else if let Some((iw, ih)) = ph.dims() {
+            clamp_pan(ph, st, iw, ih, scale);
         }
     }
 
@@ -1266,6 +1418,7 @@ impl App {
         let t = if cw { 1 } else { 3 };
         ph.turns = (ph.turns + t) % 4;
         ph.fit = true;
+        *self.turning.entry(path.clone()).or_default() += t;
         self.fit_photo();
         cx.repaint();
         // the file: in the background, one rotation at a time
@@ -1286,8 +1439,26 @@ impl App {
         });
     }
 
+    /// Turns asked for are settled (whole turns do not count).
+    fn settle(&mut self, path: &Path, t: u32) {
+        let left = (self.turning.remove(path).unwrap_or(0) + 4 - t % 4) % 4;
+        if left > 0 {
+            self.turning.insert(path.to_path_buf(), left);
+        }
+    }
+
+    /// Turns that will not be: the photo shows as it really is.
+    fn turn_back(&mut self, path: &Path, t: u32) {
+        self.settle(path, t);
+        if let Some(ph) = self.open.as_mut().filter(|o| o.path() == path).and_then(|o| o.photo.as_mut()) {
+            ph.turns = (ph.turns + 4 - t % 4) % 4;
+            self.fit_photo();
+        }
+    }
+
     /// The turn is kept by Plume Media (the file is not touched).
     fn rotate_view_only(&mut self, path: &Path, t: u32) {
+        self.settle(path, t);
         let k = library::norm(path);
         let v = (self.store.rotation(path) + t) % 4;
         if v == 0 {
@@ -1308,20 +1479,13 @@ impl App {
                 self.say(tr("Rotated in Plume Media only: the file was not changed."), cx);
             }
             2 => self.rotate_in_file(a.path, a.turns, a.key, true),
-            _ => {
-                // shown as it really is
-                let current = self.open.as_ref().is_some_and(|o| o.path() == a.path);
-                if current && let Some(ph) = self.open.as_mut().and_then(|o| o.photo.as_mut()) {
-                    ph.turns = (ph.turns + 4 - a.turns) % 4;
-                }
-                self.fit_photo();
-            }
+            _ => self.turn_back(&a.path, a.turns),
         }
         cx.repaint();
     }
 
     fn rotated(&mut self, path: PathBuf, t: u32, key: Option<u64>, r: Result<image::Rotated, String>, cx: &mut Cx) {
-        self.decoded.retain(|(p, _)| *p != path);
+        self.decoded.retain(|k| k.path != path);
         match r {
             Ok(image::Rotated::ViewOnly) => {
                 self.rotate_view_only(&path, t);
@@ -1337,16 +1501,20 @@ impl App {
                         a.losses.profile |= losses.profile;
                         a.losses.metadata |= losses.metadata;
                     }
-                    _ => self.ask = Some(RotateAsk { path, turns: t, key, losses }),
+                    // (the question about another file goes without an answer)
+                    _ => {
+                        if let Some(old) = self.ask.replace(RotateAsk { path, turns: t, key, losses }) {
+                            self.turn_back(&old.path, old.turns);
+                        }
+                    }
                 }
                 self.menu = None;
             }
             Ok(how) => {
                 self.note(format!("rotated {how:?}"));
+                self.settle(&path, t);
                 // what is being decoded was read before the turn
-                *self.turned.entry(path.clone()).or_default() += 1;
-                self.decodes.keep(|(p, _)| *p != path);
-                self.decoding.retain(|(p, _)| *p != path);
+                self.read_again(&path);
                 if t % 2 == 1 {
                     let all = self.lib.iter_mut().chain(&mut self.extra).chain(self.pin_cache.values_mut().flatten());
                     for it in all.filter(|i| i.path == path && i.ratio > 0.0) {
@@ -1354,8 +1522,7 @@ impl App {
                     }
                     self.rows_w = 0.0;
                     // the file kept its date and its size: the next scan would find nothing to read again
-                    let lib = self.lib.clone();
-                    self.pool.run((), move || library::save_index(&lib));
+                    self.save_list();
                 }
                 // the thumbnail is made again (the file kept its date)
                 if let Some(k) = key {
@@ -1379,12 +1546,7 @@ impl App {
             }
             Err(e) => {
                 self.note(format!("rotate failed: {e}"));
-                // shown as it really is
-                let current = self.open.as_ref().is_some_and(|o| o.path() == path);
-                if current && let Some(ph) = self.open.as_mut().and_then(|o| o.photo.as_mut()) {
-                    ph.turns = (ph.turns + 4 - t) % 4;
-                }
-                self.fit_photo();
+                self.turn_back(&path, t);
                 self.say(tr("Couldn't rotate the file."), cx);
             }
         }
@@ -1437,9 +1599,9 @@ impl App {
             Ok(p) => (Some(p), None),
             Err(e) => (None, Some(e.message())),
         };
-        let subs = srt::find(&path);
-        let sub = (self.set.subtitles && !subs.is_empty()).then(|| default_subs(&path, &subs));
-        let cues = sub.map(|i| srt::load(&subs[i])).unwrap_or_default();
+        let (p, on, late) = (path.clone(), self.set.subtitles, self.win.sender());
+        let found = soon(SOON, move || subtitles(&p, on), move |f| post(&late, move |app, cx| app.subtitles_found(vgen, f, cx)));
+        let (subs, sub, cues) = found.unwrap_or_default();
         let v = Video {
             player,
             vgen,
@@ -1478,6 +1640,18 @@ impl App {
         });
         self.last_move = Instant::now();
         cx.repaint();
+    }
+
+    /// The subtitles of a video whose folder took long to list.
+    fn subtitles_found(&mut self, vgen: u64, found: Subtitles, cx: &mut Cx) {
+        if let Some(v) = self.open.as_mut().and_then(|o| o.video.as_mut()).filter(|v| v.vgen == vgen) {
+            (v.subs, v.sub, v.cues) = found;
+            if !self.set.subtitles {
+                // (turned off since)
+                (v.sub, v.cues) = (None, vec![]);
+            }
+            cx.repaint();
+        }
     }
 
     fn video_event(&mut self, vgen: u64, ev: Ev, cx: &mut Cx) {
@@ -1555,9 +1729,7 @@ impl App {
 
     pub fn seek_by(&mut self, d: f64, cx: &mut Cx) {
         if let Some(p) = self.player() {
-            let dur = p.duration();
-            let t = (p.position() + d).clamp(0.0, if dur > 0.0 { dur - 0.1 } else { f64::MAX });
-            p.seek(t);
+            p.seek(moved_to(p.position(), d, p.duration()));
         }
         self.last_move = Instant::now();
         cx.repaint();
@@ -1648,7 +1820,7 @@ impl App {
             self.preview_tx = Some(preview_thread(self.win.sender()));
         }
         if let Some(tx) = &self.preview_tx {
-            let _ = tx.send((path, t, vgen));
+            let _ = tx.send(Some((path, t, vgen)));
         }
     }
 
@@ -1669,7 +1841,9 @@ impl App {
                 let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
                 let _ = GetMonitorInfoW(mon, &mut mi);
                 self.full = Some(Saved { style, placement });
-                SetWindowLongPtrW(hwnd, GWL_STYLE, (style & !(WS_OVERLAPPEDWINDOW.0 as isize)) | WS_POPUP.0 as isize | WS_VISIBLE.0 as isize);
+                // (one that stays maximized keeps room at its top, for a frame it no longer has)
+                let bare = style & !((WS_OVERLAPPEDWINDOW | WS_MAXIMIZE).0 as isize);
+                SetWindowLongPtrW(hwnd, GWL_STYLE, bare | (WS_POPUP | WS_VISIBLE).0 as isize);
                 let r = mi.rcMonitor;
                 let _ = SetWindowPos(
                     hwnd,
@@ -1681,12 +1855,13 @@ impl App {
                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
                 );
             } else if !on && let Some(s) = self.full.take() {
-                SetWindowLongPtrW(hwnd, GWL_STYLE, s.style);
+                // (its placement says that it was maximized)
+                SetWindowLongPtrW(hwnd, GWL_STYLE, s.style & !(WS_MAXIMIZE.0 as isize));
                 let _ = SetWindowPlacement(hwnd, &s.placement);
                 let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
             }
         }
-        self.fit_photo();
+        // (the next image places the photo: `follow_stage`)
     }
 
     pub fn toggle_fullscreen(&mut self, cx: &mut Cx) {
@@ -1702,12 +1877,22 @@ impl App {
         if self.open.is_none() {
             return;
         }
-        self.slideshow = Some(Instant::now() + Duration::from_secs(self.set.slideshow as u64));
+        self.slideshow = Some(self.next_slide());
         if self.full.is_none() {
             self.set_fullscreen(true);
         }
         cx.timer(TICK, Some(200));
         self.say(tr("Slideshow: Esc to stop"), cx);
+    }
+
+    /// When the slideshow leaves what shows now.
+    fn next_slide(&self) -> Instant {
+        Instant::now() + Duration::from_secs(self.set.slideshow as u64)
+    }
+
+    /// A film on screen has not come to its end (one that cannot play is not waited for).
+    fn film_goes_on(&self) -> bool {
+        self.video().is_some_and(|v| v.error.is_none() && v.player.as_ref().is_some_and(|p| !p.ended()))
     }
 
     /// The controls of the player show while the mouse moves, and always when paused.
@@ -1751,7 +1936,7 @@ impl App {
         }
         if let Some(due) = self.slideshow {
             keep = true;
-            if Instant::now() >= due {
+            if Instant::now() >= due && !self.film_goes_on() {
                 // photos only: videos are skipped
                 let n = self.open.as_ref().map_or(0, |o| o.seq.len());
                 let mut d = 1;
@@ -1764,13 +1949,20 @@ impl App {
                     d += 1;
                 }
                 self.step(d, cx);
-                self.slideshow = Some(Instant::now() + Duration::from_secs(self.set.slideshow as u64));
+                self.slideshow = Some(self.next_slide());
             }
         }
         if self.open.is_some() {
             keep = true;
-            // bars and controls hide by themselves
-            cx.repaint();
+            // the bars and the controls hide by themselves, "Loading…" comes after a moment, a film in pause gives the
+            // picture of the time asked for when it has it; nothing else changes by itself
+            // (one that plays is drawn image after image already)
+            let still = !self.animating();
+            let new = still && self.open.as_mut().and_then(|o| o.video.as_mut()).and_then(|v| v.player.as_mut()).is_some_and(Player::tick);
+            let waiting = self.open.as_ref().and_then(|o| o.photo.as_ref()).is_some_and(|p| p.dec.is_none() && p.error.is_none());
+            if new || waiting || self.timed != (self.bars_shown(), self.controls_shown()) {
+                cx.repaint();
+            }
         }
         if self.scanning.is_some() || self.pin_scanning.is_some() {
             keep = true;
@@ -2057,24 +2249,23 @@ impl App {
             MenuAct::Audio(i) => self.choose_audio(i, cx),
             MenuAct::Subs(i) => self.choose_subs(i, cx),
             MenuAct::SubShift(by) => self.shift_subs(by, cx),
-            MenuAct::Open(i) => self.open_tile(i, cx),
-            MenuAct::Pick(i) => self.pick(i),
+            MenuAct::Open(p) => {
+                if let Some(i) = self.place_of(&p) {
+                    self.open_tile(i, cx);
+                }
+            }
+            MenuAct::Pick(p) => {
+                if let Some(i) = self.place_of(&p) {
+                    self.pick(i);
+                }
+            }
             MenuAct::Copy(p) => {
                 let list = self.with_selection(p);
                 self.copy_files(&list, cx);
             }
             MenuAct::Delete(p) => self.ask_delete(self.with_selection(p)),
-            MenuAct::Favorite(i) => {
-                if let Some(&k) = self.list.get(i) {
-                    let p = self.item(k).path.clone();
-                    self.toggle_favorite_path(&p, cx);
-                }
-            }
-            MenuAct::Explorer(i) => {
-                if let Some(&k) = self.list.get(i) {
-                    show_in_explorer(&self.item(k).path);
-                }
-            }
+            MenuAct::Favorite(p) => self.toggle_favorite_path(&p, cx),
+            MenuAct::Explorer(p) => show_in_explorer(&p),
             MenuAct::PinPath(p) => self.pin_folder(p, cx),
             MenuAct::Unpin(p) => self.unpin(&p, cx),
             MenuAct::Rename(p) => self.start_rename(p, cx),
@@ -2096,9 +2287,9 @@ impl App {
                 let fav = self.store.is_favorite(&it.path);
                 let folder = it.folder();
                 let mut items = vec![
-                    (tr("Open").to_string(), false, MenuAct::Open(i)),
-                    (tr("Select").to_string(), self.sel.contains(&it.path), MenuAct::Pick(i)),
-                    (if fav { tr("Remove from favorites") } else { tr("Add to favorites") }.to_string(), false, MenuAct::Favorite(i)),
+                    (tr("Open").to_string(), false, MenuAct::Open(it.path.clone())),
+                    (tr("Select").to_string(), self.sel.contains(&it.path), MenuAct::Pick(it.path.clone())),
+                    (if fav { tr("Remove from favorites") } else { tr("Add to favorites") }.to_string(), false, MenuAct::Favorite(it.path.clone())),
                 ];
                 if it.video && pins::cut_exe().is_some() {
                     items.push((tr("Open in Plume Cut").to_string(), false, MenuAct::Cut(it.path.clone())));
@@ -2107,7 +2298,7 @@ impl App {
                     items.push((tr("Pin its folder to the sidebar").to_string(), false, MenuAct::PinPath(folder)));
                 }
                 items.push((tr("Copy").to_string(), false, MenuAct::Copy(it.path.clone())));
-                items.push((tr("Show in File Explorer").to_string(), false, MenuAct::Explorer(i)));
+                items.push((tr("Show in File Explorer").to_string(), false, MenuAct::Explorer(it.path.clone())));
                 items.push((tr("Move to the Recycle Bin").to_string(), false, MenuAct::Delete(it.path.clone())));
                 Some(items)
             }
@@ -2299,11 +2490,8 @@ impl App {
             Event::Wheel { p, dy, mods, .. } => self.wheel(p, dy, mods, cx),
             Event::Key { vk, mods, .. } => self.key(vk, mods, cx),
             Event::Timer(TICK) => self.tick(cx),
-            Event::Resized | Event::Scale => {
-                self.scale = self.win.scale();
-                self.fit_photo();
-                cx.repaint();
-            }
+            // (the next image knows the new size, and places the photo: `follow_stage`)
+            Event::Resized | Event::Scale => cx.repaint(),
             Event::SystemTheme => {
                 if self.set.theme == "system" {
                     let dark = crate::system_dark();
@@ -2562,19 +2750,50 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        if (self.scroll - self.scroll_to).abs() > 0.5 {
+        // (a page still gliding when a photo opened over it waits for its return: only the page itself moves on)
+        if self.open.is_none() && (self.scroll - self.scroll_to).abs() > 0.5 {
             return true;
         }
         if let Some(o) = &self.open {
             if let Some(ph) = &o.photo {
                 return ph.dec.as_ref().is_some_and(|d| d.frames.len() > 1);
             }
-            if let Some(p) = o.video.as_ref().and_then(|v| v.player.as_ref()) {
-                return !p.paused() || !o.video.as_ref().is_some_and(|v| v.loaded) || o.video.as_ref().is_some_and(|v| v.frames == 0);
+            if let Some(p) = o.video.as_ref().filter(|v| v.error.is_none()).and_then(|v| v.player.as_ref()) {
+                return !(p.paused() || p.ended()) || !o.video.as_ref().is_some_and(|v| v.loaded) || o.video.as_ref().is_some_and(|v| v.frames == 0);
             }
         }
         false
     }
+}
+
+/// Where a film goes when moved by `d` seconds: a tenth of a second is left to see at its end (0: a length not known).
+fn moved_to(pos: f64, d: f64, dur: f64) -> f64 {
+    (pos + d).clamp(0.0, if dur > 0.0 { (dur - 0.1).max(0.0) } else { f64::MAX })
+}
+
+/// How long the window waits for a list of files before it goes on without it: enough for any folder of this PC.
+const SOON: Duration = Duration::from_millis(150);
+
+/// What `work` gives, on a thread of its own, when it comes within `wait`. None: it takes longer, and `late` gets it.
+fn soon<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + 'static, late: impl FnOnce(T) + Send + 'static) -> Option<T> {
+    // (nothing stays in this channel: what is given is taken here, or comes back to be given to `late`)
+    let (tx, rx) = mpsc::sync_channel(0);
+    std::thread::spawn(move || {
+        if let Err(mpsc::SendError(t)) = tx.send(work()) {
+            late(t);
+        }
+    });
+    rx.recv_timeout(wait).ok()
+}
+
+/// The files of a folder and the place of `path` among them (first, when it is not of the list).
+fn among(mut seq: Vec<PathBuf>, path: &Path) -> (Vec<PathBuf>, usize) {
+    let n = library::norm(path);
+    let pos = seq.iter().position(|p| library::norm(p) == n).unwrap_or_else(|| {
+        seq.insert(0, path.to_path_buf());
+        0
+    });
+    (seq, pos)
 }
 
 /// Keeps the picture on the stage: centered when smaller, edges never past the stage's when larger.
@@ -2600,9 +2819,13 @@ pub fn monitor_size(hwnd: windows::Win32::Foundation::HWND) -> (u32, u32) {
     (2560, 1440)
 }
 
-/// A thread that reads frames for the seek bar's preview: only the newest request counts.
-fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<(PathBuf, f64, u64)> {
-    let (tx, rx) = mpsc::channel::<(PathBuf, f64, u64)>();
+/// A frame asked for above the seek bar: the video, the time, and which opening of a video it is for.
+type Preview = (PathBuf, f64, u64);
+
+/// A thread that reads frames for the seek bar's preview: only the newest request counts. None: the video was closed, its
+/// file is let go.
+fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<Option<Preview>> {
+    let (tx, rx) = mpsc::channel::<Option<Preview>>();
     std::thread::spawn(move || {
         com_mta();
         let mut open: Option<(PathBuf, video::Frames)> = None;
@@ -2610,7 +2833,10 @@ fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<(PathBuf, f64, u64)> {
             while let Ok(j) = rx.try_recv() {
                 job = j;
             }
-            let (path, t, vgen) = job;
+            let Some((path, t, vgen)) = job else {
+                open = None;
+                continue;
+            };
             if open.as_ref().is_none_or(|(p, _)| *p != path) {
                 open = video::Frames::open(&path).map(|f| (path.clone(), f));
             }
@@ -2631,6 +2857,17 @@ fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<(PathBuf, f64, u64)> {
 
 /// How much the subtitles are moved at a time, in seconds.
 const SUB_STEP: f64 = 0.5;
+
+/// The subtitle files of a video, the one shown, and what it says.
+type Subtitles = (Vec<PathBuf>, Option<usize>, Vec<Cue>);
+
+/// Those found beside a video; the one shown first is read when they are wanted (`on`).
+fn subtitles(video: &Path, on: bool) -> Subtitles {
+    let subs = srt::find(video);
+    let sub = (on && !subs.is_empty()).then(|| default_subs(video, &subs));
+    let cues = sub.map(|i| srt::load(&subs[i])).unwrap_or_default();
+    (subs, sub, cues)
+}
 
 /// The subtitles shown first: those in the interface's language, else the plain "<name>.srt", else the first.
 fn default_subs(video: &Path, subs: &[PathBuf]) -> usize {
@@ -2718,6 +2955,69 @@ mod tests {
     #[test]
     fn args() {
         assert_eq!(split_args(r#""C:\a b\c.jpg" x"#), vec![r"C:\a b\c.jpg".to_string(), "x".to_string()]);
+    }
+
+    #[test]
+    fn a_film_of_any_length_is_moved() {
+        for (pos, d, dur, want) in [
+            (0.02, -5.0, 0.033, 0.0),
+            (0.02, 5.0, 0.033, 0.0),
+            (0.02, -1e9, 0.033, 0.0),
+            (0.05, 5.0, 0.1, 0.0),
+            (4.0, 5.0, 10.0, 9.0),
+            (8.0, 5.0, 10.0, 9.9),
+            (8.0, -1e9, 10.0, 0.0),
+            // a length not known yet
+            (8.0, 5.0, 0.0, 13.0),
+        ] {
+            assert_eq!(moved_to(pos, d, dur), want, "{pos} {d:+} of {dur}");
+        }
+    }
+
+    #[test]
+    fn what_takes_long_comes_later() {
+        let (tx, rx) = mpsc::channel();
+        let late = tx.clone();
+        assert_eq!(soon(Duration::from_secs(20), || 1, move |n| late.send(n).unwrap()), Some(1));
+        let (go, wait) = mpsc::channel::<()>();
+        let slow = move || {
+            let _ = wait.recv();
+            2
+        };
+        assert_eq!(soon(Duration::from_millis(20), slow, move |n| tx.send(n).unwrap()), None);
+        go.send(()).unwrap();
+        // given once, to the one or to the other
+        assert_eq!(rx.recv_timeout(Duration::from_secs(20)), Ok(2));
+        assert!(rx.recv_timeout(Duration::from_secs(20)).is_err());
+    }
+
+    #[test]
+    fn a_file_has_its_place_in_its_folder() {
+        let v = |s: &[&str]| s.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(among(v(&[r"C:\p\a.jpg", r"C:\p\B.jpg"]), Path::new(r"c:\p\b.jpg")), (v(&[r"C:\p\a.jpg", r"C:\p\B.jpg"]), 1));
+        // not of the list (another extension), or no list yet
+        assert_eq!(among(v(&[r"C:\p\a.jpg"]), Path::new(r"C:\p\c.xyz")), (v(&[r"C:\p\c.xyz", r"C:\p\a.jpg"]), 0));
+        assert_eq!(among(vec![], Path::new(r"C:\p\c.jpg")), (v(&[r"C:\p\c.jpg"]), 0));
+    }
+
+    #[test]
+    fn a_turn_written_is_counted_once() {
+        let dec = |full| Some(Arc::new(Decoded { frames: vec![], delays: vec![], full_w: 4, full_h: 2, full }));
+        let mut ph = Photo::new(1);
+        assert_eq!(ph.brings(false, 0), Some(0));
+        (ph.dec, ph.written) = (dec(true), 1);
+        // read before the turn was in the file: what shows, at full size, is better
+        assert_eq!(ph.brings(false, 0), None);
+        assert_eq!(ph.brings(false, 1), Some(1));
+        // the full size came first, with the turn: the smaller picture of the same file neither replaces it nor turns it again
+        ph.written = 0;
+        assert_eq!(ph.brings(false, 1), None);
+        assert_eq!(ph.brings(true, 1), Some(0));
+        ph.dec = dec(false);
+        assert_eq!(ph.brings(false, 1), Some(0));
+        // another picture in the file
+        (ph.dec, ph.changed) = (dec(true), true);
+        assert_eq!(ph.brings(false, 0), Some(0));
     }
 
     #[test]

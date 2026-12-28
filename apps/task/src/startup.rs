@@ -12,8 +12,9 @@ use windows::{
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
             Registry::{
-                HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_BINARY, REG_VALUE_TYPE, RRF_RT_REG_EXPAND_SZ,
-                RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+                HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_BINARY, REG_VALUE_TYPE,
+                RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegQueryValueExW,
+                RegSetValueExW,
             },
             TaskScheduler::{IExecAction, ITaskFolder, ITaskService, TASK_ACTION_EXEC, TASK_TRIGGER_LOGON, TaskScheduler},
             Variant::{VARIANT, VT_I4},
@@ -59,8 +60,21 @@ pub struct Entry {
     pub enabled: bool,
 }
 
+/// Whose entries "your account" are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Account {
+    /// The account Plume Task runs as.
+    Own,
+    /// The one that asked for administrator rights, when Windows gave those of another account (its password was typed):
+    /// its registry is `HKEY_USERS\<sid>`, and its files are in `profile`.
+    Other { sid: String, profile: std::path::PathBuf },
+    /// That account can't be read: its entries are left out, never replaced by those of the administrator.
+    Unknown,
+}
+
 /// Where startup entries are read from.
 pub struct Source {
+    account: Account,
     test_key: Option<String>,
     test_dir: Option<std::path::PathBuf>,
 }
@@ -101,8 +115,8 @@ pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..len.min(buf.len())]))
 }
 
-/// Every text value of a key: (name, data, data with %VARIABLES% expanded).
-fn values(root: HKEY, path: &str) -> Vec<(String, String)> {
+/// Every text value of a key: (name, data, its %VARIABLES% replaced by `var`).
+fn values(root: HKEY, path: &str, var: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     let Some(k) = open_key(root, path, KEY_READ) else { return Vec::new() };
     let mut out = Vec::new();
     let mut i = 0u32;
@@ -134,7 +148,7 @@ fn values(root: HKEY, path: &str) -> Vec<(String, String)> {
         }
         let words: Vec<u16> = data[..dlen as usize].chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
         let text = String::from_utf16_lossy(&words).trim_end_matches('\0').to_string();
-        let text = if kind == 2 { expand(&text) } else { text };
+        let text = if kind == 2 { expand_with(&text, var) } else { text };
         out.push((String::from_utf16_lossy(&name[..nlen as usize]), text));
     }
     let _ = RRF_RT_REG_EXPAND_SZ;
@@ -143,13 +157,17 @@ fn values(root: HKEY, path: &str) -> Vec<(String, String)> {
 
 /// "%ProgramFiles%\x" → "C:\Program Files\x".
 pub fn expand(s: &str) -> String {
+    expand_with(s, &|v| std::env::var(v).ok())
+}
+
+fn expand_with(s: &str, value: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(a) = rest.find('%') {
         let Some(b) = rest[a + 1..].find('%') else { break };
         out.push_str(&rest[..a]);
         let var = &rest[a + 1..a + 1 + b];
-        out.push_str(&std::env::var(var).unwrap_or_else(|_| format!("%{var}%")));
+        out.push_str(&value(var).unwrap_or_else(|| format!("%{var}%")));
         rest = &rest[a + b + 2..];
     }
     out.push_str(rest);
@@ -197,9 +215,63 @@ pub fn exe_of(command: &str) -> Option<String> {
     c.split_whitespace().next().map(str::to_string)
 }
 
+/// The account a launch works for: `sid` is what the copy of Plume Task that asked for administrator rights said it runs as
+/// (`--user`). It only chooses whose registry and Startup folder are read, among the accounts that are signed in.
+fn account(sid: &str) -> Account {
+    if !crate::sys::valid_sid(sid) {
+        return Account::Unknown;
+    }
+    match crate::sys::own_sid() {
+        Some(own) if own == sid => return Account::Own,
+        Some(_) => {}
+        None => return Account::Unknown,
+    }
+    signed_in(sid).map_or(Account::Unknown, |profile| Account::Other { sid: sid.into(), profile })
+}
+
+/// The folder of an account whose registry is loaded (None: it is not signed in, or not on this PC).
+fn signed_in(sid: &str) -> Option<std::path::PathBuf> {
+    let list = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
+    let profile = std::path::PathBuf::from(reg_string(HKEY_LOCAL_MACHINE, &list, "ProfileImagePath")?);
+    (profile.is_absolute() && open_key(HKEY_USERS, sid, KEY_READ).is_some()).then_some(profile)
+}
+
+impl Account {
+    /// (root, key) of a key of this account.
+    fn key(&self, key: &str) -> Option<(HKEY, String)> {
+        match self {
+            Account::Own => Some((HKEY_CURRENT_USER, key.into())),
+            Account::Other { sid, .. } => Some((HKEY_USERS, format!(r"{sid}\{key}"))),
+            Account::Unknown => None,
+        }
+    }
+
+    /// A variable as this account has it: those of its folders are not the administrator's.
+    fn var(&self, name: &str) -> Option<String> {
+        if let Account::Other { profile, .. } = self {
+            let folder = match name.to_ascii_uppercase().as_str() {
+                "USERPROFILE" => Some(profile.clone()),
+                "APPDATA" => Some(profile.join(r"AppData\Roaming")),
+                "LOCALAPPDATA" => Some(profile.join(r"AppData\Local")),
+                _ => None,
+            };
+            if let Some(f) = folder {
+                return Some(f.to_string_lossy().into());
+            }
+        }
+        std::env::var(name).ok()
+    }
+}
+
 impl Source {
+    /// For a launch with administrator rights asked by the account `sid` (see [`account`]).
+    pub fn for_account(sid: &str) -> Source {
+        Source { account: account(sid), ..Source::from_env() }
+    }
+
     pub fn from_env() -> Source {
         Source {
+            account: Account::Own,
             test_key: std::env::var("PLUME_TASK_STARTUP_KEY").ok().filter(|s| !s.is_empty()),
             test_dir: std::env::var_os("PLUME_TASK_STARTUP_DIR").map(Into::into),
         }
@@ -211,11 +283,15 @@ impl Source {
 
     /// (root, Run key, approved root, approved key) for a registry kind.
     fn run_place(&self, kind: Kind) -> Option<(HKEY, String, HKEY, String)> {
+        let user = |run: &str, approved: &str| {
+            let ((root, run), (aroot, approved)) = (self.account.key(run)?, self.account.key(approved)?);
+            Some((root, run, aroot, approved))
+        };
         if let Some(t) = &self.test_key {
-            return (kind == Kind::RunUser).then(|| (HKEY_CURRENT_USER, format!(r"{t}\Run"), HKEY_CURRENT_USER, format!(r"{t}\StartupApproved\Run")));
+            return if kind == Kind::RunUser { user(&format!(r"{t}\Run"), &format!(r"{t}\StartupApproved\Run")) } else { None };
         }
         match kind {
-            Kind::RunUser => Some((HKEY_CURRENT_USER, RUN.into(), HKEY_CURRENT_USER, format!(r"{APPROVED}\Run"))),
+            Kind::RunUser => user(RUN, &format!(r"{APPROVED}\Run")),
             Kind::RunMachine => Some((HKEY_LOCAL_MACHINE, RUN.into(), HKEY_LOCAL_MACHINE, format!(r"{APPROVED}\Run"))),
             Kind::RunMachine32 => Some((HKEY_LOCAL_MACHINE, RUN32.into(), HKEY_LOCAL_MACHINE, format!(r"{APPROVED}\Run32"))),
             _ => None,
@@ -225,14 +301,16 @@ impl Source {
     /// (folder, approved root, approved key) for a folder kind.
     fn folder_place(&self, kind: Kind) -> Option<(std::path::PathBuf, HKEY, String)> {
         if let Some(t) = &self.test_key {
-            return (kind == Kind::FolderUser)
-                .then(|| self.test_dir.clone().map(|d| (d, HKEY_CURRENT_USER, format!(r"{t}\StartupApproved\StartupFolder"))))
-                .flatten();
+            let dir = self.test_dir.clone().filter(|_| kind == Kind::FolderUser)?;
+            let (root, key) = self.account.key(&format!(r"{t}\StartupApproved\StartupFolder"))?;
+            return Some((dir, root, key));
         }
         let env = |v: &str| std::env::var_os(v).map(std::path::PathBuf::from);
         match kind {
             Kind::FolderUser => {
-                env("APPDATA").map(|a| (a.join(r"Microsoft\Windows\Start Menu\Programs\Startup"), HKEY_CURRENT_USER, format!(r"{APPROVED}\StartupFolder")))
+                let (root, key) = self.account.key(&format!(r"{APPROVED}\StartupFolder"))?;
+                let roaming = std::path::PathBuf::from(self.account.var("APPDATA")?);
+                Some((roaming.join(r"Microsoft\Windows\Start Menu\Programs\Startup"), root, key))
             }
             Kind::FolderCommon => {
                 env("ProgramData").map(|a| (a.join(r"Microsoft\Windows\Start Menu\Programs\StartUp"), HKEY_LOCAL_MACHINE, format!(r"{APPROVED}\StartupFolder")))
@@ -246,7 +324,9 @@ impl Source {
         let mut out = Vec::new();
         for kind in [Kind::RunUser, Kind::RunMachine, Kind::RunMachine32] {
             let Some((root, key, aroot, akey)) = self.run_place(kind) else { continue };
-            for (name, cmd) in values(root, &key) {
+            // (entries of all accounts: the variables are those of the program, as before)
+            let var = |v: &str| if kind == Kind::RunUser { self.account.var(v) } else { std::env::var(v).ok() };
+            for (name, cmd) in values(root, &key, &var) {
                 let exe = exe_of(&cmd);
                 let enabled = approved_on(read_binary(aroot, &akey, &name).as_deref());
                 out.push(Entry { kind, id: name.clone(), name, command: cmd, exe, publisher: String::new(), enabled });
@@ -480,18 +560,59 @@ mod tests {
             RegSetValueExW(k, PCWSTR(n.as_ptr()), None, windows::Win32::System::Registry::REG_SZ, Some(&data)).ok().unwrap();
             let _ = RegCloseKey(k);
         }
-        let src = Source { test_key: Some(key.clone()), test_dir: None };
-        let list = src.list();
-        assert_eq!(list.len(), 1);
-        assert!(list[0].enabled && list[0].exe.as_deref() == Some(r"C:\Nowhere\dummy.exe"));
-        src.set_enabled(&list[0], false).unwrap();
-        assert!(!src.list()[0].enabled);
-        src.set_enabled(&list[0], true).unwrap();
-        assert!(src.list()[0].enabled);
+        let own = crate::sys::own_sid().expect("this account");
+        // as the person's own registry, then as an administrator of another account reaches it
+        for account in [Account::Own, Account::Other { sid: own, profile: std::env::temp_dir() }] {
+            let src = Source { account, test_key: Some(key.clone()), test_dir: None };
+            let list = src.list();
+            assert_eq!(list.len(), 1);
+            assert!(list[0].enabled && list[0].exe.as_deref() == Some(r"C:\Nowhere\dummy.exe"));
+            src.set_enabled(&list[0], false).unwrap();
+            assert!(!src.list()[0].enabled);
+            src.set_enabled(&list[0], true).unwrap();
+            assert!(src.list()[0].enabled);
+        }
         let kp = w(&key);
         unsafe {
             let _ = windows::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(kp.as_ptr()));
         }
+    }
+
+    /// Administrator rights given by another account: "your account" stays the one of the person, read through `HKEY_USERS`,
+    /// and nothing of the administrator's is ever shown or changed in its place.
+    #[test]
+    fn the_account_that_asked() {
+        let own = crate::sys::own_sid().expect("this account");
+        assert_eq!(account(&own), Account::Own);
+        for bad in ["", "S-1-5-21-x", r"S-1-5-21-1\Software"] {
+            assert_eq!(account(bad), Account::Unknown, "{bad}");
+        }
+        // (what another account goes through, on the only one that is surely signed in)
+        let folder = signed_in(&own).expect("this account is signed in").to_string_lossy().to_lowercase();
+        assert_eq!(folder, std::env::var("USERPROFILE").unwrap().to_lowercase());
+        assert_eq!(account("S-1-5-21-1-2-3-4294967295"), Account::Unknown, "an account that is not on this PC");
+
+        let source = |account| Source { account, test_key: None, test_dir: None };
+        let kinds = [Kind::RunUser, Kind::FolderUser];
+        // not readable: left out
+        let s = source(Account::Unknown);
+        assert!(s.run_place(Kind::RunUser).is_none() && s.folder_place(Kind::FolderUser).is_none());
+        assert!(s.run_place(Kind::RunMachine).is_some() && s.folder_place(Kind::FolderCommon).is_some());
+        let e = |kind| Entry { kind, id: "x".into(), name: "x".into(), command: String::new(), exe: None, publisher: String::new(), enabled: true };
+        assert!(kinds.iter().all(|k| s.set_enabled(&e(*k), false) == Err(Refused::NotHere)));
+        // another account: its registry, its folder, its variables (nothing is read here)
+        let s = source(Account::Other { sid: "S-1-5-21-1-2-3-1001".into(), profile: r"D:\Users\Ana".into() });
+        let (root, run, aroot, approved) = s.run_place(Kind::RunUser).unwrap();
+        assert_eq!((root, aroot), (HKEY_USERS, HKEY_USERS));
+        assert_eq!((run, approved), (format!(r"S-1-5-21-1-2-3-1001\{RUN}"), format!(r"S-1-5-21-1-2-3-1001\{APPROVED}\Run")));
+        let (dir, root, key) = s.folder_place(Kind::FolderUser).unwrap();
+        assert_eq!(dir, std::path::Path::new(r"D:\Users\Ana\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"));
+        assert_eq!((root, key), (HKEY_USERS, format!(r"S-1-5-21-1-2-3-1001\{APPROVED}\StartupFolder")));
+        assert_eq!(expand_with(r"%LocalAppData%\a.exe %NO_SUCH_VAR_PT%", &|v| s.account.var(v)), r"D:\Users\Ana\AppData\Local\a.exe %NO_SUCH_VAR_PT%");
+        assert_eq!(s.run_place(Kind::RunMachine).unwrap().0, HKEY_LOCAL_MACHINE);
+        // the same account: as always
+        let s = source(Account::Own);
+        assert_eq!(s.run_place(Kind::RunUser).unwrap(), (HKEY_CURRENT_USER, RUN.into(), HKEY_CURRENT_USER, format!(r"{APPROVED}\Run")));
     }
 
     /// T1: a Run value longer than the read buffer neither hides the entries after it nor is left out itself.
@@ -511,7 +632,7 @@ mod tests {
             }
             let _ = RegCloseKey(k);
         }
-        let src = Source { test_key: Some(key.clone()), test_dir: None };
+        let src = Source { account: Account::Own, test_key: Some(key.clone()), test_dir: None };
         let mut names: Vec<(String, usize)> = src.list().into_iter().map(|e| (e.name, e.command.len())).collect();
         let kp = w(&key);
         unsafe {

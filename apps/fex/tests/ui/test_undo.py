@@ -89,6 +89,18 @@ try:
     s = x.wait(lambda s: "a10.txt" in s["visible"], timeout=10, what="restored")
     check("Ctrl+Z brings it back from the Recycle Bin, contents intact", open(os.path.join(d, "a10.txt"), "rb").read() == b"x" * 300 and s["toast"] == "Undone.", s["toast"])
     x.shot("undo-done")
+    # what went for good (a USB stick has no Recycle Bin) is neither announced nor kept for Ctrl+Z: here Plume FEx looks for
+    # the bin in an empty folder, and finds nothing of what it deleted
+    x.close()
+    nothing = os.path.join(OUT, "no-bin")
+    os.makedirs(nothing, exist_ok=True)
+    x = Fex(d, port=47825, env={"PLUME_FEX_RECYCLE_ROOT": nothing})
+    x.wait()
+    x.click("Row(%d)" % row("a10.txt")); x.key(VK["DELETE"])
+    s = x.wait(lambda s: "a10.txt" not in s["visible"], timeout=10, what="deleted for good")
+    check("a file that is not in the Recycle Bin is not said to be there", not s["toast"], s["toast"])
+    s = undo("a delete for good")
+    check("and Ctrl+Z has nothing to undo", s["toast"] == "Nothing to undo.", s["toast"])
 finally:
     x.close()
     clean_recycle_bin()

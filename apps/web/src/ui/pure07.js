@@ -381,4 +381,14 @@ function langCode(x) {
 function uiLang(setting, rust, nav) {
   return (setting !== 'auto' && langCode(setting)) || langCode(rust) || langCode(nav) || 'en';
 }
-if (typeof module !== 'undefined') module.exports = { fuzzyScore, calcExpr, parseConv, convert, fmtCalc, qrEncode, qrSvg, rsDivisor, rsRemainder, qrFormatBits, qrVersionBits, qrRawModules, qrDataCodewords, QR_ECC, QR_BLK, SITE_KINDS, siteAsks, siteOrigin, siteName, siteLocal, siteSafe, siteKind, siteRows, siteAnchor, siteTab, siteBytes, siteShared, siteGroups, plumeLangs, langCode, uiLang };
+/* The shortcut a person has just pressed, as the settings keep it (« Ctrl+Shift+A »), or '' when Plume could not answer to it: only
+   the keys that tabs07.rs (parse_combo) reads, whatever the keyboard (a digit is its key, not the character above it), with Ctrl or
+   Alt unless it is a function key; and never a character typed with AltGr. */
+function comboOf(e) {
+  const c = e.keyCode, f = /^F([1-9]|1\d|2[0-4])$/.test(e.key);
+  const name = f || ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Enter', 'Tab'].includes(e.key) ? e.key
+    : (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) ? String.fromCharCode(c) : '';
+  if (!name || e.metaKey || !(f || e.ctrlKey || e.altKey) || (e.getModifierState && e.getModifierState('AltGraph'))) return '';
+  return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', name].filter(Boolean).join('+');
+}
+if (typeof module !== 'undefined') module.exports = { comboOf, fuzzyScore, calcExpr, parseConv, convert, fmtCalc, qrEncode, qrSvg, rsDivisor, rsRemainder, qrFormatBits, qrVersionBits, qrRawModules, qrDataCodewords, QR_ECC, QR_BLK, SITE_KINDS, siteAsks, siteOrigin, siteName, siteLocal, siteSafe, siteKind, siteRows, siteAnchor, siteTab, siteBytes, siteShared, siteGroups, plumeLangs, langCode, uiLang };

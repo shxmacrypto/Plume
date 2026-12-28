@@ -12,6 +12,7 @@ File: `apps/cut/src/render.rs`. Runner: `apps/cut/src/export.rs` (`prepare`, `ru
 ## Inputs (`use_of`)
 
 One input per visual clip (and per sound-only clip), never shared between clips. Missing media (`Media::missing`) or empty paths are skipped.
+(`ffmpeg::MEDIA` goes before each `-i`: [internals-ffmpeg.md](internals-ffmpeg.md).)
 - Image: `-framerate <fps> -i <path>`: read once, repeated by the graph (`still`: `loop=-1:size=1`, `trim=end_frame`).
 - Video/audio: `-ss <s0> -t <need> -i <path>` where `s0` = `src_in` minus the crossfade handle before the clip (× speed), clamped ≥ 0; the part of the handle before the media's start is `missing` (filled by repeating the first frame); `need` = span × speed − missing + 0.5 s.
 - The file read is `source::input(path)`: the PNG of `Stills` for a picture FFmpeg cannot read upright and in sRGB by itself, else the file.
@@ -20,7 +21,7 @@ A video clip's sound reuses its picture's input (`uses`), so one decode serves b
 ## Pictures (bottom track first; hidden tracks skipped)
 
 Base: `color=c=black:s=WxH:r=fps:d=total,format=rgba[base]`. Per picture clip k, chain on `[input:v]`:
-`setpts=(PTS-STARTPTS)/speed`, `fps=<fps>`, `tpad=start_duration=<missing>:start_mode=clone` (if any), `tpad=stop_mode=clone:stop_duration=2`, `trim=end_frame=<span frames>` (videos), `crop` (if any, from `crop_of`: each side ≤ 0.95, opposite sides scaled to sum ≤ 0.95), `scale=<w>:<h>:flags=bicubic` (from `place`), the tone mapping of an HDR film (`source::Hdr::filter`: linear light, BT.2020 → BT.709, `tonemap=hable`), `eq=brightness:contrast:saturation` (if `has_color`; clamps −1..1, 0..2, 0..3), `format=rgba`, `colorchannelmixer=aa=<opacity>` (if < 0.999), `rotate=<rad>:c=none:ow=rotw:oh=roth` (if any), `still` (pictures), `setpts=round(PTS+<at>/TB)` (`moved`), fades. A picture with a movement is scaled 1.25 times larger, repeated, then `perspective` shows a moving part of it (`motion_filter`, the same `Motion::path` as the preview). The fades:
+`paced` (each picture at its time in the file ÷ speed, the first one held from 0), `tpad=start_duration=<missing>:start_mode=clone` (if any), `tpad=stop_mode=clone:stop_duration=2`, `trim=end_frame=<span frames>` (videos), `crop` (if any, from `crop_of`: each side ≤ 0.95, opposite sides scaled to sum ≤ 0.95), `scale=<w>:<h>:flags=bicubic` (from `place`), the tone mapping of an HDR film (`source::Hdr::filter`: linear light, BT.2020 → BT.709, `tonemap=hable`), `eq=brightness:contrast:saturation` (if `has_color`; clamps −1..1, 0..2, 0..3; `eq` knows no transparency, so a picture's goes beside it: `split`, `alphaextract`, `alphamerge`), `format=rgba`, `colorchannelmixer=aa=<opacity>` (if < 0.999), `rotate=<rad>:c=none:ow=rotw:oh=roth` (if any), `still` (pictures), `setpts=round(PTS+<at>/TB)` (`moved`), fades. A picture with a movement is scaled 1.25 times larger, repeated, then `perspective` shows a moving part of it (`motion_filter`, the same `Motion::path` as the preview). The fades:
 - crossfade in: `fade=t=in:...:alpha=1`;
 - dip: `fade=t=in` / `fade=t=out` on the main track (through black); on other tracks with `:alpha=1` (the picture fades out instead).
 
@@ -36,7 +37,7 @@ Fonts: `render::FONTS` = Segoe UI, Arial, Georgia, Impact, Consolas, Comic Sans 
 
 ## Sounds
 
-Every non-text track that is not muted (hidden video tracks still give their sound); clips with `has_audio`, not images, volume > 0.001. Chain on `[input:a]`: `aformat=sample_rates=48000:channel_layouts=stereo`, `asetpts=PTS-STARTPTS`, `atempo` chain (`render::atempo`: factors kept within 0.5..2 by chaining), `atrim=end=<len − missing>`, `adelay=<ms>:all=1`, `volume=` (if ≠ 1, clamp 0..4), `afade` in/out from the clip's fades, then `afade` for each transition window (crossfade in, dip in, crossfade out, dip out).
+Every non-text track that is not muted (hidden video tracks still give their sound); clips with `has_audio`, not images, volume > 0.001. Chain on `[input:a]`: `aformat=sample_rates=48000:channel_layouts=stereo`, `heard` (the sound at its time in the file, silence before it when it begins after the picture; a delay as small as a block of sound where a part begins is taken off, else each cut would be heard), `atempo` chain (`render::atempo`: factors kept within 0.5..2 by chaining), `atrim=end=<len − missing>`, `adelay=<ms>:all=1`, `volume=` (if ≠ 1, clamp 0..4), `afade` in/out from the clip's fades, then `afade` for each transition window (crossfade in, dip in, crossfade out, dip out).
 
 Mix: voices (Audio + sound of video tracks) and music (Music tracks) each `amix=...:normalize=0:dropout_transition=0` (or `anull` for one). With `duck` and both present: `[voice]asplit=2[vk][vs]`, `[music][vs]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck]`. Final: `anullsrc` silence of the full length + parts → `amix=...:duration=first`, 48 kHz stereo `[aout]`.
 

@@ -59,7 +59,7 @@ A blocked suggestion cannot be ticked and frees 0.
 
 ## Old downloads
 
-`old_downloads(dir, days, now)`: top-level entries of Downloads, `desktop.ini` skipped; `download_measure`: a file uses its own size and modified time; a folder is scanned (2 threads) and uses the newest time inside (a folder with no file: its own). Offered when that time is older than now − days (FILETIME units). Choices of `old_days`: 30, 90 (default), 180, 365.
+`old_downloads(dir, days, now)`: top-level entries of Downloads, `desktop.ini` skipped; `download_measure`: a file uses its own size and the later of its modified and created times (a copy keeps the date of the original, but was put there today); a folder is scanned (2 threads) and uses the newest time inside (a folder with no file: its own). Offered when that time is older than now − days (FILETIME units). Choices of `old_days`: 30, 90 (default), 180, 365.
 
 ## Sizes and counts
 

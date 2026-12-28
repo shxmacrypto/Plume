@@ -253,5 +253,7 @@
  "251": "Das Schließen des Fensters bricht sie ab.",
  "252": "Anhalten und schließen",
  "253": "Diese Datei ist nur online. Beim Öffnen wird sie heruntergeladen.",
- "254": "Vorherige Versionen"
+ "254": "Vorherige Versionen",
+ "255": "Dies ist eine Kopie auf diesem PC. Änderungen werden nicht an den Server gesendet.",
+ "256": "Übersprungen: {}"
 }

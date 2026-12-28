@@ -140,7 +140,8 @@ impl App {
         // readings, with the last minute of each
         let l = self.live.clone();
         let t = if l.card == card.id { l.tel.unwrap_or_default() } else { Default::default() };
-        let h = &l.hist;
+        let none = crate::live::History::default();
+        let h = if l.card == card.id { &l.hist } else { &none };
         let show_ = |v: Option<f64>, unit: &str| v.map(|v| format!("{v:.0} {unit}")).unwrap_or("—".into());
         let tiles = [
             Tile { name: tf("Load", "Charge"), value: show_(t.usage_pct, "%"), sub: String::new(), hist: &h.gpu_pct, max: 100.0, color: p.accent },
@@ -402,6 +403,8 @@ impl App {
         const LINE: f32 = 58.0;
         let r = c.rows_card(x, y, w, n, LINE);
         let signin = self.profiles.signin.clone();
+        // (both wait for the change under way)
+        let busy = self.busy.is_some();
         for i in 0..n {
             let prof = self.profiles.list[i].clone();
             let what = prof.cards.get(&card.id).map(|t| t.describe()).unwrap_or_else(|| tf("nothing for this card", "rien pour cette carte").into());
@@ -413,10 +416,10 @@ impl App {
             let bin = Btn::round(&icons::TRASH, tf("Delete", "Supprimer"));
             let keep = c.btn_w(&Btn::new(load)) + 10.0 + parts::BTN_H + 18.0 + parts::TOGGLE_W + 8.0 + aw;
             let q = c.setting(r, i, LINE, &prof.name, &what, keep);
-            let mut bx = self.button_left_of(c, q.right(), q.y, q.h, &bin, false, Hit::ProfileDelete(i));
+            let mut bx = self.button_left_of(c, q.right(), q.y, q.h, &bin, busy, Hit::ProfileDelete(i));
             bx = self.button_left_of(c, bx - 10.0, q.y, q.h, &Btn::new(load), false, Hit::ProfileLoad(i));
             let t = rect(bx - 18.0 - parts::TOGGLE_W, q.y, parts::TOGGLE_W, q.h);
-            self.toggle(c, t, &format!("{at}: {}", prof.name), on, false, Hit::ProfileSignin(i));
+            self.toggle(c, t, &format!("{at}: {}", prof.name), on, busy, Hit::ProfileSignin(i));
             c.text(at, rect(t.x - 8.0 - aw, q.y, aw, q.h), Font::Small, p.t2, Align::Right);
         }
         r.bottom() + 24.0

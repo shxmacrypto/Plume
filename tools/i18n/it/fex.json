@@ -253,5 +253,7 @@
  "251": "Chiudere la finestra lo interrompe.",
  "252": "Interrompi e chiudi",
  "253": "Questo file è solo online. Aprirlo lo scarica.",
- "254": "Versioni precedenti"
+ "254": "Versioni precedenti",
+ "255": "Questa è una copia su questo PC. Le modifiche non vengono inviate al server.",
+ "256": "Elementi esclusi: {}"
 }

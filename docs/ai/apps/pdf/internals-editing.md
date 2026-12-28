@@ -8,6 +8,7 @@ All of it is `src/edit.rs`, pure Rust on `lopdf` 0.47 without default features. 
 
 - `Document::load_mem`, or `load_mem_with_options(LoadOptions::with_password(pw))`.
 - A document still `is_encrypted()` after loading → `LoadError::Password`. A lopdf error whose text contains "password", "decrypt" or "encrypt" (lowercased) → `LoadError::Password`; anything else → `LoadError::Other(text)`.
+- `settle_numbers`: object numbers, and those of the objects to come (`max_id`), stay in the range readers accept (`MAX_NUMBER`, 8 388 607); a file beyond it is renumbered, an ordinary one keeps its numbers.
 - In the window, lopdf runs on its own thread (`App::parse`), independently of Windows' engine. If lopdf fails with `Other`, the tab becomes read-only (`Tab.readonly = Some(reason)`): pages still show, nothing can be changed.
 
 ## Coordinates (`PageGeom`)
@@ -40,7 +41,7 @@ Invariant (tested): a deleted page, or one left out of an extracted file, leaves
 ## Merge (`edit::append`, `edit::merge`)
 
 - `append(doc, other)`: both flattened; `other` renumbered from `max(object ids, max_id) + 1`; its objects copied except its catalog, its root `Pages` node and its `/Encrypt` dictionary; its pages re-parented to `doc`'s root and appended to `Kids`.
-- Form fields of `other` are appended to `doc`'s `/AcroForm /Fields` (created by `acroform_id` if missing); `/DR` is copied only if `doc` has none.
+- Form fields of `other` are appended to `doc`'s `/AcroForm /Fields` (read through a reference when the list is an object of its own, written back direct; created by `acroform_id` if missing); `/DR` is copied only if `doc` has none.
 - A top-level field whose name (`/T`) already exists in `doc` is renamed "name_2", "name_3"… (first free). Reason (comment): two fields with one name are one field for other readers.
 - `merge(docs)`: the first document receives the others; empty list → `"Nothing to merge."`.
 - In the window (`App::merge_paths`): every chosen file is read with `edit::load(bytes, None)`; a protected one stops everything with `"Could not add “{name}”: it is protected by a password"`. With an editable tab open, the files are appended to it (one undo step, toast `"{n} files added at the end."`); otherwise (start screen) a new unsaved tab named `"Merged.pdf"` (translated) is opened.
@@ -56,12 +57,16 @@ Invariant (tested): a deleted page, or one left out of an extracted file, leaves
 
 ### `edit::to_bytes(doc, password)`
 
-1. Clone, `compress()`.
+1. Clone, `prune` (what nothing leads to any more: former appearances of a text box or a field, a deleted attachment; objects are known by their number, whatever the generation written in the reference), `compress()`. The document kept in the tab is not pruned.
 2. The document has an `encryption_state` (it was opened protected): `protection_problem` must return `None`, else `Err("the file's protection could not be written again: …")`. The same state is re-applied with `encrypt`: same algorithm, key, permissions, owner and user password values (an owner password never typed here stays the author's).
 3. No protection, and a non-empty `password` given: new protection, security handler V5 revision 6 (AES-256, PDF 2.0) with an `Aes256CryptFilter` named `StdCF` for streams and strings, a fresh 256-bit key from Windows (`random_key`), `encrypt_metadata: true`, owner = user = the password, `Permissions::all()`; `ensure_id` adds a trailer `/ID` if missing (16 bytes from a xorshift of the clock and object count). Shown here through `render::open` ([traps.md](traps.md) 3).
 4. `save_to` into memory.
 
 `edit::to_bytes_unprotected(doc)`: same without any protection (used for the in-memory copy Windows renders, for printing, and when the person chose "Save without protection").
+
+### `edit::is_signed(doc)`
+
+A dictionary with `/ByteRange` and `/Contents`: another program signed the file, and writing it again makes the signature invalid. `Modal::ConfirmSave { signed }` says so, also when the save comes from the question asked on closing. A signature drawn here is a `/Stamp`, not one of these.
 
 ### `edit::protection_problem(doc)`
 
@@ -73,7 +78,7 @@ Invariant (tested): a deleted page, or one left out of an extracted file, leaves
 
 ### `edit::save` / `write_file` / `reserve_file`
 
-- `write_file(path, bytes)`: writes `<path with extension "pdf.plume-tmp">` then renames over the target; on any failure the temp file is removed. A failure never leaves half a file.
+- `write_file(path, bytes)`: writes `<path with extension "pdf.plume-tmp">`, flushes it to the disk (`sync_all`), then renames over the target; on any failure the temp file is removed. A failure never leaves half a file.
 - `reserve_file(folder, stem)`: first free `stem.pdf`, `stem (2).pdf` … up to 999, created at once with `create_new` so two writes never pick the same name; the caller overwrites it or removes it on failure. Used by split only.
 
 ### What the window writes (`src/ui/mod.rs`)

@@ -188,11 +188,30 @@ pub fn apply_staged(root: &Path) {
     store(root, &st);
 }
 
+/// The uBOL that Plume added has another id on this PC, or is there no more: then it is added again, as in a new
+/// profile (the person did not remove it: `ext-remove` takes it out of `meta.json`). Returns true if `st` changed.
+fn renamed(st: &mut Value, old: &str, new: Option<&str>) -> bool {
+    if st["id"] != old || new == Some(old) {
+        return false;
+    }
+    match new {
+        Some(id) => st["id"] = json!(id),
+        None => *st = json!({}),
+    }
+    true
+}
+
 /// The host name uBOL keys its per-site mode on: Plume's site key (`import::host_of`, "www." already gone) without
 /// its port. Nothing for an empty or odd key.
 pub fn site_host(h: &str) -> Option<String> {
     let h = if h.starts_with('[') { h.split_inclusive(']').next().unwrap_or("") } else { h.split(':').next().unwrap_or("") };
     (!h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b".-[]:".contains(&b))).then(|| h.to_ascii_lowercase())
+}
+
+/// What was added to a list, and what left it.
+fn changes(was: &[String], now: &[String]) -> (Vec<String>, Vec<String>) {
+    let but = |a: &[String], b: &[String]| a.iter().filter(|h| !b.contains(h)).cloned().collect();
+    (but(now, was), but(was, now))
 }
 
 /// The script run in a hidden page of uBOL: the same messages its own window sends ("setFilteringMode": 0 = no
@@ -217,11 +236,13 @@ pub struct Run {
     note: bool,
     views: Vec<(u64, wry::WebView)>,
     next: u64,
+    /// The tab to load again once uBOL knows of the shield just switched on its site (`App::ubol_follow` takes it).
+    pub reload: Option<u32>,
 }
 
 impl Run {
     pub fn new(root: &Path) -> Run {
-        Run { busy: false, fails: 0, waiting: false, note: load(root)["note"] == true, views: vec![], next: 0 }
+        Run { busy: false, fails: 0, waiting: false, note: load(root)["note"] == true, views: vec![], next: 0, reload: None }
     }
 }
 
@@ -334,11 +355,10 @@ impl App {
         m["dir"] = json!(dir);
         m["store"] = json!(STORE_ID);
         m["auto"] = json!(true);
+        self.ext_gone.retain(|g| *g != id);
         self.ext_meta[&id] = m;
         self.save_ext_meta();
-        // sites where the person already turned Plume's shield off stay unblocked
-        let allow: Vec<String> = self.cfg["allow"].as_array().map(|a| a.iter().filter_map(|h| h.as_str().map(String::from)).collect()).unwrap_or_default();
-        self.ubol_sites(&id, &allow, &[], None);
+        self.ubol_allow(&id);
         store(&self.ext_dir, &json!({"done": true, "auto": true, "id": id, "v": ver, "note": true}));
         self.ubol_run.note = true;
         // a container opened earlier in this session gets it at its next opening (as for any new extension)
@@ -346,18 +366,43 @@ impl App {
         self.push();
     }
 
+    /// Sites where the person already turned Plume's shield off stay unblocked.
+    fn ubol_allow(&mut self, id: &str) {
+        let allow: Vec<String> = self.cfg["allow"].as_array().map(|a| a.iter().filter_map(|h| h.as_str().map(String::from)).collect()).unwrap_or_default();
+        self.ubol_sites(id, &allow, &[], None);
+    }
+
+    /// An extension brought from another PC has its id of this one, or could not come (`App::ext_renamed`).
+    pub fn ubol_renamed(&mut self, old: &str, new: Option<&str>) {
+        let mut st = load(&self.ext_dir);
+        if st["id"] != old {
+            return;
+        }
+        if renamed(&mut st, old, new) {
+            store(&self.ext_dir, &st);
+        }
+        // (its own list of sites stayed on the other PC)
+        if let Some(id) = new.filter(|id| self.ext_meta[*id]["on"] != false) {
+            self.ubol_allow(id);
+        }
+    }
+
     /// uBOL's id when it is in this profile and on (added by Plume or from the store).
     fn ubol_on(&self) -> Option<String> {
         self.exts.iter().find(|e| e["on"] == true && e["store"] == STORE_ID).and_then(|e| e["id"].as_str().map(String::from))
     }
 
-    /// Plume's shield was switched for `host` (the active tab, `tab`): uBOL follows (paused there, or back to its
-    /// default), then the tab reloads. False when uBOL is not there or off: the caller reloads at once.
-    pub fn ubol_shield(&mut self, host: &str, tab: u32) -> bool {
-        let Some(id) = self.ubol_on() else { return false };
-        let off = crate::adblock::allowed(host);
-        let h = [host.to_string()];
-        if off { self.ubol_sites(&id, &h, &[], Some(tab)) } else { self.ubol_sites(&id, &[], &h, Some(tab)) }
+    /// The sites where Plume's shield is off were `was` and are `now`, wherever it was changed: uBOL follows (paused on
+    /// the new ones, back to its default on the others), then `Run::reload` is loaded again. Left in place when uBOL is
+    /// not there, or off: the caller does it at once.
+    pub fn ubol_follow(&mut self, was: &[String], now: &[String]) {
+        let (off, on) = changes(was, now);
+        let tab = self.ubol_run.reload;
+        if let Some(id) = self.ubol_on()
+            && self.ubol_sites(&id, &off, &on, tab)
+        {
+            self.ubol_run.reload = None;
+        }
     }
 
     fn ubol_sites(&mut self, id: &str, off: &[String], on: &[String], reload: Option<u32>) -> bool {
@@ -445,6 +490,14 @@ mod tests {
     }
 
     #[test]
+    fn only_what_changed_in_the_list_is_passed_on() {
+        let l = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        assert_eq!(changes(&l("a.example b.example"), &l("b.example c.example")), (l("c.example"), l("a.example")));
+        assert_eq!(changes(&l("a.example"), &l("a.example")), (vec![], vec![]));
+        assert_eq!(changes(&l("a.example b.example"), &[]), (vec![], l("a.example b.example")), "the settings reset");
+    }
+
+    #[test]
     fn left_alone() {
         assert_eq!(plan(&json!({}), true, &json!({"ext": false, "onboarded": true}), &[], VERSION), Plan::Skip("extensions-off"));
         assert_eq!(plan(&json!({}), false, &json!({"ext": false, "onboarded": true}), &[], VERSION), Plan::Skip("extensions-off"));
@@ -476,6 +529,21 @@ mod tests {
         theirs["auto"] = json!(false);
         assert_eq!(plan(&theirs, true, &cfg(), &ours, VERSION), Plan::Skip("done"));
         assert_eq!(plan(&old, false, &cfg(), &ours, VERSION), Plan::Skip("done"));
+    }
+
+    #[test]
+    fn the_copy_of_another_pc_is_followed_or_added_again() {
+        let mut st = json!({"done": true, "auto": true, "id": "x", "v": VERSION, "note": false});
+        assert!(!renamed(&mut st, "other", None) && !renamed(&mut st, "other", Some("y")) && !renamed(&mut st, "x", Some("x")));
+        assert!(renamed(&mut st, "x", Some("y")));
+        assert_eq!(st, json!({"done": true, "auto": true, "id": "y", "v": VERSION, "note": false}));
+        assert_eq!(plan(&st, true, &cfg(), &[inst("y", FOLDER, "uBlock Origin Lite")], VERSION), Plan::Skip("done"));
+        // its folder did not come: added again
+        assert!(renamed(&mut st, "y", None));
+        assert_eq!(plan(&st, true, &cfg(), &[], VERSION), Plan::Install);
+        // removed by the person, or never added: nothing names it, it does not come back
+        let mut none = json!({"done": true, "auto": false, "why": "extensions-off"});
+        assert!(!renamed(&mut none, "x", None) && none["done"] == true);
     }
 
     #[test]

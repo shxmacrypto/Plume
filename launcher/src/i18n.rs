@@ -144,6 +144,9 @@ pub struct Strings {
     pub uninstall_open: &'static str,
     /// The suite is installed, but some apps could not be written.
     pub partly: &'static str,
+    pub boost_title: &'static str,
+    pub boost_text: &'static str,
+    pub boost_anyway: &'static str,
 }
 
 #[rustfmt::skip]
@@ -180,6 +183,9 @@ pub static EN: Strings = Strings {
     uninstall_open_title: "Close these apps to uninstall them?",
     uninstall_open: "Open now: {apps}.\n\nAn app with unsaved work asks you first.",
     partly: "Plume Suite is installed, but these apps keep the version they had: {apps}.\n\n{error}",
+    boost_title: "Some Windows settings are still changed",
+    boost_text: "Plume Boost could not put back everything it had changed in Windows. It may need the administrator's permission: accept Windows' prompt.\n\nIf you remove it anyway, these settings stay as they are. To put them back later, install Plume Boost again.",
+    boost_anyway: "Remove it anyway",
 };
 
 #[rustfmt::skip]
@@ -216,6 +222,9 @@ pub static FR: Strings = Strings {
     uninstall_open_title: "Fermer ces applications pour les désinstaller ?",
     uninstall_open: "Ouvertes en ce moment : {apps}.\n\nUne application qui a du travail non enregistré vous demande d'abord.",
     partly: "Plume Suite est installée, mais ces applications gardent la version qu'elles avaient : {apps}.\n\n{error}",
+    boost_title: "Des réglages de Windows sont encore modifiés",
+    boost_text: "Plume Boost n'a pas pu remettre tout ce qu'il avait changé dans Windows. Il lui faut peut-être l'autorisation d'administrateur : acceptez la demande de Windows.\n\nSi vous le retirez quand même, ces réglages restent tels quels. Pour les remettre plus tard, réinstallez Plume Boost.",
+    boost_anyway: "Le retirer quand même",
 };
 
 /// Les textes dans cette langue (l'anglais pour une langue pas encore traduite ; un texte manquant d'une traduction
@@ -278,7 +287,7 @@ mod tests {
     }
 
     #[rustfmt::skip]
-    fn all(s: &Strings) -> [&'static str; 32] {
+    fn all(s: &Strings) -> [&'static str; 35] {
         [
             s.close_app, s.uninstall_ask, s.close_then_uninstall, s.uninstalled, s.install_failed, s.file_in_use, s.damaged,
             s.installed, s.notepad_still_on, s.notepad_protected,
@@ -286,6 +295,7 @@ mod tests {
             s.same_title, s.same, s.repair, s.open_suite, s.repaired, s.repaired_none,
             s.open_title, s.open, s.close_them, s.leave_open, s.still_open_title, s.still_open,
             s.try_again, s.uninstall_open_title, s.uninstall_open, s.partly,
+            s.boost_title, s.boost_text, s.boost_anyway,
         ]
     }
 
@@ -304,6 +314,9 @@ mod tests {
         // {placeholders} as the English one
         let holes = |t: &str| t.split('{').skip(1).map(|p| p.split('}').next().unwrap().to_string()).collect::<Vec<_>>();
         for (l, _) in ALL {
+            if l != Lang::En {
+                assert_ne!(strings(l).boost_text, EN.boost_text, "{l:?}");
+            }
             for (t, en) in all(strings(l)).into_iter().zip(all(&EN)) {
                 assert!(!t.trim().is_empty(), "{l:?}");
                 assert_eq!(holes(t), holes(en), "{l:?}: {t}");

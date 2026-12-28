@@ -239,17 +239,43 @@ fn firefox(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mut
     res
 }
 
-/// CSV de mots de passe exporté par un navigateur : détecte les colonnes url / username / password.
-pub fn parse_csv(text: &str) -> Vec<Value> {
-    let rows = csv_rows(text.trim_start_matches('\u{feff}'));
-    let Some(head) = rows.first() else { return vec![] };
+/// The text of a file exported by a browser, or saved again by a spreadsheet: UTF-8, UTF-16 with its mark, otherwise
+/// the characters of this Windows ("é" in one byte).
+pub fn text_of(b: &[u8]) -> String {
+    use windows::Win32::Globalization::{GetACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
+    let wide = |b: &[u8], unit: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| unit(*c)).collect::<Vec<_>>());
+    match b {
+        [0xff, 0xfe, r @ ..] => return wide(r, u16::from_le_bytes),
+        [0xfe, 0xff, r @ ..] => return wide(r, u16::from_be_bytes),
+        _ => {}
+    }
+    if let Ok(s) = std::str::from_utf8(b) {
+        return s.into();
+    }
+    unsafe {
+        let page = Some(GetACP()).filter(|p| *p != 65001).unwrap_or(1252);
+        let mut out = vec![0u16; b.len()];
+        let n = MultiByteToWideChar(page, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), b, Some(&mut out)).max(0) as usize;
+        let s = String::from_utf16_lossy(&out[..n]);
+        zeroize::Zeroize::zeroize(&mut out);
+        s
+    }
+}
+
+/// CSV de mots de passe exporté par un navigateur : détecte les colonnes url / username / password. None : ces
+/// colonnes n'y sont pas. (Un tableur français l'enregistre avec des points-virgules.)
+pub fn parse_csv(text: &str) -> Option<Vec<Value>> {
+    let text = text.trim_start_matches('\u{feff}');
+    [',', ';', '\t'].iter().find_map(|sep| logins(&csv_rows(text, *sep)))
+}
+
+fn logins(rows: &[Vec<String>]) -> Option<Vec<Value>> {
+    let head = rows.first()?;
     let col = |names: &[&str]| head.iter().position(|h| names.contains(&h.trim().to_ascii_lowercase().as_str()));
-    let (Some(cu), Some(cn), Some(cp)) =
-        (col(&["url", "login_uri", "website", "origin"]), col(&["username", "login_username", "user", "login", "email"]), col(&["password", "login_password"]))
-    else {
-        return vec![];
-    };
-    rows[1..]
+    let cu = col(&["url", "login_uri", "website", "origin"])?;
+    let cn = col(&["username", "login_username", "user", "login", "email"])?;
+    let cp = col(&["password", "login_password"])?;
+    let list = rows[1..]
         .iter()
         .filter_map(|r| {
             let (u, n, p) = (r.get(cu)?, r.get(cn)?, r.get(cp)?);
@@ -257,7 +283,8 @@ pub fn parse_csv(text: &str) -> Vec<Value> {
             let scheme = if u.trim().to_ascii_lowercase().starts_with("http://") { "http" } else { "https" };
             (!host.is_empty() && !p.is_empty()).then(|| json!({"o": host, "s": scheme, "u": n, "p": p, "t": crate::now_ms()}))
         })
-        .collect()
+        .collect();
+    Some(list)
 }
 
 /// Hôte (sans www.) d'une URL ou d'un domaine nu.
@@ -268,7 +295,7 @@ pub fn host_of(u: &str) -> String {
     h.trim_start_matches("www.").to_ascii_lowercase()
 }
 
-fn csv_rows(s: &str) -> Vec<Vec<String>> {
+fn csv_rows(s: &str, sep: char) -> Vec<Vec<String>> {
     let (mut rows, mut row, mut cell, mut q) = (vec![], vec![], String::new(), false);
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
@@ -280,7 +307,7 @@ fn csv_rows(s: &str) -> Vec<Vec<String>> {
             (true, '"') => q = false,
             (true, c) => cell.push(c),
             (false, '"') => q = true,
-            (false, ',') => row.push(std::mem::take(&mut cell)),
+            (false, c) if c == sep => row.push(std::mem::take(&mut cell)),
             (false, '\r') => {}
             (false, '\n') => {
                 row.push(std::mem::take(&mut cell));
@@ -301,14 +328,40 @@ mod tests {
     #[test]
     fn csv_chrome_and_firefox() {
         let chrome = "name,url,username,password,note\r\ngithub.com,https://github.com/login,sam,\"p,a\"\"ss\",\r\n";
-        let r = super::parse_csv(chrome);
+        let r = super::parse_csv(chrome).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0]["o"], "github.com");
         assert_eq!(r[0]["p"], "p,a\"ss");
         let ff = "\u{feff}\"url\",\"username\",\"password\",\"httpRealm\"\n\"https://www.discord.com\",\"me\",\"x\",\"\"\n";
-        let r = super::parse_csv(ff);
+        let r = super::parse_csv(ff).unwrap();
         assert_eq!(r[0]["o"], "discord.com");
         assert_eq!(super::host_of("https://user@www.Example.com:8080/a"), "example.com:8080");
+    }
+
+    #[test]
+    fn csv_saved_again_by_a_spreadsheet() {
+        let want = |t: &str| {
+            let r = super::parse_csv(t).unwrap();
+            assert_eq!((r.len(), &r[0]["o"], &r[0]["u"], &r[0]["p"]), (1, &"a.example".into(), &"rené".into(), &"p,w;é".into()), "{t:?}");
+        };
+        let text = "name;url;username;password\r\na;https://a.example/;rené;\"p,w;é\"\r\n";
+        want(&super::text_of(text.as_bytes()));
+        want(&super::text_of(format!("\u{feff}{text}").as_bytes()));
+        let units: Vec<u16> = std::iter::once(0xfeff).chain(text.encode_utf16()).collect();
+        want(&super::text_of(&units.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>()));
+        want(&super::text_of(&units.iter().flat_map(|c| c.to_be_bytes()).collect::<Vec<u8>>()));
+        want(&text.replace(';', "\t").replace("w\té", "w;é"));
+        // one byte for "é", as Excel writes it (the letter depends on the characters of this Windows)
+        let ansi: Vec<u8> = text.chars().map(|c| c as u8).collect();
+        let t = super::text_of(&ansi);
+        assert_eq!(super::parse_csv(&t).unwrap().len(), 1);
+        if unsafe { windows::Win32::Globalization::GetACP() } == 1252 {
+            want(&t);
+        }
+        // no such columns: said, not taken for an empty list
+        assert_eq!(super::parse_csv("date,amount\n1,2\n"), None);
+        assert_eq!(super::parse_csv(""), None);
+        assert_eq!(super::parse_csv("url,username,password\n"), Some(vec![]));
     }
 
     #[test]

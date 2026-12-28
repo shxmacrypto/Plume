@@ -29,6 +29,12 @@ pub struct Versions {
     pub stop: Arc<AtomicBool>,
 }
 
+/// The replacement stopped by `stop` ends by itself: it is over, and this many songs were replaced. None: it was stopped
+/// before, and the one running now (if any) is another, left alone.
+fn run_over(running: &mut Option<Versions>, stop: &Arc<AtomicBool>) -> Option<usize> {
+    running.take_if(|v| Arc::ptr_eq(&v.stop, stop)).map(|v| v.replaced)
+}
+
 impl App {
     /// Songs the cache must leave alone now (library keys): the one playing or loading, the next, the previous ones,
     /// those being downloaded for good (copied from the cache).
@@ -104,7 +110,7 @@ impl App {
         }
         let mut keep = cache::Keep::default();
         for t in self.lib.tracks.values() {
-            keep.covers.extend(crate::art::source(t).map(|s| crate::art::cover_stem(&s)));
+            keep.covers.extend(crate::art::stems(t));
             keep.motion.insert(crate::art::motion_stem(t));
             keep.lyrics.insert(crate::lyrics::record_stem(&t.key));
         }
@@ -171,12 +177,9 @@ impl App {
             }
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h)
-                    && let Some(v) = app.versions.take()
+                    && let Some(n) = run_over(&mut app.versions, &stop)
                 {
-                    if !v.stop.load(Ordering::Relaxed) {
-                        let n = v.replaced.to_string();
-                        app.say(fill(tr("Songs replaced: {n}"), &[&n]), cx);
-                    }
+                    app.say(fill(tr("Songs replaced: {n}"), &[&n.to_string()]), cx);
                     cx.repaint();
                 }
             });
@@ -235,7 +238,27 @@ impl App {
                 known.explicit = t.explicit;
             }
         }
-        let list = yt::prefer(list, self.set.want_explicit());
-        list.into_iter().filter(|t| self.set.explicit || !t.explicit).collect()
+        self.set.versions(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Stop, then the button again at once: the end of the first replacement (it was in a search) neither ends the
+    /// second nor says its count.
+    #[test]
+    fn a_replacement_stopped_leaves_the_next_one_alone() {
+        let run = |replaced| Versions { done: 3, total: 9, replaced, stop: Arc::new(AtomicBool::new(false)) };
+        let first = run(1);
+        let second = run(2);
+        let (one, two) = (first.stop.clone(), second.stop.clone());
+        let mut running = Some(second);
+        assert_eq!(run_over(&mut running, &one), None);
+        assert!(running.is_some());
+        assert_eq!(run_over(&mut running, &two), Some(2));
+        assert!(running.is_none());
+        assert_eq!(run_over(&mut running, &two), None);
     }
 }

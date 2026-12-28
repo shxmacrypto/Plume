@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "version": "2.3.1",
+  "apps": [
+    "replay",
+    "fex",
+    "notepad",
+    "mail",
+    "calendar",
+    "music",
+    "backup",
+    "boost",
+    "clean",
+    "clipboard",
+    "convert",
+    "create",
+    "cut",
+    "drop",
+    "launcher",
+    "media",
+    "passwords",
+    "pdf",
+    "snap",
+    "task",
+    "viewer",
+    "web"
+  ],
+  "items": [
+    {
+      "app": "suite",
+      "title": {
+        "en": "Every app read again",
+        "fr": "Chaque application relue"
+      },
+      "text": {
+        "en": "More than 300 defects corrected in the 22 apps, above all where a file, a draft or a setting could be lost. The whole list is in the release notes.",
+        "fr": "Plus de 300 défauts corrigés dans les 22 applications, surtout là où un fichier, un brouillon ou un réglage pouvait se perdre. La liste est dans les notes de version."
+      }
+    },
+    {
+      "app": "replay",
+      "title": {
+        "en": "Your game as you see it",
+        "fr": "Votre jeu tel que vous le voyez"
+      },
+      "text": {
+        "en": "If your graphics card stretches a game to fill the screen, Replay now does the same in new clips. You can turn this off in Settings.",
+        "fr": "Si la carte graphique étire votre jeu pour remplir l’écran, Replay fait de même dans les nouveaux clips. Vous pouvez désactiver cette option dans les réglages."
+      }
+    },
+    {
+      "app": "suite",
+      "title": {
+        "en": "Five apps get no more updates",
+        "fr": "Cinq applications sans mises à jour"
+      },
+      "text": {
+        "en": "PDF, Media, Calendar, Notepad and Task move to a closed section at the end of the Apps page. If you have one, it keeps working and your data stays.",
+        "fr": "PDF, Media, Calendar, Notepad et Task passent dans une partie fermée en bas de la page Applis. Si vous en avez une, elle continue de marcher et vos données restent."
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Move your songs, keep your likes",
+        "fr": "Déplacez vos titres, gardez vos favoris"
+      },
+      "text": {
+        "en": "Songs you move or rename keep their likes, plays and playlists, even when Plume Music is closed. A damaged file gives a message instead of closing the app.",
+        "fr": "Les titres déplacés ou renommés gardent favoris, écoutes et playlists, même quand Plume Music est fermée. Un fichier abîmé donne un message au lieu de fermer l’application."
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "Your tabs and forms stay",
+        "fr": "Vos onglets et formulaires restent"
+      },
+      "text": {
+        "en": "Changing space no longer empties a form nor cuts a call. Copy buttons for passwords really copy, and the search looks in your whole history.",
+        "fr": "Changer d’espace ne vide plus un formulaire et ne coupe plus un appel. Les boutons Copier des mots de passe copient vraiment, et la recherche regarde tout l’historique."
+      }
+    },
+    {
+      "app": "create",
+      "title": {
+        "en": "Paint on large photos",
+        "fr": "Peignez sur de grandes photos"
+      },
+      "text": {
+        "en": "Painting on a large photo is about five times faster and takes far less memory.",
+        "fr": "Peindre sur une grande photo est environ cinq fois plus rapide et prend bien moins de mémoire."
+      }
+    },
+    {
+      "app": "pdf",
+      "title": {
+        "en": "It asks before closing",
+        "fr": "Il demande avant de fermer"
+      },
+      "text": {
+        "en": "Closing Plume PDF with Alt+F4, from the taskbar or by shutting Windows down now asks before losing your changes.",
+        "fr": "Fermer Plume PDF avec Alt+F4, depuis la barre des tâches ou en éteignant Windows demande maintenant avant de perdre vos changements."
+      }
+    },
+    {
+      "app": "fex",
+      "title": {
+        "en": "Two files with the same name",
+        "fr": "Deux fichiers du même nom"
+      },
+      "text": {
+        "en": "When search results change, FEx keeps the file you chose selected, even if another folder contains a file with the same name. It reads your drives once after this update.",
+        "fr": "Quand les résultats de recherche changent, FEx garde votre fichier sélectionné, même si un autre dossier en contient un du même nom. Il relit vos disques une fois après cette mise à jour."
+      }
+    },
+    {
+      "app": "notepad",
+      "title": {
+        "en": "Recover your work",
+        "fr": "Retrouvez vos textes"
+      },
+      "text": {
+        "en": "Notepad can recover unsaved text even if it can no longer read the list of tabs that were open.",
+        "fr": "Notepad peut récupérer vos textes non enregistrés même si la liste des onglets ouverts est devenue illisible."
+      }
+    },
+    {
+      "app": "mail",
+      "title": {
+        "en": "Pick up where you left off",
+        "fr": "Reprenez votre brouillon"
+      },
+      "text": {
+        "en": "Mail keeps the addresses you type in a draft, even if you stop halfway through an address.",
+        "fr": "Mail garde les adresses saisies dans un brouillon, même si vous vous arrêtez au milieu d’une adresse."
+      }
+    }
+  ]
+}

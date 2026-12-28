@@ -8,12 +8,12 @@ use super::{
     tr,
 };
 use crate::{
-    apps::App,
+    apps::{self, App},
     i18n::fill,
     ui::{Hub, Id},
     weekly,
 };
-use plume_ui::{Align, Btn, Canvas, Color, Cx, EditStyle, Event, Font, Rect, lang::Lang, rect};
+use plume_ui::{Align, Btn, Canvas, Color, Cx, EditStyle, Event, Font, Rect, lang, rect};
 use serde_json::{Value, json};
 use std::{
     any::Any,
@@ -60,6 +60,8 @@ enum Job {
     Opening,
     Restoring,
     Undoing,
+    /// Deleting the kept copy.
+    Forgetting,
     /// Waiting for apps to close before going on.
     Waiting(Then),
 }
@@ -116,7 +118,8 @@ pub struct Moving {
     blocked_for: Then,
     /// The save that waits for its apps to close: what to save, where, and its password.
     save_next: Option<(Vec<Plan>, PathBuf, Option<String>)>,
-    record: Option<(Record, Vec<String>, u64)>,
+    /// What the last restore left: its record, the kept folders and their size (None: being added up).
+    record: Option<(Record, Vec<String>, Option<u64>)>,
     /// The weekly copies there are, newest first (day, file).
     copies: Vec<(String, PathBuf)>,
     field: Option<Field>,
@@ -164,11 +167,9 @@ fn size(b: u64) -> String {
         1_000_000..1_000_000_000 => (b as f64 / 1e6, tr("{n} MB")),
         _ => (b as f64 / 1e9, tr("{n} GB")),
     };
-    let mut s = if n >= 100.0 || n == n.trunc() { format!("{n:.0}") } else { format!("{n:.1}") };
-    if plume_ui::lang::current() == Lang::Fr {
-        s = s.replace('.', ",");
-    }
-    fill(unit, &[("n", &s)])
+    let s = if n >= 100.0 || n == n.trunc() { format!("{n:.0}") } else { format!("{n:.1}") };
+    // (the unit is a text of the page, already in the language)
+    fill(unit, &[("n", &lang::decimal(lang::current(), &s))])
 }
 
 /// A sentence for what went wrong.
@@ -258,10 +259,13 @@ impl Moving {
         self.copies = weekly::list(&weekly::folder());
         self.record = Record::load(&root).map(|r| {
             let kept = r.kept(&root);
-            let bytes = kept.iter().map(|k| core::folder_size(&root.join(k))).sum();
+            // (the size of the same folders stays shown while it is added up again, on the thread)
+            let bytes = self.record.take().filter(|(_, was, _)| *was == kept).and_then(|x| x.2);
             (r, kept, bytes)
         });
-        if self.record.as_ref().is_some_and(|(r, kept, _)| r.apps.is_empty() && kept.is_empty()) {
+        // (nor that of a restore still moving its files, in this window or for a closed one: there is nothing to undo yet)
+        let moving = |r: &Record| r.unfinished && core::at_work(&root);
+        if self.record.as_ref().is_some_and(|(r, kept, _)| r.apps.is_empty() && kept.is_empty() || moving(r)) {
             self.record = None;
         }
         if self.scanning {
@@ -269,12 +273,20 @@ impl Moving {
         }
         self.scanning = true;
         let sender = hub.win.sender();
+        let folders = self.record.as_ref().map(|(_, kept, _)| kept.clone()).unwrap_or_default();
         std::thread::spawn(move || {
+            let bytes = folders.iter().map(|k| core::folder_size(&root.join(k))).sum();
             let rows: Vec<Row> =
                 TABLE.iter().enumerate().map(|(entry, e)| Row { entry, scan: e.scan(&root) }).filter(|r| r.scan.has_data() || r.scan.locked).collect();
-            later::<Moving>(&sender, MOVING, move |p, _, _| {
+            later::<Moving>(&sender, MOVING, move |p, hub, _| {
                 p.scanning = false;
                 p.rows = Some(rows);
+                match &mut p.record {
+                    Some((_, kept, size)) if *kept == folders => *size = Some(bytes),
+                    // (a restore or an undo ended meanwhile: its folders are not those that were added up)
+                    Some((_, _, None)) => p.rescan(hub),
+                    _ => {}
+                }
             });
         });
     }
@@ -371,6 +383,8 @@ impl Moving {
             part: false,
         };
         std::thread::spawn(move || {
+            // closing the window cancels it: nothing half written is left behind
+            let Some(_hold) = apps::finish_or_stop(&cancel) else { return };
             let mut last = Instant::now();
             let r = core::save(&core::root(), &plans, &dest, password.as_deref(), &info, &cancel, &mut |d, t| {
                 done.store(d, Ordering::Relaxed);
@@ -465,6 +479,12 @@ impl Moving {
     fn apps_for(&self, then: Then) -> Vec<App> {
         match then {
             Then::Save => self.save_next.iter().flat_map(|(plans, ..)| plans).filter_map(|p| TABLE[p.entry].app).collect(),
+            // (a restore that was cut is undone first)
+            Then::Restore if self.record.as_ref().is_some_and(|(r, ..)| r.unfinished) => {
+                let mut v = self.chosen_apps();
+                v.extend(self.record_apps().into_iter().filter(|a| !v.contains(a)).collect::<Vec<_>>());
+                v
+            }
             Then::Restore => self.chosen_apps(),
             Then::Undo => self.record_apps(),
         }
@@ -528,12 +548,14 @@ impl Moving {
             return;
         }
         let pack = o.pack.clone();
-        let apps = self.chosen_apps();
+        let apps = self.apps_for(Then::Restore);
         self.restore_note = None;
         self.restore_lines.clear();
         let (cancel, done, total) = self.start(Job::Restoring, cx);
         let sender = hub.win.sender();
         std::thread::spawn(move || {
+            // closing the window cancels it, unless the files are already being moved: nothing half done is left behind
+            let Some(_hold) = apps::finish_or_stop(&cancel) else { return };
             let mut last = Instant::now();
             // asked again right before anything moves: an app may have been opened during the unpacking
             let open_now = || core::open_apps(&apps);
@@ -552,6 +574,8 @@ impl Moving {
 
     fn restored(&mut self, r: Result<core::Restored, Error>, left: Vec<bool>, part: bool, hub: &mut Hub, cx: &mut Cx) {
         self.job = Job::Idle;
+        // first: what follows is said in the language that came back
+        hub.take_settings(cx);
         match r {
             Ok(done) => {
                 self.restore_lines = done
@@ -598,6 +622,7 @@ impl Moving {
             let r = if open.is_empty() { core::undo(&core::root()) } else { Err(Error::Open(open)) };
             later::<Moving>(&sender, MOVING, move |p, hub, cx| {
                 p.job = Job::Idle;
+                hub.take_settings(cx);
                 p.restore_lines.clear();
                 p.restore_note = Some(match r {
                     Ok(()) => {
@@ -611,12 +636,21 @@ impl Moving {
         });
     }
 
+    /// On a thread: thousands of files take seconds.
     fn forget(&mut self, hub: &mut Hub, cx: &mut Cx) {
-        match core::forget_kept(&core::root()) {
-            Ok(()) => hub.say(tr("The kept copy was deleted.").into(), cx),
-            Err(e) => hub.say(says(&e), cx),
-        }
-        self.rescan(hub);
+        self.start(Job::Forgetting, cx);
+        let sender = hub.win.sender();
+        std::thread::spawn(move || {
+            let r = core::forget_kept(&core::root());
+            later::<Moving>(&sender, MOVING, move |p, hub, cx| {
+                p.job = Job::Idle;
+                match r {
+                    Ok(()) => hub.say(tr("The kept copy was deleted.").into(), cx),
+                    Err(e) => hub.say(says(&e), cx),
+                }
+                p.rescan(hub);
+            });
+        });
     }
 
     // ───────────────────────── drawing ─────────────────────────
@@ -979,15 +1013,20 @@ impl Moving {
         };
         if !kept.is_empty() {
             s.push(' ');
-            s.push_str(&fill(tr("Folders: {list} ({size})."), &[("list", &kept.join(", ")), ("size", &size(bytes))]));
+            s.push_str(&fill(tr("Folders: {list} ({size})."), &[("list", &kept.join(", ")), ("size", &bytes.map_or("…".into(), size))]));
         }
         cy += Self::para(c, &s, ix, cy, iw, Font::Small, t.t2) + 12.0;
+        if rec.unfinished {
+            let s = tr("The last restore was interrupted. Undo it to get your earlier data back, or restore the file again.");
+            cy += Self::para(c, s, ix, cy, iw, Font::Small, t.orange) + 12.0;
+        }
         let idle = !self.busy();
         let mut list = vec![];
         if !rec.apps.is_empty() {
             list.push((tr("Undo the last restore"), true, idle.then_some(UNDO)));
         }
-        if !kept.is_empty() {
+        // (the kept copy of a restore that was cut is this PC's data)
+        if !kept.is_empty() && !rec.unfinished {
             list.push((tr("Delete the kept copy"), false, idle.then_some(FORGET)));
         }
         cy += Self::buttons(hub, c, ix, cy, iw, &list);
@@ -1172,6 +1211,7 @@ impl Page for Moving {
             Job::Opening => "opening",
             Job::Restoring => "restoring",
             Job::Undoing => "undoing",
+            Job::Forgetting => "forgetting",
             Job::Waiting(_) => "waiting",
         };
         let rows: Vec<Value> = self

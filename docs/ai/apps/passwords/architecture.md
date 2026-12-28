@@ -5,7 +5,7 @@ Read this when you need the start-up order, the threads, the state types, how sl
 ## Start-up (`src/main.rs` `main`)
 
 1. Arguments lowercased. `--unregister`: `sys::set_autostart(false)`, then if a window marked `MARK` = `"PlumePasswordsWindow"` exists, `send_text("quit")`; exit 0.
-2. Single instance (skipped when `PLUME_PASSWORDS_TEST_PORT` is set): an existing window gets `send_text("open")` (unless `--background`), and this process returns.
+2. Single instance (skipped when `PLUME_PASSWORDS_TEST_PORT` is set): `plume_ui::launch::start(MARK, …)`. A copy that is open, or still opening, gets "open" (nothing with `--background`), and this process returns.
 3. `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`, `OleInitialize`.
 4. `Settings::load`, `i18n::set(&set.lang)`, `Gfx::new` (Direct2D), `theme(&set)`.
 5. `window::create` with title "Plume Passwords", size 1180×760, min 900×600, `activate` false with `--background` or `PLUME_PASSWORDS_NOACTIVATE`. Handler: `ui::App::new`.
@@ -13,7 +13,7 @@ Read this when you need the start-up order, the threads, the state types, how sl
 7. `App::apply_hotkey` (global shortcut), `sys::watch_session(hwnd, true)` (WTS lock notices), `autotype::watch_foreground`, `sys::tray_add`.
 8. Window hook installed (below); test-hook builds start `test_hook::start`; `window::run()`.
 
-`App::new`: vault path from `settings::vault_path`; `Screen::Create` if no file, else `Screen::Unlock`; a generated password; `hello_on` = `hello.bin` exists; `autostart` read from the Run key; a thread asks `hello::available` and posts `hello_ok`.
+`App::new`: vault path from `settings::vault_path`; `Screen::Create` if no file, else `Screen::Unlock`; a generated password; `hello_on` = `hello.bin` exists; `autostart` read from the Run key (again each time the settings are opened, or come to the front); a thread asks `hello::available` and posts `hello_ok`.
 
 ## Theme
 
@@ -39,7 +39,7 @@ Argon2 never runs on the UI thread. Changing the master password (`App::change_p
 
 - `Screen`: `Create`, `Unlock`, `Main`.
 - `View`: `All`, `Favorites`, `Kind(Kind)`, `Folder(String)`, `Bin`, `Generator`, `Report`, `Settings`.
-- `Form { e: Entry, new, tags, error, reveal }`: the entry being edited (a copy; written back by `save_form`).
+- `Form { e: Entry, new, tags, error, reveal, touched, warned }`: the entry being edited (a copy; written back by `save_form`). `touched` (`Form::touch`): something was typed or chosen, so it is never left without a word; `App.aside` keeps it while the shortcut's list is shown, `App.sealed` while the vault is locked.
 - `Modal`: `Delete(id)` (to the bin), `Purge(id)` and `EmptyBin` (for good), `NewFolder`, `DeleteFolder(name)`, `ChangePassword`, `Restore(PathBuf)`, `Copies(chosen)`.
 - `F`: every text field (master fields, search, form fields, `ModalA..C`). One native edit control at a time is placed over `App.edit_for` (see [ui](ui.md)).
 - `Hit`: every clickable thing; `Hits<Hit>` rebuilt at each paint.
@@ -54,7 +54,8 @@ Argon2 never runs on the UI thread. Changing the master password (`App::change_p
 | Message | Action |
 |---|---|
 | `WM_CLOSE` while `keep` and not quitting | hide instead of closing; `App::hidden` forgets the window auto-type was going to |
-| `WM_CLOSE` while quitting and `App::must_stay` | changes that are nowhere on the disk: said, the window stays; quitting again leaves without them |
+| `WM_CLOSE` while quitting and `App::must_stay` | changes that are nowhere on the disk, or a touched form (open, set aside or sealed): said, the window stays; quitting again leaves without them |
+| `WM_QUERYENDSESSION` with `ENDSESSION_CLOSEAPP` and `App::must_stay` | answers no: Plume Suite's "Restart them" leaves a login being filled alone; Windows signing out is not held back |
 | `sys::WM_HOTKEY_MSG` (0x0312) | read foreground window and title now, post `App::on_hotkey` |
 | `sys::WM_SESSION_CHANGE` (0x02B1) with `WTS_SESSION_LOCK` (7) | post `App::lock("windows")` if `lock_on_windows_lock` |
 | `sys::WM_TRAY` (`WM_APP + 61`) | left up / double click: show; right up / context menu: `sys::tray_menu` |
@@ -67,7 +68,7 @@ Tray menu: "Open Plume Passwords" (`MENU_OPEN` 1, default), "Lock" (`MENU_LOCK` 
 
 ## Locking (`App::lock(why)`)
 
-`App.locks` counts every lock request, even on the lock screen. Create, unlock and Hello unlock remember the count when they start; `App::unlocked` drops a result that arrives after a newer lock (the vault stays shut, "unlock dropped (locked meanwhile)" in the log). The rest only from `Main`: `Vault::lock`, clipboard cleared now, form wiped, modal closed, dialog and master fields zeroed, search, `shown`, `pick`, report and menus reset, view `All`, focus to the master field, edit control hidden. Reasons logged: `button`, `keyboard` (Ctrl+L), `tray`, `windows`, `idle`, `test`.
+`App.locks` counts every lock request, even on the lock screen. Create, unlock and Hello unlock remember the count when they start; `App::unlocked` drops a result that arrives after a newer lock (the vault stays shut, "unlock dropped (locked meanwhile)" in the log). The rest only from `Main`: a touched form sealed with the data key (`Vault::set_aside` → `App.sealed`; `App::unlocked` opens it again, `read_aside`, and shows it; another vault cannot, and it is dropped), `Vault::lock`, clipboard cleared now, form wiped, Windows' text fields emptied (`field::empty`), modal closed, dialog and master fields zeroed, search, `shown`, `pick`, report and menus reset, view `All`, focus to the master field, edit control hidden. Reasons logged: `button`, `keyboard` (Ctrl+L), `tray`, `windows`, `idle`, `test`.
 
 ## End of the Windows session, Explorer
 
@@ -75,7 +76,7 @@ Tray menu: "Open Plume Passwords" (`MENU_OPEN` 1, default), "Lock" (`MENU_LOCK` 
 
 ## Messages from other processes
 
-`Event::Opened("quit")`: quitting = true, close for real. Any other `Event::Opened` (e.g. "open"): show the window.
+`Event::Opened("quit")` (`--unregister`): quitting = true, close for real, without asking about a form being filled. Any other `Event::Opened` (e.g. "open"): show the window.
 
 ## Shutdown
 

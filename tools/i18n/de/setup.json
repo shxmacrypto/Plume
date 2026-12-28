@@ -30,5 +30,8 @@
  "28": "Erneut versuchen",
  "29": "Diese Apps schließen, um sie zu deinstallieren?",
  "30": "Jetzt geöffnet: {apps}.\n\nEine App mit nicht gespeicherter Arbeit fragt Sie zuerst.",
- "31": "Plume Suite ist installiert, aber diese Apps behalten ihre bisherige Version: {apps}.\n\n{error}"
+ "31": "Plume Suite ist installiert, aber diese Apps behalten ihre bisherige Version: {apps}.\n\n{error}",
+ "32": "Einige Windows-Einstellungen sind noch geändert",
+ "33": "Plume Boost konnte nicht alle Änderungen an Windows rückgängig machen. Möglicherweise sind Administratorrechte nötig. Bestätigen Sie in diesem Fall die Windows-Abfrage.\n\nBei der Deinstallation bleiben diese Einstellungen erhalten. Um sie später zurückzusetzen, installieren Sie Plume Boost erneut.",
+ "34": "Trotzdem deinstallieren"
 }

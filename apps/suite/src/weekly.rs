@@ -5,7 +5,8 @@
 //! Only each app's `settings.json`, and only the lines of [`TABLE`] that have one: Plume Web keeps its settings with
 //! its history, and Plume Viewer with this PC's own ID, so theirs are not in. What a settings file may hold of a
 //! secret (a password, a token, an API key) is taken out of the copy ([`without_secrets`]). The file is an ordinary Plume
-//! file marked `part`: putting it back replaces these settings files and nothing else.
+//! file marked `part`: putting it back replaces these settings files and nothing else, and leaves in them what
+//! describes this PC ([`keep_here`]).
 
 use crate::{
     apps,
@@ -58,9 +59,9 @@ fn due(folder: &Path, now: u64) -> bool {
     }
 }
 
-/// Takes out every value whose name says that it is a secret; a yes or no ("hide_passwords") and a number stay, and a
-/// "key" that is a keyboard shortcut or none ("key_save": "Alt+F8").
-fn without_secrets(v: &mut Value) {
+/// The value's name says that it is a secret; a yes or no ("hide_passwords") and a number are not, nor a "key" that is a
+/// keyboard shortcut or none ("key_save": "Alt+F8").
+fn secret(k: &str, v: &Value) -> bool {
     const WORDS: [&str; 15] = [
         "password",
         "passwords",
@@ -78,31 +79,66 @@ fn without_secrets(v: &mut Value) {
         "auth",
         "pin",
     ];
-    let secret = |k: &str, v: &Value| {
-        // "apiKey", "api_key", "refresh-token": the words of the name
-        let mut words = vec![String::new()];
-        for c in k.chars() {
-            if !c.is_alphanumeric() || (c.is_uppercase() && words.last().is_some_and(|w| w.chars().last().is_some_and(char::is_lowercase))) {
-                words.push(String::new());
-            }
-            if c.is_alphanumeric()
-                && let Some(w) = words.last_mut()
-            {
-                w.extend(c.to_lowercase());
-            }
+    if v.is_boolean() || v.is_number() {
+        return false;
+    }
+    // "apiKey", "api_key", "refresh-token": the words of the name
+    let mut words = vec![String::new()];
+    for c in k.chars() {
+        if !c.is_alphanumeric() || (c.is_uppercase() && words.last().is_some_and(|w| w.chars().last().is_some_and(char::is_lowercase))) {
+            words.push(String::new());
         }
-        let shortcut = || v.as_str().is_some_and(|s| s.is_empty() || Keys::parse(s).is_some());
-        words.iter().any(|w| WORDS.contains(&w.as_str()) || w.ends_with("token") || w.ends_with("password") || w == "apikey")
-            || (words.iter().any(|w| w == "key" || w == "keys") && !shortcut())
-    };
+        if c.is_alphanumeric()
+            && let Some(w) = words.last_mut()
+        {
+            w.extend(c.to_lowercase());
+        }
+    }
+    let shortcut = || v.as_str().is_some_and(|s| s.is_empty() || Keys::parse(s).is_some());
+    words.iter().any(|w| WORDS.contains(&w.as_str()) || w.ends_with("token") || w.ends_with("password") || w == "apikey")
+        || (words.iter().any(|w| w == "key" || w == "keys") && !shortcut())
+}
+
+/// Takes out every value whose name says that it is a secret.
+fn without_secrets(v: &mut Value) {
     match v {
         Value::Object(m) => {
-            m.retain(|k, v| v.is_boolean() || v.is_number() || !secret(k, v));
+            m.retain(|k, v| !secret(k, v));
             m.values_mut().for_each(without_secrets);
         }
         Value::Array(l) => l.iter_mut().for_each(without_secrets),
         _ => {}
     }
+}
+
+/// The settings that say what an app changed in Windows or found out on this PC, not what the person chose.
+fn of_this_pc(key: &str) -> &'static [&'static str] {
+    match key {
+        // the graphics profile no longer applied at sign-in after a crash; the kept undo lists the person was told about
+        "boost" => &["gpu_signin_blocked", "gpu_notice", "told_logs"],
+        // Print Screen taken from Windows, and what Windows had before
+        "snap" => &["print_screen", "print_screen_was"],
+        // what opened folders before Plume FEx
+        "fex" => &["explorer_backup"],
+        _ => &[],
+    }
+}
+
+/// Before the settings `here` of the app `key` are replaced by those of a copy: what the copy must not bring back
+/// ([`of_this_pc`]) and the secrets it was made without are taken from `here`. True: the copy changed.
+pub fn keep_here(key: &str, copy: &mut Value, here: &Value) -> bool {
+    let (Some(copy), Some(here)) = (copy.as_object_mut(), here.as_object()) else { return false };
+    let before = copy.clone();
+    for (k, v) in here.iter().filter(|(k, v)| secret(k, v)) {
+        copy.entry(k.as_str()).or_insert_with(|| v.clone());
+    }
+    for k in of_this_pc(key) {
+        match here.get(*k) {
+            Some(v) => copy.insert(k.to_string(), v.clone()),
+            None => copy.remove(*k),
+        };
+    }
+    *copy != before
 }
 
 /// Makes the copy when it is time; the file made, if any. Never in a development build (nothing of a person's is
@@ -241,6 +277,50 @@ mod tests {
         let days: Vec<String> = list(&folder).into_iter().map(|x| x.0).collect();
         assert_eq!(days, ["2027-01-19", "2027-01-12", "2027-01-05", "2026-12-29"]);
         assert_eq!(fs::read_dir(&folder).unwrap().count(), KEPT);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Putting a copy back brings the person's choices, not what only this PC knows: a code that the copy does not hold
+    /// (the phones of Plume Drop know it), and what was changed in Windows or blocked since.
+    #[test]
+    fn what_describes_this_pc_stays_when_a_copy_comes_back() {
+        let base = std::env::temp_dir().join(format!("plume-weekly-here-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (root, folder) = (base.join("Plume"), base.join("backups"));
+        put(&root, r"Drop\settings.json", r#"{"folder":"C:\\then","port":53917,"token":"the-code-of-the-link"}"#);
+        put(&root, r"Boost\settings.json", r#"{"theme":"dark","gpu_signin_blocked":false,"gpu_notice":""}"#);
+        put(&root, r"Snap\settings.json", r#"{"key_area":"Alt+F8","print_screen":false,"print_screen_was":null}"#);
+        put(&root, r"FEx\settings.json", r#"{"theme":"dark","explorer_backup":{"directory":"none"}}"#);
+        put(&root, r"Task\settings.json", r#"{"interval":500}"#);
+        fs::create_dir_all(&folder).unwrap();
+        let info = Info { pc: "TEST-PC".into(), date: "2026-12-22 10:00".into(), created: 1, part: true };
+        let file = make(&root, &folder, "2026-12-22", &info).unwrap().unwrap();
+        put(&root, r"Drop\settings.json", "\u{feff}{\"folder\":\"C:\\\\now\",\"port\":53917,\"token\":\"the-code-of-now\"}");
+        put(&root, r"Boost\settings.json", r#"{"theme":"light","gpu_signin_blocked":true,"gpu_notice":"unclean_restart","told_logs":["undo.bad.json"]}"#);
+        put(&root, r"Snap\settings.json", r#"{"key_area":"Alt+F9","print_screen":true,"print_screen_was":-1}"#);
+        put(&root, r"FEx\settings.json", r#"{"theme":"light"}"#);
+        put(&root, r"Task\settings.json", "{half");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).unwrap();
+        let of = |rel: &str| serde_json::from_str::<Value>(&read(rel)).unwrap();
+        let now = read(r"Drop\settings.json");
+        let pack = Pack::open(&file, None).unwrap();
+        let all: Vec<usize> = (0..pack.apps.len()).collect();
+        let back = |stamp: &str| core::restore(&pack, &all, &root, stamp, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        back("s1");
+        assert_eq!(of(r"Drop\settings.json"), serde_json::json!({"folder":"C:\\then","port":53917,"token":"the-code-of-now"}));
+        assert_eq!(
+            of(r"Boost\settings.json"),
+            serde_json::json!({"theme":"dark","gpu_signin_blocked":true,"gpu_notice":"unclean_restart","told_logs":["undo.bad.json"]})
+        );
+        assert_eq!(of(r"Snap\settings.json"), serde_json::json!({"key_area":"Alt+F8","print_screen":true,"print_screen_was":-1}));
+        assert_eq!(of(r"FEx\settings.json"), serde_json::json!({"theme":"dark"}));
+        // nothing readable here: the copy as it is
+        assert_eq!(read(r"Task\settings.json"), r#"{"interval":500}"#);
+        core::undo(&root).unwrap();
+        assert_eq!(read(r"Drop\settings.json"), now, "byte for byte");
+        fs::remove_dir_all(root.join("Snap")).unwrap();
+        back("s2");
+        assert_eq!(of(r"Snap\settings.json"), serde_json::json!({"key_area":"Alt+F8","print_screen":false,"print_screen_was":null}));
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -13,7 +13,9 @@ Read this when you are about to change something that looks odd: these hold for 
 - **Writes are atomic** with `sync_all` before `rename`, and the temp name is the full name plus `.tmp`. (Comments in `write_atomic`.)
 - **Every freed heap block is zeroed** by the global allocator; do not remove it or bypass it with another allocator. `realloc` must stay copy+wipe. (`src/alloc.rs`.)
 - **Auto-type never types without the person's choice** after the shortcut, and checks the foreground window before every step. (Doc comment of `autotype::rank`, `send_steps`; changelog.)
-- **Copies go through `App::copy`** so they get exclusion formats and timed clearing.
+- **Copies go through `App::copy`** so they get exclusion formats and timed clearing; also those made in a text field with Ctrl+C, Ctrl+X or its menu (`field::watch`; `App::secret` says which fields hold a secret: a new secret field must be added there).
+- **A form with something typed in it is never lost without a word**: `keep_form` (leaving it), `App.aside` (the shortcut), `App.sealed` (a lock), `must_stay` (quitting, asked once).
+- **`HOTKEYS` keeps its order**: the settings file and Plume Suite know a shortcut by its place. A new one goes at the end.
 - **Slow crypto is off the UI thread** (unlock, create, Hello, restore, change of master password).
 - **A lock always wins**: an unlock or Hello unlock that ends after a lock request is not used (`App.locks`).
 - **The shortcut's list never chooses a login that does not fit the window** (`autotype::pick_list`, `SURE`): a word in common is not enough.

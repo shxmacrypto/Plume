@@ -7,7 +7,12 @@ use crate::{
     store::{Pads, Settings},
 };
 use plume_ui::{Color, Gfx, Theme, Window};
-use std::{collections::HashMap, path::PathBuf, rc::Rc};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 /// Plume Notepad's accent: the sand of its icon (darker in light mode, for white text on it).
 pub const ACCENT_DARK: u32 = 0xc8894e;
@@ -79,6 +84,27 @@ pub fn print_font(gfx: &Gfx, set: &Settings) -> String {
     if set.font == "sans" { gfx.edit_font.to_string() } else { mono_font(gfx).to_string() }
 }
 
+/// How long after a change it is written.
+pub const SAVE_MS: u32 = 1500;
+
+/// The same for a text of `bytes` that took `took` to write last time: a very big file is written less often, so that
+/// typing in it stops for a twentieth of the time at most (and a crash loses half a minute at most).
+pub fn save_delay(bytes: usize, took: Duration) -> u32 {
+    const BIG: usize = 1 << 20;
+    if bytes < BIG { SAVE_MS } else { took.as_millis().saturating_mul(20).clamp(SAVE_MS as u128, 30_000) as u32 }
+}
+
+/// When to write after a change made in the tab `front`: later only when the text slow to write (its tab and its delay) is
+/// the one just changed, and the only one not written yet (`waiting`). Saved in its file, or with a short text changed
+/// too ("Replace all" in every tab): as soon as ever.
+pub fn save_in(slow: Option<(u64, u32)>, front: u64, waiting: impl Iterator<Item = u64>) -> u32 {
+    let mut waiting = waiting.peekable();
+    match slow {
+        Some((id, ms)) if id == front && waiting.peek().is_some() && waiting.all(|t| t == id) => ms,
+        _ => SAVE_MS,
+    }
+}
+
 pub struct Shared {
     pub dir: PathBuf,
     pub gfx: Rc<Gfx>,
@@ -91,8 +117,8 @@ pub struct Shared {
     /// The font of the pads (they all share it).
     pub pad_measure: Rc<Measure>,
     pub quitting: bool,
-    /// The main window's write timer is running.
-    pub save_armed: bool,
+    /// When the main window's write timer rings, if it runs.
+    pub save_due: Option<Instant>,
     /// Test windows never take the focus.
     pub noactivate: bool,
     pub log: Vec<String>,
@@ -109,16 +135,49 @@ impl Shared {
     /// Tabs and pads are written soon: at most a moment after the first change not written yet (typing on does
     /// not push it back, so a crash loses little).
     pub fn arm_save(&mut self) {
-        if !self.save_armed
+        self.arm_save_in(SAVE_MS);
+    }
+
+    /// The same, `ms` later at most: the text just changed takes long to write ([`save_delay`]).
+    pub fn arm_save_in(&mut self, ms: u32) {
+        let due = Instant::now() + Duration::from_millis(ms as u64);
+        if self.save_due.is_none_or(|d| due < d)
             && let Some(m) = self.main
         {
-            self.save_armed = true;
-            m.timer(crate::ui::SAVE, Some(1500));
+            self.save_due = Some(due);
+            m.timer(crate::ui::SAVE, Some(ms));
         }
     }
 
     /// Kept running when the window is closed: pads to look after, or they open at sign-in.
     pub fn keep_alive(&self) -> bool {
         self.pads.list.iter().any(|p| p.open) || crate::registry::run_on(&user_root())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_big_text_slow_to_write_is_written_less_often() {
+        let ms = Duration::from_millis;
+        assert_eq!(save_delay(33 << 20, ms(20)), 1500);
+        assert_eq!(save_delay(33 << 20, ms(120)), 2400);
+        assert_eq!(save_delay(300 << 20, ms(800)), 16_000);
+        assert_eq!(save_delay(300 << 20, ms(60_000)), 30_000);
+        // a short text always soon, even when the disk is busy
+        assert_eq!(save_delay(5000, ms(900)), 1500);
+    }
+
+    /// Only the big text itself waits: never a short one changed with it, nor the list of tabs once it is saved.
+    #[test]
+    fn a_big_text_does_not_make_the_others_wait() {
+        let slow = Some((7, 20_000));
+        assert_eq!(save_in(slow, 7, [7].into_iter()), 20_000);
+        assert_eq!(save_in(slow, 7, [3, 7].into_iter()), 1500);
+        assert_eq!(save_in(slow, 7, [].into_iter()), 1500);
+        assert_eq!(save_in(slow, 3, [3, 7].into_iter()), 1500);
+        assert_eq!(save_in(None, 7, [7].into_iter()), 1500);
     }
 }

@@ -10,11 +10,14 @@ Read this when you add a setting or a plan field, or need every file Plume Backu
 |---|---|---|
 | `settings.json` | `Settings` | when a setting changes |
 | `plans.json` | `Store { plans, states }` | after every plan change and every run (`Store::save`) |
-| `*.tmp` | `save_json` writes `<name>.tmp` then renames over the file | |
+| `*.tmp` | `save_json` writes `<name>.tmp`, flushes it (`sync_all`), then renames it over the file; an error leaves the file as it was and removes the `.tmp` | |
 | `cli\<nonce>.json` | `Answer { ok, message }` for a waiting command line | by the window; deleted by the reader |
 | Today page file | written by `plume_ui::today::publish` | on every `Store::save` and run progress |
 
-Both JSON files use `serde(default)`: missing fields take their defaults (a `plans.json` of an older version still loads). A file that does not parse is renamed `<name>.bad` (`load_from`) and the defaults are used; a missing file gives the defaults.
+Both JSON files use `serde(default)`: missing fields take their defaults (a `plans.json` of an older version still loads). A missing file gives the defaults at once. The other cases (`settings::load_from`, `Loaded`):
+
+- A file that does not parse is renamed `<name>.bad`, or `<name>.2.bad`... when that name is taken (`set_aside`), and the defaults are used.
+- A file that is there but cannot be read (another program holds it) is asked for again for 2 s (`PATIENCE`), then `held` is set (`Store::held`, `Settings::held`, not saved): an empty list, said in a toast, over which nothing is written. `Store::take_back` reads it again on the schedule timer, on `Event::Devices`, before a request of the command line and before a save: the plans come back, with those made meanwhile. `Store::save` gives false when nothing could be kept: the editor stays open, `--ensure-plan` answers an error.
 
 ## `settings.json` (`Settings`)
 
@@ -36,10 +39,10 @@ Both JSON files use `serde(default)`: missing fields take their defaults (a `pla
 |---|---|---|---|
 | `id` | u64 | | unique; new ids are time-based (`new_id`) |
 | `name` | string | | shown; empty → "Backup" when saved |
-| `folder` | string | set on first save (`free_folder`) | the plan's folder name at the destination; changed only when a run finds that folder belongs to another PC (`engine::own_folder`) |
+| `folder` | string | set on first save (`free_folder`) | the plan's folder name at the destination; changed only when a run finds that folder is another PC's or a deleted plan's (`engine::own_folder`) |
 | `sources` | [path] | [] | folders backed up |
 | `dest` | path | | destination folder (drive, folder or `\\PC\share`) |
-| `dest_serial` | u32 or null | null | volume serial of the destination drive |
+| `dest_serial` | u32 or null | null | volume serial of the destination drive; read again each time a destination is chosen, the same one included (`Draft::set_dest`) |
 | `schedule` | `manual` `hourly` `daily` `plug` | `daily` | |
 | `hour` | u8 | 12 | daily start hour (0–23, steppers wrap 0..23) |
 | `mode` | `versions` `mirror` | `versions` | |
@@ -52,7 +55,7 @@ Both JSON files use `serde(default)`: missing fields take their defaults (a `pla
 | `verify` | bool | false | |
 | `paused` | bool | false | |
 
-`states`: map plan id → `PlanState { last_ok, last_try, last: Option<Last> }`; `Last { time, ok, report: Report, fail }`. `fail` codes (`fail_code` / `fail_from`): `stopped`, `no_sources`, `no_dest`, `dest_missing`, `source_missing:<path>`, `overlap`, `dest_full`, `link:<path>`, `other_pc`, `io:<message>`. `Report`: `stamp`, `files`, `copied`, `linked`, `unchanged`, `removed`, `bytes`, `verified`, `pruned`, `resumed`, `errors` (list of `[path, reason]`).
+`states`: map plan id → `PlanState { last_ok, last_try, last: Option<Last> }`, written by `PlanState::record`; `last_ok` = start of the last run that worked, `last_try` = the same after a run that worked, the **end** of the run after one that failed or was stopped (before 2.3.1: its start). `Last { time, ok, report: Report, fail }`, `time` = start of the run. `fail` codes (`fail_code` / `fail_from`): `stopped`, `no_sources`, `no_dest`, `dest_missing`, `source_missing:<path>`, `overlap`, `dest_full`, `link:<path>`, `other_pc`, `io:<message>`. `Report`: `stamp`, `files`, `copied`, `linked`, `unchanged`, `removed`, `bytes`, `verified`, `pruned`, `resumed`, `errors` (list of `[path, reason]`; the reason `engine::TOO_BIG` is translated where it is shown).
 
 ## Registry
 

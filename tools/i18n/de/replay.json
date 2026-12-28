@@ -291,5 +291,7 @@
  "286": "{} Clips kopiert. Der Rest ist nicht mehr da.",
  "317": "Für den Videoschnitt: nur Ihre Stimme, zusätzlich zur Spur, die alles enthält.",
  "318": "Ihre Stimme in den Clips. Was der PC abspielt, ist schon enthalten, auch Anrufe.",
- "319": "Der Test nimmt fünf Sekunden lang diesen Bildschirm und den Ton auf, speichert beides als Clip und spielt ihn ab."
+ "319": "Der Test nimmt fünf Sekunden lang diesen Bildschirm und den Ton auf, speichert beides als Clip und spielt ihn ab.",
+ "320": "Gleiches Seitenverhältnis wie auf dem Bildschirm",
+ "321": "Wenn der Bildschirm ein Spiel in 4:3 streckt, wird es auch im Clip gestreckt."
 }

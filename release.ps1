@@ -54,7 +54,21 @@ function Stop-OnUntracked {
     Write-Host "Add the ones that belong to it (git add <file>), ignore or move the others, then run this again." -ForegroundColor Red
     if (-not $DryRun) { exit 1 }
 }
-if ($isGit) { Stop-OnUntracked }
+# The release's tag must be on the commit being released. After a correction it is still on the earlier commit, and
+# git would push it as "up to date": the release would then be the old files. Checked now and again before the push.
+function Stop-OnEarlierTag {
+    $tagged = cmd /c "git rev-list -n 1 refs/tags/$tag 2>nul"
+    if (-not $tagged) { return }
+    cmd /c "git diff --quiet HEAD >nul 2>nul"
+    if (-not $LASTEXITCODE -and $tagged -eq (cmd /c "git rev-parse HEAD")) { return }
+    Write-Host "The tag $tag is already there, on an earlier commit ($($tagged.Substring(0, 7))): what changed since would not be in the release." -ForegroundColor Red
+    Write-Host "If $tag is already published (https://github.com/$repo/releases), leave the tag and release a new version instead."
+    Write-Host "If it is not, delete the tag here and on GitHub, then run this again (it makes the tag on the new commit):"
+    Write-Host "  git tag -d $tag"
+    Write-Host "  git push origin :refs/tags/$tag"
+    if (-not $DryRun) { exit 1 }
+}
+if ($isGit) { Stop-OnUntracked; Stop-OnEarlierTag }
 
 Step "1/6 Version $Version in Cargo.toml + launcher/Cargo.toml (+ REPO in apps/web/src/main.rs)"
 # Cargo.toml holds Plume Suite's version ([workspace.package]); each app has its own (apps\<name>\Cargo.toml, not
@@ -153,7 +167,10 @@ if (-not $isGit) {
     Stop-OnUntracked
     cmd /c "git add -u 2>&1"
     cmd /c "git commit -m `"Release $tag`" 2>&1"          # nothing to commit on a re-run: fine
-    cmd /c "git tag -a $tag -m `"Plume $Version`" 2>&1"   # tag already there on a re-run: fine
+    cmd /c "git diff --quiet HEAD >nul 2>nul"             # but then nothing may be left to commit
+    if ($LASTEXITCODE) { Write-Host "The commit was not made, or not completely (see above): nothing pushed, nothing published. Fix it, then run this again." -ForegroundColor Red; exit 1 }
+    Stop-OnEarlierTag
+    cmd /c "git tag -a $tag -m `"Plume $Version`" 2>&1"   # already there, on this commit, on a re-run: fine
     cmd /c "git push -u origin HEAD 2>&1"
     if ($LASTEXITCODE) { Write-Host "git push failed: does github.com/$repo exist, and is it 'origin' (git remote -v)? Fix it, then run this again." -ForegroundColor Red; exit 1 }
     cmd /c "git push origin $tag 2>&1"
@@ -167,7 +184,18 @@ if ($video) { $assets += $video }   # uploaded under its file name, which is vid
 if ($DryRun) {
     Write-Host "(skipped) gh release create $tag $($assets -join ' ') --title 'Plume Suite $Version'"
 } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
-    gh release create $tag @assets --repo $repo --title "Plume Suite $Version" --notes $Notes
+    # the notes go through a file: Windows PowerShell cuts an argument that holds a double quote
+    $notesFile = Join-Path $PSScriptRoot "dist\release-notes-$Version.md"
+    [IO.File]::WriteAllText($notesFile, $Notes, $utf8)
+    gh release create $tag @assets --repo $repo --title "Plume Suite $Version" --notes-file $notesFile
+    if ($LASTEXITCODE) {
+        Write-Host "gh failed (see above): the tag $tag is pushed, but the release is not published, or not completely." -ForegroundColor Red
+        Write-Host "Look at https://github.com/$repo/releases before anything else:"
+        Write-Host "- $tag is not there, or only as a draft (delete it): fix what gh says, then run this again."
+        Write-Host "- $tag is published: do not run this again (it would build other files). Only the store is left (step 6):"
+        Write-Host "  python tools\versions.py store-fill <the PlumeSetup.exe of that release>"
+        exit 1
+    }
     Write-Host "Published: https://github.com/$repo/releases/tag/$tag" -ForegroundColor Green
     $published = $true
 } else {

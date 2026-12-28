@@ -22,165 +22,191 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 155: pub fn read_body(r: &mut impl Read, req: &Request, max: u64) -> Option<Vec<u8>> — A small body (JSON, text) read whole;
 
 ## apps/drop/src/hub.rs
-39: const PAGE: &str = include_str!("web/index.html");
-40: const SCRIPT: &str = include_str!("web/app.js");
-41: const STYLE: &str = include_str!("web/app.css");
-42: const ICON: &[u8] = include_bytes!("../../../assets/brand/plume-drop.svg");
-45: const POLL_WAIT: Duration = Duration::from_secs(20); — A phone polls at least this often while its page is open.
-47: pub const CONNECTED_FOR: Duration = Duration::from_secs(45); — Seen this recently: connected.
-49: const PENDING_FOR: Duration = Duration::from_secs(90); — A phone waiting for an answer that has gone away for this long is forgotten.
-52: const ASKS_MAX: usize = 16; — Devices waiting for the PC's answer: at most this many in all, and this many per address.
-53: const ASKS_PER_ADDRESS: usize = 4;
-56: const WAITING_MAX: usize = 64; — Connections that have not shown the code yet: at most this many in all, and this many per address.
-57: const WAITING_PER_ADDRESS: usize = 8;
-59: const PROVEN_MAX: usize = 64; — Connections that showed the code (the phones' requests, transfers in progress).
-61: const HEAD_TIME: Duration = Duration::from_secs(10); — The request line and headers must all arrive within this time.
-63: const KEY_LEN: usize = 43; — The key the PC gives a phone it let in: 43 letters and digits, about 256 bits.
-65: const TICKET_FOR: Duration = Duration::from_secs(3600); — A ticket of the Save button: good for one download, for this long at most.
-67: pub const FREE_RESERVE: u64 = 2 * 1024 * 1024 * 1024; — A received file is refused when the disk would keep less than this free.
-69: const MAX_FAILS: u32 = 30; — Wrong codes from one address before it is refused for a while.
-70: const FAIL_WINDOW: Duration = Duration::from_secs(600);
-71: const CHUNK: usize = 64 * 1024;
-72: const TEXT_MAX: u64 = 1024 * 1024;
-75: pub const OFFERS_MAX: usize = 60; — Offers the phones see at most: the newest ones (an older one gives way to a new one), and at most this many files of one drop (the
-78: const STALE_PART: Duration = Duration::from_secs(24 * 3600); — A transfer's file left in the inbox by a crash is removed at start once it is this old.
-80: const HALF_FOR: Duration = Duration::from_secs(15 * 60); — A file cut on its way waits this long for its phone to come back and send the rest.
-83: const HALVES_PER_DEVICE: usize = 8; — Files cut on their way kept for one phone (the oldest gives way), and uploads finished whose name is remembered (a phone that lost
-84: const ENDED_MAX: usize = 200;
-86: const APP: &str = "Plume Drop"; — Why Windows keeps the PC awake during a transfer.
-89: pub enum DevState
-100: DevState::pub fn word(self) -> &'static str
-111: pub struct Device
-126: pub struct Known — A device let in once: it comes back without asking, with the key it was given.
-137: enum Proof — How a request's device proves itself.
-147: struct Ticket — One download of one offer, by one device: what the Save button links to (a browser's link carries no header).
-158: struct Half — A file a phone began to send: `id` is the phone's name for this sending, the same when it goes on after a cut.
-178: enum Begin — What `begin` found for an upload.
-191: pub struct Offer — What the PC offers to the phones.
-204: pub enum HubEvent — What the window hears from the server (from its threads).
-257: pub struct DeviceView — A device as the window lists it.
-265: struct Inner
-287: struct Door — A connection that has not shown the code yet.
-294: struct Doors
-300: struct Conn — One connection, as its thread knows it.
-307: pub struct Hub
-317: struct Timed — The socket, with a time limit for the whole head of the request: a stranger who sends nothing, or a byte now and then, does not ke
-323: Timed::fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>
-336: fn close_now(s: &TcpStream) — Closes a connection another thread may be reading: `shutdown` alone does not wake a read that waits already.
-344: fn valid_device_id(id: &str) -> bool
-348: fn clean_device_name(name: &str) -> String
-355: Inner::fn bump(&mut self)
-359: Inner::fn save_known(&self)
-364: Inner::fn touch(&mut self, id: &str, name: Option<&str>, ip: Option<IpAddr>, retry: bool) -> (DevState, bool) — A request from device `id`: its state now, and whether the PC must be asked.
-411: Inner::fn too_many_asks(&self, id: &str, ip: Option<IpAddr>, retry: bool) -> bool — The hello of device `id` would ask the PC, and too many devices (in all, or from its address) already wait for an answer: it is to
-425: Inner::fn seen(&mut self, id: &str, ip: Option<IpAddr>) -> Option<DevState> — Any other request from device `id`: its state, if it said hello before (or was let in on an earlier launch).
-440: Inner::fn proof(&self, id: &str, key: &str) -> Proof — Does the request's key fit the device it names? (Compared in a time that tells nothing about the key.)
-463: Inner::fn take_key(&mut self, id: &str) -> Option<String> — The key of a device let in a moment ago, for the answer that hands it out (once).
-473: Inner::fn give_back(&mut self, id: &str) — The answer carrying the key did not leave: the next one carries it.
-479: Inner::fn answer(&mut self, id: &str, allow: bool) -> bool
-502: Inner::fn ticket(&mut self, device: &str, offer: u64) -> String — The ticket of device `device` for offer `offer` (the same until it is used).
-512: Inner::fn tidy_tickets(&mut self) — Tickets of offers withdrawn, of devices no longer let in, or too old, are gone.
-519: Inner::fn revoke(&mut self, id: &str)
-537: Inner::fn still_in(&self, id: &str, key: Option<&str>) -> bool — Is the device still let in, with the key it had when a transfer started?
-541: Inner::fn views(&self) -> Vec<DeviceView>
-564: Inner::fn blocked(&mut self, ip: Option<IpAddr>) -> bool — Too many wrong codes from this address lately.
-576: Inner::fn failed(&mut self, ip: Option<IpAddr>)
-591: Hub::pub fn new(token: String, folder: PathBuf, known_file: PathBuf, notify: impl Fn(HubEvent) + Send + Sync + 'static) -> Arc<Hub>
-626: Hub::fn doors(&self) -> MutexGuard<'_, Doors>
-632: Hub::fn admit(&self, stream: &TcpStream, ip: IpAddr) -> u64 — A new connection gets in, always: if its address (or all strangers together) already hold their share, the oldest connection of th
-660: Hub::fn prove(&self, c: &Conn) -> bool — The request showed the code: it no longer counts among the strangers' connections, and is never closed to make room.
-675: Hub::fn leave(&self, c: &Conn)
-683: Hub::fn lock(&self) -> MutexGuard<'_, Inner>
-689: Hub::fn changed(&self) — After a change the phones must see: wake their waiting requests.
-694: Hub::pub fn start(self: &Arc<Self>, ip: IpAddr, port: u16) -> io::Result<u16> — Starts listening: `port` if free, else one of the next ten, else any.
-721: Hub::pub fn next_id(&self) -> u64
-727: Hub::pub fn set_token(&self, token: &str)
-732: Hub::pub fn set_folder(&self, folder: &Path)
-736: Hub::pub fn answer(&self, id: &str, allow: bool) -> bool
-742: Hub::pub fn revoke(&self, id: &str)
-749: Hub::pub fn devices(&self) -> Vec<DeviceView>
-753: Hub::pub fn device_name(&self, id: &str) -> Option<String>
-759: Hub::pub fn prune(&self) -> bool — Phones that wait for an answer and have gone away are forgotten (true if some were), and the beginnings of files whose phone did n
-776: Hub::pub fn offer_files(&self, paths: &[PathBuf]) -> Vec<Offer> — Offers files to the phones: the first OFFERS_MAX of `paths` that are files (the rest are left out, the caller says so).
-804: Hub::pub fn offer_folder(&self, path: &Path, walked: &zip::Tree) -> Offer — Offers a folder to the phones, as one ZIP (`walked`: the folder as it was read, for its name and size;
-820: Hub::pub fn offer_text(&self, text: &str) -> Offer
-837: Hub::pub fn offer_ids(&self) -> Vec<u64> — What the phones are offered now (older offers give way to new ones past OFFERS_MAX).
-842: Hub::pub fn withdraw(&self, id: u64) — No longer offered.
-852: Hub::fn serve(&self, stream: TcpStream, conn: &Conn) -> io::Result<()>
-880: Hub::fn route(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, conn: &Conn) -> io::Result<()>
-965: Hub::fn ticket_download(&self, req: &Request, w: &mut impl Write, path: &str, conn: &Conn) -> io::Result<()> — The Save button's link: a ticket, good once, for one offer and the device it was given to.
-1012: Hub::fn after_touch(&self, device: &str, ask: bool)
-1021: Hub::fn hello(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str, ip: Option<IpAddr>) -> io::Result<()>
-1047: Hub::fn send_with_key(&self, w: &mut impl Write, v: &serde_json::Value, device: &str, has_key: bool) -> io::Result<()> — An answer that may hand out the device's key: if it could not be sent, the next answer carries the key.
-1056: Hub::fn poll(&self, req: &Request, w: &mut impl Write, device: &str, ip: Option<IpAddr>) -> io::Result<()> — Waits (up to 20 s) for something newer than `since`, then tells the device where it stands and what is offered.
-1105: Hub::fn upload(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str, dev_id: &str, conn: &Conn) -> io::Result<()> — A file from a phone.
-1145: Hub::fn begin(&self, device: &str, up: &str, name: &str, at: u64, size: u64, conn: &Conn) -> Begin — Makes room for an upload, or finds the one that goes on: its bytes are then counted in `incoming`.
-1221: Hub::fn stop_running(&self, device: &str, up: &str) — The phone comes back while the PC still waits for bytes on the connection it lost: that one is closed, and what came by it is put 
-1235: Hub::fn upload_at(&self, req: &Request, w: &mut impl Write, device: &str) -> io::Result<()> — Where an upload stopped: the phone sends the rest from there.
-1249: Hub::fn upload_cancel(&self, req: &Request, w: &mut impl Write, device: &str) -> io::Result<()> — The person cancelled on the phone: nothing is kept.
-1262: Hub::fn drop_halves(&self, which: impl Fn(&Half) -> bool) — The beginnings of files that wait for their phone and answer `which` are removed (never one that arrives now).
-1272: Hub::fn discard(&self, h: Half)
-1281: Hub::pub fn close(&self) — The window closes: no beginning of a file stays in the inbox.
-1286: Hub::fn receive(&self, body: &mut impl Read, w: &mut impl Write, mut half: Half) -> io::Result<()> — The body of an upload, to its temporary file, then under its own name (never over another file).
-1399: Hub::fn unlist(&self, half: &Half) — An upload that is over leaves the list of those that can go on.
-1405: Hub::fn text(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str) -> io::Result<()>
-1419: Hub::fn download(&self, req: &Request, w: &mut impl Write, id: u64, device: &str, dev_id: &str, preview: bool) -> io::Result<bool> — Something offered, whole or from the byte the browser asks for.
-1471: Hub::fn download_folder(&self, w: &mut impl Write, id: u64, device: &str, name: &str, dir: &Path) -> io::Result<bool> — A folder, as one ZIP made while it is sent: the folder as it is now, its exact size announced first.
-1484: fn first_byte(range: &str) -> Option<u64> — The first byte a "Range" header asks for ("bytes=1000-").
-1489: struct Guarded<'a, W: Write> — A download's writer that stops once its device is disconnected (checked every 200 ms).
-1498: Guarded::fn write(&mut self, buf: &[u8]) -> io::Result<usize>
-1507: Guarded::fn flush(&mut self) -> io::Result<()>
-1513: fn is_part_name(name: &str) -> bool — Exactly the name `receive` gives a transfer's file: ".plumedrop-<id>-<8 letters or digits>.part".
-1522: fn clean_parts(folder: &Path) — At start: transfers' files a crash left in the inbox are removed.
-1539: fn disposition(name: &str, inline: bool) -> String — How a download is named for the phone's browser: plain letters for old ones, the exact name in UTF-8 for the others;
+40: const PAGE: &str = include_str!("web/index.html");
+41: const SCRIPT: &str = include_str!("web/app.js");
+42: const STYLE: &str = include_str!("web/app.css");
+43: const ICON: &[u8] = include_bytes!("../../../assets/brand/plume-drop.svg");
+46: const POLL_WAIT: Duration = Duration::from_secs(20); — A phone polls at least this often while its page is open.
+48: pub const CONNECTED_FOR: Duration = Duration::from_secs(45); — Seen this recently: connected.
+50: const PENDING_FOR: Duration = Duration::from_secs(90); — A phone waiting for an answer that has gone away for this long is forgotten.
+53: const ASKS_MAX: usize = 16; — Devices waiting for the PC's answer: at most this many in all, and this many per address.
+54: const ASKS_PER_ADDRESS: usize = 4;
+57: const WAITING_MAX: usize = 64; — Connections that have not shown the code yet: at most this many in all, and this many per address.
+58: const WAITING_PER_ADDRESS: usize = 8;
+60: const PROVEN_MAX: usize = 64; — Connections that showed the code (the phones' requests, transfers in progress).
+62: const HEAD_TIME: Duration = Duration::from_secs(10); — The request line and headers must all arrive within this time.
+64: const KEY_LEN: usize = 43; — The key the PC gives a phone it let in: 43 letters and digits, about 256 bits.
+66: const TICKET_FOR: Duration = Duration::from_secs(3600); — A ticket of the Save button: good for one download, for this long at most.
+68: pub const FREE_RESERVE: u64 = 2 * 1024 * 1024 * 1024; — A received file is refused when the disk would keep less than this free.
+70: const MAX_FAILS: u32 = 30; — Wrong codes from one address before it is refused for a while.
+71: const FAIL_WINDOW: Duration = Duration::from_secs(600);
+72: const CHUNK: usize = 64 * 1024;
+73: const TEXT_MAX: u64 = 1024 * 1024;
+76: pub const OFFERS_MAX: usize = 60; — Offers the phones see at most: the newest ones (an older one gives way to a new one), and at most this many files of one drop (the
+79: const STALE_PART: Duration = Duration::from_secs(24 * 3600); — A transfer's file left in the inbox by a crash is removed at start once it is this old.
+81: const HALF_FOR: Duration = Duration::from_secs(15 * 60); — A file cut on its way waits this long for its phone to come back and send the rest.
+84: const HALVES_PER_DEVICE: usize = 8; — Files cut on their way kept for one phone (the oldest gives way), and uploads finished whose name is remembered (a phone that lost
+85: const ENDED_MAX: usize = 200;
+88: const CLOSE_WAIT: Duration = Duration::from_secs(3); — When the window closes, how long it waits at most for the uploads to stop, and for a file whose last byte is here to take its name
+90: const REMOVE_WAIT: Duration = Duration::from_secs(1); — How long the window waits for the disk to remove the beginnings of files (it goes on by itself after that).
+92: const APP: &str = "Plume Drop"; — Why Windows keeps the PC awake during a transfer.
+95: pub enum DevState
+106: DevState::pub fn word(self) -> &'static str
+117: pub struct Device
+132: pub struct Known — A device let in once: it comes back without asking, with the key it was given.
+143: enum Proof — How a request's device proves itself.
+153: struct Ticket — One download of one offer, by one device: what the Save button links to (a browser's link carries no header).
+164: struct Half — A file a phone began to send: `id` is the phone's name for this sending, the same when it goes on after a cut.
+185: enum Begin — What `begin` found for an upload.
+200: enum Aim<'a> — What a download is for.
+210: pub struct Offer — What the PC offers to the phones.
+223: pub enum HubEvent — What the window hears from the server (from its threads).
+276: pub struct DeviceView — A device as the window lists it.
+284: struct Inner
+320: struct Door — A connection that has not shown the code yet.
+327: struct Doors
+333: struct Conn — One connection, as its thread knows it.
+340: pub struct Hub
+353: struct Timed — The socket, with a time limit for the whole head of the request: a stranger who sends nothing, or a byte now and then, does not ke
+359: Timed::fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>
+372: fn close_now(s: &TcpStream) — Closes a connection another thread may be reading: `shutdown` alone does not wake a read that waits already.
+380: fn valid_device_id(id: &str) -> bool
+384: fn clean_device_name(name: &str) -> String
+391: Inner::fn bump(&mut self)
+395: Inner::fn save_known(&self)
+402: Inner::fn touch(&mut self, id: &str, name: Option<&str>, ip: Option<IpAddr>, retry: bool) -> (DevState, bool) — A request from device `id`: its state now, and whether the PC must be asked.
+449: Inner::fn too_many_asks(&self, id: &str, ip: Option<IpAddr>, retry: bool) -> bool — The hello of device `id` would ask the PC, and too many devices (in all, or from its address) already wait for an answer: it is to
+463: Inner::fn seen(&mut self, id: &str, ip: Option<IpAddr>) -> Option<DevState> — Any other request from device `id`: its state, if it said hello before (or was let in on an earlier launch).
+478: Inner::fn proof(&self, id: &str, key: &str) -> Proof — Does the request's key fit the device it names? (Compared in a time that tells nothing about the key.)
+501: Inner::fn take_key(&mut self, id: &str) -> Option<String> — The key of a device let in a moment ago, for the answer that hands it out (once).
+511: Inner::fn give_back(&mut self, id: &str) — The answer carrying the key did not leave: the next one carries it.
+517: Inner::fn answer(&mut self, id: &str, allow: bool) -> bool
+540: Inner::fn ticket(&mut self, device: &str, offer: u64) -> String — The ticket of device `device` for offer `offer` (the same until it is used).
+550: Inner::fn tidy_tickets(&mut self) — Tickets of offers withdrawn, of devices no longer let in, or too old, are gone.
+557: Inner::fn revoke(&mut self, id: &str)
+577: Inner::fn still_in(&self, id: &str, key: Option<&str>) -> bool — Is the device still let in, with the key it had when a transfer started?
+583: Inner::fn goes_on(&mut self, id: &str, key: Option<&str>) -> bool — The same, asked again and again while the bytes go through: they are a sign of life (a phone's page sleeps when its screen is dark
+593: Inner::fn half_at(&self, device: &str, up: &str, at: u64, size: u64) -> Result<Option<usize>, Begin> — Where the sending `up` of a device, that would go on from byte `at`, is in `halves` (None: it is new).
+613: Inner::fn views(&self) -> Vec<DeviceView>
+636: Inner::fn blocked(&mut self, ip: Option<IpAddr>) -> bool — Too many wrong codes from this address lately.
+648: Inner::fn failed(&mut self, ip: Option<IpAddr>)
+663: Hub::pub fn new(token: String, folder: PathBuf, known_file: PathBuf, notify: impl Fn(HubEvent) + Send + Sync + 'static) -> Arc<Hub>
+707: Hub::fn doors(&self) -> MutexGuard<'_, Doors>
+713: Hub::fn admit(&self, stream: &TcpStream, ip: IpAddr) -> u64 — A new connection gets in, always: if its address (or all strangers together) already hold their share, the oldest connection of th
+741: Hub::fn prove(&self, c: &Conn) -> bool — The request showed the code: it no longer counts among the strangers' connections, and is never closed to make room.
+756: Hub::fn leave(&self, c: &Conn)
+764: Hub::fn lock(&self) -> MutexGuard<'_, Inner>
+770: Hub::fn changed(&self) — After a change the phones must see: wake their waiting requests.
+775: Hub::pub fn start(self: &Arc<Self>, ip: IpAddr, port: u16) -> io::Result<u16> — Starts listening: `port` if free, else one of the next ten, else any.
+802: Hub::pub fn next_id(&self) -> u64
+808: Hub::pub fn set_token(&self, token: &str)
+813: Hub::pub fn set_folder(&self, folder: &Path)
+817: Hub::pub fn answer(&self, id: &str, allow: bool) -> bool
+823: Hub::pub fn revoke(&self, id: &str)
+830: Hub::pub fn devices(&self) -> Vec<DeviceView>
+834: Hub::pub fn device_name(&self, id: &str) -> Option<String>
+840: Hub::pub fn prune(&self) -> bool — Phones that wait for an answer and have gone away are forgotten (true if some were), and the beginnings of files whose phone did n
+857: Hub::pub fn offer_files(&self, paths: &[PathBuf]) -> Vec<Offer> — Offers files to the phones: the first OFFERS_MAX of `paths` that are files (the rest are left out, the caller says so).
+881: Hub::pub fn offer_folder(&self, path: &Path, walked: &zip::Tree) -> Offer — Offers a folder to the phones, as one ZIP (`walked`: the folder as it was read, for its name and size;
+897: Hub::pub fn offer_text(&self, text: &str) -> Offer
+914: Hub::pub fn offer_ids(&self) -> Vec<u64> — What the phones are offered now (older offers give way to new ones past OFFERS_MAX).
+919: Hub::pub fn withdraw(&self, id: u64) — No longer offered, and no longer saved by a phone that has begun to.
+930: Hub::fn serve(&self, stream: TcpStream, conn: &Conn) -> io::Result<()>
+959: Hub::fn route(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, conn: &Conn) -> io::Result<()>
+1045: Hub::fn ticket_download(&self, req: &Request, w: &mut impl Write, path: &str, conn: &Conn) -> io::Result<()> — The Save button's link: a ticket, good once, for one offer and the device it was given to.
+1092: Hub::fn after_touch(&self, device: &str, ask: bool)
+1101: Hub::fn hello(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str, ip: Option<IpAddr>) -> io::Result<()>
+1127: Hub::fn send_with_key(&self, w: &mut impl Write, v: &serde_json::Value, device: &str, has_key: bool) -> io::Result<()> — An answer that may hand out the device's key: if it could not be sent, the next answer carries the key.
+1136: Hub::fn poll(&self, req: &Request, w: &mut impl Write, device: &str, ip: Option<IpAddr>) -> io::Result<()> — Waits (up to 20 s) for something newer than `since`, then tells the device where it stands and what is offered.
+1185: Hub::fn upload(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str, dev_id: &str, conn: &Conn) -> io::Result<()> — A file from a phone.
+1228: Hub::fn begin(&self, device: &str, up: &str, name: &str, at: u64, size: u64, conn: &Conn) -> Begin — Makes room for an upload, or finds the one that goes on: its bytes are then counted in `incoming`.
+1322: Hub::fn stop_running(&self, device: &str, up: &str) — The phone comes back while the PC still waits for bytes on the connection it lost: that one is closed, and what came by it is put
+1336: Hub::fn upload_at(&self, req: &Request, w: &mut impl Write, device: &str) -> io::Result<()> — Where an upload stopped: the phone sends the rest from there.
+1350: Hub::fn upload_cancel(&self, req: &Request, w: &mut impl Write, device: &str) -> io::Result<()> — The person cancelled on the phone: nothing is kept.
+1369: Hub::fn drop_halves(&self, which: impl Fn(&Half) -> bool) — The beginnings of files that wait for their phone and answer `which` are removed (never one that arrives now).
+1390: Hub::fn discard(&self, h: Half)
+1399: Hub::pub fn close(&self) -> Vec<(u64, PathBuf)> — The window closes: no beginning of a file stays in the inbox, and no new one comes.
+1424: Hub::fn receive(&self, body: &mut impl Read, w: &mut impl Write, mut half: Half, due: &mut u64) -> io::Result<()> — The body of an upload, to its temporary file, then under its own name (never over another file).
+1556: Hub::fn unlist(&self, half: &Half) — An upload that is over leaves the list of those that can go on.
+1562: Hub::fn text(&self, req: &Request, body: &mut impl Read, w: &mut impl Write, device: &str) -> io::Result<()>
+1576: Hub::fn download(&self, req: &Request, w: &mut impl Write, id: u64, device: &str, dev_id: &str, aim: Aim) -> io::Result<bool> — Something offered, whole or from the byte the browser asks for.
+1629: Hub::fn download_folder(&self, w: &mut impl Write, id: u64, device: &str, name: &str, dir: &Path) -> io::Result<bool> — A folder, as one ZIP made while it is sent: the folder as it is now, its exact size announced first.
+1644: fn first_byte(range: &str) -> Option<u64> — The first byte a "Range" header asks for ("bytes=1000-").
+1649: fn remove(h: Half) — The beginning of a file goes.
+1657: struct Guarded<'a, W: Write> — A download's writer that stops once its device is disconnected or its offer stopped (checked every 200 ms), and until then keeps b
+1668: Guarded::fn write(&mut self, buf: &[u8]) -> io::Result<usize>
+1681: Guarded::fn flush(&mut self) -> io::Result<()>
+1687: fn is_part_name(name: &str) -> bool — Exactly the name `begin` gives a transfer's file: ".plumedrop-<id>-<8 letters or digits>.part".
+1696: fn clean_parts(folder: &Path) — At start: transfers' files a crash left in the inbox are removed.
+1713: fn disposition(name: &str, inline: bool) -> String — How a download is named for the phone's browser: plain letters for old ones, the exact name in UTF-8 for the others;
 
 ## apps/drop/src/hub_wire_tests.rs
 10: const TOKEN: &str = "TokenTokenTokenToken22";
 12: struct Rig
 20: Rig::fn drop(&mut self)
 25: fn rig_in(dir: PathBuf) -> Rig
-35: fn wait_incoming(r: &Rig) — Until the PC takes a file in (a PC that compiles something else at the same time is slow).
-43: fn rig(tag: &str) -> Rig
-47: struct Answer
-53: Answer::fn json(&self) -> serde_json::Value
-58: fn read_answer(s: &mut TcpStream) -> Answer
-67: fn connect(port: u16) -> TcpStream
-74: fn call(port: u16, method: &str, path: &str, auth: Option<(&str, &str)>, body: &[u8]) -> Answer — One request;
-79: fn call_within(port: u16, method: &str, path: &str, auth: Option<(&str, &str)>, body: &[u8], wait: Duration) -> Answer — The same, waiting up to `wait` for the answer.
-96: fn approved_phone(r: &Rig) -> (String, String) — A phone scans the code, says hello, the person at the PC lets it in: its id and the key the PC gave it.
-107: fn upload(port: u16, id: &str, key: &str, name: &str, data: &[u8]) -> Answer
-112: fn a_replayed_device_id_is_not_enough()
-143: fn the_code_and_the_key_never_ride_in_an_address()
-167: fn a_device_known_only_by_its_id_must_be_let_in_again()
-198: fn idle_connections_do_not_lock_out_the_phone()
-232: fn a_head_sent_a_byte_at_a_time_is_cut_off()
-252: fn strangers_make_room_for_a_new_connection()
-311: fn a_name_with_a_right_to_left_mark_is_cleaned_and_marked_as_from_elsewhere()
-328: fn the_ten_thousandth_copy_of_a_name_never_overwrites_the_first()
-347: fn an_upload_bigger_than_the_free_space_is_refused_at_once()
-362: fn a_folder_arrives_as_one_zip_with_its_paths()
-400: fn someone_with_the_code_cannot_fill_the_pc_with_requests()
-426: fn a_file_already_named_like_a_transfer_in_progress_is_left_alone()
-445: fn listed(r: &Rig, id: &str, key: &str) -> Vec<u64> — The ids the phone sees under "From the PC".
-451: fn every_file_said_offered_is_on_the_phones_list()
-473: fn left(inbox: &Path, name: &str, age: Duration) — A transfer's file as a crash leaves it: `age` old.
-481: fn transfers_left_by_a_crash_are_removed_at_start_and_nothing_else()
-526: fn a_transfer_in_progress_is_never_removed_even_when_its_file_looks_old()
-564: fn a_received_file_reaches_the_disk_before_it_takes_its_name() — A received file is written whole to the disk before it takes its name (read from the code: a flush cannot be watched from a test).
-574: fn a_file_named_like_a_transfer_is_saved_under_another_name() — A phone's file named like a transfer of this app is saved under another name: the cleaning at start never takes it.
-590: fn disconnect_cancels_the_key_and_what_it_was_doing() — Disconnect: the key stops working at once, uploads and downloads in progress with it stop, its Save links die;
-642: fn send_part(r: &Rig, who: (&str, &str), name: &str, up: &str, at: usize, data: &[u8], cut: Option<usize>) -> Answer — Sends `data` as the bytes from `at` on of the sending `up`, `cut` bytes of it only (then the phone vanishes).
-661: fn stopped_at(r: &Rig, (id, key): (&str, &str), up: &str) -> serde_json::Value — Where the PC says the sending `up` stopped.
-665: fn inbox(r: &Rig) -> Vec<String>
-672: fn count(r: &Rig, what: &str) -> usize
-676: const UP: &str = "0123456789abcdef0123456789abcdef";
-679: fn an_upload_cut_half_way_goes_on_from_there()
-714: fn a_phone_that_comes_back_does_not_wait_for_its_old_connection() — The phone changes network: the PC still waits on the old connection when the phone comes back by a new one.
-732: fn what_waits_for_a_phone_is_its_own_and_goes_when_it_is_cancelled_or_forgotten()
-772: fn the_pc_says_when_its_folder_cannot_be_opened()
-784: fn get(r: &Rig, path: &str, headers: &str) -> (String, Vec<u8>) — One request, its head and its body.
-794: fn a_save_cut_half_way_goes_on_from_there()
-846: fn the_pc_stays_awake_during_a_transfer() — The PC does not fall asleep under a transfer, and may again once it is over.
+35: fn wait_for(what: &str, ok: impl Fn() -> bool) — Until `ok` (a PC that compiles something else at the same time is slow).
+44: fn wait_incoming(r: &Rig) — Until the PC takes a file in.
+48: fn rig(tag: &str) -> Rig
+52: struct Answer
+58: Answer::fn json(&self) -> serde_json::Value
+63: fn read_answer(s: &mut TcpStream) -> Answer
+72: fn connect(port: u16) -> TcpStream
+79: fn call(port: u16, method: &str, path: &str, auth: Option<(&str, &str)>, body: &[u8]) -> Answer — One request;
+84: fn call_within(port: u16, method: &str, path: &str, auth: Option<(&str, &str)>, body: &[u8], wait: Duration) -> Answer — The same, waiting up to `wait` for the answer.
+101: fn approved_phone(r: &Rig) -> (String, String) — A phone scans the code, says hello, the person at the PC lets it in: its id and the key the PC gave it.
+112: fn upload(port: u16, id: &str, key: &str, name: &str, data: &[u8]) -> Answer
+117: fn a_replayed_device_id_is_not_enough()
+148: fn the_code_and_the_key_never_ride_in_an_address()
+172: fn a_device_known_only_by_its_id_must_be_let_in_again()
+203: fn idle_connections_do_not_lock_out_the_phone()
+237: fn a_head_sent_a_byte_at_a_time_is_cut_off()
+257: fn strangers_make_room_for_a_new_connection()
+316: fn a_name_with_a_right_to_left_mark_is_cleaned_and_marked_as_from_elsewhere()
+333: fn the_ten_thousandth_copy_of_a_name_never_overwrites_the_first()
+352: fn an_upload_bigger_than_the_free_space_is_refused_at_once()
+367: fn a_folder_arrives_as_one_zip_with_its_paths()
+405: fn someone_with_the_code_cannot_fill_the_pc_with_requests()
+431: fn a_file_already_named_like_a_transfer_in_progress_is_left_alone()
+450: fn listed(r: &Rig, id: &str, key: &str) -> Vec<u64> — The ids the phone sees under "From the PC".
+456: fn every_file_said_offered_is_on_the_phones_list()
+478: fn left(inbox: &Path, name: &str, age: Duration) — A transfer's file as a crash leaves it: `age` old.
+486: fn transfers_left_by_a_crash_are_removed_at_start_and_nothing_else()
+534: fn a_transfer_in_progress_is_never_removed_even_when_its_file_looks_old()
+573: fn a_received_file_reaches_the_disk_before_it_takes_its_name() — A received file is written whole to the disk before it takes its name (read from the code: a flush cannot be watched from a test).
+583: fn a_file_named_like_a_transfer_is_saved_under_another_name() — A phone's file named like a transfer of this app is saved under another name: the cleaning at start never takes it.
+599: fn disconnect_cancels_the_key_and_what_it_was_doing() — Disconnect: the key stops working at once, uploads and downloads in progress with it stop, its Save links die;
+651: fn send_part(r: &Rig, who: (&str, &str), name: &str, up: &str, at: usize, data: &[u8], cut: Option<usize>) -> Answer — Sends `data` as the bytes from `at` on of the sending `up`, `cut` bytes of it only (then the phone vanishes).
+670: fn stopped_at(r: &Rig, (id, key): (&str, &str), up: &str) -> serde_json::Value — Where the PC says the sending `up` stopped.
+674: fn inbox(r: &Rig) -> Vec<String>
+681: fn count(r: &Rig, what: &str) -> usize
+685: const UP: &str = "0123456789abcdef0123456789abcdef";
+688: fn an_upload_cut_half_way_goes_on_from_there()
+723: fn a_phone_that_comes_back_does_not_wait_for_its_old_connection() — The phone changes network: the PC still waits on the old connection when the phone comes back by a new one.
+741: fn what_waits_for_a_phone_is_its_own_and_goes_when_it_is_cancelled_or_forgotten()
+781: fn the_pc_says_when_its_folder_cannot_be_opened()
+793: fn get(r: &Rig, path: &str, headers: &str) -> (String, Vec<u8>) — One request, its head and its body.
+803: fn a_save_cut_half_way_goes_on_from_there()
+855: fn the_pc_stays_awake_during_a_transfer() — The PC does not fall asleep under a transfer, and may again once it is over.
+872: fn long_ago() -> Option<Instant> — An hour and a second ago (None: this PC started less than an hour ago, Windows' clock does not go back that far).
+877: fn begin_upload(r: &Rig, (id, key): (&str, &str), name: &str, size: usize) -> TcpStream — The head of an upload that can go on, from its beginning;
+889: fn save_link(r: &Rig, (id, key): (&str, &str)) -> (String, String) — The Save link the phone's page shows for the newest offer.
+897: fn two_launches_never_give_the_same_number() — The phone's page lives longer than a launch and knows an offer by its number.
+911: fn a_disk_that_does_not_answer_holds_neither_the_window_nor_the_other_phones() — The folder for received files is on a network that is gone: Windows takes its time to say so.
+943: fn a_transfer_of_more_than_an_hour_keeps_its_phone_and_its_link() — The phone's screen is dark: its page sleeps and only the bytes of the transfer still come and go.
+999: fn closing_the_window_leaves_no_beginning_of_a_file()
+1021: fn closing_the_window_does_not_lose_a_file_that_has_come() — Its last byte is here when the window closes: the file takes its name, and the window knows it.
+1051: fn only_the_bytes_still_to_come_are_counted_against_the_free_space() — What is written already is no longer free on the disk: it must not be counted a second time.
+1075: fn a_file_cancelled_at_the_last_moment_is_not_kept() — Cancelled on the phone while the PC is still writing the last bytes to its disk.
+1100: fn a_file_cancelled_before_it_begins_is_not_kept() — Cancelled on the phone while the PC still waits for its disk, before the first byte is taken.
+1124: fn a_phone_disconnected_before_its_file_begins_leaves_nothing() — Disconnected from the PC while its file still waits for the disk, before the first byte is taken.
+1141: fn stopping_an_offer_stops_the_phone_that_is_saving_it()
+1186: struct Sent — What was written each time the writer was told to send it.
+1192: Sent::fn write(&mut self, b: &[u8]) -> io::Result<usize>
+1196: Sent::fn flush(&mut self) -> io::Result<()>
+1203: fn a_phone_sees_the_save_of_a_folder_begin_before_its_files_are_read()
+1227: fn a_file_may_stall_for_longer_than_a_head() — A phone whose Wi-Fi stalls for longer than a request's head may take: the file goes on by the same connection.
+1241: fn a_list_of_phones_that_cannot_be_read_now_is_not_lost() — The list of allowed phones is held by another program when Plume Drop starts.
 
 ## apps/drop/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -191,37 +217,41 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 45: pub fn tr(en: &'static str) -> &'static str
 
 ## apps/drop/src/main.rs
-38: const MARK: &str = "PlumeDropWindow"; — Marks the window: a second launch finds it, hands it its files and brings it forward.
-42: fn theme() -> Theme — The theme chosen in Plume Suite (Appearance), else Plume Web's, else Windows';
-47: fn main()
+42: const MARK: &str = "PlumeDropWindow"; — Marks the window: a second launch finds it, hands it its files and brings it forward.
+46: fn theme() -> Theme — The theme chosen in Plume Suite (Appearance), else Plume Web's, else Windows';
+51: fn main()
 
 ## apps/drop/src/net.rs
 16: struct Adapter
-22: fn adapters() -> Vec<Adapter>
-64: fn choose(list: &[Adapter], best: Option<u32>) -> Option<Ipv4Addr> — Ranked choice: the adapter of the way out, then one with a gateway, then any;
-85: pub fn lan_ip() -> Option<Ipv4Addr> — This PC's address for the phones, if it is on a network.
+25: unsafe fn ipv4(sa: *const SOCKADDR) -> Option<Ipv4Addr> — The IPv4 address in one of Windows' structures ("0.0.0.0" is none).
+36: fn adapters() -> Vec<Adapter>
+80: fn choose(list: &[Adapter], best: Option<u32>) -> Option<Ipv4Addr> — Ranked choice: the adapter of the way out, then one with a gateway, then any;
+107: pub fn lan_ip() -> Option<Ipv4Addr> — This PC's address for the phones, if it is on a network.
 
 ## apps/drop/src/settings.rs
 6: pub fn data_dir() -> PathBuf
 14: pub fn downloads() -> PathBuf — Windows' Downloads folder (moved or not).
 31: pub struct Settings
-46: pub const PORT: u16 = 53917;
-49: Settings::fn default() -> Self
-55: pub fn write_json<T: Serialize>(path: &Path, v: &T) — Writes through a temporary file: a crash never leaves half a file.
-68: pub fn read_json<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> T
-73: Settings::fn file() -> PathBuf
-76: Settings::pub fn load() -> Settings
-87: Settings::pub fn save(&self)
-93: pub enum Dir
-101: pub enum Kind
-108: pub enum State
-118: pub struct Entry — One line of the history.
-137: pub const HISTORY_MAX: usize = 300;
-139: pub fn history_file() -> PathBuf
-145: const OLD_IDS: u64 = 1 << 40; — The numbers of the lines read from the file start here.
-147: pub fn load_history() -> Vec<Entry>
-153: fn settle(h: &mut [Entry])
-166: pub fn save_history(h: &[Entry])
+49: pub const PORT: u16 = 53917;
+52: Settings::fn default() -> Self
+66: pub fn write_json<T: Serialize>(path: &Path, v: &T) — Writes through a temporary file: a crash never leaves half a file.
+83: pub fn load_json<T: for<'a> Deserialize<'a> + Default>(path: &Path) -> (T, bool) — What a file holds, and whether it must be left alone from now on.
+104: fn set_aside(path: &Path) -> bool — Moves a file that cannot be understood out of the way.
+111: Settings::fn file() -> PathBuf
+114: Settings::pub fn load() -> Settings
+117: Settings::fn load_from(file: &Path) -> Settings
+130: Settings::pub fn save(&self)
+133: Settings::fn save_to(&self, file: &Path)
+141: pub enum Dir
+149: pub enum Kind
+156: pub enum State
+166: pub struct Entry — One line of the history.
+185: pub const HISTORY_MAX: usize = 300;
+187: pub fn history_file() -> PathBuf
+194: pub const OLD_IDS: u64 = 1 << 40; — The numbers of the lines read from the file start here: without this, an old line and a new one could have the same number, and a
+197: pub fn load_history() -> (Vec<Entry>, bool) — The history, and whether its file must be left alone (see `load_json`).
+203: fn settle(h: &mut [Entry])
+216: pub fn save_history(h: &[Entry])
 
 ## apps/drop/src/test_hook.rs
 23: pub fn start(win: Window)
@@ -230,11 +260,22 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/drop/src/thumb.rs
 19: pub struct Pix — Premultiplied BGRA pixels.
-26: const ASK: i32 = 112; — The size asked for, in pixels (sharp at 72 DIP and 150 %).
-29: pub fn pictured(p: &Path) -> bool — The files Windows usually has a picture for (the others show their icon, without asking).
-38: pub fn worker(done: impl Fn(u64, Option<Pix>) + Send + 'static) -> mpsc::Sender<(u64, PathBuf)> — A thread that answers `ask(id, file)` through `done`, one file after the other, until the sender is dropped.
-51: fn picture(path: &Path) -> Option<Pix>
-83: fn premultiply(mut data: Vec<u8>) -> Vec<u8> — A photo often comes with no transparency at all (alpha 0 everywhere): it is opaque.
+26: const ASK: u32 = 112; — The size asked for at least, in pixels.
+29: pub fn needed(scale: f32) -> u32 — The size a picture needs to be sharp on the window, where the biggest is on a plate of 64 DIP (`scale`: 1.0 at 100 %).
+34: const KEPT_MAX: usize = 100; — How many pictures are kept at most, but for those the window shows now.
+36: struct Kept
+46: pub struct Shelf — The pictures of received files in memory, by line of the history: those drawn lately.
+54: Shelf::pub fn next_image(&mut self) -> Vec<u64> — A new image of the window begins.
+60: Shelf::pub fn look(&mut self, id: u64) -> Option<Option<Rc<Pix>>> — The picture of a line, drawn now.
+68: Shelf::pub fn asked(&mut self, id: u64) — The picture of a line is being asked.
+78: Shelf::pub fn arrives(&mut self, id: u64, pix: Pix) — A picture arrives.
+85: Shelf::pub fn keep(&mut self, there: impl Fn(u64) -> bool) — Lines were taken off the history: their pictures go.
+98: Shelf::pub fn count(&self) -> usize — How many pictures are in memory (tests).
+104: pub fn pictured(p: &Path) -> bool — The files Windows usually has a picture for (the others show their icon, without asking).
+113: pub fn worker(done: impl Fn(u64, Option<Pix>) + Send + 'static) -> mpsc::Sender<(u64, PathBuf, u32)> — A thread that answers `ask(id, file, size)` through `done`, one file after the other, until the sender is dropped.
+126: fn picture(path: &Path, size: u32) -> Option<Pix>
+158: fn smaller(mut p: Pix, size: u32) -> Pix — Windows often gives a picture of 256 pixels, whatever is asked: halved while it stays as big as asked.
+177: fn premultiply(mut data: Vec<u8>) -> Vec<u8> — A photo often comes with no transparency at all (alpha 0 everywhere): it is opaque.
 
 ## apps/drop/src/today.rs
 8: pub fn publish(history: &[Entry])
@@ -250,58 +291,60 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 86: pub struct Menu
 95: pub enum RowAct — What can be done with a line of the history.
 105: pub struct Arrival — What a phone is sending or has just sent, shown on top until it is put away.
-113: pub enum View
-119: pub struct Ask — A device that asks to connect.
-124: pub struct App
-167: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
-172: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
-177: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-182: fn show_in_folder(p: &Path) — Opens the file's folder, the file selected (in Plume FEx when it opens folders).
-187: fn shown_name(p: &Path) -> String — A path as the person knows it: its last part ("Holiday", "photo.jpg"), or the whole path for a drive.
-192: fn bind_ip() -> IpAddr — The address the server listens on: every network (phones), or only this PC in tests.
-201: App::pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme) -> App
-274: App::pub fn link(&self) -> Option<String> — The page for the phones, with the code after # (browsers keep that part to themselves).
-279: App::fn note(&mut self, what: String)
-286: App::pub fn say(&mut self, text: String, cx: &mut Cx)
-292: App::fn say_away(&mut self, text: &str, cx: &mut Cx) — Said in a message when the page with the card of what arrives is not shown.
-298: App::fn entry(&mut self, id: u64) -> Option<&mut Entry>
-302: App::fn save_history(&mut self)
-308: App::fn refresh_devices(&mut self)
-317: App::pub fn on_hub(&mut self, ev: HubEvent, cx: &mut Cx)
-420: App::fn arrives(&mut self, id: u64, device: &str) — Something begins to arrive: with what came just before from the same phone, or as a new arrival.
-432: App::fn arriving(&self, g: &Arrival) -> bool
-436: App::fn still_arriving(&mut self)
-444: App::fn call(&self, words: &str) — Something arrived while the person looks at another window: the taskbar button says so (no window comes forward, nothing takes the
-457: App::pub fn picture(&mut self, e: &Entry) -> Option<Rc<thumb::Pix>> — The picture of a received file, when Windows has one (asked the first time, drawn when it is there).
-471: App::pub fn row_acts(&self, id: u64) -> Vec<RowAct> — What can be done with a line of the history, the most useful first.
-476: App::pub fn act_label(&self, id: u64, a: RowAct) -> &'static str — The label of an action (the same words for a file received and sent, but for sending it).
-489: App::fn row_act(&mut self, id: u64, a: RowAct, cx: &mut Cx)
-534: App::pub fn share(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Offers files and folders to the phones (picked, dropped on the window, copied in Explorer, or given on the command line).
-568: App::pub fn share_folders(&mut self, walked: Vec<(PathBuf, Result<zip::Tree, zip::Refusal>)>, cx: &mut Cx) — Folders read: each one offered as one ZIP, or the person is told why not.
-622: App::fn share_files(&mut self, paths: &[PathBuf], cx: &mut Cx)
-662: App::fn pushed_out(&mut self) — Offers that gave way to newer ones (the phones see the newest `hub::OFFERS_MAX`) are no longer said offered.
-671: App::pub fn share_text(&mut self, text: &str, cx: &mut Cx)
-698: App::fn answer(&mut self, allow: bool, cx: &mut Cx)
-709: App::fn close_compose(&mut self, cx: &mut Cx)
-717: App::pub fn set_lang(&mut self, lang: &str)
-725: App::fn menu_len(&self, m: &Menu) -> usize — How many lines the open menu has.
-733: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of an open menu: arrows, Home, End, Enter, Esc.
-753: App::fn open_row_menu(&mut self, id: u64, at: Pt, cx: &mut Cx) — Opens the actions of a line of the history at `at`.
-761: App::fn got_last(&self) -> Option<Entry> — The last thing that arrived, for the card's buttons.
-768: App::pub fn act(&mut self, id: Id, cx: &mut Cx)
-904: App::fn tick(&mut self, cx: &mut Cx)
-922: App::pub fn copied_recently(&self) -> bool
-926: App::pub fn gfx(&self) -> &Rc<Gfx>
-930: App::pub fn max_scroll(&self, view_h: f32) -> f32
-936: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-940: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1034: App::fn area(&self, p: Pt) -> Area
-1044: App::fn cursor(&self, p: Pt) -> Cursor
-1051: App::fn as_any(&mut self) -> &mut dyn Any
-1057: pub fn row_acts(e: &Entry) -> Vec<RowAct> — What can be done with a line of the history, the most useful first (the first is what a click on it does).
-1082: pub fn parse_args(line: &str) -> Vec<String> — `"a b.txt" "c.txt"` → the paths (as `main` joins them for a running Plume Drop).
-1104: fn clipboard_files(hwnd: windows::Win32::Foundation::HWND) -> Vec<PathBuf> — Files copied in Explorer (Ctrl+C), if the clipboard holds some.
-1124: pub fn dropped_files(drop: windows::Win32::UI::Shell::HDROP) -> Vec<PathBuf> — The paths in a drop handle (dropped on the window, or copied in Explorer).
+115: pub enum View
+121: pub struct Ask — A device that asks to connect.
+126: pub struct App
+173: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+178: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
+183: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+188: fn show_in_folder(p: &Path) — Opens the file's folder, the file selected (in Plume FEx when it opens folders).
+193: fn shown_name(p: &Path) -> String — A path as the person knows it: its last part ("Holiday", "photo.jpg"), or the whole path for a drive.
+198: fn bind_ip() -> IpAddr — The address the server listens on: every network (phones), or only this PC in tests.
+207: App::pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme) -> App
+283: App::pub fn link(&self) -> Option<String> — The page for the phones, with the code after # (browsers keep that part to themselves).
+288: App::fn note(&mut self, what: String)
+295: App::pub fn say(&mut self, text: String, cx: &mut Cx)
+301: App::fn say_away(&mut self, text: &str, cx: &mut Cx) — Said in a message when the page with the card of what arrives is not shown.
+307: App::fn entry(&mut self, id: u64) -> Option<&mut Entry>
+311: App::fn save_history(&mut self)
+319: App::fn refresh_devices(&mut self)
+328: App::pub fn on_hub(&mut self, ev: HubEvent, cx: &mut Cx)
+425: App::fn arrives(&mut self, id: u64, device: &str) — Something begins to arrive: with what came just before from the same phone, or as a new arrival.
+438: App::fn is_whole(&mut self, id: u64, path: PathBuf) -> String — A file has come whole, under the name it has here (returned).
+450: App::fn arriving(&self, g: &Arrival) -> bool
+454: App::fn still_arriving(&mut self)
+462: App::fn call(&self, words: &str) — Something arrived while the person looks at another window: the taskbar button says so (no window comes forward, nothing takes the
+475: App::pub fn picture(&mut self, e: &Entry) -> Option<Rc<thumb::Pix>> — The picture of a received file, when Windows has one (asked the first time, drawn when it is there).
+489: App::pub fn row_acts(&self, id: u64) -> Vec<RowAct> — What can be done with a line of the history, the most useful first.
+494: App::pub fn act_label(&self, id: u64, a: RowAct) -> &'static str — The label of an action (the same words for a file received and sent, but for sending it).
+507: App::fn row_act(&mut self, id: u64, a: RowAct, cx: &mut Cx)
+551: App::fn forget_pictures(&mut self) — The pictures of the lines that are no longer in the history leave the memory.
+558: App::pub fn share(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Offers files and folders to the phones (picked, dropped on the window, copied in Explorer, or given on the command line).
+592: App::pub fn share_folders(&mut self, walked: Vec<(PathBuf, Result<zip::Tree, zip::Refusal>)>, cx: &mut Cx) — Folders read: each one offered as one ZIP, or the person is told why not.
+646: App::fn share_files(&mut self, paths: &[PathBuf], cx: &mut Cx)
+686: App::fn pushed_out(&mut self) — Offers that gave way to newer ones (the phones see the newest `hub::OFFERS_MAX`) are no longer said offered.
+695: App::pub fn share_text(&mut self, text: &str, cx: &mut Cx)
+722: App::fn answer(&mut self, allow: bool, cx: &mut Cx)
+733: App::fn close_compose(&mut self, cx: &mut Cx)
+742: App::pub fn set_lang(&mut self, lang: &str)
+750: App::fn menu_len(&self, m: &Menu) -> usize — How many lines the open menu has.
+758: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of an open menu: arrows, Home, End, Enter, Esc.
+778: App::fn open_row_menu(&mut self, id: u64, at: Pt, cx: &mut Cx) — Opens the actions of a line of the history at `at`.
+786: App::fn got_last(&self) -> Option<Entry> — The last thing that arrived, for the card's buttons.
+793: App::pub fn act(&mut self, id: Id, cx: &mut Cx)
+930: App::fn tick(&mut self, cx: &mut Cx)
+948: App::pub fn copied_recently(&self) -> bool
+952: App::pub fn gfx(&self) -> &Rc<Gfx>
+956: App::pub fn max_scroll(&self, view_h: f32) -> f32
+962: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+966: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1067: App::fn area(&self, p: Pt) -> Area
+1077: App::fn cursor(&self, p: Pt) -> Cursor
+1084: App::fn as_any(&mut self) -> &mut dyn Any
+1090: pub fn row_acts(e: &Entry) -> Vec<RowAct> — What can be done with a line of the history, the most useful first (the first is what a click on it does).
+1115: pub fn parse_args(line: &str) -> Vec<String> — `"a b.txt" "c.txt"` → the paths (as `main` joins them for a running Plume Drop).
+1137: fn clipboard_files(hwnd: windows::Win32::Foundation::HWND) -> Vec<PathBuf> — Files copied in Explorer (Ctrl+C), if the clipboard holds some.
+1157: pub fn dropped_files(drop: windows::Win32::UI::Shell::HDROP) -> Vec<PathBuf> — The paths in a drop handle (dropped on the window, or copied in Explorer).
 
 ## apps/drop/src/ui/paint.rs
 27: const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-drop-256.png");
@@ -321,26 +364,29 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 92: fn button(app: &mut App, c: &mut Canvas, r: Rect, b: &Btn, id: Id)
 98: fn button_left_of(app: &mut App, c: &mut Canvas, (right, y): (f32, f32), h: f32, b: &Btn, id: Id) -> f32 — A button placed from its right edge and its top;
 105: fn disc(c: &mut Canvas, r: Rect, icon: &Icon, ink: Color) — An icon in a soft disc: green for what arrives, grey for the rest, red for what failed.
-112: fn plate(app: &App, c: &mut Canvas, r: Rect, id: u64, pix: &Rc<Pix>) — The picture of a file, whole, in the middle of a soft plate.
-122: fn paint_head(app: &mut App, c: &mut Canvas, cx: &PaintCx, wide: bool)
-140: fn paint_qr(c: &mut Canvas, r: Rect, text: &str, edge: Color) — The QR code, black on white with its quiet zone.
-169: fn paint_connect(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — How to connect a phone: the code, the address, the two buttons.
-226: fn paint_devices(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The phones that came once.
-256: fn paint_pane(app: &mut App, c: &mut Canvas, cx: &PaintCx) — The column on the left of a wide window.
-276: fn clip_hits(app: &mut App, area: Rect) — What was registered under the title bar or the foot of the column cannot be clicked there.
-285: fn paint_arrival(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — What has just arrived: from whom, what, and the way to it.
-382: fn paint_send(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — Where files are dropped, or the text being written.
-428: fn dashes(c: &mut Canvas, r: Rect, ink: Color) — A dashed edge: files can be dropped here.
-447: fn entry_icon(e: &Entry) -> &'static Icon
-457: fn entry_sub(e: &Entry, waiting: bool, t: &plume_ui::Theme) -> (String, Color) — The line under an entry's name, and its color.
-483: fn paint_history(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32, view: Rect) -> f32
-512: fn paint_row(app: &mut App, c: &mut Canvas, r: Rect, e: &Entry, t: &plume_ui::Theme)
-570: fn paint_home(app: &mut App, c: &mut Canvas, view: Rect, top: f32, wide: bool) -> f32 — The page of what is sent and received.
-590: fn words_card(c: &mut Canvas, x: f32, y: f32, w: f32, words: &str, ink: Color) -> f32 — A card with a paragraph.
-597: fn paint_settings(app: &mut App, c: &mut Canvas, view: Rect, top: f32) -> f32
-659: fn paint_ask(app: &mut App, c: &mut Canvas, cx: &PaintCx) — A device asks to connect.
-678: fn paint_menu(app: &mut App, c: &mut Canvas, cx: &PaintCx) — The open menu, over everything: a click outside it closes it.
-713: pub fn paint(app: &mut App, c: &mut Canvas, cx: &mut PaintCx)
+112: fn pic_key(id: u64) -> u64 — The name of a file's picture on the graphics card.
+117: fn plate(app: &App, c: &mut Canvas, r: Rect, id: u64, pix: &Rc<Pix>) — The picture of a file, whole, in the middle of a soft plate.
+127: fn paint_head(app: &mut App, c: &mut Canvas, cx: &PaintCx, wide: bool)
+145: fn paint_qr(c: &mut Canvas, r: Rect, text: &str, edge: Color) — The QR code, black on white with its quiet zone.
+174: fn paint_connect(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — How to connect a phone: the code, the address, the two buttons.
+231: fn paint_devices(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The phones that came once.
+261: fn paint_pane(app: &mut App, c: &mut Canvas, cx: &PaintCx) — The column on the left of a wide window.
+281: fn clip_hits(app: &mut App, area: Rect) — What was registered under the title bar or the foot of the column cannot be clicked there.
+291: fn card_buttons(done: &[&Entry]) -> &'static [Id] — The buttons of the card, the main one first, chosen from what they act on: the newest that has come (`App::got_last`), not one tha
+303: fn card_under(e: &Entry, copied: bool) -> String — The line under the name of the only thing that has come.
+312: fn paint_arrival(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — What has just arrived: from whom, what, and the way to it.
+407: fn paint_send(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — Where files are dropped, or the text being written.
+461: fn dashes(c: &mut Canvas, r: Rect, ink: Color) — A dashed edge: files can be dropped here.
+480: fn entry_icon(e: &Entry) -> &'static Icon
+490: fn entry_sub(e: &Entry, waiting: bool, t: &plume_ui::Theme) -> (String, Color) — The line under an entry's name, and its color.
+516: fn paint_history(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32, view: Rect) -> f32
+545: fn paint_row(app: &mut App, c: &mut Canvas, r: Rect, e: &Entry, t: &plume_ui::Theme)
+603: fn paint_home(app: &mut App, c: &mut Canvas, view: Rect, top: f32, wide: bool) -> f32 — The page of what is sent and received.
+623: fn words_card(c: &mut Canvas, x: f32, y: f32, w: f32, words: &str, ink: Color) -> f32 — A card with a paragraph.
+630: fn paint_settings(app: &mut App, c: &mut Canvas, view: Rect, top: f32) -> f32
+692: fn paint_ask(app: &mut App, c: &mut Canvas, cx: &PaintCx) — A device asks to connect.
+711: fn paint_menu(app: &mut App, c: &mut Canvas, cx: &PaintCx) — The open menu, over everything: a click outside it closes it.
+746: pub fn paint(app: &mut App, c: &mut Canvas, cx: &mut PaintCx)
 
 ## apps/drop/src/util.rs
 5: const ALPHABET: &[u8]
@@ -386,55 +432,56 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 767: function state(it, icon, className, text)
 774: function addFiles(list)
 791: function cancel(it)
-803: function retry(it)
-812: function ended(it, why)
-819: async function pump()
-831: async function tellCancelled(up)
-837: async function upload(it)
-871: function sent(it, name)
-881: async function whereItStopped(it)
-905: function send(it, at)
-920: const over = (status) =>
-934: function size(n)
-943: async function sendText()
-972: async function preview(img, line, id)
-983: async function copy(text, button)
-1011: function offerLine(o)
-1049: function offers(list)
-1075: function start()
+805: function retry(it)
+814: function ended(it, why)
+821: async function pump()
+833: async function tellCancelled(up)
+839: async function upload(it)
+874: function sent(it, name)
+884: async function whereItStopped(it)
+910: function send(it, at)
+925: const over = (status) =>
+939: function size(n)
+948: async function sendText()
+977: async function preview(img, line, id)
+988: async function copy(text, button)
+1016: function offerLine(o)
+1054: function offers(list)
+1080: function start()
 
 ## apps/drop/src/zip.rs
 19: pub const MAX_ITEMS: usize = 10_000; — At most this many files and folders in one ZIP, and this many levels of folders.
 20: pub const MAX_DEPTH: usize = 64;
 22: const LIMIT32: u64 = 0xFFFF_FFFF; — Sizes and offsets from this one on are written the ZIP64 way (their 32-bit field says "see the 64-bit one").
 23: const CHUNK: usize = 64 * 1024;
-25: const FLAGS: u16 = 0x0800; — Bit 11: names are in UTF-8.
-27: const DOS_START: (u16, u16) = (0, (1 << 5) | 1); — 1980-01-01 00:00, the first moment a ZIP can tell.
-31: pub struct Item — One file or folder of the ZIP.
-44: pub struct Tree — What a folder holds, ready to be sent as a ZIP.
-58: pub enum Refusal — Why a folder cannot be sent.
-68: pub fn walk(root: &Path) -> Result<Tree, Refusal> — The folder at `root`, for a ZIP.
-72: fn walk_within(root: &Path, max_items: usize, max_depth: usize) -> Result<Tree, Refusal>
-156: fn root_name(root: &Path) -> String — The folder's name ("Holiday");
-165: fn unique(taken: &mut HashSet<String>, prefix: &str, own: &str, folder: bool) -> String — `prefix` + `own`, or "own (2).ext"… when a file or folder of that name (in any case) is in the ZIP already.
-182: fn dos(meta: &std::fs::Metadata) -> (u16, u16) — A file's last change as MS-DOS time and date, in local time (what unzippers show).
-205: Tree::pub fn zip_name(&self) -> String — What the phones receive: "Holiday.zip".
-210: Tree::pub fn len(&self) -> u64 — The ZIP's exact size, announced before it is sent (headers do not depend on the checksums).
-220: Tree::pub fn write(&self, w: &mut impl Write) -> io::Result<u64> — Writes the ZIP: exactly `len()` bytes, or an error (a file that cannot be read any more, or changed).
-254: fn pass(path: &Path, size: u64, buf: &mut [u8], mut out: Option<&mut dyn Write>) -> io::Result<u32> — Reads the first `size` bytes of a file (sending them to `out` if given) and returns their checksum.
-275: fn put16(v: &mut Vec<u8>, n: u16)
-279: fn put32(v: &mut Vec<u8>, n: u32)
-283: fn put64(v: &mut Vec<u8>, n: u64)
-288: fn field32(n: u64, zip64_from: u64) -> u32 — The 32-bit field of a size or offset: the value, or "in the ZIP64 field".
-293: fn local(it: &Item, crc: u32, zip64_from: u64) -> Vec<u8> — A local header, before the item's bytes.
-319: fn central(it: &Item, crc: u32, offset: u64, zip64_from: u64) -> Vec<u8> — An item's record in the central directory, at the end.
-358: fn end(count: u64, size: u64, offset: u64, zip64_from: u64) -> Vec<u8> — The end records: ZIP64 ones first when a count, size or offset does not fit the classic record.
-391: struct Crc(u32); — CRC-32 (the one of ZIP), eight bytes at a time.
-393: const fn crc_tables() -> [[u32; 256]; 8]
-418: static CRC_TABLES: [[u32; 256]; 8] = crc_tables();
-421: Crc::fn new() -> Crc
-425: Crc::fn update(&mut self, data: &[u8])
-447: Crc::fn finish(&self) -> u32
+25: const FLUSH_FROM: u64 = 4 * 1024 * 1024; — What is written so far is sent at once before a file of this size or more is read for its checksum.
+27: const FLAGS: u16 = 0x0800; — Bit 11: names are in UTF-8.
+29: const DOS_START: (u16, u16) = (0, (1 << 5) | 1); — 1980-01-01 00:00, the first moment a ZIP can tell.
+33: pub struct Item — One file or folder of the ZIP.
+46: pub struct Tree — What a folder holds, ready to be sent as a ZIP.
+60: pub enum Refusal — Why a folder cannot be sent.
+70: pub fn walk(root: &Path) -> Result<Tree, Refusal> — The folder at `root`, for a ZIP.
+74: fn walk_within(root: &Path, max_items: usize, max_depth: usize) -> Result<Tree, Refusal>
+158: fn root_name(root: &Path) -> String — The folder's name ("Holiday");
+167: fn unique(taken: &mut HashSet<String>, prefix: &str, own: &str, folder: bool) -> String — `prefix` + `own`, or "own (2).ext"… when a file or folder of that name (in any case) is in the ZIP already.
+184: fn dos(meta: &std::fs::Metadata) -> (u16, u16) — A file's last change as MS-DOS time and date, in local time (what unzippers show).
+207: Tree::pub fn zip_name(&self) -> String — What the phones receive: "Holiday.zip".
+212: Tree::pub fn len(&self) -> u64 — The ZIP's exact size, announced before it is sent (headers do not depend on the checksums).
+222: Tree::pub fn write(&self, w: &mut impl Write) -> io::Result<u64> — Writes the ZIP: exactly `len()` bytes, or an error (a file that cannot be read any more, or changed).
+262: fn pass(path: &Path, size: u64, buf: &mut [u8], mut out: Option<&mut dyn Write>) -> io::Result<u32> — Reads the first `size` bytes of a file (sending them to `out` if given) and returns their checksum.
+283: fn put16(v: &mut Vec<u8>, n: u16)
+287: fn put32(v: &mut Vec<u8>, n: u32)
+291: fn put64(v: &mut Vec<u8>, n: u64)
+296: fn field32(n: u64, zip64_from: u64) -> u32 — The 32-bit field of a size or offset: the value, or "in the ZIP64 field".
+301: fn local(it: &Item, crc: u32, zip64_from: u64) -> Vec<u8> — A local header, before the item's bytes.
+327: fn central(it: &Item, crc: u32, offset: u64, zip64_from: u64) -> Vec<u8> — An item's record in the central directory, at the end.
+366: fn end(count: u64, size: u64, offset: u64, zip64_from: u64) -> Vec<u8> — The end records: ZIP64 ones first when a count, size or offset does not fit the classic record.
+399: struct Crc(u32); — CRC-32 (the one of ZIP), eight bytes at a time.
+401: const fn crc_tables() -> [[u32; 256]; 8]
+426: static CRC_TABLES: [[u32; 256]; 8] = crc_tables();
+429: Crc::fn new() -> Crc
+433: Crc::fn update(&mut self, data: &[u8])
+455: Crc::fn finish(&self) -> u32
 
 ## apps/drop/src/zip_tests.rs
 6: fn u16le(z: &[u8], at: usize) -> u16
@@ -461,16 +508,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 347: fn zip_samples() — Writes sample ZIPs for other unzippers to check (Python's zipfile, .NET's ZipFile): run with `PLUME_DROP_ZIP_SAMPLES=<folder> carg
 
 ## apps/drop/tests/e2e.py
-14: def arg(name, default=None):
-34: def check(label, ok, found=""):
-44: class App:
-45: def __init__(self):
-58: def k(self, cmd, **more):
-63: def wait(self, test, secs=15):
-71: def shot(self, name):
-93: def close(self):
-105: def ask(port, method, path, body=b"", ranges=None):
-115: def part(port, name, up, at, data, stop):
+15: def arg(name, default=None):
+35: def check(label, ok, found=""):
+45: class App:
+46: def __init__(self):
+59: def k(self, cmd, **more):
+64: def wait(self, test, secs=15):
+72: def shot(self, name):
+94: def close(self):
+106: def ask(port, method, path, body=b"", ranges=None):
+116: def part(port, name, up, at, data, stop):
+125: def png(shade):
+179: def someone(device):
 
 ## apps/drop/tests/phone_page.test.js
 18: function load({ languages, ua = ANDROID, hash = '', answer = null })
@@ -486,3 +535,4 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 242: const show = (list) => p.run(`offers(${JSON.stringify(list)})`);
 263: const file = (name, size) => `({ name: '${name}', size: ${size}, slice(at) { return { from: at }; } })`;
 264: const query = (url) => Object.fromEntries(new URL(url, 'http://pc').searchParams);
+349: const tap = () => button(line(p, 'film.mp4')).onclick();

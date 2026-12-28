@@ -8,7 +8,7 @@ mod views;
 
 use crate::{
     autotype::{self, Step},
-    clip, copies, csv,
+    clip, copies, csv, field,
     generator::{self, Strength},
     hello,
     i18n::{fill, tf, tr},
@@ -21,6 +21,7 @@ use plume_ui::{
     Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, dialogs,
     parts::{SIDEBAR_W, TITLE_H, key_of},
 };
+use serde::{Deserialize, Serialize};
 use std::{
     any::Any,
     cell::Cell,
@@ -143,8 +144,15 @@ pub enum Hit {
     UseCopy,
     /// The vault could not be written: try again now.
     SaveNow,
-    /// A scroll bar: of the list (true), of the page.
-    Bar(bool),
+    Bar(Bar),
+}
+
+/// The scroll bars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bar {
+    List,
+    Page,
+    Folders,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +189,34 @@ pub struct Form {
     pub reveal: bool,
     /// Something was typed or chosen in it: it is not left without a word.
     pub touched: bool,
+    /// The person was told, quitting, that it is not saved: the next time it quits.
+    warned: bool,
+}
+
+impl Form {
+    fn new(e: Entry, new: bool) -> Form {
+        let tags = e.tags.join(", ");
+        Form { e, new, tags, error: String::new(), reveal: false, touched: false, warned: false }
+    }
+
+    fn touch(&mut self) {
+        self.touched = true;
+        self.warned = false;
+    }
+}
+
+/// The form being filled when the vault was locked: sealed until the vault is open again.
+#[derive(Serialize, Deserialize)]
+struct Aside {
+    e: Entry,
+    new: bool,
+    tags: String,
+}
+
+pub struct Sealed {
+    bytes: Vec<u8>,
+    /// As `Form::warned`.
+    warned: bool,
 }
 
 pub struct App {
@@ -205,6 +241,8 @@ pub struct App {
     pub form: Option<Form>,
     /// The form being filled when the auto-type shortcut was pressed: it comes back once the shortcut's list is gone.
     pub aside: Option<Form>,
+    /// The form being filled when the vault was locked: it comes back at the unlock.
+    pub sealed: Option<Sealed>,
     pub modal: Option<Modal>,
     pub modal_a: Zeroizing<String>,
     pub modal_b: Zeroizing<String>,
@@ -233,9 +271,14 @@ pub struct App {
     pub sight: Option<Rect>,
     pub list_rect: Rect,
     /// A scroll bar being dragged: which, the pointer's y and the scroll at the start.
-    pub drag_bar: Option<(bool, f32, f32)>,
-    /// Content height over visible height, of the bar last drawn.
-    pub bar_k: f32,
+    pub drag_bar: Option<(Bar, f32, f32)>,
+    /// Content height over visible height, of each bar (`Bar`).
+    pub bar_k: [f32; 3],
+    /// The folders of the sidebar: their scroll, and how far it goes (0: they all fit).
+    pub folder_scroll: f32,
+    pub folder_max: f32,
+    /// The folder just opened is brought in sight at the next image.
+    pub folder_seek: bool,
     pub list_scroll: f32,
     pub page_scroll: f32,
     pub page_h: f32,
@@ -316,6 +359,7 @@ impl App {
             sel: None,
             form: None,
             aside: None,
+            sealed: None,
             modal: None,
             modal_a: Zeroizing::new(String::new()),
             modal_b: Zeroizing::new(String::new()),
@@ -337,7 +381,10 @@ impl App {
             sight: None,
             list_rect: Rect::default(),
             drag_bar: None,
-            bar_k: 1.0,
+            bar_k: [1.0; 3],
+            folder_scroll: 0.0,
+            folder_max: 0.0,
+            folder_seek: false,
             list_scroll: 0.0,
             page_scroll: 0.0,
             page_h: 0.0,
@@ -453,7 +500,7 @@ impl App {
                 }
                 let in_view = match &self.view {
                     View::Favorites => e.favorite,
-                    View::Kind(Kind::Totp) => e.kind == Kind::Totp || !e.totp.is_empty(),
+                    View::Kind(Kind::Totp) => e.kind == Kind::Totp || e.has_code(),
                     View::Kind(k) => e.kind == *k,
                     View::Folder(f) => &e.folder == f,
                     _ => true,
@@ -470,7 +517,7 @@ impl App {
         match view {
             View::All => es.len(),
             View::Favorites => es.iter().filter(|e| e.favorite).count(),
-            View::Kind(Kind::Totp) => es.iter().filter(|e| e.kind == Kind::Totp || !e.totp.is_empty()).count(),
+            View::Kind(Kind::Totp) => es.iter().filter(|e| e.kind == Kind::Totp || e.has_code()).count(),
             View::Kind(k) => es.iter().filter(|e| e.kind == *k).count(),
             View::Folder(f) => es.iter().filter(|e| &e.folder == f).count(),
             _ => 0,
@@ -510,17 +557,38 @@ impl App {
         ok
     }
 
-    /// Before quitting: true if it must stay open, because the last changes are nowhere but in memory (said once: quitting
-    /// again quits).
+    /// Before quitting: true if it must stay open, because the last changes are nowhere but in memory, or a form is being
+    /// filled (said once: quitting again quits).
     pub fn must_stay(&mut self, cx: &mut Cx) -> bool {
-        if self.vault.retry() || self.vault.rescued() || self.warned {
-            return false;
+        let unsaved = !(self.vault.retry() || self.vault.rescued() || self.warned);
+        if !self.told_of_form() {
+            if !unsaved {
+                return false;
+            }
+        } else if !unsaved {
+            return self.stay(tf("Save or cancel your changes first.", "Enregistrez ou annulez d'abord vos changements."), cx);
         }
         self.warned = true;
+        self.stay(tr("Your last changes are not saved yet. Quit again to leave without them."), cx)
+    }
+
+    /// Notes that the person is told of the form being filled (open, behind the shortcut's list, or sealed by a lock).
+    /// False: there is none, or they were told already.
+    fn told_of_form(&mut self) -> bool {
+        let open = self.form.iter_mut().chain(&mut self.aside).filter(|f| f.touched).map(|f| &mut f.warned);
+        let mut new = false;
+        for told in open.chain(self.sealed.iter_mut().map(|s| &mut s.warned)) {
+            new |= !std::mem::replace(told, true);
+        }
+        new
+    }
+
+    fn stay(&mut self, why: &str, cx: &mut Cx) -> bool {
         self.quitting = false;
         self.update_keep();
         self.show_window();
-        self.say(tr("Your last changes are not saved yet. Quit again to leave without them."), cx);
+        self.note("asked to quit, stayed");
+        self.say(why, cx);
         true
     }
 
@@ -563,7 +631,12 @@ impl App {
         if matches!(v, View::Report) {
             self.compute_report();
         }
+        if matches!(v, View::Settings) {
+            // (Plume Suite and Windows' own settings change it too)
+            self.autostart = sys::autostart();
+        }
         self.view = v.clone();
+        self.folder_seek = matches!(v, View::Folder(_));
         self.report_tab = None;
         self.end_pick();
         self.form = None;
@@ -675,8 +748,11 @@ impl App {
                         F::Cvv => &mut e.card_cvv,
                         _ => &mut fm.tags,
                     };
-                    fm.touched |= *s != v;
+                    let changed = *s != v;
                     put(s, v);
+                    if changed {
+                        fm.touch();
+                    }
                     fm.error.clear();
                 }
             }
@@ -688,7 +764,16 @@ impl App {
         match f {
             F::Master | F::Master2 => !self.reveal_master,
             F::Pass | F::Number | F::Cvv => !self.form.as_ref().is_some_and(|fm| fm.reveal),
-            F::ModalA | F::ModalB | F::ModalC => matches!(self.modal, Some(Modal::ChangePassword | Modal::Restore(_))) && !self.reveal_modal,
+            F::ModalA | F::ModalB | F::ModalC => self.secret(f) && !self.reveal_modal,
+            _ => false,
+        }
+    }
+
+    /// What is copied from this field is a secret.
+    pub fn secret(&self, f: F) -> bool {
+        match f {
+            F::Master | F::Master2 | F::Pass | F::Totp | F::Notes | F::Number | F::Cvv => true,
+            F::ModalA | F::ModalB | F::ModalC => matches!(self.modal, Some(Modal::ChangePassword | Modal::Restore(_))),
             _ => false,
         }
     }
@@ -779,6 +864,10 @@ impl App {
     /// The end of an unlock (or of the vault's creation) started when `locks` locks had been asked.
     fn unlocked(&mut self, r: Result<Vault, vault::Error>, locks: u64, cx: &mut Cx) {
         self.busy = None;
+        // the master password leaves Windows' field, even in a hidden window (a wrong one stays, to be corrected)
+        if matches!(r, Ok(_) | Err(vault::Error::Exists)) || locks != self.locks {
+            field::empty(self.win.hwnd, true);
+        }
         // locked meanwhile (Windows locked, the shortcut, the icon's menu): the vault stays shut
         if locks != self.locks {
             drop(r);
@@ -807,6 +896,13 @@ impl App {
                 // what has been in the bin for a month goes
                 if self.vault.data.purge_old(vault::now()) > 0 {
                     let _ = self.changed(cx);
+                }
+                if let Some(s) = self.sealed.take()
+                    && let Some(a) = self.vault.read_aside(&s.bytes).and_then(|b| serde_json::from_slice::<Aside>(&b).ok())
+                {
+                    self.page_scroll = 0.0;
+                    self.form = Some(Form { tags: a.tags, touched: true, warned: s.warned, ..Form::new(a.e, a.new) });
+                    self.note("form back");
                 }
                 if self.pending_autotype {
                     self.pending_autotype = false;
@@ -859,6 +955,13 @@ impl App {
         }
         // (what is not saved yet stays, sealed, and is written once it can be)
         self.save_again(cx);
+        // so does a form being filled: its password may be in use somewhere already
+        let sealed = self.form.as_ref().filter(|f| f.touched).and_then(|f| {
+            let aside = Aside { e: f.e.clone(), new: f.new, tags: f.tags.clone() };
+            let plain = Zeroizing::new(serde_json::to_vec(&aside).ok()?);
+            Some(Sealed { bytes: self.vault.set_aside(&plain)?, warned: f.warned })
+        });
+        self.sealed = sealed;
         self.vault.lock();
         // a copied password does not stay on the clipboard of a locked vault until its timer runs out
         self.clear_clipboard();
@@ -880,6 +983,8 @@ impl App {
         self.view = View::All;
         self.edit_for = Some(F::Master);
         self.edit_shown = None;
+        // (now, not at the next image: a hidden window has none)
+        field::empty(self.win.hwnd, true);
         self.note(format!("locked ({why})"));
         cx.after(|w| w.edit_hide());
         cx.repaint();
@@ -1086,6 +1191,14 @@ impl App {
         true
     }
 
+    fn scroll_of(&mut self, bar: Bar) -> &mut f32 {
+        match bar {
+            Bar::List => &mut self.list_scroll,
+            Bar::Page => &mut self.page_scroll,
+            Bar::Folders => &mut self.folder_scroll,
+        }
+    }
+
     /// The list of items is on screen, and nothing over it.
     fn list_shown(&self) -> bool {
         self.screen == Screen::Main && self.modal.is_none() && self.form.is_none() && !self.view.page()
@@ -1095,7 +1208,7 @@ impl App {
     fn copy_main(&mut self, cx: &mut Cx) {
         let what = match self.selected() {
             Some(e) if e.kind == Kind::Card => "number",
-            Some(e) if e.password.is_empty() && !e.totp.is_empty() => "code",
+            Some(e) if e.password.is_empty() && e.has_code() => "code",
             Some(_) => "password",
             None => return,
         };
@@ -1129,7 +1242,7 @@ impl App {
             e.favorite = true;
         }
         self.page_scroll = 0.0;
-        self.form = Some(Form { e, new: true, tags: String::new(), error: String::new(), reveal: false, touched: false });
+        self.form = Some(Form::new(e, true));
         self.menu_new = false;
         if self.view.page() {
             self.view = View::All;
@@ -1144,9 +1257,8 @@ impl App {
             return;
         }
         let Some(e) = self.selected().cloned() else { return };
-        let tags = e.tags.join(", ");
         self.page_scroll = 0.0;
-        self.form = Some(Form { e, new: false, tags, error: String::new(), reveal: false, touched: false });
+        self.form = Some(Form::new(e, false));
         self.edit_for = Some(F::Title);
         self.edit_shown = None;
         cx.repaint();
@@ -1171,7 +1283,9 @@ impl App {
             cx.repaint();
             return;
         }
-        if !e.totp.trim().is_empty() && Totp::parse(&e.totp).is_none() {
+        // (a key that was already there stays: it must not keep the rest from being saved)
+        let kept = !fm.new && self.vault.data.entries.iter().any(|x| x.id == e.id && x.totp == e.totp);
+        if !e.totp.trim().is_empty() && !e.has_code() && !kept {
             fm.error = tr("This 2FA key is not valid: paste the secret or the otpauth:// address.").into();
             self.edit_for = Some(F::Totp);
             cx.repaint();
@@ -1276,7 +1390,7 @@ impl App {
             Ok(uri) => {
                 let t = Totp::parse(&uri);
                 if let Some(fm) = &mut self.form {
-                    fm.touched = true;
+                    fm.touch();
                     fm.e.totp.zeroize();
                     fm.e.totp = uri;
                     if let Some(t) = t {
@@ -1310,12 +1424,11 @@ impl App {
     // ───────────────────────── import, backup ─────────────────────────
 
     pub fn import_csv(&mut self, path: &std::path::Path, cx: &mut Cx) {
-        let text = match std::fs::read(path) {
-            Ok(b) => Zeroizing::new(String::from_utf8_lossy(&b).into_owned()),
-            Err(_) => return self.say(tr("Could not read that file."), cx),
-        };
-        let Some(mut imp) = csv::parse(&text) else {
-            return self.say(tr("This CSV file has no password columns."), cx);
+        let text = std::fs::read(path).ok().map(Zeroizing::new).and_then(|b| csv::text_of(&b, 0));
+        let mut imp = match text.as_deref().map_or(Err(csv::Refused::Damaged), |t| csv::parse(t)) {
+            Ok(imp) => imp,
+            Err(csv::Refused::Damaged) => return self.say(tr("Could not read that file."), cx),
+            Err(csv::Refused::Columns) => return self.say(tr("This CSV file has no password columns."), cx),
         };
         let (mut added, mut dup) = (0, 0);
         for e in imp.entries.drain(..) {
@@ -1572,7 +1685,9 @@ impl App {
                         if let Some(fm) = &mut self.form {
                             fm.reveal = !fm.reveal;
                             // (a new password that was looked at may be in use somewhere already)
-                            fm.touched |= fm.new;
+                            if fm.new {
+                                fm.touch();
+                            }
                         }
                     }
                 }
@@ -1678,7 +1793,7 @@ impl App {
             Hit::Generate => {
                 let p = generator::generate(&self.set.generator);
                 if let Some(fm) = &mut self.form {
-                    fm.touched = true;
+                    fm.touch();
                     fm.e.password.zeroize();
                     fm.e.password = p;
                     fm.reveal = true;
@@ -1708,7 +1823,7 @@ impl App {
             }
             Hit::FolderChip(name) => {
                 if let Some(fm) = &mut self.form {
-                    fm.touched = true;
+                    fm.touch();
                     fm.e.folder = if fm.e.folder == name { String::new() } else { name };
                 }
                 self.edit_shown = None;
@@ -1992,13 +2107,8 @@ impl Handler for App {
                     return;
                 }
                 let h = self.hits.at(p).cloned();
-                if let Some((list, y0, s0)) = self.drag_bar {
-                    let v = (s0 + (p.y - y0) * self.bar_k).max(0.0);
-                    if list {
-                        self.list_scroll = v
-                    } else {
-                        self.page_scroll = v
-                    }
+                if let Some((bar, y0, s0)) = self.drag_bar {
+                    *self.scroll_of(bar) = (s0 + (p.y - y0) * self.bar_k[bar as usize]).max(0.0);
                     cx.repaint();
                     return;
                 }
@@ -2026,8 +2136,8 @@ impl Handler for App {
                     cx.repaint();
                     return;
                 }
-                if let Some(Hit::Bar(list)) = h {
-                    self.drag_bar = Some((list, p.y, if list { self.list_scroll } else { self.page_scroll }));
+                if let Some(Hit::Bar(bar)) = h {
+                    self.drag_bar = Some((bar, p.y, *self.scroll_of(bar)));
                     cx.capture(true);
                     return;
                 }
@@ -2079,12 +2189,15 @@ impl Handler for App {
                 self.menu_new = false;
                 let step = dy * 60.0;
                 if self.modal.is_none() && self.screen == Screen::Main {
-                    let list = !self.view.page();
-                    if list && p.x < SIDEBAR_W + LIST_W {
-                        self.list_scroll = (self.list_scroll - step).max(0.0);
+                    let bar = if p.x < SIDEBAR_W && self.folder_max > 0.0 {
+                        Bar::Folders
+                    } else if !self.view.page() && p.x < SIDEBAR_W + LIST_W {
+                        Bar::List
                     } else {
-                        self.page_scroll = (self.page_scroll - step).max(0.0);
-                    }
+                        Bar::Page
+                    };
+                    let s = self.scroll_of(bar);
+                    *s = (*s - step).max(0.0);
                 }
                 cx.repaint();
             }
@@ -2166,6 +2279,8 @@ impl Handler for App {
             }
             Event::Timer(TICK) => self.tick(cx),
             Event::Opened(text) if text == "quit" => {
+                // (the program is being removed: nothing to ask)
+                self.told_of_form();
                 self.quitting = true;
                 self.update_keep();
                 cx.after(|w| w.close());
@@ -2186,7 +2301,13 @@ impl Handler for App {
                 self.last_minute();
             }
             Event::TaskbarCreated => sys::tray_add(self.win.hwnd, "Plume Passwords"),
-            Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
+            Event::Active(on) => {
+                if on && self.view == View::Settings {
+                    self.autostart = sys::autostart();
+                }
+                cx.repaint();
+            }
+            Event::Resized | Event::Scale => cx.repaint(),
             _ => {}
         }
     }

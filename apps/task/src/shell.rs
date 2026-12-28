@@ -97,6 +97,14 @@ pub fn run(t: &Task, admin: bool) -> Result<(), NotRun> {
     }
 }
 
+/// Reads a line typed in "Run new task" and starts it (None: it names nothing, `""`). On a thread of its own: looking for
+/// a file on a server that is off takes as long as the network does.
+pub fn run_line(line: &str, admin: bool, there: &dyn Fn(&Path) -> bool) -> Option<(Task, Result<(), NotRun>)> {
+    let task = parse(&crate::startup::expand(line), there)?;
+    let r = run(&task, admin);
+    Some((task, r))
+}
+
 /// The process that draws the taskbar and the desktop (None: there is none now).
 pub fn desktop_pid() -> Option<u32> {
     use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};

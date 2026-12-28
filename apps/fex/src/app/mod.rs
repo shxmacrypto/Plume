@@ -42,6 +42,7 @@ use model::{Hist, Load, Location, Restore, Tab, leaf, parse_address};
 use settings::Settings;
 use std::{
     any::Any,
+    collections::HashSet,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -283,10 +284,13 @@ pub enum Drag {
 pub enum EditKind {
     Address,
     Search,
-    /// Renommage de l'élément `name` de l'onglet `tab`.
+    /// Renommage de l'élément `name` de l'onglet `tab`. `path`: the very file shown when the field opened (None on a
+    /// server); the rows may change before the new name is given. `hidden`: the extension kept out of the field.
     Rename {
         tab: u64,
         name: String,
+        path: Option<PathBuf>,
+        hidden: String,
     },
     /// Mot de passe d'une archive, dans la boîte de dialogue.
     Password,
@@ -602,13 +606,16 @@ impl App {
         // un onglet de recherche se « relit » en relançant sa recherche
         if matches!(self.tabs[i].loc, Location::Search { .. }) {
             if !silent {
-                self.run_search(i);
+                self.start_search(i, false);
             }
             return;
         }
         let opts = self.list_opts(&self.tabs[i]);
         let sender = self.win.sender();
         let tab = &mut self.tabs[i];
+        if !silent {
+            tab.quiet.end();
+        }
         tab.cancel.store(true, Ordering::Relaxed);
         tab.cancel = Arc::new(AtomicBool::new(false));
         tab.generation += 1;
@@ -624,10 +631,64 @@ impl App {
 
     /// Vérifie tout de suite si le dossier affiché a changé (retour sur la fenêtre, fin d'une opération).
     pub fn check_now(&mut self) {
-        let tab = self.tab();
-        if !tab.stale && !matches!(tab.load, Load::Loading(_)) && !matches!(tab.loc, Location::Search { .. }) {
-            self.load_with(self.cur, true);
+        self.check(self.cur, true);
+    }
+
+    /// Reads the folder of tab `i` again in the background, unless that is being done. `follow`: then once more after it.
+    fn check(&mut self, i: usize, follow: bool) {
+        let tab = &mut self.tabs[i];
+        if tab.stale || matches!(tab.load, Load::Loading(_)) {
+            return;
         }
+        match tab.loc {
+            // (found inside files: that search is not run again by itself, but what is gone leaves the list)
+            Location::Search { .. } if follow && tab.in_contents => self.drop_gone(i),
+            Location::Search { .. } | Location::Remote { .. } => {}
+            Location::ThisPc | Location::Path(_) => {
+                if tab.quiet.start(follow) {
+                    self.load_with(i, true);
+                }
+            }
+        }
+    }
+
+    /// Takes out of the results of tab `i` the files that are no longer there (looked at on another thread).
+    fn drop_gone(&mut self, i: usize) {
+        let sender = self.win.sender();
+        let tab = &mut self.tabs[i];
+        if !tab.quiet.start(true) {
+            return;
+        }
+        let (id, generation) = (tab.id, tab.generation);
+        let paths: Vec<PathBuf> = (0..tab.rows()).filter_map(|r| tab.path_of(r)).collect();
+        std::thread::spawn(move || {
+            let missing = |p: &PathBuf| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+            let gone: HashSet<PathBuf> = paths.into_iter().filter(missing).collect();
+            sender.send(move |h, cx| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.on_gone(id, generation, gone, cx);
+                }
+            });
+        });
+    }
+
+    fn on_gone(&mut self, id: u64, generation: u64, gone: HashSet<PathBuf>, cx: &mut Cx) {
+        let Some(i) = self.tabs.iter().position(|t| t.id == id && t.generation == generation) else { return };
+        let busy = self.busy_with(i);
+        let tab = &mut self.tabs[i];
+        let again = tab.quiet.end();
+        if !gone.is_empty() && !busy {
+            tab.remove_gone(&gone);
+            cx.repaint();
+        }
+        if again {
+            self.check(i, true);
+        }
+    }
+
+    /// The person is dragging, or giving a name to a file of tab `i`: its rows must not move under their hand.
+    fn busy_with(&self, i: usize) -> bool {
+        i == self.cur && (!matches!(self.drag, Drag::None) || matches!(self.edit, Some(EditKind::Rename { .. })))
     }
 
     /// Minuteur : le dossier affiché est relu de temps en temps, d'autant moins souvent qu'il est long à lire.
@@ -645,40 +706,57 @@ impl App {
         if self.win.is_minimized() || !matches!(self.drag, Drag::None) {
             return;
         }
-        // des fichiers ont changé sur le disque depuis que ces résultats ont été calculés : on les rafraîchit
+        let every = (self.tab().took_ms * 100.0).clamp(if self.active { 500.0 } else { 2000.0 }, 60_000.0);
+        let due = self.tab().checked.elapsed().as_secs_f32() * 1000.0 >= every;
+        // des fichiers ont changé sur le disque depuis que ces résultats ont été calculés : on les rafraîchit (not a
+        // search inside files: it reads the disk, and something always changes somewhere)
         let tab = self.tab();
-        if matches!(tab.loc, Location::Search { .. })
-            && tab.load == Load::Ready
-            && tab.index_version != self.ix.version.load(Ordering::Relaxed)
-            && !matches!(self.edit, Some(EditKind::Rename { .. }))
-        {
-            let snap = tab.snapshot();
-            self.tab_mut().restore = Some(snap);
-            self.run_search(self.cur);
+        if matches!(tab.loc, Location::Search { .. }) {
+            let changed = tab.index_version != self.ix.version.load(Ordering::Relaxed);
+            if due && changed && tab.load == Load::Ready && !tab.in_contents && !self.busy_with(self.cur) {
+                self.tab_mut().restore = None;
+                self.start_search(self.cur, true);
+            }
             return;
         }
         // l'index a changé : les tailles de dossiers affichées sont recalculées (sans le réveiller s'il dort)
         if self.set.folder_sizes && self.sizes_seen != self.ix.version.load(Ordering::Relaxed) {
             self.ask_folder_sizes(self.cur, false);
         }
-        let tab = self.tab();
-        let every = (tab.took_ms * 100.0).clamp(if self.active { 500.0 } else { 2000.0 }, 60_000.0);
-        if tab.checked.elapsed().as_secs_f32() * 1000.0 >= every {
-            self.check_now();
+        if due {
+            self.check(self.cur, false);
         }
     }
 
     /// Le dossier d'un onglet a disparu : on remonte au premier dossier parent qui existe encore.
+    /// It is looked for on another thread: a server that is switched off makes one wait.
     fn leave_missing(&mut self, i: usize) {
-        let mut loc = self.tabs[i].loc.clone();
-        while let Some(parent) = loc.parent() {
-            loc = parent;
-            if loc.path().is_none_or(|p| p.is_dir()) {
-                break;
-            }
-        }
+        let sender = self.win.sender();
         let tab = &mut self.tabs[i];
-        tab.loc = loc;
+        let Location::Path(dir) = tab.loc.clone() else { return };
+        // (no other background read until we know where to go)
+        tab.quiet.start(false);
+        let (id, went) = (tab.id, tab.went);
+        std::thread::spawn(move || {
+            let to = model::first_parent(&dir, load::is_dir);
+            sender.send(move |h, _| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.on_missing(id, went, dir, to);
+                }
+            });
+        });
+    }
+
+    fn on_missing(&mut self, id: u64, went: u64, dir: PathBuf, to: Location) {
+        // (the person went elsewhere meanwhile: nothing to do)
+        let Some(i) = self.tabs.iter().position(|t| t.id == id && t.loc.path() == Some(&dir)) else { return };
+        let tab = &mut self.tabs[i];
+        if tab.went != went {
+            // (elsewhere and back: the folder may be there again, the next read will say)
+            tab.quiet.end();
+            return;
+        }
+        tab.loc = to;
         tab.stale = true;
         tab.filter.clear();
         tab.restore = None;
@@ -689,7 +767,9 @@ impl App {
     }
 
     fn hist(tab: &Tab) -> Hist {
-        Hist { loc: tab.loc.clone(), scroll: tab.target, focus: tab.focus.filter(|&r| r < tab.rows() && !tab.stale).map(|r| tab.item(r).name.clone()) }
+        let focus = tab.focus.filter(|&r| r < tab.rows() && !tab.stale);
+        let focus_path = focus.filter(|_| matches!(tab.loc, Location::Search { .. })).and_then(|r| tab.path_of(r));
+        Hist { loc: tab.loc.clone(), scroll: tab.target, focus: focus.map(|r| tab.item(r).name.clone()), focus_path }
     }
 
     /// Le sous-dossier de `from` par lequel on revient dans `to` (un de ses parents) : celui qu'on y retrouve
@@ -717,7 +797,7 @@ impl App {
         // revenir dans un dossier parent : le dossier qu'on quitte y reste sélectionné (comme dans l'Explorateur)
         let restore = match Self::came_from(&tab.loc, &loc) {
             Some(name) => {
-                let mut r = restore.unwrap_or(Restore { select: Vec::new(), focus: None, scroll: None, rename: false });
+                let mut r = restore.unwrap_or_default();
                 r.select = vec![name.clone()];
                 r.focus = Some(name);
                 Some(r)
@@ -734,6 +814,7 @@ impl App {
             }
         }
         if !same {
+            tab.went += 1;
             tab.filter.clear();
             tab.stale = true;
             tab.typed.clear();
@@ -749,8 +830,15 @@ impl App {
 
     // ───────────────────────── recherche ─────────────────────────
 
-    /// Lance (ou relance) la recherche de l'onglet `i` dans l'index.
+    /// The person changed what is searched for in tab `i`, or how: the new results start from the top, nothing selected.
     fn run_search(&mut self, i: usize) {
+        self.tabs[i].restore = None;
+        self.start_search(i, false);
+    }
+
+    /// Lance (ou relance) la recherche de l'onglet `i` dans l'index. `rerun` : d'elle-même, parce que des fichiers ont
+    /// changé ; la sélection et le défilement restent alors ce qu'ils sont quand les résultats arrivent.
+    fn start_search(&mut self, i: usize, rerun: bool) {
         let (everywhere, options, extra) = (self.set.search_everywhere, self.search_opts, self.search_extra());
         let (shared, sender) = (self.ix.clone(), self.win.sender());
         let tab = &mut self.tabs[i];
@@ -758,12 +846,15 @@ impl App {
         tab.cancel.store(true, Ordering::Relaxed);
         tab.cancel = Arc::new(AtomicBool::new(false));
         tab.generation += 1;
+        tab.quiet.end();
+        tab.rerun = rerun;
         tab.load = Load::Loading(Instant::now());
         let (key, asc) = tab.search_sort;
         let req = search::Request {
             tab: tab.id,
             generation: tab.generation,
-            query: format!("{query}{extra}"),
+            query: query.clone(),
+            extra,
             scope: if everywhere { None } else { from.clone() },
             order: search_order(key),
             descending: !asc,
@@ -775,9 +866,20 @@ impl App {
     }
 
     pub fn on_search(&mut self, r: search::Results, cx: &mut Cx) {
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == r.tab) else { return };
+        let Some(i) = self.tabs.iter().position(|t| t.id == r.tab) else { return };
+        let busy = self.busy_with(i);
+        let tab = &mut self.tabs[i];
         if tab.generation != r.generation || !matches!(tab.loc, Location::Search { .. }) {
             return;
+        }
+        tab.checked = Instant::now();
+        if tab.rerun {
+            if busy {
+                // (`index_version` stays behind: the search will be run again in a moment)
+                tab.load = Load::Ready;
+                return;
+            }
+            tab.restore = Some(tab.snapshot());
         }
         tab.items = r.items;
         tab.shown = None;
@@ -786,6 +888,7 @@ impl App {
         tab.total = r.total;
         tab.took_ms = r.took_ms;
         tab.index_version = r.version;
+        tab.in_contents = r.in_contents;
         tab.focus = None;
         tab.anchor = None;
         tab.target = 0.0;
@@ -793,9 +896,7 @@ impl App {
         // résultats rafraîchis (l'index a changé, ou un renommage vient d'avoir lieu) : la sélection et le
         // défilement sont conservés
         if let Some(restore) = tab.restore.take() {
-            tab.items.iter_mut().for_each(|it| it.sel = restore.select.contains(&it.name));
-            tab.focus = restore.focus.as_deref().and_then(|n| tab.row_of(n));
-            tab.anchor = tab.focus;
+            tab.reselect(&restore);
             if let Some(scroll) = restore.scroll {
                 tab.target = scroll;
                 tab.scroll = scroll;
@@ -839,7 +940,14 @@ impl App {
     }
 
     fn restore_of(h: &Hist) -> Restore {
-        Restore { select: h.focus.clone().into_iter().collect(), focus: h.focus.clone(), scroll: Some(h.scroll), rename: false }
+        Restore {
+            select: h.focus.clone().into_iter().collect(),
+            focus: h.focus.clone(),
+            scroll: Some(h.scroll),
+            rename: false,
+            paths: h.focus_path.clone().into_iter().collect(),
+            focus_path: h.focus_path.clone(),
+        }
     }
 
     pub fn back(&mut self) {
@@ -870,7 +978,7 @@ impl App {
             Location::Remote { path, .. } => path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string(),
             _ => String::new(),
         };
-        let restore = (!from.is_empty()).then(|| Restore { select: vec![from.clone()], focus: Some(from), scroll: None, rename: false });
+        let restore = (!from.is_empty()).then(|| Restore { select: vec![from.clone()], focus: Some(from), ..Default::default() });
         self.go(parent, restore, true);
     }
 
@@ -883,13 +991,27 @@ impl App {
     }
 
     pub fn on_loaded(&mut self, l: Loaded, cx: &mut Cx) {
-        let Some(i) = self.tabs.iter().position(|t| t.id == l.tab) else { return };
-        let s = self.s;
+        let (id, generation) = (l.tab, l.generation);
+        let Some(i) = self.tabs.iter().position(|t| t.id == id && t.generation == generation) else { return };
         let tab = &mut self.tabs[i];
-        if tab.generation != l.generation {
-            return;
-        }
         tab.checked = Instant::now();
+        let again = l.silent && tab.quiet.end();
+        // the free space shown in the status bar: a file copied here changes it, and so do the other programs
+        if let (Some(space), Location::Path(p)) = (l.space, &tab.loc)
+            && let Some(d) = self.drives.iter_mut().find(|d| p.starts_with(&d.root))
+            && d.set_space(space)
+        {
+            cx.repaint();
+        }
+        self.take_listing(i, l, cx);
+        // (something changed while the folder was being read)
+        if again && self.tabs.get(i).is_some_and(|t| t.id == id && t.generation == generation) {
+            self.check(i, false);
+        }
+    }
+
+    fn take_listing(&mut self, i: usize, l: Loaded, cx: &mut Cx) {
+        let s = self.s;
         if l.silent {
             match &l.result {
                 Ok(listing) if listing.unchanged => return,
@@ -900,8 +1022,7 @@ impl App {
                 _ => {}
             }
             // l'utilisateur est en plein geste ou renomme un fichier : la prochaine vérification rattrapera
-            let busy = i == self.cur && (!matches!(self.drag, Drag::None) || matches!(self.edit, Some(EditKind::Rename { .. })));
-            if busy {
+            if self.busy_with(i) {
                 return;
             }
             let tab = &mut self.tabs[i];
@@ -1095,7 +1216,7 @@ impl App {
 
     /// L'onglet `i` sélectionne `name` (un fichier de son dossier) dès qu'il est lu, et le montre.
     fn select_when_loaded_at(&mut self, i: usize, name: String) {
-        self.tabs[i].restore = Some(Restore { select: vec![name.clone()], focus: Some(name), scroll: None, rename: false });
+        self.tabs[i].restore = Some(Restore { select: vec![name.clone()], focus: Some(name), ..Default::default() });
         self.load(i);
     }
 
@@ -1107,13 +1228,39 @@ impl App {
     /// Ouvre un chemin reçu d'un autre programme dans un nouvel onglet : un dossier, ou un fichier (son dossier, le
     /// fichier sélectionné). Faux si le chemin n'existe pas.
     pub fn open_path_tab(&mut self, path: &Path, activate: bool) -> bool {
-        let Some((dir, name)) = model::open_target(path) else { return false };
+        let Some(target) = model::open_target(path) else { return false };
+        self.open_found(target, activate);
+        true
+    }
+
+    /// Opens in a new tab a folder that is there, with one of its files selected if one is given.
+    fn open_found(&mut self, (dir, name): (PathBuf, Option<String>), activate: bool) {
         let at = if self.tabs.is_empty() { 0 } else { self.cur + 1 };
         self.new_tab(Location::Path(dir), activate);
         if let Some(name) = name {
             self.select_when_loaded_at(at, name);
         }
-        true
+    }
+
+    /// Paths another launch of the program was given: each opens in a new tab once the disk has said what it is (on another
+    /// thread). None that exists: a window on This PC.
+    fn open_given(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return self.new_tab(Location::ThisPc, true);
+        }
+        let sender = self.win.sender();
+        std::thread::spawn(move || {
+            let found: Vec<_> = paths.iter().filter_map(|p| load::target(p)).collect();
+            sender.send(move |h, cx| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    if found.is_empty() {
+                        app.new_tab(Location::ThisPc, true);
+                    }
+                    found.into_iter().for_each(|t| app.open_found(t, true));
+                    cx.repaint();
+                }
+            });
+        });
     }
 
     pub fn close_tab(&mut self, i: usize, cx: &mut Cx) {
@@ -1415,7 +1562,7 @@ impl App {
             self.sheet = None;
         }
         match kind {
-            EditKind::Rename { tab, name } if commit => self.commit_rename(tab, &name, text.trim()),
+            EditKind::Rename { tab, name, path, hidden } if commit => self.commit_rename(tab, &name, path, &hidden, text.trim()),
             EditKind::Category(ci) => self.commit_cat_name(ci, if commit { &text } else { "" }),
             _ => {}
         }
@@ -1445,18 +1592,39 @@ impl App {
             return;
         }
         let base = self.tab().loc.path().map(Path::to_path_buf);
-        match parse_address(t, base.as_deref()) {
-            Some(p) if p.is_dir() => self.navigate(Location::Path(p)),
-            Some(p) if p.exists() => {
-                // un fichier : on ouvre son dossier en le sélectionnant
-                let name = leaf(&p);
-                let parent = p.parent().map_or(Location::ThisPc, |q| Location::Path(q.to_path_buf()));
-                self.go(parent, Some(Restore { select: vec![name.clone()], focus: Some(name), scroll: None, rename: false }), true);
+        let typed = t.to_string();
+        let Some(path) = parse_address(t, base.as_deref()) else {
+            return self.toast(self.s.fill(self.s.not_found, &[&typed]));
+        };
+        // the disk is asked on another thread: a server that does not answer can take a minute to say so
+        let sender = self.win.sender();
+        let tab = self.tab_mut();
+        tab.went += 1;
+        let (id, went, here) = (tab.id, tab.went, tab.loc.clone());
+        std::thread::spawn(move || {
+            let found = load::target(&path);
+            sender.send(move |h, _| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.on_address(id, went, &here, &typed, found);
+                }
+            });
+        });
+    }
+
+    /// The address typed in the tab `id` (which showed `here`) has been looked for.
+    fn on_address(&mut self, id: u64, went: u64, here: &Location, typed: &str, found: Option<(PathBuf, Option<String>)>) {
+        let tab = self.tab();
+        // the person did something else meanwhile: they are not taken away from it
+        if tab.id != id || tab.went != went || tab.loc != *here || self.edit.is_some() {
+            return;
+        }
+        match found {
+            // un fichier : on ouvre son dossier en le sélectionnant
+            Some((dir, name)) => {
+                let restore = name.map(|name| Restore { select: vec![name.clone()], focus: Some(name), ..Default::default() });
+                self.go(Location::Path(dir), restore, true);
             }
-            _ => {
-                let msg = self.s.fill(self.s.not_found, &[t]);
-                self.toast(msg);
-            }
+            None => self.toast(self.s.fill(self.s.not_found, &[typed])),
         }
     }
 
@@ -2278,15 +2446,7 @@ impl Handler for App {
             Event::Opened(text) => {
                 // le programme a été relancé alors qu'il tournait déjà : ce qu'il devait ouvrir s'ouvre ici, dans
                 // de nouveaux onglets, et la fenêtre passe devant
-                let mut any = false;
-                for line in text.lines().filter(|l| !l.trim().is_empty()) {
-                    if let Some(p) = model::parse_given(line, None) {
-                        any |= self.open_path_tab(&p, true);
-                    }
-                }
-                if !any {
-                    self.new_tab(Location::ThisPc, true);
-                }
+                self.open_given(text.lines().filter_map(|line| model::parse_given(line, None)).collect());
                 if std::env::var_os("PLUME_FEX_NOACTIVATE").is_none() {
                     cx.after(|w| w.bring_to_front());
                 }

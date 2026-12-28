@@ -2,7 +2,7 @@
 //! La lecture s'appuie sur `mail-parser` : encodages, jeux de caractères, messages mal formés compris.
 
 use crate::{html, imap::Flags, net::base64};
-use mail_parser::{MessageParser, PartKind};
+use mail_parser::{MessageParser, PartKind, PartRole};
 
 /// Ce qu'il faut d'un message pour l'afficher dans la liste.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -111,15 +111,22 @@ fn body_text(text: &str) -> (String, bool) {
 const TEXT_MAX: usize = 1024 * 1024;
 /// Personnes d'un champ d'adresses, références d'un message, pièces jointes : au-delà, ce n'est plus du courrier.
 const PEOPLE_MAX: usize = 500;
+
+/// What is not an address yet in a field, at most: a whole list of addresses, where the commas are missing, is one piece.
+const UNFINISHED_MAX: usize = 20_000;
+
+/// The people of a field shown at most, in bytes.
+const FIELD_MAX: usize = 300_000;
 const REFERENCES_MAX: usize = 60;
 const FILES_MAX: usize = 200;
 
 /// Les extensions que Windows exécute ou qui en lancent d'autres : elles se disent avant d'être enregistrées.
 #[rustfmt::skip]
-const RUNS: [&str; 47] = [
+const RUNS: [&str; 57] = [
     "exe", "com", "scr", "pif", "bat", "cmd", "msi", "msp", "msix", "appx", "appinstaller", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta",
     "cpl", "dll", "sys", "reg", "inf", "lnk", "url", "scf", "jar", "chm", "hlp", "iso", "img", "vhd", "vhdx", "one", "xll", "docm", "xlsm", "pptm", "dotm",
     "xlam", "settingcontent-ms", "application", "gadget", "library-ms", "search-ms",
+    "msc", "diagcab", "jnlp", "rdp", "wsc", "sct", "ppam", "msixbundle", "appxbundle", "appref-ms",
 ];
 
 /// Ouvrir ce fichier peut lancer un programme.
@@ -153,24 +160,36 @@ pub fn file_name(name: &str) -> String {
     if ext.is_empty() { stem } else { format!("{}.{ext}", stem.trim_end_matches([' ', '.'])) }
 }
 
-fn show(name: Option<&str>, address: Option<&str>) -> String {
-    let address = one_line(address.unwrap_or_default(), 320);
-    let name = name.map(|n| one_line(n, 200)).filter(|n| !n.is_empty());
-    match (name, address.as_str()) {
-        (Some(name), "") => name,
-        (Some(name), address) => format!("{} <{address}>", quoted_name(&name)),
-        (None, _) => address,
+/// Une personne telle qu'elle s'écrit dans un champ d'adresses : « Ann <ann@example.com> », ou son adresse seule si elle
+/// n'a pas de nom.
+pub fn person(name: &str, address: &str) -> String {
+    let address = one_line(address, 320);
+    if address.is_empty() {
+        // (in a draft: what was typed, and not finished)
+        return one_line(name, UNFINISHED_MAX);
     }
+    let name = quoted_name(&one_line(name, 200));
+    if name.is_empty() { address } else { format!("{name} <{address}>") }
 }
 
-/// Un nom qui contient une virgule ou un chevron s'écrit entre guillemets : il ne doit pas se lire comme une autre
-/// personne quand on répond à tous.
+/// Un nom qui contient une virgule s'écrit entre guillemets, sans chevrons ni guillemets à lui : il ne doit pas se lire
+/// comme une autre personne quand on répond à tous.
 fn quoted_name(name: &str) -> String {
-    if name.chars().any(|c| ",;<>\"@".contains(c)) { format!("\"{}\"", name.replace(['"', '<', '>'], "")) } else { name.to_string() }
+    let name = name.replace(['"', '<', '>'], "");
+    let name = name.trim();
+    if name.contains([',', ';', '@']) { format!("\"{name}\"") } else { name.to_string() }
 }
 
 fn people(list: Option<mail_parser::AddressList<'_>>) -> String {
-    list.map(|l| l.mailboxes().take(PEOPLE_MAX).map(|m| show(m.name(), m.address())).collect::<Vec<_>>().join(", ")).unwrap_or_default()
+    let Some(list) = list else { return String::new() };
+    let mut size = 0;
+    let all = list.mailboxes().take(PEOPLE_MAX).map(|m| person(m.name().unwrap_or_default(), m.address().unwrap_or_default()));
+    all.take_while(|p| {
+        size += p.len();
+        size <= FIELD_MAX
+    })
+    .collect::<Vec<_>>()
+    .join(", ")
 }
 
 /// Un identifiant de message (« Message-ID ») : sans espace ni chevron, d'une longueur raisonnable.
@@ -214,17 +233,61 @@ pub fn summary(header: &[u8]) -> Summary {
     parser().parse(header).map(|m| summary_of(&m)).unwrap_or_default()
 }
 
+/// The text to read of a message, and whether some of it was HTML. Each part is made readable in its own way: a footer in
+/// plain text beside a page does not change how the page is read.
+fn readable(m: &mail_parser::Message<'_>) -> (String, bool) {
+    let says = |part: &mail_parser::MessagePart<'_>| match part.kind() {
+        PartKind::Html => part.text().map(|t| (html::to_text(&t), true)),
+        PartKind::Text => part.text().map(|t| (t.into_owned(), false)),
+        _ => None,
+    };
+    let silent = |text: &str| text.chars().all(|c| c.is_whitespace() || c.is_control() || deceiving(c) || matches!(c, '\u{200c}' | '\u{200d}' | '\u{034f}'));
+    // the text version (the parts that are only there for it) comes first when it says something: some senders leave it empty
+    let written = m.text_body().filter(|p| !p.in_html_body()).any(|p| says(&p).is_some_and(|(text, _)| !silent(&text)));
+    let parts: Vec<(String, bool)> = if written { m.text_body().filter_map(|p| says(&p)).collect() } else { m.html_body().filter_map(|p| says(&p)).collect() };
+    let (mut out, mut from_html, mut before) = (String::new(), false, false);
+    for (text, page) in parts {
+        if page && silent(&text) {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(if page || before { "\n\n" } else { "\n" });
+        }
+        out.push_str(&text);
+        (from_html, before) = (from_html | page, page);
+    }
+    (out, from_html)
+}
+
+/// The files that come with a message, in its order: `Attachment::index` is a place in this list. A picture, a sound or a
+/// video put among the text is one of them, since the text does not show it.
+fn files<'m>(m: &'m mail_parser::Message<'_>) -> impl Iterator<Item = mail_parser::MessagePart<'m>> {
+    // (`root`: not the parts of the messages attached to this one)
+    m.root().parts().filter(|part| match part.role() {
+        PartRole::Attachment | PartRole::MediaBody => true,
+        PartRole::CopiedBody => !matches!(part.kind(), PartKind::Text | PartKind::Html),
+        _ => false,
+    })
+}
+
+/// The name of a file that came without one. A picture keeps an extension, or Windows would not know what to open it with.
+fn unnamed(kind: &str) -> &'static str {
+    match kind {
+        "image/jpeg" | "image/jpg" => "attachment.jpg",
+        "image/png" => "attachment.png",
+        "image/gif" => "attachment.gif",
+        "image/webp" => "attachment.webp",
+        "image/heic" => "attachment.heic",
+        _ => "attachment",
+    }
+}
+
 /// Lit un message entier.
 pub fn parse(raw: &[u8]) -> Parsed {
     let Some(m) = parser().parse(raw) else { return Parsed::default() };
-    // sans version en texte, le « texte » du message est son HTML : on le rend lisible nous-mêmes
-    let is_html = |part: mail_parser::MessagePart<'_>| part.content_type().is_some_and(|c| c.subtype().is_some_and(|s| s.eq_ignore_ascii_case("html")));
-    let from_html = m.text_body().len() > 0 && m.text_body().all(is_html);
-    let text =
-        if from_html { m.html_bodies().map(|h| html::to_text(&h)).collect::<Vec<_>>().join("\n\n") } else { m.text_bodies().collect::<Vec<_>>().join("\n") };
+    let (text, from_html) = readable(&m);
     let (text, cut) = body_text(&text);
-    let attachments = m
-        .attachments()
+    let attachments = files(&m)
         .enumerate()
         .take(FILES_MAX)
         .map(|(index, part)| {
@@ -232,13 +295,9 @@ pub fn parse(raw: &[u8]) -> Parsed {
                 Some(sub) => format!("{}/{sub}", c.ctype()),
                 None => c.ctype().to_string(),
             });
-            let fallback = if matches!(part.kind(), PartKind::Message(_)) { "message.eml" } else { "attachment" };
-            Attachment {
-                name: file_name(part.attachment_name().unwrap_or(fallback)),
-                kind: one_line(&kind.unwrap_or_default().to_lowercase(), 100),
-                size: part.decoded_len(),
-                index,
-            }
+            let kind = one_line(&kind.unwrap_or_default().to_lowercase(), 100);
+            let fallback = if matches!(part.kind(), PartKind::Message(_)) { "message.eml" } else { unnamed(&kind) };
+            Attachment { name: file_name(part.attachment_name().unwrap_or(fallback)), kind, size: part.decoded_len(), index }
         })
         .collect::<Vec<_>>();
     let mut summary = summary_of(&m);
@@ -250,7 +309,7 @@ pub fn parse(raw: &[u8]) -> Parsed {
 /// Le contenu d'une pièce jointe d'un message.
 pub fn attachment(raw: &[u8], index: usize) -> Option<Vec<u8>> {
     let m = parser().parse(raw)?;
-    m.attachments().nth(index).map(|part| part.decoded().into_owned())
+    files(&m).nth(index).map(|part| part.decoded().into_owned())
 }
 
 /// « 10-Nov-2026 12:00:05 +0000 » (la date où le serveur a reçu un message) en secondes depuis 1970.
@@ -275,7 +334,7 @@ pub fn parse_internal_date(text: &str) -> Option<i64> {
 }
 
 /// Jours depuis le 1er janvier 1970.
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -326,19 +385,54 @@ pub struct Draft {
 
 /// Découpe un champ d'adresses aux virgules et aux points-virgules, sauf ceux d'un nom entre guillemets.
 fn pieces(field: &str) -> Vec<&str> {
-    let (mut out, mut start, mut quoted) = (vec![], 0, false);
-    for (i, c) in field.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            ',' | ';' if !quoted => {
-                out.push(&field[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
+    let mut start = 0;
+    let mut out: Vec<&str> = separators(field).map(|i| &field[std::mem::replace(&mut start, i + 1)..i]).collect();
     out.push(&field[start..]);
     out.into_iter().map(str::trim).filter(|p| !p.is_empty()).collect()
+}
+
+/// The places of the commas and semicolons that stand between two people.
+fn separators(field: &str) -> impl Iterator<Item = usize> {
+    let mut quoted = false;
+    field.char_indices().filter_map(move |(i, c)| {
+        quoted ^= c == '"';
+        (!quoted && matches!(c, ',' | ';')).then_some(i)
+    })
+}
+
+/// Where the last person of an address field begins, the one being typed.
+pub fn last_person(field: &str) -> usize {
+    separators(field).last().map_or(0, |i| i + 1)
+}
+
+/// « ann@example.com »: written as an address is.
+fn is_address(address: &str) -> bool {
+    address.split_once('@').is_some_and(|(user, host)| !user.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.'))
+        && !address.chars().any(|c| c.is_whitespace() || c.is_control() || "<>,;\"()".contains(c))
+}
+
+/// « Nom <adresse> » coupé en (nom, adresse). None : il n'y a pas de chevrons.
+fn split_person(piece: &str) -> Option<(&str, &str)> {
+    match (piece.rfind('<'), piece.rfind('>')) {
+        (Some(a), Some(b)) if a < b => Some((&piece[..a], &piece[a + 1..b])),
+        _ => None,
+    }
+}
+
+/// This « Name <address> » is about one person only. Where a comma is missing between two people, or a quotation mark is not
+/// closed, one of them would be left out of the message.
+fn one_person(piece: &str, name: &str, address: &str) -> bool {
+    let mut quoted = false;
+    let bare: String = name
+        .chars()
+        .filter(|&c| {
+            quoted ^= c == '"';
+            !quoted && c != '"'
+        })
+        .collect();
+    // (« 'ann@x.com' <ann@x.com> », as Outlook writes it, is one)
+    let others = || bare.split_whitespace().map(|w| w.trim_matches('\'')).any(|w| is_address(w) && !w.eq_ignore_ascii_case(address.trim()));
+    piece.trim_end().ends_with('>') && piece.matches('"').count().is_multiple_of(2) && !bare.contains(['<', '>']) && !others()
 }
 
 /// Les adresses d'un champ « À » : ce que le serveur d'envoi doit recevoir. Vide si l'une d'elles est mal écrite.
@@ -346,14 +440,11 @@ pub fn addresses(field: &str) -> Vec<String> {
     let mut out = vec![];
     for piece in pieces(field) {
         // « Nom <adresse> » ou l'adresse seule
-        let address = match (piece.rfind('<'), piece.rfind('>')) {
-            (Some(a), Some(b)) if a < b => &piece[a + 1..b],
-            _ => piece,
-        }
-        .trim();
-        let ok = address.split_once('@').is_some_and(|(user, host)| !user.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.'))
-            && !address.chars().any(|c| c.is_whitespace() || c.is_control() || "<>,;\"()".contains(c));
-        if !ok {
+        let (address, ok) = match split_person(piece) {
+            Some((name, address)) => (address.trim(), one_person(piece, name, address)),
+            None => (piece, true),
+        };
+        if !ok || !is_address(address) {
             return vec![];
         }
         out.push(address.to_string());
@@ -378,10 +469,11 @@ pub fn on_the_wire(address: &str) -> String {
 /// Un texte d'en-tête : tel quel s'il est en ASCII, sinon sous la forme « =?UTF-8?B?...?= », par mots de 36 octets
 /// au plus pour que les lignes restent courtes.
 fn encoded(text: &str) -> String {
-    let text = &one_line(text, 2000);
-    if text.is_ascii() && !text.contains("=?") {
-        return text.to_string();
-    }
+    let text = one_line(text, 2000);
+    if text.is_ascii() && !text.contains("=?") { text } else { encoded_words(&text) }
+}
+
+fn encoded_words(text: &str) -> String {
     let mut words = vec![];
     let mut chunk = String::new();
     for c in text.chars() {
@@ -404,13 +496,20 @@ fn starred(name: &str) -> String {
 }
 
 /// Un champ d'adresses pour l'en-tête : les noms qui ont des accents sont encodés, les adresses restent telles quelles.
+/// What is not an address yet (a draft) is kept as it was typed.
 fn address_header(field: &str) -> String {
+    let as_typed = |piece: &str| {
+        let text = one_line(piece, UNFINISHED_MAX);
+        // (a long one is written on several lines)
+        let plain = text.len() <= 200 && text.is_ascii() && !text.contains(|c| "<>()[]:\\\"".contains(c)) && !text.contains("=?");
+        if plain { text } else { encoded_words(&text) }
+    };
     pieces(field)
         .into_iter()
-        .map(|piece| match (piece.rfind('<'), piece.rfind('>')) {
-            (Some(a), Some(b)) if a < b => {
-                let name = &one_line(piece[..a].trim().trim_matches('"'), 200);
-                let address = &on_the_wire(&one_line(piece[a + 1..b].trim(), 320));
+        .map(|piece| match split_person(piece) {
+            Some((name, address)) if one_person(piece, name, address) => {
+                let name = &one_line(name.trim().trim_matches('"'), 200);
+                let address = &on_the_wire(&one_line(address.trim(), 320));
                 if name.is_empty() {
                     address.to_string()
                 } else if name.is_ascii() {
@@ -419,8 +518,10 @@ fn address_header(field: &str) -> String {
                     format!("{} <{address}>", encoded(name))
                 }
             }
-            _ => on_the_wire(&one_line(piece, 320)),
+            None if is_address(piece) => on_the_wire(&one_line(piece, 320)),
+            _ => as_typed(piece),
         })
+        .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join(",\r\n ")
 }
@@ -465,14 +566,17 @@ fn write(draft: &Draft, now: i64, unique: u64, keep_bcc: bool) -> Vec<u8> {
     let id = format!("{now:x}.{unique:016x}@{domain}");
     let mut head = String::new();
     let sender = one_line(&draft.from_name, 200).replace([',', ';', '<', '>', '"'], " ");
-    let from = if sender.trim().is_empty() { from.clone() } else { address_header(&format!("{} <{from}>", sender.trim())) };
+    let from = if sender.trim().is_empty() { from.clone() } else { address_header(&format!("\"{}\" <{from}>", sender.trim())) };
     head.push_str(&format!("From: {from}\r\nTo: {}\r\n", address_header(&draft.to)));
-    if !addresses(&draft.cc).is_empty() {
-        head.push_str(&format!("Cc: {}\r\n", address_header(&draft.cc)));
+    // (a copy kept for oneself holds what was typed, an unfinished address included)
+    let cc = if keep_bcc || !addresses(&draft.cc).is_empty() { address_header(&draft.cc) } else { String::new() };
+    if !cc.is_empty() {
+        head.push_str(&format!("Cc: {cc}\r\n"));
     }
     // les destinataires en copie cachée ne figurent nulle part dans le message qui part
-    if keep_bcc && !addresses_lenient(&draft.bcc).is_empty() {
-        head.push_str(&format!("Bcc: {}\r\n", address_header(&draft.bcc)));
+    let bcc = if keep_bcc { address_header(&draft.bcc) } else { String::new() };
+    if !bcc.is_empty() {
+        head.push_str(&format!("Bcc: {bcc}\r\n"));
     }
     head.push_str(&format!("Subject: {}\r\nDate: {}\r\nMessage-ID: <{id}>\r\n", encoded(draft.subject.trim()), rfc5322_date(now)));
     let parent = message_id(&draft.in_reply_to);
@@ -515,11 +619,8 @@ pub fn people_in(field: &str) -> Vec<(String, String)> {
     pieces(field)
         .into_iter()
         .filter_map(|piece| {
-            let (name, address) = match (piece.rfind('<'), piece.rfind('>')) {
-                (Some(a), Some(b)) if a < b => (piece[..a].trim().trim_matches('"').trim(), piece[a + 1..b].trim()),
-                _ => ("", piece),
-            };
-            (addresses(address).len() == 1).then(|| (name.to_string(), address.to_string()))
+            let (name, address) = split_person(piece).map_or(("", piece), |(name, address)| (name.trim().trim_matches('"').trim(), address.trim()));
+            is_address(address).then(|| (name.to_string(), address.to_string()))
         })
         .collect()
 }
@@ -700,6 +801,76 @@ mod tests {
         assert_eq!(summary(b"Subject: only this\r\n\r\n").subject, "only this");
     }
 
+    /// A message of several parts, each one its headers and its text.
+    fn parts(kind: &str, list: &[&str]) -> String {
+        let inside: String = list.iter().map(|p| format!("--{kind}\r\n{p}\r\n")).collect();
+        format!("Content-Type: multipart/{kind}; boundary={kind}\r\n\r\n{inside}--{kind}--\r\n")
+    }
+
+    const PHOTO: &str =
+        "Content-Type: image/jpeg; name=\"IMG 1.jpg\"\r\nContent-Disposition: inline; filename=\"IMG 1.jpg\"\r\nContent-Transfer-Encoding: base64\r\n\r\nQUJD";
+    const TEXT: &str = "Content-Type: text/plain\r\n\r\nLook at this";
+    const PDF: &str = "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=plan.pdf\r\n\r\n%PDF";
+    const PAGE: &str = "Content-Type: text/html\r\n\r\n<p>See <a href=\"https://example.com\">link</a></p>";
+
+    /// A photo put among the text is a file of the message, wherever it is.
+    #[test]
+    fn a_photo_among_the_text_is_listed() {
+        let list = |raw: &str| {
+            let p = parse(raw.as_bytes());
+            let files: Vec<(String, usize, Vec<u8>)> =
+                p.attachments.iter().map(|a| (a.name.clone(), a.size, attachment(raw.as_bytes(), a.index).unwrap())).collect();
+            assert_eq!(attachment(raw.as_bytes(), files.len()), None);
+            assert!(p.summary.attachments);
+            (p.text, files)
+        };
+        let photo = || ("IMG 1.jpg".to_string(), 3, b"ABC".to_vec());
+        let plan = || ("plan.pdf".to_string(), 4, b"%PDF".to_vec());
+        assert_eq!(list(&parts("mixed", &[TEXT, PHOTO])), ("Look at this".into(), vec![photo()]));
+        assert_eq!(list(&parts("mixed", &[PHOTO, TEXT])), ("Look at this".into(), vec![photo()]));
+        assert_eq!(list(&parts("mixed", &[TEXT, PHOTO, PDF])), ("Look at this".into(), vec![photo(), plan()]));
+        assert_eq!(list(&parts("mixed", &[PDF, TEXT, PHOTO])).1, [plan(), photo()]);
+        // the whole message is a photo
+        assert_eq!(list(PHOTO), (String::new(), vec![photo()]));
+        // no word about how to show it, no name: the extension says what it is
+        let bare = "Content-Type: image/PNG\r\n\r\nxyz";
+        assert_eq!(list(&parts("mixed", &[TEXT, bare])).1, [("attachment.png".to_string(), 3, b"xyz".to_vec())]);
+        // a text and a page, then a photo; a page and its picture; an iPhone's page: once each
+        assert_eq!(list(&parts("mixed", &[&parts("alternative", &[TEXT, PAGE]), PHOTO])).1, [photo()]);
+        assert_eq!(list(&parts("related", &[PAGE, PHOTO])).1, [photo()]);
+        assert_eq!(list(&parts("alternative", &[TEXT, &parts("mixed", &[PAGE, PHOTO, PAGE])])), ("Look at this".into(), vec![photo()]));
+        // an attached message is one file, whatever it holds
+        let inside = format!("Content-Type: message/rfc822\r\n\r\nSubject: in\r\n{}", parts("related", &[TEXT, PHOTO]));
+        let p = parse(parts("mixed", &[TEXT, &inside, PDF]).as_bytes());
+        assert_eq!(p.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["message.eml", "plan.pdf"]);
+    }
+
+    /// Each part is read in its own way: a page beside something else keeps its links, and stands in for an empty text.
+    #[test]
+    fn a_page_is_read_whatever_is_beside_it() {
+        let read = |raw: String| {
+            let p = parse(raw.as_bytes());
+            (p.text, p.from_html)
+        };
+        let page = || "See link (https://example.com)".to_string();
+        let footer = "Content-Type: text/plain\r\n\r\nThe list";
+        assert_eq!(read(parts("mixed", &[PAGE, footer])), (format!("{}\n\nThe list", page()), true));
+        assert_eq!(read(parts("mixed", &[PAGE, PHOTO])), (page(), true));
+        assert_eq!(read(parts("mixed", &[PAGE, PHOTO, PAGE])), (format!("{}\n\n{}", page(), page()), true));
+        assert_eq!(read(parts("mixed", &[TEXT, footer])), ("Look at this\nThe list".into(), false));
+        // a text version that says nothing, and one that says something
+        for nothing in ["", " \r\n\r\n\t", "\u{a0}\r\n\u{200b}\u{feff}\u{200c}"] {
+            let empty = format!("Content-Type: text/plain; charset=utf-8\r\n\r\n{nothing}");
+            assert_eq!(read(parts("alternative", &[&empty, PAGE])), (page(), true), "{nothing:?}");
+            assert_eq!(read(parts("mixed", &[&parts("alternative", &[&empty, PAGE]), footer])), (format!("{}\n\nThe list", page()), true));
+            let (text, from_html) = read(parts("mixed", &[&empty, PHOTO]));
+            assert!(text.trim_matches(['\u{200b}', '\u{feff}', '\u{200c}']).trim().is_empty() && !from_html, "{text:?}");
+        }
+        assert_eq!(read(parts("alternative", &[TEXT, PAGE])), ("Look at this".into(), false));
+        assert_eq!(read(parts("alternative", &[PAGE])), (page(), true));
+        assert_eq!(read(parts("mixed", &[&parts("alternative", &[TEXT, PAGE]), footer])), ("Look at this\nThe list".into(), false));
+    }
+
     #[test]
     fn dates() {
         assert_eq!(parse_internal_date("10-Nov-2026 12:00:05 +0000"), Some(1_794_312_005));
@@ -747,6 +918,73 @@ mod tests {
             assert!(addresses(bad).is_empty(), "{bad}");
         }
         assert!(addresses("").is_empty());
+        // a comma is missing, a quotation mark is not closed: nobody is left out in silence
+        for bad in [
+            "Ann <ann@x.com> Bob <bob@y.com>",
+            "<ann@x.com> bob@y.com",
+            "ann@x.com <bob@y.com>",
+            "\"Ann <ann@x.com>, bob@y.com",
+            "Ann 5\" <ann@x.com>, bob@y.com",
+            "Ann <ann@x.com> (work)",
+        ] {
+            assert!(addresses(bad).is_empty(), "{bad}");
+        }
+        assert_eq!(addresses("\"A <b>\" <a@x.com>, ann@x.com <Ann@X.com>; <c@x.com> , d @ home <d@x.com>"), ["a@x.com", "Ann@X.com", "c@x.com", "d@x.com"]);
+        // (as Outlook writes the ones without a name)
+        assert_eq!(addresses("'ann@x.com' <ann@x.com>; Bob O'Neil <bob@x.com>"), ["ann@x.com", "bob@x.com"]);
+        assert!(addresses("'ann@x.com' <bob@x.com>").is_empty());
+        assert_eq!(addresses_lenient("ann@x.com, Printers"), ["ann@x.com"]);
+    }
+
+    /// Whatever the name, a person written in an address field is that person, and leaves the next one alone.
+    #[test]
+    fn a_person_in_an_address_field() {
+        for name in ["Dupont, Jean", "a; b", "Ann 5\"", "A <b>", "x@y", "x@evil.com, Bob", "Zoé", "\"", "<>", "", " Ann  Example "] {
+            let who = person(name, "a@b.com");
+            assert_eq!(addresses(&who), ["a@b.com"], "{who}");
+            assert_eq!(addresses(&format!("{who}, bob@y.com")), ["a@b.com", "bob@y.com"], "{who}");
+            // and is written once in the message, without doubled quotation marks
+            let draft = Draft { from: "sam@x.com".into(), to: who.clone(), ..Draft::default() };
+            assert_eq!(parse(&build(&draft, 0, 1)).summary.to, who);
+        }
+        assert_eq!((person("Zoé", "a@b.com"), person("Dupont, Jean", "a@b.com")), ("Zoé <a@b.com>".into(), "\"Dupont, Jean\" <a@b.com>".into()));
+        assert_eq!((person("", "a@b.com"), person("Printers", "")), ("a@b.com".into(), "Printers".into()));
+        assert_eq!((last_person("ann@x.com, bo"), last_person("\"Dupont, Je"), last_person("a@b.c; \"D, J\" <j@x.com>"), last_person("")), (10, 0, 6, 0));
+    }
+
+    /// A copy kept for oneself holds the fields as they were typed, unfinished addresses included.
+    #[test]
+    fn a_draft_keeps_unfinished_addresses() {
+        let draft = |field: &str| Draft { from: "sam@x.com".into(), to: field.into(), cc: field.into(), bcc: field.into(), ..Draft::default() };
+        for (typed, back) in [
+            ("ann@example.com, bob", "ann@example.com, bob"),
+            ("bob", "bob"),
+            ("Zoé", "Zoé"),
+            ("Zoé <zoe@x.com>, Zoé Dupo", "Zoé <zoe@x.com>, Zoé Dupo"),
+            ("Ann <ann@x.com> Bob <bob@y.com>", "Ann <ann@x.com> Bob <bob@y.com>"),
+            ("Ann <ann@x", "Ann <ann@x"),
+            ("ann@", "ann@"),
+            ("ann@example.com, , ;", "ann@example.com"),
+        ] {
+            let p = parse(&build_kept(&draft(typed), 7, 9));
+            assert_eq!((p.summary.to.as_str(), p.cc.as_str(), p.bcc.as_str()), (back, back, back), "{typed}");
+            let sent = String::from_utf8(build(&draft(typed), 7, 9)).unwrap();
+            assert!(!sent.contains("Bcc"), "{sent}");
+        }
+        // a list pasted without its commas, and one after a quotation mark that is not closed, are whole
+        let list: Vec<String> = (0..120).map(|k| format!("person{k}@example.com")).collect();
+        for typed in [list.join(" "), format!("\"Ann <ann@x.com>, {}", list.join(", "))] {
+            let raw = build_kept(&draft(&typed), 7, 9);
+            assert_eq!((parse(&raw).summary.to, parse(&raw).cc), (typed.clone(), typed));
+            assert!(String::from_utf8(raw).unwrap().lines().all(|l| l.len() < 998));
+        }
+        for empty in ["", " , ;", "<>"] {
+            let kept = String::from_utf8(build_kept(&draft(empty), 7, 9)).unwrap();
+            assert!(!kept.contains("Cc:") && !kept.contains("Bcc:"), "{kept}");
+        }
+        // (a name of one's own that looks like an address changes nothing to who writes)
+        let own = Draft { from_name: "sam@old.com".into(), from: "sam@x.com".into(), ..Draft::default() };
+        assert!(String::from_utf8(build(&own, 0, 1)).unwrap().starts_with("From: \"sam@old.com\" <sam@x.com>\r\n"));
     }
 
     #[test]
@@ -867,6 +1105,10 @@ mod tests {
         let long = file_name(&format!("{}.pdf.exe", "é".repeat(400)));
         assert!(long.ends_with(".exe") && long.chars().count() <= 120, "{long}");
         assert!(can_run("a.pdf.EXE") && can_run("x.lnk") && can_run("macro.docm") && !can_run("a.exe.pdf") && !can_run("exe"));
+        for ext in ["msc", "diagcab", "jnlp", "rdp", "wsc", "sct", "ppam", "msixbundle", "appxbundle", "appref-ms"] {
+            assert!(can_run(&format!("invoice.{ext}")) && can_run(&format!("INVOICE.{}", ext.to_uppercase())), "{ext}");
+        }
+        assert!(!["pdf", "docx", "xlsx", "jpg", "zip"].iter().any(|ext| can_run(&format!("a.{ext}"))));
     }
 
     #[test]

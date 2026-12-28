@@ -258,6 +258,11 @@
    "fr": "Ce compte n'a pas de dossier Brouillons sur son serveur."
   },
   {
+   "id": 98,
+   "en": "This account has no Sent folder on its server.",
+   "fr": "Ce compte n'a pas de dossier Envoyés sur son serveur."
+  },
+  {
    "id": 50,
    "en": "This message is no longer on the server.",
    "fr": "Ce message n'est plus sur le serveur."
@@ -411,6 +416,11 @@
    "id": 89,
    "en": "{} new messages",
    "fr": "{} nouveaux messages"
+  },
+  {
+   "id": 99,
+   "en": "Message not sent",
+   "fr": "Message non envoyé"
   },
   {
    "id": 90,

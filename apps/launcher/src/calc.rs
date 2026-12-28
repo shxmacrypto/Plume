@@ -322,6 +322,8 @@ fn lex(s: &str, comma: bool) -> Option<Vec<Tok>> {
     let cs: Vec<char> = s.chars().collect();
     let mut out = vec![];
     let mut i = 0;
+    // where a number written "0" has just ended
+    let mut zero = None;
     while i < cs.len() {
         let c = cs[i];
         if c.is_whitespace() || c == '\u{a0}' || c == '\u{202f}' {
@@ -348,6 +350,7 @@ fn lex(s: &str, comma: bool) -> Option<Vec<Tok>> {
                 i += 1;
             }
             let mut v = number(&t, comma)?;
+            zero = (t == "0").then_some(i);
             // "1e3", "2.5E-9"
             if i < cs.len() && matches!(cs[i], 'e' | 'E') {
                 let sign = matches!(cs.get(i + 1), Some('-' | '+')) as usize;
@@ -378,6 +381,10 @@ fn lex(s: &str, comma: bool) -> Option<Vec<Tok>> {
                 _ => return None,
             }
             continue;
+        }
+        // "0x80070005" is the code of an error, to be searched as it is, not 0 times something
+        if matches!(c, 'x' | 'X') && zero == Some(i) && cs.get(i + 1).is_some_and(|n| n.is_ascii_hexdigit()) {
+            return None;
         }
         // "2 x 3": an x alone between two numbers is a product
         if matches!(c, 'x' | 'X') && matches!(out.last(), Some(Tok::Num(_)) | Some(Tok::Op(')'))) && !cs.get(i + 1).is_some_and(|n| n.is_alphabetic()) {
@@ -673,6 +680,9 @@ enum Dim {
     Area,
 }
 
+/// The gallon of the United States in litres: its spoons and ounces are exact parts of it.
+const GALLON: f64 = 3.785_411_784;
+
 /// (names, dimension, size in the base unit). Temperatures are handled apart.
 const UNITS: &[(&[&str], Dim, f64)] = &[
     (&["mm", "millimeter", "millimeters", "millimetre", "millimetres", "millimètre", "millimètres"], Dim::Length, 0.001),
@@ -696,13 +706,13 @@ const UNITS: &[(&[&str], Dim, f64)] = &[
     (&["dl", "deciliter", "deciliters", "décilitre", "décilitres"], Dim::Volume, 0.1),
     (&["l", "liter", "liters", "litre", "litres"], Dim::Volume, 1.0),
     (&["m3", "m³", "cubic meter", "cubic meters"], Dim::Volume, 1000.0),
-    (&["gal", "gallon", "gallons"], Dim::Volume, 3.785_411_784),
+    (&["gal", "gallon", "gallons"], Dim::Volume, GALLON),
     (&["qt", "quart", "quarts"], Dim::Volume, 0.946_352_946),
     (&["pt", "pint", "pints", "pinte", "pintes"], Dim::Volume, 0.473_176_473),
     (&["cup", "cups", "tasse", "tasses"], Dim::Volume, 0.24),
-    (&["floz", "fl oz", "fluid ounce", "fluid ounces"], Dim::Volume, 0.029_573_529_6),
-    (&["tbsp", "tablespoon", "tablespoons"], Dim::Volume, 0.014_786_764_8),
-    (&["tsp", "teaspoon", "teaspoons"], Dim::Volume, 0.004_928_921_59),
+    (&["floz", "fl oz", "fluid ounce", "fluid ounces"], Dim::Volume, GALLON / 128.0),
+    (&["tbsp", "tablespoon", "tablespoons"], Dim::Volume, GALLON / 256.0),
+    (&["tsp", "teaspoon", "teaspoons"], Dim::Volume, GALLON / 768.0),
     (&["b", "byte", "bytes", "octet", "octets", "o"], Dim::Data, 1.0),
     (&["kb", "kilobyte", "kilobytes", "ko"], Dim::Data, 1e3),
     (&["mb", "megabyte", "megabytes", "mo"], Dim::Data, 1e6),
@@ -722,7 +732,7 @@ const UNITS: &[(&[&str], Dim, f64)] = &[
     (&["m/s", "mps"], Dim::Speed, 1.0),
     (&["km/h", "kmh", "kph"], Dim::Speed, 1.0 / 3.6),
     (&["mph", "mi/h"], Dim::Speed, 0.447_04),
-    (&["kn", "knot", "knots", "noeud", "noeuds", "nœud", "nœuds"], Dim::Speed, 0.514_444),
+    (&["kn", "knot", "knots", "noeud", "noeuds", "nœud", "nœuds"], Dim::Speed, 1852.0 / 3600.0),
     (&["cm2", "cm²"], Dim::Area, 0.0001),
     (&["m2", "m²", "square meter", "square meters"], Dim::Area, 1.0),
     (&["km2", "km²"], Dim::Area, 1e6),
@@ -790,12 +800,20 @@ fn pretty(name: &'static str, dim: Dim) -> String {
     }
 }
 
+/// Where the number of "100 m2" ends and its unit begins. The number ends with a digit, a parenthesis or a percent sign;
+/// so do the names of a few units ("m2", "ft2", "m3"), looked for first, the longest first ("km2" is not "k" and "m2").
+fn unit_at(left: &str) -> Option<usize> {
+    let ends = |s: &str| s.ends_with(|c: char| c.is_ascii_digit() || matches!(c, ')' | '%'));
+    let names = UNITS.iter().flat_map(|u| u.0).filter(|n| n.ends_with(|c: char| c.is_ascii_digit()));
+    let named = names.filter_map(|n| left.strip_suffix(n)).filter(|number| ends(number.trim_end())).map(str::len).min();
+    named.or_else(|| left.char_indices().rev().find(|(_, c)| c.is_ascii_digit() || matches!(c, ')' | '%')).map(|(i, c)| i + c.len_utf8()))
+}
+
 fn convert_parts(left: &str, right: &str, comma: bool) -> Option<Answer> {
     let (to_dim, to_f, to_name) = unit(right)?;
     // the number (an expression, even) is followed by its unit
     let left = left.trim();
-    let split = left.char_indices().rev().find(|(_, c)| c.is_ascii_digit() || *c == ')' || *c == '%').map(|(i, c)| i + c.len_utf8())?;
-    let (num, from) = left.split_at(split);
+    let (num, from) = left.split_at(unit_at(left)?);
     let (from_dim, from_f, from_name) = unit(from)?;
     if from_dim != to_dim {
         return None;
@@ -925,6 +943,49 @@ mod tests {
         assert_eq!(v("2*3 m in cm"), "600 cm");
         assert_eq!(v("5 km in kg"), "none");
         assert_eq!(v("3 litres en ml"), "3000 ml");
+    }
+
+    /// Units whose name ends in a digit.
+    #[test]
+    fn squares_and_cubes() {
+        assert_eq!(v("100 m2 in ft2"), "1076.39104167 ft2");
+        assert_eq!(v("100m² in ft2"), "1076.39104167 ft2");
+        assert_eq!(v("2 m3 in l"), "2000 l");
+        assert_eq!(v("50 km2 en ha"), "5000 ha");
+        assert_eq!(v("50km2 en ha"), "5000 ha");
+        assert_eq!(v("5cm2 in m2"), "0.0005 m2");
+        assert_eq!(v("(2+3) m2 in cm2"), "50000 cm2");
+        assert_eq!(v("2*3 m2 in cm2"), "60000 cm2");
+        assert_eq!(v("1 ha in m2"), "10000 m2");
+        assert_eq!(c("2,5 m2 en cm2"), "25000 cm2");
+        assert_eq!(v("３ m2 in cm2"), "30000 cm2");
+        assert_eq!(v("2 m2 in l"), "none");
+        assert_eq!(v("2 dm2 in m2"), "none");
+        assert_eq!(v("m2 in cm2"), "none");
+    }
+
+    /// Units that are an exact part of another give a round answer.
+    #[test]
+    fn exact_units() {
+        assert_eq!(v("100 kn in km/h"), "185.2 km/h");
+        assert_eq!(v("20 noeuds en km/h"), "37.04 km/h");
+        assert_eq!(v("1 kn in km/h"), "1.852 km/h");
+        assert_eq!(v("1 gal in floz"), "128 floz");
+        assert_eq!(v("1 qt in floz"), "32 floz");
+        assert_eq!(v("1 pt in floz"), "16 floz");
+        assert_eq!(v("1 tbsp in tsp"), "3 tsp");
+    }
+
+    /// The code of an error is not a product; the products written with an x still are.
+    #[test]
+    fn codes_are_not_products() {
+        for q in ["0x80070005", "0X80004005", "0x8007000e", "0x5", "0xC000007B", "0x800F0922", "error 0x80070643"] {
+            assert_eq!(v(q), "none", "{q}");
+        }
+        for (q, a) in [("6 x 7", "42"), ("6x7", "42"), ("0 x 5", "0"), ("10x5", "50"), ("(1+2)x3", "9"), ("%20 x 150", "30"), ("６x７", "42"), ("0.5x4", "2")]
+        {
+            assert_eq!(v(q), a, "{q}");
+        }
     }
 
     // Every language of the suite: the percentage's "of", a conversion with the unit names and the word between them,

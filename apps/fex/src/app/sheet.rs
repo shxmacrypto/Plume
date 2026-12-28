@@ -292,7 +292,7 @@ impl App {
                 self.toast_undo(text);
                 if let Some(i) = self.tabs.iter().position(|t| t.loc.path().is_some() && t.loc.path() == dir.as_deref()) {
                     let tab = &mut self.tabs[i];
-                    tab.restore = Some(super::model::Restore { focus: names.first().cloned(), select: names, scroll: Some(tab.target), rename: false });
+                    tab.restore = Some(super::model::Restore { focus: names.first().cloned(), select: names, scroll: Some(tab.target), ..Default::default() });
                     self.load(i);
                 }
             }

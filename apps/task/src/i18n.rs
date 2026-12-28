@@ -22,21 +22,12 @@ pub fn french() -> bool {
 
 /// "1,5" rather than "1.5": French and most of Plume's other languages (not Japanese and Chinese).
 pub fn decimal_comma() -> bool {
-    use plume_ui::lang::Lang;
-    french() || plume_ui::lang::more().is_some_and(|l| !matches!(l, Lang::Ja | Lang::Zh))
+    plume_ui::lang::decimal_comma(plume_ui::dates::lang(french()))
 }
 
 /// What groups the thousands: "1,234,567", "1 234 567", "1.234.567".
 pub fn thousands() -> char {
-    use plume_ui::lang::Lang;
-    if french() {
-        return '\u{202f}';
-    }
-    match plume_ui::lang::more() {
-        None | Some(Lang::Ja | Lang::Zh) => ',',
-        Some(Lang::Pl) => '\u{a0}',
-        Some(_) => '.',
-    }
+    plume_ui::lang::thousands(plume_ui::dates::lang(french()))
 }
 
 fn system_french() -> bool {
@@ -134,6 +125,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "The graphics card is working hard" => "La carte graphique est très sollicitée",
         "The graphics card is busy" => "La carte graphique est occupée",
         "{} uses {} of it." => "{} en utilise {}.",
+        "{} uses {} of the processor." => "{} utilise {} du processeur.",
         // end task
         "End {}?" => "Arrêter {} ?",
         "Plume Task can't end {}" => "Plume Task ne peut pas arrêter {}",
@@ -149,6 +141,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "It is a Windows service. Services are stopped from Windows' Services app." => {
             "C'est un service de Windows. Les services s'arrêtent depuis l'application Services de Windows."
         }
+        "Close its window instead." => "Fermez plutôt sa fenêtre.",
         "It has already closed." => "Il s'est déjà fermé.",
         // a program that is stuck
         "Not responding" => "Ne répond pas",
@@ -191,6 +184,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Cancel" => "Annuler",
         "Close" => "Fermer",
         "{} was ended." => "{} a été arrêté.",
+        "Windows is still closing {}." => "Windows est encore en train de fermer {}.",
         "Windows refused to end part of {}." => "Windows a refusé d'arrêter une partie de {}.",
         "Windows doesn't show where this one is." => "Windows ne montre pas où se trouve celui-ci.",
         // details

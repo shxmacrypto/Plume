@@ -70,9 +70,12 @@ class Mail:
             time.sleep(0.03)
 
     def click(self, id, **kw):
-        # what has just changed can be clicked once it is painted
+        # what has just changed can be clicked once it is painted, and once the veil of what has just closed is not
+        def there():
+            ids = [h["id"] for h in self.cmd("hits")]
+            return id in ids and not any(v in ids[ids.index(id) + 1:] for v in ("SheetDim", "MenuDim"))
         end = time.time() + 2
-        while id not in [h["id"] for h in self.cmd("hits")] and time.time() < end:
+        while not there() and time.time() < end:
             time.sleep(0.03)
         return self.cmd("mouse", type="click", id=id, **kw)
 

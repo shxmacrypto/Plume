@@ -41,6 +41,7 @@ Relay protocol details: [relay](internals-relay.md); pairing messages: [pairing]
 | `PLUME_VIEWER_FAKE_INPUT` | test-hook | viewer input written to this file |
 | `PLUME_VIEWER_FAKE_FIREWALL` | test-hook | a file stands for the firewall |
 | `PLUME_VIEWER_FAKE_CLIPBOARD` | test-hook | a file stands for the clipboard (content `private`: a text marked private) |
+| `PLUME_VIEWER_FAKE_FRONT` | test-hook | a file stands for the windows (numbers: the one in front, then the others that are open) |
 | `PLUME_VIEWER_RUN_KEY` | test-hook | registry key for start with Windows |
 
 ## Cargo

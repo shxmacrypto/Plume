@@ -17,9 +17,9 @@ One item = one id `u32` (position in every array). Struct-of-arrays:
 | `flags` | `Vec<u8>` | bits below |
 | `rank` | `Vec<u32>` | place of the item in the alphabetical order of all names |
 | `sample`, `step` | private | one id every `step` in alphabetical order, used to rank later additions |
-| `dir_ids` | `HashMap<u64, u32>` | NTFS file id of a folder → item id (the change journal names folders this way) |
+| `dir_ids` | `HashMap<u32, HashMap<u64, u32>>` (private) | per root: NTFS file id of a folder → item id (the change journal names folders this way). An id is unique on its volume only: the root of every NTFS volume has the same one. Read with `roots_with_ids` and `dir_by_id(root, id)` (deleted folders left out) |
 
-Flags: `F_DIR` 1, `F_HIDDEN` 2, `F_SYSTEM` 4, `F_LINK` 8 (symlink or junction: indexed, never descended), `F_DELETED` 16, `F_DENIED` 32 (contents could not be read), `F_READONLY` 64, `F_OFFLINE` 128 (cloud-only: `ATTR_OFFLINE` or `ATTR_RECALL_ON_DATA_ACCESS`). `flags_of` maps Windows attributes; `F_LINK` is set for any reparse point.
+Flags: `F_DIR` 1, `F_HIDDEN` 2, `F_SYSTEM` 4, `F_LINK` 8 (symlink or junction, or a cloud folder whose own list is not all on the disk: indexed, never descended), `F_DELETED` 16, `F_DENIED` 32 (contents could not be read), `F_READONLY` 64, `F_OFFLINE` 128 (cloud-only: `ATTR_OFFLINE`, `ATTR_RECALL_ON_DATA_ACCESS` or `ATTR_RECALL_ON_OPEN`). `flags_of` maps Windows attributes and the reparse tag: a folder that OneDrive keeps in step is a reparse point too, but `listing::is_link` says no, so it is read like the others, unless it has one of the two `RECALL` attributes (listing it would ask a server). A folder with any other tag (not `listing::is_cloud`: a DFS folder of a network, no tag given) is never entered.
 
 Invariant used everywhere: **a child's id is always greater than its parent's id**. One forward pass therefore propagates anything from parents to children (`drop_root`, `subtree`, depth, `path_bits`, `folder_sizes`). `Index::load` rejects a file that breaks it.
 
@@ -60,8 +60,8 @@ Results come out of a search already sorted by name because the key includes `ra
 
 1. For the non-`fresh` folders of the batch, one pass over ids after the smallest folder id collects their live children into a map folded name → id.
 2. Per folder (skipped if gone or deleted): clear `F_DENIED`. For each listed entry, take the known item with the same folded name:
-   - same dir-ness and same exact name → update size, mtime and flags if they differ (keeping `F_DENIED`); refresh `dir_ids` for folders.
-   - otherwise (new name, case-only rename, file became folder) → mark the old one `F_DELETED` and `add` a new item; a new non-link folder is returned in `new_dirs` so the caller lists it (as `fresh`).
+   - same dir-ness, same `F_LINK` and same exact name → update size, mtime and flags if they differ (keeping `F_DENIED`); refresh `dir_ids` for folders.
+   - otherwise (new name, case-only rename, file became folder, link became folder or the reverse) → mark the old one `F_DELETED` and `add` a new item; a new non-link folder is returned in `new_dirs` so the caller lists it (as `fresh`).
 3. Known children not listed any more → `F_DELETED`.
 4. If a folder was deleted, one forward pass from the smallest deleted folder id marks all its descendants deleted.
 
@@ -74,7 +74,8 @@ Other operations:
 | Function | Effect |
 |---|---|
 | `Index::add_root(path)` | adds a drive after the build (USB key, network drive): the root only; its content comes from `walk(dirs_under(root))` |
-| `Index::drop_root(id)` | marks the root and every descendant `F_DELETED` |
+| `Index::drop_root(id)` | marks the root and every descendant `F_DELETED`, forgets its folder ids |
+| `Index::root_of(id)` | the root an item is under |
 | `Index::roots` | live roots with their names (`E:`) |
 | `Index::dirs_under(root)` | live, non-link folders under `root`, root included, in id order |
 | `Index::deny(dir)` | sets `F_DENIED` |

@@ -223,6 +223,7 @@ fn to_es(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "Se van las versiones más antiguas, una a una, nunca las {} últimas.",
         "The destination was full. Oldest versions removed: {}." => "El destino estaba lleno. Versiones más antiguas quitadas: {}.",
         "No plan backs up this folder." => "Ningún plan guarda esta carpeta.",
+        "Too big for this drive." => "Demasiado grande para esta unidad.",
         "The backups do not hold it yet." => "Las copias aún no lo contienen.",
         _ => return None,
     })
@@ -429,6 +430,7 @@ fn to_de(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "Die ältesten Versionen gehen, eine nach der anderen, nie die letzten {}.",
         "The destination was full. Oldest versions removed: {}." => "Das Ziel war voll. Entfernte älteste Versionen: {}.",
         "No plan backs up this folder." => "Kein Plan sichert diesen Ordner.",
+        "Too big for this drive." => "Zu groß für dieses Laufwerk.",
         "The backups do not hold it yet." => "Die Sicherungen enthalten es noch nicht.",
         _ => return None,
     })
@@ -634,6 +636,7 @@ fn to_it(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "Se ne vanno le versioni più vecchie, una alla volta, mai le ultime {}.",
         "The destination was full. Oldest versions removed: {}." => "La destinazione era piena. Versioni più vecchie rimosse: {}.",
         "No plan backs up this folder." => "Nessun piano salva questa cartella.",
+        "Too big for this drive." => "Troppo grande per questa unità.",
         "The backups do not hold it yet." => "I backup non lo contengono ancora.",
         _ => return None,
     })
@@ -840,6 +843,7 @@ fn to_pt(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "Saem as versões mais antigas, uma a uma, nunca as últimas {}.",
         "The destination was full. Oldest versions removed: {}." => "O destino estava cheio. Versões mais antigas removidas: {}.",
         "No plan backs up this folder." => "Nenhum plano faz backup desta pasta.",
+        "Too big for this drive." => "Grande demais para esta unidade.",
         "The backups do not hold it yet." => "Os backups ainda não o contêm.",
         _ => return None,
     })
@@ -1049,6 +1053,7 @@ fn to_nl(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "De oudste versies gaan weg, één voor één, nooit de laatste {}.",
         "The destination was full. Oldest versions removed: {}." => "De bestemming was vol. Oudste versies verwijderd: {}.",
         "No plan backs up this folder." => "Geen enkel plan maakt een back-up van deze map.",
+        "Too big for this drive." => "Te groot voor dit station.",
         "The backups do not hold it yet." => "De back-ups bevatten het nog niet.",
         _ => return None,
     })
@@ -1258,6 +1263,7 @@ fn to_pl(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "Znikają najstarsze wersje, po jednej, nigdy ostatnie {}.",
         "The destination was full. Oldest versions removed: {}." => "Miejsce docelowe było pełne. Usunięte najstarsze wersje: {}.",
         "No plan backs up this folder." => "Żaden plan nie obejmuje tego folderu.",
+        "Too big for this drive." => "Za duży dla tego dysku.",
         "The backups do not hold it yet." => "Kopie jeszcze go nie zawierają.",
         _ => return None,
     })
@@ -1467,6 +1473,7 @@ fn to_tr(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "En eski sürümler birer birer gider, son {} sürüm asla.",
         "The destination was full. Oldest versions removed: {}." => "Hedef doluydu. Kaldırılan en eski sürümler: {}.",
         "No plan backs up this folder." => "Bu klasörü yedekleyen bir plan yok.",
+        "Too big for this drive." => "Bu sürücü için çok büyük.",
         "The backups do not hold it yet." => "Yedeklerde henüz yok.",
         _ => return None,
     })
@@ -1677,6 +1684,7 @@ fn to_ja(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "古いバージョンから1つずつ削除します。最新の{}個は残します。",
         "The destination was full. Oldest versions removed: {}." => "保存先がいっぱいでした。削除した古いバージョン: {}",
         "No plan backs up this folder." => "このフォルダーをバックアップするプランはありません。",
+        "Too big for this drive." => "このドライブには大きすぎます。",
         "The backups do not hold it yet." => "バックアップにはまだありません。",
         _ => return None,
     })
@@ -1887,6 +1895,7 @@ fn to_zh(en: &str) -> Option<&'static str> {
         "The oldest versions go, one at a time, never the last {}." => "逐个移除最旧的版本，绝不移除最近 {} 个。",
         "The destination was full. Oldest versions removed: {}." => "目标位置已满。已移除的最旧版本：{}。",
         "No plan backs up this folder." => "没有计划备份此文件夹。",
+        "Too big for this drive." => "对这个驱动器来说太大。",
         "The backups do not hold it yet." => "备份中还没有它。",
         _ => return None,
     })

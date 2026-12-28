@@ -661,5 +661,13 @@
  "668": "Mehrere Titel nacheinander konnten nicht abgespielt werden: {s}",
  "669": "Dort hinzugefügte, umbenannte oder gelöschte Titel erscheinen hier von selbst.",
  "670": "Dieser PC kann keine Opus-Titel lesen: Der Decoder von Windows fehlt.",
- "671": "Alle Songs klingen gleich laut, ob von YouTube, SoundCloud oder aus Ihren Dateien."
+ "671": "Alle Songs klingen gleich laut, ob von YouTube, SoundCloud oder aus Ihren Dateien.",
+ "672": "Dieser Link stammt weder von Spotify, Apple Music, Deezer oder SoundCloud noch von YouTube.",
+ "673": "Verwenden Sie einen Link zu einer Playlist, einem Album oder einem Titel auf Spotify.",
+ "674": "Verwenden Sie einen Link zu einer Playlist, einem Album oder einem Titel auf Deezer.",
+ "675": "Unter diesem Link wurden keine Titel gefunden. Ist die Playlist öffentlich?",
+ "676": "Die verlinkte Seite konnte nicht gelesen werden.",
+ "677": "Der Hörverlauf konnte nicht gelöscht werden, weil ein anderes Programm ihn verwendet.",
+ "678": "Kein Audioausgang verfügbar. Der Ton kann nicht wiedergegeben werden.",
+ "679": "Ein anderes Programm benutzt Ctrl+Shift+L: Nutzen Sie diesen Schalter oder schließen Sie das Programm."
 }

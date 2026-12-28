@@ -35,7 +35,7 @@ The window talks to the engine only through `Engine::send(Cmd)` (an `mpsc` chann
 
 ## `Status`
 
-`id`, `pos` (seconds heard = frames taken minus Windows' padding `Output::queued`), `at` (Instant of the sample), `dur`, `playing`, `buffering`, `rate`, `level` (smoothed peak), `device_ok`, `underruns` (block wanted a full buffer while sound was on), `fade: Option<Fade>` (`from`, `to`, `t` 0..1 as heard, `secs`, `to_pos`), `output`, `following`.
+`id`, `pos` (seconds heard = frames taken minus Windows' padding `Output::queued`), `at` (Instant of the sample), `dur`, `playing`, `buffering`, `rate`, `level` (smoothed peak), `device_ok` (an output is open), `underruns` (block wanted a full buffer while sound was on), `resting` (the output is stopped, see below), `fade: Option<Fade>` (`from`, `to`, `t` 0..1 as heard, `secs`, `to_pos`), `output`, `following`. It is written at every turn of the loop, with or without an output: without one, a song that should play is `playing` and `buffering` at its place.
 
 ## One song: `Source` and its decode thread
 
@@ -45,7 +45,8 @@ The window talks to the engine only through `Engine::send(Cmd)` (an `mpsc` chann
 - Decode: Symphonia probe with `enable_gapless: true` (encoder delay/padding removed), default track, codec from the registry. Enabled codecs (Cargo features): mp3, aac, isomp4, flac, vorbis, ogg, wav, aiff, alac, pcm, adpcm; Opus through Windows' own decoder (`opus.rs`, a Media Foundation transform added to Symphonia's registry by `opus::codecs()`; without it the song says so). `opus::lead` is what is cut at the start of an Opus song (`decode`), and a jump starts 80 ms earlier. `header::source` reads the file's numbers first ([internals-files-and-tags.md](internals-files-and-tags.md)).
 - Channels: mono doubled, more than two channels: the first two only (no downmix).
 - Resampling: Rubato `FftFixedIn` from file rate to output rate, `CHUNK` = 1024 frames per channel; `None` when rates are equal. At EOF the remainder goes through `process_partial` and is cut to the exact expected length.
-- Accurate seek: `SeekMode::Accurate`; frames between the packet start and the asked time (`required_ts - actual_ts`) are dropped (`early`).
+- Accurate seek: `SeekMode::Accurate`; frames between the packet start and the asked time (`required_ts - actual_ts`) are dropped (`early`). A seek the reader refuses because it is past the last sound (`past_the_end`; the bar dragged to its end, whose time may round up) is the end of the song.
+- Samples: `sound` turns what is no number (float files can hold it) into silence and keeps the others as they are, above full scale too (the limiter deals with them).
 - Decode errors: `DecodeError` skips the packet; `ResetRequired` resets the decoder; other errors end the song with `Inner.error` (reported as `Note::Failed`).
 - `open_patiently`: retries `File::open` for up to 40 × 50 ms on Windows errors 32/33 (sharing/lock violation; antivirus or sync tool holding a just-written file).
 
@@ -53,14 +54,18 @@ The window talks to the engine only through `Engine::send(Cmd)` (an `mpsc` chann
 
 - `Growth { done, failed }` is shared with the downloader (direct download or yt-dlp, see [internals-ytdlp-ffmpeg.md](internals-ytdlp-ffmpeg.md)).
 - `GrowingFile::read` waits 25 ms per loop for new bytes; error after 60 s without bytes ("download stalled"), on `failed` or on `stop`. After `done` it reads once more (last bytes may have landed in between).
-- `is_seekable()` and `byte_len()` are false/None until done, so the MP4 reader streams up to the first media data without asking for the total size.
+- `is_seekable()` and `byte_len()` are false/None until done, so the MP4 reader streams up to the first media data without asking for the total size. `header::check_start` reads the same boxes first.
 - `Seek(End)` blocks until done.
 - A user seek in a growing file waits for the download to finish, then reopens the file as a normal file.
 - An MP3 without length in its header: the duration is read again from the whole file once `done`.
 
 ## The output loop (`audio::run`)
 
-Each turn: drain commands; open the output if needed; start `next` decoding if due; once a second check the device; `Output::feed(100, fill)` (waits up to 100 ms for WASAPI's event). In `fill`, for `n` frames:
+Each turn: drain commands; open the output if needed; start `next` decoding if due; once a second check the device; rest or wake the output; `Output::feed(100, fill)` (waits up to 100 ms for WASAPI's event), or, without a running output, wait for the next command (50 ms at most without an output or while a song gets ready, else 1 s); then the notes and the status.
+
+Rest: after `REST` = 5 s without anything heard (paused, or no song; the fade out is over), `Output::stop`: the stream stays open but takes no more silence, so the sound card and Windows can sleep. It starts again in the turn where a command makes something play (a `PlayAt` too: at the command, not at its moment), and a `Load` keeps it ready for another 5 s. A `Start` that fails opens the output again.
+
+In `fill`, for `n` frames:
 
 1. `PlayAt` handling: the block is heard after what Windows still holds (`full - n`). If the target moment is later than this block: silent. If the source is not `ready()`: silent and `buffering`. If late: skip the late frames, start now.
 2. Gap (`hold` frames of silence before a song that just took over, only when `pausing` = `gap > 0` and no crossfade). Paused: `hold` does not run down.
@@ -76,7 +81,7 @@ Underrun counting: a block that asks the full Windows buffer while sound was on 
 - Shared mode, event-driven, float32 stereo (`WAVEFORMATEXTENSIBLE`, `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`) at the device mix rate (`GetMixFormat().nSamplesPerSec`), with `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`.
 - Buffer duration 500_000 × 100 ns = 50 ms (comment: instant pause and seek, never crackles).
 - `feed` writes `size - padding` frames. A COM error from it means the device is gone: `out = None`, retry 300 ms later.
-- Opening fails: `device_ok = false`, retry each 1 s.
+- Opening fails: `device_ok = false`, retry each 1 s. After 3 s of it with a song playing the window says so and pauses (`output_tick`, [internals-playback-queue.md](internals-playback-queue.md)).
 - Rate changes (new device at another rate): songs decoding are restarted at their current position for the new rate; `next` dropped; `Eq::set_rate`, new `Limiter`.
 
 ## "Play on" (`devices.rs`)
@@ -87,4 +92,4 @@ Underrun counting: a block that asks the full Windows buffer while sound was on 
 - `restore(saved, active)`: at launch the saved `output` setting is used only if active, otherwise "Like Windows" silently.
 - Windows' default output is never changed by the app.
 - Connecting a paired Bluetooth device: `win::Ks::request` gets the endpoint's `IDeviceTopology`, connector 0, `GetDeviceIdConnectedTo` (the KS filter), opens that as an `IMMDevice`, activates `IKsControl`, and sends `KSPROPERTY_ONESHOT_RECONNECT` (set `KSPROPSETID_BtAudio`, `KSPROPERTY_TYPE_GET`). `connect_and_wait` then polls `is_active` until true or the limit (the UI uses 10 s; see [ui.md](ui.md)). Results: `Connected::Yes`, `Refused(msg)`, `TooLong`. No admin right, no pairing.
-- Test builds: `PLUME_MUSIC_FAKE_OUTPUTS="id|name|bt|on;…"` pretends outputs (first `on` one is the default); `PLUME_MUSIC_FAKE_BT` = `ok` (connects after 1.5 s), `fail`, `never`. Sound still goes to the real default output, muted. `real_id` returns `None` when pretended.
+- Test builds: `PLUME_MUSIC_FAKE_OUTPUTS="id|name|bt|on;…"` pretends outputs (first `on` one is the default); `PLUME_MUSIC_FAKE_BT` = `ok` (connects after 1.5 s), `fail`, `never`. Sound still goes to the real default output, muted. `real_id` returns `None` when pretended. All of them off: `none_left`, nothing can be opened, as on a PC without an output.

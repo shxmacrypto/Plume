@@ -48,8 +48,30 @@ pub fn put_new(part: &Path, folder: &Path, base: &str, ext: &str) -> std::io::Re
 /// streams. Err: `dest` is as it was (another program holds it, for instance).
 pub fn replace(part: &Path, dest: &Path) -> std::io::Result<()> {
     sync(part)?;
-    unsafe { ReplaceFileW(&HSTRING::from(dest), &HSTRING::from(part), None, REPLACE_FILE_FLAGS(0), None, None)? };
-    Ok(())
+    // (Windows does it in two steps, and may stop between them: the old file is then under this name)
+    let aside = part.with_extension(format!("old.{PART}"));
+    let r = unsafe { ReplaceFileW(&HSTRING::from(dest), &HSTRING::from(part), &HSTRING::from(aside.as_path()), REPLACE_FILE_FLAGS(0), None, None) };
+    if r.is_err() {
+        put_back(&aside, dest);
+    }
+    // (the old one goes only once a whole file has its name)
+    if dest.is_file() {
+        let _ = std::fs::remove_file(&aside);
+    }
+    Ok(r?)
+}
+
+/// The file moved aside takes its name again, if nothing has it.
+fn put_back(aside: &Path, dest: &Path) {
+    for n in 0..10 {
+        if dest.exists() || !aside.exists() {
+            return;
+        }
+        if n > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = unsafe { MoveFileExW(&HSTRING::from(aside), &HSTRING::from(dest), MOVEFILE_WRITE_THROUGH) };
+    }
 }
 
 /// A file the person chose the place and name of: written whole, over the one that was there or not at all.
@@ -102,6 +124,27 @@ pub mod tests {
         drop(held);
         replace(&part, &dest).unwrap();
         assert!(std::fs::read(&dest).unwrap() == b"new" && !part.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Windows stopped between its two steps: the song is under another name, and comes back under its own.
+    #[test]
+    fn a_change_cut_in_the_middle_loses_no_file() {
+        let d = scratch("put-back");
+        let (dest, aside) = (d.join("a.mp3"), d.join("a.mp3.old.plume-part"));
+        std::fs::write(&aside, b"old").unwrap();
+        put_back(&aside, &dest);
+        assert!(std::fs::read(&dest).unwrap() == b"old" && !aside.exists());
+        // never over a file that is there
+        std::fs::write(&aside, b"older").unwrap();
+        put_back(&aside, &dest);
+        assert!(std::fs::read(&dest).unwrap() == b"old");
+        // a whole change leaves the song alone in its folder
+        std::fs::write(part_of(&dest), b"new").unwrap();
+        std::fs::remove_file(&aside).unwrap();
+        replace(&part_of(&dest), &dest).unwrap();
+        let names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(names == ["a.mp3"] && std::fs::read(&dest).unwrap() == b"new", "{names:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

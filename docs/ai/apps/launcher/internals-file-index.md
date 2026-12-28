@@ -14,7 +14,7 @@ Breadth first (a folder always comes before its content). For each folder (`read
 
 - skip entries with the hidden or system attribute;
 - skip folders (`skip_dir`) whose name starts with `.` or `$`, or is `node_modules`, `__pycache__`, `AppData`, or `target` when the same folder holds a `Cargo.toml` (a Rust project);
-- reparse points (links, junctions) are indexed with `F_LINK` but never entered;
+- links and junctions (`Entry::is_link`, told by the reparse tag) are indexed with `F_LINK` but never entered; the folders that OneDrive keeps in step are read like any other (`entered`), but for one whose own list is not on the disk (`ATTR_RECALL_ON_OPEN`: opening it would ask the server);
 - depth limit 24 below a root;
 - stops at `MAX_ENTRIES` = 1,500,000 entries (about 55 bytes each, comment) or when `cancelled()` says so (quitting, or "Files and folders" turned off).
 
@@ -51,4 +51,4 @@ The box then scores each hit name with `rank::score` (a hit that does not match 
 
 ## Tests
 
-`files.rs`: `outermost_roots` (`nest`), `the_newest_of_a_common_name`, `turned_off_nothing_is_kept`, `index_and_search` (Rust `target` and `node_modules` and `.git` skipped, folders found, one letter finds nothing, `!` ignored).
+`files.rs`: `outermost_roots` (`nest`), `the_newest_of_a_common_name`, `turned_off_nothing_is_kept`, `folders_of_a_cloud_are_read_and_links_are_not` (with a real junction in the temp folder), `index_and_search` (Rust `target` and `node_modules` and `.git` skipped, folders found, one letter finds nothing, `!` ignored).

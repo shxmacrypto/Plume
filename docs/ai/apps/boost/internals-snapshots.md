@@ -6,11 +6,11 @@ Source: `src/snapshot.rs`, `src/regfile.rs`, `src/backup_link.rs`, `src/ui/flows
 
 ## When a snapshot is taken
 
-`flows::protect(be, why, detail, backup)` on the worker thread, before: Apply (`Why::Apply`, detail = ids joined by ", "), a Processor choice or visibility switch (`Why::Processor`, detail = setting name), a graphics Try or Stock (`Why::Gpu`, detail = card id), Undo everything (`Why::UndoAll`), a snapshot restore (`Why::Restore`, detail = folder name). Undo of a single tweak takes no snapshot. `--undo-all` takes one with detail "--undo-all" and never asks about Plume Backup. A failed snapshot does not stop the change (the undo log protects it); the message after it says that there is none (`outcome_text`).
+`flows::protect(be, why, detail, backup, restoring)` on the worker thread, before: Apply (`Why::Apply`, detail = ids joined by ", "), a Processor choice or visibility switch (`Why::Processor`, detail = setting name), a graphics Try or Stock (`Why::Gpu`, detail = card id), Undo everything (`Why::UndoAll`), a snapshot restore (`Why::Restore`, detail = folder name). Undo of a single tweak takes no snapshot. `--undo-all` takes one with detail "--undo-all" and never asks about Plume Backup. A failed snapshot does not stop the change (the undo log protects it); the message after it says that there is none (`outcome_text`).
 
 ## Folder layout
 
-`<data dir>\Snapshots\<yyyy-mm-dd hh-mm-ss>\` (local time, `stamp`; " (2)", " (3)"... when it exists). Written first in `.<name>.partial` then renamed. Only the newest `KEEP` = 60 stay (`prune(root, new)`, sorted by `Manifest.time`; the one just made always stays, even if the clock was set back).
+`<data dir>\Snapshots\<yyyy-mm-dd hh-mm-ss>\` (local time, `stamp`; " (2)", " (3)"... when it exists). Written first in `.<name>.partial` then renamed. Only the newest `KEEP` = 60 stay (`prune(root, new, keep)`, sorted by `Manifest.time`; the one just made always stays, even if the clock was set back, and so does the one about to be restored: `take_before_restoring`).
 
 | File | Content |
 |---|---|
@@ -27,10 +27,11 @@ Source: `src/snapshot.rs`, `src/regfile.rs`, `src/backup_link.rs`, `src/ui/flows
 
 ## Restoring (`plan`, `vet`, `apply`, `restore_now`)
 
+0. The whole snapshot is read first (`flows::read_snapshot`: `plan` and `saved_log`). A file it does not have (older version) counts as nothing to put back; `registry.reg` missing or without a key, or any other file there but unreadable, is an error: "Nothing was restored: this snapshot can no longer be read." (`unreadable_text`), and neither the PC nor the undo log changes.
 1. `snapshot::plan(be, dir, made)` lists `Change`s, changing nothing: registry lines that differ (`same_value`: same type and bytes, or same plain value); deleted plans to import (only if the `.pow` file was saved) and their settings; settings that differ; the active plan; attributes; services; GPU tunings (clamped to the card's ranges, only cards present); the plan copies Boost made since (`made`) are removed (`Change::Remove`).
 2. Each change goes through `vet`: anything Boost never writes becomes `Change::Refused(text)`; a registry value must be managed (`managed_reg`) and of a type Windows defines (≤ 11), like `Before::trusted`. Import only accepts a GUID plan whose file name is exactly `power-<plan>.pow` with no `..`.
 3. The dialog `Modal::Restore` lists `Change::describe` lines; admin is needed if any change is HKLM, service, attribute or import (`Change::needs_admin`).
-4. Confirm → `guarded(Pending::Restore)` → snapshot of now (`Why::Restore`) → `restore_now`: `restoring.json` is written, the cards are put under the crash guard, then `snapshot::apply` (order: imports, then the rest, then the active plan). If nothing failed, the snapshot's `undo.json` replaces the log (`Engine::replace_log`, untrusted entries refused). Toast: "Snapshot restored: {} settings put back." or the first failure. A restore cut short (`unfinished`) is offered again at the next start, with what is left (`App::restore_again`).
+4. Confirm → `guarded(Pending::Restore)` → snapshot of now (`Why::Restore`) → `restore_now`: `restoring.json` is written, the cards are put under the crash guard, then `snapshot::apply` (order: imports, then the rest, then the active plan). If nothing failed, the snapshot's `undo.json` replaces the log (`Engine::replace_log`, untrusted entries refused). If a part failed but something was changed, the two lists are joined (`Engine::merge_log`, see [internals-undo.md](internals-undo.md)); if nothing was changed, the log stays. Refused for want of administrator rights → `Modal::Elevate(Undo)`. An overclock of an Arc card is not restored (reported as failed) while Intel's waiver is not accepted; its stock settings are. Toast: "Snapshot restored: {} settings put back." or the first failure. A restore cut short (`unfinished`) is offered again at the next start, with what is left (`App::restore_again`).
 5. After the restore the window calls `sync_signin` (clears the chosen sign-in profile if the Run value is gone).
 
 ## `.reg` files (`regfile`)

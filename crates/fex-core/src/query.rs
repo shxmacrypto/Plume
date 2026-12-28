@@ -21,12 +21,29 @@ use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
+use windows::Win32::{
+    Foundation::{FILETIME, SYSTEMTIME},
+    System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, TIME_ZONE_INFORMATION, TzSpecificLocalTimeToSystemTime},
+};
 
-/// L'heure qu'il est, pour les filtres de date (`dm:today`). En FILETIME ; `bias` : heure locale − UTC.
+/// L'heure qu'il est, pour les filtres de date (`dm:today`). En FILETIME ; `bias` : heure locale − UTC, maintenant.
 #[derive(Clone, Copy, Debug)]
 pub struct Clock {
     pub now_utc: u64,
     pub bias: i64,
+    zone: Zone,
+}
+
+/// Where the offset of a day comes from: summer and winter do not have the same one.
+#[derive(Clone, Copy, Debug)]
+enum Zone {
+    /// The time zone of this PC, as the Date column of the list shows it.
+    System,
+    /// Always `bias`.
+    #[cfg(test)]
+    Fixed,
+    #[cfg(test)]
+    Given(fn() -> TIME_ZONE_INFORMATION),
 }
 
 const DAY: u64 = 864_000_000_000;
@@ -35,15 +52,41 @@ const SECOND: u64 = 10_000_000;
 impl Clock {
     /// L'heure de l'ordinateur et son décalage horaire actuel.
     pub fn system() -> Clock {
-        use windows::Win32::{Foundation::FILETIME, Storage::FileSystem::FileTimeToLocalFileTime, System::SystemInformation::GetSystemTimeAsFileTime};
+        use windows::Win32::{Storage::FileSystem::FileTimeToLocalFileTime, System::SystemInformation::GetSystemTimeAsFileTime};
         let value = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
         unsafe {
             let now = GetSystemTimeAsFileTime();
             let mut local = FILETIME::default();
             let _ = FileTimeToLocalFileTime(&now, &mut local);
-            Clock { now_utc: value(now), bias: value(local) as i64 - value(now) as i64 }
+            Clock { now_utc: value(now), bias: value(local) as i64 - value(now) as i64, zone: Zone::System }
         }
     }
+
+    /// The UTC time of a local time, with the offset of that very day.
+    fn utc_of(&self, local: i64) -> u64 {
+        let zone = match self.zone {
+            Zone::System => None,
+            #[cfg(test)]
+            Zone::Fixed => return (local - self.bias).max(0) as u64,
+            #[cfg(test)]
+            Zone::Given(zone) => Some(zone()),
+        };
+        // (a year too far away for Windows: the offset of today will do)
+        utc_in(zone.as_ref(), local).unwrap_or((local - self.bias).max(0) as u64)
+    }
+}
+
+/// A local time (FILETIME) in UTC, in the time zone given (None: the one of this PC).
+fn utc_in(zone: Option<&TIME_ZONE_INFORMATION>, local: i64) -> Option<u64> {
+    let local = u64::try_from(local).ok()?;
+    let (mut there, mut here) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    let mut utc = FILETIME::default();
+    unsafe {
+        FileTimeToSystemTime(&FILETIME { dwLowDateTime: local as u32, dwHighDateTime: (local >> 32) as u32 }, &mut here).ok()?;
+        TzSpecificLocalTimeToSystemTime(zone.map(|z| z as *const _), &here, &mut there).ok()?;
+        SystemTimeToFileTime(&there, &mut utc).ok()?;
+    }
+    Some(((utc.dwHighDateTime as u64) << 32) | utc.dwLowDateTime as u64)
 }
 
 /// Les types de fichiers d'Everything : (préfixe, extensions).
@@ -563,7 +606,7 @@ fn date_test(v: &str, clock: &Clock) -> Test {
     let (y, m, _, weekday) = civil_from_days(today);
     // bornes en jours locaux : [début, fin[
     let span = |a: i64, b: i64| {
-        let to_utc = |day: i64| (day * DAY as i64 - clock.bias).max(0) as u64;
+        let to_utc = |day: i64| clock.utc_of(day * DAY as i64);
         Test::Modified(to_utc(a), to_utc(b).saturating_sub(1))
     };
     let week = today - weekday;
@@ -877,6 +920,23 @@ impl Query {
             if kind.is_empty() { typed } else { Node::And(kind.into_iter().chain([typed]).collect()) }
         });
         Query { root, fold, count: parser.count, regexes: parser.regexes }
+    }
+
+    /// Adds the filters chosen in the interface, read apart from the typed text: that text may be a regular expression, a
+    /// phrase to find inside files, or leave a quotation mark open. Nothing typed still finds nothing.
+    pub fn and(mut self, filters: Query) -> Query {
+        // (the tests of a regular expression point into the list of their own query)
+        debug_assert!(filters.regexes.is_empty());
+        self.root = match (self.root.take(), filters.root) {
+            (Some(typed), Some(more)) => Some(Node::And(vec![typed, more])),
+            (typed, _) => typed,
+        };
+        self
+    }
+
+    /// Does the search read the contents of files on the disk? (slow)
+    pub fn reads_content(&self) -> bool {
+        self.root.as_ref().is_some_and(reads_content)
     }
 
     /// Rien à chercher (requête vide).
@@ -1514,7 +1574,7 @@ mod tests {
     use super::*;
 
     /// 2026-11-10 12:00 UTC, heure locale UTC−5.
-    const CLOCK: Clock = Clock { now_utc: 134_387_856_000_000_000, bias: -5 * 36_000_000_000 };
+    const CLOCK: Clock = Clock { now_utc: 134_387_856_000_000_000, bias: -5 * 36_000_000_000, zone: Zone::Fixed };
     const HOUR: u64 = 36_000_000_000;
 
     fn sample() -> Index {
@@ -1860,6 +1920,88 @@ mod tests {
         let names = |desc| -> Vec<String> { ix.search(&q, None, Order::Path, desc, 100, 3, &cancel).ids.iter().map(|&i| ix.name(i).to_string()).collect() };
         assert_eq!(names(false), ["photo01.png", "photo02.png", "README.md", "main.rs", "Main_Window.rs", "main.cpl"]);
         assert_eq!(names(true), ["main.cpl", "Main_Window.rs", "main.rs", "README.md", "photo02.png", "photo01.png"]);
+    }
+
+    /// The filters of the interface hold whatever the way the typed text is read.
+    #[test]
+    fn filters_apart_from_the_typed_text() {
+        let ix = sample();
+        let find = |typed: &str, o: Options, extra: &str| -> Vec<String> {
+            let q = Query::parse_with(typed, &CLOCK, &o).and(Query::parse(extra, &CLOCK));
+            let found = ix.search(&q, None, Order::Name, false, 100, 2, &AtomicBool::new(false));
+            found.ids.iter().map(|&i| ix.name(i).to_string()).collect()
+        };
+        let plain = Options::default();
+        let regex = Options { regex: true, ..plain };
+        assert_eq!(find("^rapport", regex, " size:>1mb file:"), ["Rapport final 2026.docx"]);
+        assert_eq!(find("^rapport", regex, " size:<1mb file:"), ["rapport brouillon.docx"]);
+        assert_eq!(find("^rapport", regex, " dm:today size:<1mb file:"), Vec::<String>::new());
+        // a quotation mark left open
+        assert_eq!(find("\"main", plain, " dm:today"), ["main.rs"]);
+        assert_eq!(find("main", plain, " dm:yesterday"), ["Main_Window.rs"]);
+        // nothing typed: nothing found; no filter: the typed text alone
+        assert_eq!(find("", plain, " dm:today"), Vec::<String>::new());
+        assert_eq!(find("window", Options { kind: Kind::Folders, ..plain }, ""), ["Windows"]);
+        let q = |typed: &str, content: bool| Query::parse_with(typed, &CLOCK, &Options { content, ..plain }).and(Query::parse(" dm:today", &CLOCK));
+        assert!(q("main", true).reads_content() && q("a content:b", false).reads_content() && !q("main", false).reads_content());
+    }
+
+    /// The date filters inside files, on real files.
+    #[test]
+    fn contents_and_filters() {
+        let d = crate::listing::tests::TempDir::new("query-content");
+        std::fs::write(d.0.join("old.txt"), "the contract is here").unwrap();
+        std::fs::write(d.0.join("new.txt"), "a contract too").unwrap();
+        std::fs::write(d.0.join("other.txt"), "nothing").unwrap();
+        let mut ix = Index::default();
+        let root = ix.push(&d.0.display().to_string(), NO_PARENT, 0, 0, F_DIR);
+        ix.push("old.txt", root, 20, CLOCK.now_utc - 90 * DAY, 0);
+        ix.push("new.txt", root, 14, CLOCK.now_utc - DAY, 0);
+        ix.push("other.txt", root, 7, CLOCK.now_utc - DAY, 0);
+        let find = |extra: &str| -> Vec<String> {
+            let q = Query::parse_with("contract", &CLOCK, &Options { content: true, ..Default::default() }).and(Query::parse(extra, &CLOCK));
+            let found = ix.search(&q, None, Order::Name, false, 100, 2, &AtomicBool::new(false));
+            found.ids.iter().map(|&i| ix.name(i).to_string()).collect()
+        };
+        assert_eq!(find("").len(), 2);
+        assert_eq!(find(" dm:thismonth"), ["new.txt"]);
+        assert_eq!(find(" dm:thismonth size:<1kb file:"), ["new.txt"]);
+        assert_eq!(find(" dm:today"), Vec::<String>::new());
+    }
+
+    /// Eastern time of the United States: UTC-5, and UTC-4 from the second Sunday of March to the first of November.
+    fn eastern() -> TIME_ZONE_INFORMATION {
+        let at = |month: u16, nth: u16| SYSTEMTIME { wMonth: month, wDay: nth, wHour: 2, ..Default::default() };
+        TIME_ZONE_INFORMATION { Bias: 300, StandardDate: at(11, 1), DaylightDate: at(3, 2), DaylightBias: -60, ..Default::default() }
+    }
+
+    #[test]
+    fn a_day_has_its_own_offset() {
+        let clock =
+            |y, m, d, bias: i64| Clock { now_utc: days_from_civil(y, m, d) as u64 * DAY + 17 * HOUR, bias: bias * HOUR as i64, zone: Zone::Given(eastern) };
+        let (winter, summer) = (clock(2026, 12, 26, -5), clock(2026, 7, 14, -4));
+        // first hour and length of the span, in hours
+        let span = |v: &str, c: &Clock, day: i64| match date_test(v, c) {
+            Test::Modified(a, b) => (((a as i64) - day * DAY as i64) / HOUR as i64, (b + 1 - a) / HOUR),
+            t => panic!("{t:?}"),
+        };
+        for c in [&winter, &summer] {
+            // a day of July starts at 4:00 UTC and a day of December at 5:00, whatever the season the question is asked in
+            assert_eq!(span("2026-07-10", c, days_from_civil(2026, 7, 10)), (4, 24));
+            assert_eq!(span("2026-12-10", c, days_from_civil(2026, 12, 10)), (5, 24));
+            // the days the clocks change have 23 and 25 hours
+            assert_eq!(span("2026-03-08", c, days_from_civil(2026, 3, 8)), (5, 23));
+            assert_eq!(span("2026-11-01", c, days_from_civil(2026, 11, 1)), (4, 25));
+        }
+        assert_eq!(span("thisyear", &summer, days_from_civil(2026, 1, 1)), (5, 365 * 24));
+        assert_eq!(span("today", &winter, days_from_civil(2026, 12, 26)), (5, 24));
+        // far away, and before the first year Windows knows
+        assert!(matches!(date_test(">2026", &winter), Test::Modified(_, b) if b > days_from_civil(9998, 1, 1) as u64 * DAY));
+        assert!(matches!(date_test("<1601-01-02", &winter), Test::Modified(a, b) if a < b));
+        assert!(matches!(date_test("last3days", &winter), Test::Modified(a, b) if b - a == 3 * DAY));
+        // the zone of this PC answers too, close to the offset of today
+        let (now, noon) = (Clock::system(), days_from_civil(2026, 7, 10) * DAY as i64 + 12 * HOUR as i64);
+        assert!(((now.utc_of(noon) as i64) - (noon - now.bias)).abs() <= 2 * HOUR as i64);
     }
 
     #[test]

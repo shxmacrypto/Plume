@@ -29,8 +29,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 51: pub fn fixed_file_version(bytes: &[u8]) -> Option<String> — The file version in VS_FIXEDFILEINFO (signature 0xFEEF04BD, structure 1.0): "a.b.c".
 61: pub fn file_version(path: &Path) -> Option<String> — The version in a program file's version information, without running it and without reading the whole file: the PE headers say whe
 79: fn resource_range(h: &[u8]) -> Option<(usize, usize)> — Where the resources of a program are in its file (offset, length), from its first bytes (DOS and PE headers, section table).
-112: fn signature() -> [u8; 8] — The eight bytes of the signature, made at run time: no program (the installer above all, which published hubs read by looking for 
-121: pub fn exe_version(bytes: &[u8]) -> Option<String> — The version in a program's version information, from its bytes: looked for in its resources only (the PE headers say where), else 
+112: fn signature() -> [u8; 8] — The eight bytes of the signature, made at run time: no program (the installer above all, which published hubs read by looking for
+121: pub fn exe_version(bytes: &[u8]) -> Option<String> — The version in a program's version information, from its bytes: looked for in its resources only (the PE headers say where), else
 134: fn own_image_version() -> Option<String> — The version information of this process's program, read in its resources as Windows mapped them (no file read).
 193: pub const ASSET: &str = "PlumeSetup.exe";
 194: const MAX: usize = 64 << 20;
@@ -74,7 +74,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 512: pub struct Posted — What a POST is answered: the status and the body (at most 64 KB are read).
 518: fn split_url(url: &str) -> Option<(bool, String, u16, String)> — (scheme is https, host, port, path and query) of an http(s) address.
 535: pub fn http_post(url: &str, body: &[u8], content_type: &str, agent: &str, limit_ms: u32) -> Result<Posted, PostFail> — POST `body` to `url` through WinINet with Windows' proxy settings, no cache and no cookies.
-593: fn get(url: &str, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> — GET via WinINet (réglages proxy de Windows, suit les redirections de GitHub, pas de cache), avec des délais et un nouvel essai si 
+593: fn get(url: &str, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String> — GET via WinINet (réglages proxy de Windows, suit les redirections de GitHub, pas de cache), avec des délais et un nouvel essai si
 597: fn get_with(url: &str, lim: &Limits, progress: &mut dyn FnMut(usize)) -> Result<Vec<u8>, String>
 602: fn get_small(url: &str, lim: &Limits, max: usize) -> Result<Vec<u8>, String> — GET of a small file: refused as soon as more than `max` bytes come (`apps.json`).
 607: fn with_retry<T>(lim: &Limits, mut once: impl FnMut() -> Result<T, Fail>) -> Result<T, String> — Refait une fois une requête qui a échoué pour une raison passagère.

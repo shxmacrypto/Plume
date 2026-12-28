@@ -101,7 +101,7 @@ fn scan(installed: &[bool; COUNT]) -> (Vec<Row>, Vec<Line>) {
             rows.push(Row { app, on: core::starts_window(app), window: true });
         }
     }
-    (rows, core::shortcuts(installed, &core::run_has))
+    (rows, core::shortcuts(installed, core::THIS_PC))
 }
 
 /// The word and colour of a shortcut's state, and what it means (None: nothing to say).

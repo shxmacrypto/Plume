@@ -1,13 +1,36 @@
 //! Plume Cut's settings, in %LOCALAPPDATA%\Plume\Cut\settings.json (PLUME_CUT_DIR moves the folder, for tests).
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
+use windows::{
+    Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{FOLDERID_Videos, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath},
+    },
+    core::GUID,
+};
 
 pub fn data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("PLUME_CUT_DIR") {
         return PathBuf::from(d);
     }
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(r"Plume\Cut")
+}
+
+/// Where Windows has one of the person's folders (Documents moved to OneDrive or to another disk…); `name` in the home
+/// folder when it does not say. The disk is not asked: the folder may lie on one that is slow.
+pub fn known_folder(id: &GUID, name: &str) -> PathBuf {
+    let known = unsafe {
+        SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None).ok().and_then(|p| {
+            let s = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as _));
+            s
+        })
+    };
+    known
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(name))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -59,8 +82,9 @@ impl Settings {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
         let tmp = Self::file().with_extension("tmp");
+        // on the disk before it takes the file's place: after a power cut, the old settings or the whole new ones
         if let Ok(b) = serde_json::to_vec_pretty(self)
-            && std::fs::write(&tmp, b).is_ok()
+            && std::fs::File::create(&tmp).and_then(|mut f| f.write_all(&b).and_then(|_| f.sync_all())).is_ok()
         {
             let _ = std::fs::rename(&tmp, Self::file());
         }
@@ -79,8 +103,7 @@ impl Settings {
                 if let Some(d) = std::env::var_os("PLUME_CUT_OUT") {
                     return PathBuf::from(d);
                 }
-                let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-                home.join("Videos").join("Plume Cut")
+                known_folder(&FOLDERID_Videos, "Videos").join("Plume Cut")
             }
         }
     }
@@ -96,5 +119,38 @@ mod tests {
         assert_eq!(s.theme, "dark");
         assert!(s.hw && s.snap);
         assert_eq!(s.export_res, 1080);
+    }
+
+    /// Whole on the disk before they replace the file (read from the code: a flush cannot be watched).
+    #[test]
+    fn settings_reach_the_disk_before_they_take_the_place_of_the_old_ones() {
+        let src = include_str!("settings.rs");
+        let body = &src[src.find("pub fn save(").unwrap()..];
+        let body = &body[..body.find("\n    }").unwrap()];
+        assert!(body.find(".sync_all()").expect("sync_all") < body.find("rename(").unwrap());
+    }
+
+    /// Projects and exports go under the folders Windows says (they may have been moved), whatever the home folder is.
+    #[test]
+    fn documents_and_videos_are_where_windows_has_them() {
+        use windows::Win32::UI::Shell::{FOLDERID_Documents, SHGetFolderPathW};
+        // asked in another way: the older call, by number (Documents 5, Videos 14)
+        let old = |n: i32| {
+            let mut b = [0u16; 260];
+            unsafe { SHGetFolderPathW(None, n, None, 0, &mut b) }
+                .ok()
+                .map(|_| PathBuf::from(String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap()])))
+        };
+        for (id, n, name) in [(&FOLDERID_Documents, 5, "Documents"), (&FOLDERID_Videos, 14, "Videos")] {
+            if let Some(o) = old(n) {
+                assert_eq!(known_folder(id, name), o);
+            }
+        }
+        // a folder Windows does not know: in the home folder
+        assert!(known_folder(&GUID::from_u128(1), "Documents").ends_with("Documents"));
+        if std::env::var_os("PLUME_CUT_PROJECTS").is_none() && std::env::var_os("PLUME_CUT_OUT").is_none() {
+            assert_eq!(crate::project::projects_dir(), known_folder(&FOLDERID_Documents, "").join("Plume Cut"));
+            assert_eq!(Settings::default().out_dir(), known_folder(&FOLDERID_Videos, "").join("Plume Cut"));
+        }
     }
 }

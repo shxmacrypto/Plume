@@ -31,7 +31,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 221: fn set(key: &str, name: &str, value: &str) -> Op
 227: pub fn register_plan(spec: &Spec, exe: &str, keep: &dyn Fn(&str) -> bool) -> Vec<Op> — The keys that make `exe` a capable handler of the spec's types.
 257: pub fn links_plan(spec: &Spec, exe: &str) -> Vec<Op> — The app's own links: `plume-music://jam/…` opens the app with that address as its argument.
-271: pub fn unregister_plan(spec: &Spec) -> Vec<Op> — Everything [`register_plan`] wrote, and only that: keys someone else also uses stay when they still hold anything (an extension's 
+271: pub fn unregister_plan(spec: &Spec) -> Vec<Op> — Everything [`register_plan`] wrote, and only that: keys someone else also uses stay when they still hold anything (an extension's
 292: fn check(r: WIN32_ERROR, what: &str) -> Result<(), String>
 296: pub fn apply(root: &Root, ops: &[Op]) -> Result<(), String>
 335: pub fn get(root: &Root, key: &str, name: &str) -> Option<String>

@@ -13,6 +13,7 @@ mod autotype;
 mod clip;
 mod copies;
 mod csv;
+mod field;
 mod generator;
 mod hello;
 mod i18n;
@@ -27,7 +28,11 @@ mod totp;
 mod ui;
 mod vault;
 
-use plume_ui::{Color, Gfx, Theme, window};
+use plume_ui::{
+    Color, Gfx, Theme,
+    launch::{self, Start},
+    window,
+};
 use settings::Settings;
 use std::{cell::Cell, rc::Rc};
 use windows::Win32::{
@@ -35,7 +40,7 @@ use windows::Win32::{
     System::Ole::OleInitialize,
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-        WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP},
+        WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_QUERYENDSESSION, WM_RBUTTONUP},
     },
 };
 
@@ -50,8 +55,11 @@ pub fn theme(set: &Settings) -> Theme {
     Theme::new(dark, plume_ui::look::accent(Some(if dark { Color::hex(0x94a3b8) } else { Color::hex(0x64748b) })))
 }
 
+/// WM_QUERYENDSESSION: the program alone is closed, to be replaced; the session goes on.
+const ENDSESSION_CLOSEAPP: isize = 1;
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
+    let args: Vec<String> = launch::args().iter().map(|a| a.to_lowercase()).collect();
     let background = args.iter().any(|a| a == "--background");
     if args.iter().any(|a| a == "--unregister") {
         sys::set_autostart(false);
@@ -61,12 +69,7 @@ fn main() {
         std::process::exit(0);
     }
     // already running: it comes forward (unless this launch only wanted the background)
-    if std::env::var_os("PLUME_PASSWORDS_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        if !background {
-            w.send_text("open");
-        }
+    if std::env::var_os("PLUME_PASSWORDS_TEST_PORT").is_none() && launch::start(MARK, (!background).then_some("open")) != Start::Open {
         return;
     }
     unsafe {
@@ -125,6 +128,13 @@ fn main() {
             // changes that are written nowhere yet: said first, and it stays open
             WM_CLOSE if window::Window { hwnd }.with(|h, cx| ui::with_app(h).is_some_and(|a| a.must_stay(cx))) == Some(true) => {
                 q.set(false);
+                Some(LRESULT(0))
+            }
+            // Plume Suite is about to restart this program on its new version: the same question (Windows signing out does
+            // not come here: it does not wait for a person)
+            WM_QUERYENDSESSION
+                if lp.0 & ENDSESSION_CLOSEAPP != 0 && window::Window { hwnd }.with(|h, cx| ui::with_app(h).is_some_and(|a| a.must_stay(cx))) == Some(true) =>
+            {
                 Some(LRESULT(0))
             }
             sys::WM_HOTKEY_MSG => {

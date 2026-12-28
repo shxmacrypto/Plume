@@ -13,7 +13,8 @@ Read this when a change touches capture, storage or the panel: these hold for a 
 - **Every file is written through `store::write_synced`** (flushed before the rename): a power cut never leaves an empty history.
 - **A write that failed is said** (`Model.unsaved`, `NotKept`): never a silent loss when the disk is full.
 - **Paste goes only to the window the panel was opened over** (checked again at the `PASTE` timer).
-- **The window never waits for a save**: the saver thread writes; only quit and sign-out wait (`Saver` doc comment).
+- **The window never waits for a save**: the saver thread writes, the pictures of the "encrypt" setting too; only quit and sign-out wait (`Saver` doc comment).
+- **Nothing that can run Windows' message loop is called with the `Model` borrowed or in an event** (opening a link, a disk that may not answer): a second borrow ends the app.
 - **The `hash` format is saved**: changing `store::hash` would break dedupe with old items (comment "stays the same from one version of Plume to the next").
 
 ## Windows quirks handled

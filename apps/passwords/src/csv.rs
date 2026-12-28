@@ -3,20 +3,63 @@
 //! names, whatever their order; what a column holds that has no place here goes to the notes, under its name.
 
 use crate::vault::{Entry, Kind};
+use windows::Win32::Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar};
+use zeroize::Zeroizing;
 
-/// The rows and cells of a CSV text (quotes, doubled quotes, commas and line breaks inside quotes).
-pub fn rows(s: &str) -> Vec<Vec<String>> {
+/// The text of a file: UTF-8, UTF-16 with its mark, or else the code page of the PC (`page`, 0: Windows' own), which
+/// some spreadsheets and older programs write. None: it is none of them whole; a guess would change passwords.
+pub fn text_of(bytes: &[u8], page: u32) -> Option<Zeroizing<String>> {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return Some(Zeroizing::new(s.to_string()));
+    }
+    let wide = |of: fn([u8; 2]) -> u16| {
+        let (units, rest) = bytes[2..].as_chunks::<2>();
+        let s = char::decode_utf16(units.iter().map(|c| of(*c))).collect::<Result<String, _>>();
+        s.ok().filter(|_| rest.is_empty()).map(Zeroizing::new)
+    };
+    match bytes {
+        [0xff, 0xfe, ..] => return wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => return wide(u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, ..] => return None,
+        _ => {}
+    }
+    // letters whole in UTF-8 beside some that are not: a damaged UTF-8 file
+    let (whole, broken) = bytes.utf8_chunks().fold((0, 0), |(w, b), c| {
+        let accents = c.valid().chars().filter(|c| !c.is_ascii()).count();
+        (w + accents, b + usize::from(!c.invalid().is_empty()))
+    });
+    if whole > 0 && whole >= broken {
+        return None;
+    }
+    // SAFETY: both calls get slices that live through them; the second writes at most the length asked by the first.
+    let units = unsafe {
+        let n = MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, bytes, None);
+        let mut units = Zeroizing::new(vec![0u16; usize::try_from(n).ok()?]);
+        if n == 0 || MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, bytes, Some(&mut units)) != n {
+            return None;
+        }
+        units
+    };
+    String::from_utf16(&units).ok().map(Zeroizing::new)
+}
+
+/// The rows and cells of a CSV text (quotes, doubled quotes, commas and line breaks inside quotes). `backslash`: inside
+/// quotes, `\"` is a quote and `\\` a backslash. None: the text ends inside quotes, so its last cells are not to be
+/// trusted.
+fn rows(s: &str, backslash: bool) -> Option<Vec<Vec<String>>> {
     let (mut rows, mut row, mut cell, mut quoted) = (vec![], vec![], String::new(), false);
     let mut it = s.trim_start_matches('\u{feff}').chars().peekable();
     while let Some(c) = it.next() {
         match (quoted, c) {
+            (true, '\\') if backslash && matches!(it.peek(), Some('"' | '\\')) => cell.extend(it.next()),
             (true, '"') if it.peek() == Some(&'"') => {
                 cell.push('"');
                 it.next();
             }
             (true, '"') => quoted = false,
             (true, c) => cell.push(c),
-            (false, '"') => quoted = true,
+            // (a quote opens a cell; further in, it is a character of the cell)
+            (false, '"') if cell.trim().is_empty() => quoted = true,
             (false, ',') => row.push(std::mem::take(&mut cell)),
             (false, '\r') => {}
             (false, '\n') => {
@@ -26,12 +69,21 @@ pub fn rows(s: &str) -> Vec<Vec<String>> {
             (false, c) => cell.push(c),
         }
     }
+    if quoted {
+        return None;
+    }
     if !cell.is_empty() || !row.is_empty() {
         row.push(cell);
         rows.push(row);
     }
     rows.retain(|r| !(r.len() == 1 && r[0].trim().is_empty()));
-    rows
+    Some(rows)
+}
+
+/// KeePass writes a quote as `\"` and a backslash as `\\`, unlike every other program: its file is known by its columns.
+fn is_keepass(text: &str) -> bool {
+    let head = rows(text.lines().next().unwrap_or_default(), false).and_then(|mut r| r.pop()).unwrap_or_default();
+    ["Account", "Login Name", "Password", "Web Site"].iter().all(|n| head.iter().any(|h| h == n))
 }
 
 /// The host of an address, without "www." (a title for entries that have none).
@@ -74,10 +126,19 @@ const TECHNICAL: [&str; 21] = [
     "deleted",
 ];
 
-/// The entries of a password CSV, or None if the columns are not recognized.
-pub fn parse(text: &str) -> Option<Imported> {
-    let rows = rows(text);
-    let head: Vec<String> = rows.first()?.iter().map(|h| h.trim().to_ascii_lowercase()).collect();
+/// Why nothing is taken from a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The columns are not those of a password file.
+    Columns,
+    /// It ends inside quotes: cut, or not written as a CSV file is.
+    Damaged,
+}
+
+/// The entries of a password CSV.
+pub fn parse(text: &str) -> Result<Imported, Refused> {
+    let rows = rows(text, is_keepass(text)).ok_or(Refused::Damaged)?;
+    let head: Vec<String> = rows.first().ok_or(Refused::Columns)?.iter().map(|h| h.trim().to_ascii_lowercase()).collect();
     // (the first name of the list that the file has)
     let col = |names: &[&str]| names.iter().find_map(|n| head.iter().position(|h| h == n));
     let c_url = col(&["url", "login_uri", "website", "origin", "web site", "uri"]);
@@ -102,9 +163,10 @@ pub fn parse(text: &str) -> Option<Imported> {
         (0..head.len()).filter(|i| !known.contains(&Some(*i)) && !head[*i].is_empty() && !TECHNICAL.contains(&head[*i].as_str())).collect();
     // a password column, or Bitwarden's layout (which also holds notes)
     if c_pw.is_none() && c_type.is_none() {
-        return None;
+        return Err(Refused::Columns);
     }
     let get = |r: &Vec<String>, c: Option<usize>| c.and_then(|i| r.get(i)).map(|s| s.trim().to_string()).unwrap_or_default();
+    let name_of = |i: usize| rows[0][i].trim().trim_start_matches('\u{feff}');
     let now = crate::vault::now();
     let mut out = Imported { entries: vec![], folders: vec![], skipped: 0 };
     for r in &rows[1..] {
@@ -161,6 +223,8 @@ pub fn parse(text: &str) -> Option<Imported> {
             Kind::Login => !e.password.is_empty() || !e.totp.is_empty() || !e.notes.is_empty(),
             _ => !e.notes.is_empty() || !e.title.is_empty(),
         };
+        // a key this program makes no codes from (Steam, a counter, other digits) is kept where it can be read
+        let key = if e.totp.is_empty() || e.has_code() { String::new() } else { std::mem::take(&mut e.totp) };
         if !useful {
             out.skipped += 1;
             continue;
@@ -171,12 +235,11 @@ pub fn parse(text: &str) -> Option<Imported> {
             }
             e.notes.push_str(&more_urls);
         }
-        let mut more: Vec<String> = others
-            .iter()
-            .filter_map(|i| Some((*i, r.get(*i)?.trim())))
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(i, v)| format!("{}: {v}", rows[0][i].trim().trim_start_matches('\u{feff}')))
-            .collect();
+        let mut more: Vec<String> =
+            others.iter().filter_map(|i| Some((*i, r.get(*i)?.trim()))).filter(|(_, v)| !v.is_empty()).map(|(i, v)| format!("{}: {v}", name_of(i))).collect();
+        if let (false, Some(i)) = (key.is_empty(), c_totp) {
+            more.push(format!("{}: {key}", name_of(i)));
+        }
         if !email.is_empty() && email != e.username {
             more.insert(0, email);
         }
@@ -191,24 +254,24 @@ pub fn parse(text: &str) -> Option<Imported> {
         }
         out.entries.push(e);
     }
-    Some(out)
+    Ok(out)
 }
 
 /// Is this entry already in the vault: same address host, same user name, same password? Without an address the names
-/// must be the same too, and two different 2FA keys make two logins. A note: same name, same text.
+/// must be the same too, and two different 2FA keys make two logins. A note or a card: same name, same text (the import
+/// puts a card's number in its notes), same address.
 pub fn same_login(a: &Entry, b: &Entry) -> bool {
     let name = |e: &Entry| e.title.trim().to_lowercase();
-    if a.kind == Kind::Note && b.kind == Kind::Note {
-        return name(a) == name(b) && a.notes == b.notes;
-    }
     let (ha, hb) = (host_of(&a.url), host_of(&b.url));
-    a.kind == Kind::Login
-        && b.kind == Kind::Login
-        && ha == hb
-        && (!ha.is_empty() || name(a) == name(b))
+    a.kind == b.kind
         && a.username == b.username
         && a.password == b.password
         && (a.totp.is_empty() || b.totp.is_empty() || a.totp == b.totp)
+        && match a.kind {
+            Kind::Login => ha == hb && (!ha.is_empty() || name(a) == name(b)),
+            Kind::Note | Kind::Card => name(a) == name(b) && a.notes == b.notes && a.url == b.url,
+            Kind::Totp => false,
+        }
 }
 
 /// `new` is the same login as `kept`: what only it has goes to `kept` (2FA key, notes, folder, favorite), so nothing of
@@ -357,6 +420,96 @@ mod tests {
         assert_eq!((e.kind, e.notes.as_str()), (Kind::Card, "cardholdername: Test Person\ncardnumber: 4242"));
     }
 
+    /// KeePass writes `\"` for a quote and `\\` for a backslash. Every password comes out as it is, and each row stays one.
+    #[test]
+    fn keepass_quotes_and_backslashes() {
+        let secrets = ["x\"y1", "xy\"", "x\"y\"z", "a\\b", "xy\\", "\"", "\\\"", "plain, with a comma", "C:\\new"];
+        let mut t = String::from("\"Account\",\"Login Name\",\"Password\",\"Web Site\",\"Comments\"\r\n");
+        for (i, s) in secrets.iter().enumerate() {
+            let s = s.replace('\\', "\\\\").replace('"', "\\\"");
+            t += &format!("\"Site {i}\",\"me\",\"{s}\",\"https://s{i}.test\",\"two\r\nlines\"\r\n");
+        }
+        let r = parse(&t).unwrap();
+        let got: Vec<&str> = r.entries.iter().map(|e| e.password.as_str()).collect();
+        assert_eq!(got, secrets);
+        assert!(r.entries.iter().enumerate().all(|(i, e)| e.title == format!("Site {i}") && e.notes == "two\r\nlines"));
+        // everyone else doubles the quotes and leaves the backslashes alone
+        let r = parse("name,url,username,password\nA,https://a.test,me,\"a\\\"\nB,https://b.test,me,\"a\\\"\"\"\nC,https://c.test,me,\"a\\\\b\"\n").unwrap();
+        let got: Vec<&str> = r.entries.iter().map(|e| e.password.as_str()).collect();
+        assert_eq!(got, ["a\\", "a\\\"", "a\\\\b"]);
+    }
+
+    /// A file cut in the middle gives nothing rather than one item holding the rest of the file; a quote inside a cell
+    /// that has none around it is a character like the others.
+    #[test]
+    fn a_text_that_ends_inside_quotes_is_refused() {
+        let t = "name,url,username,password\nA,https://a.test,me,\"pw\"\nB,https://b.test,me,\"cut";
+        assert_eq!(parse(t).err(), Some(Refused::Damaged));
+        let r = parse("name,url,username,password\nA,https://a.test,me,p\"w\nB,https://b.test,me,w2\n").unwrap();
+        let got: Vec<&str> = r.entries.iter().map(|e| e.password.as_str()).collect();
+        assert_eq!(got, ["p\"w", "w2"]);
+    }
+
+    /// The file is read as it was written: UTF-8, UTF-16, or the code page of the PC. A damaged one is refused.
+    #[test]
+    fn the_text_of_a_file() {
+        let t = "name,url,username,password\r\nCafé,https://a.test,rené,Été€9\r\n";
+        let read = |b: &[u8]| text_of(b, 1252).map(|s| s.trim_start_matches('\u{feff}').to_string());
+        assert_eq!(read(t.as_bytes()).as_deref(), Some(t));
+        assert_eq!(read(format!("\u{feff}{t}").as_bytes()).as_deref(), Some(t));
+        let marked: Vec<u16> = format!("\u{feff}{t}").encode_utf16().collect();
+        let le: Vec<u8> = marked.iter().flat_map(|u| u.to_le_bytes()).collect();
+        let be: Vec<u8> = marked.iter().flat_map(|u| u.to_be_bytes()).collect();
+        assert_eq!(read(&le).as_deref(), Some(t));
+        assert_eq!(read(&be).as_deref(), Some(t));
+        assert_eq!(read(&le[..le.len() - 1]), None);
+        // what Excel writes on a western PC
+        let ansi: Vec<u8> = t.chars().map(|c| if c == '€' { 0x80 } else { c as u8 }).collect();
+        assert_eq!(read(&ansi).as_deref(), Some(t));
+        // UTF-8 with one byte lost
+        let mut damaged = t.as_bytes().to_vec();
+        damaged.remove(t.find('é').unwrap() + 1);
+        assert_eq!(read(&damaged), None);
+        damaged.splice(0..0, [0xef, 0xbb, 0xbf]);
+        assert_eq!(read(&damaged), None);
+    }
+
+    /// A 2FA key that gives no code here is kept in the notes under its column's name, and a row that has only that stays.
+    #[test]
+    fn a_2fa_key_without_code_goes_to_the_notes() {
+        let hotp = "otpauth://hotp/x?secret=GEZDGNBV&counter=1";
+        let five = "otpauth://totp/x?secret=GEZDGNBV&digits=5";
+        let t = format!(
+            "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+             ,,login,Steam,mine,,0,https://s.test,me,pw,steam://GEZDGNBV\n,,login,Five,,,0,https://f.test,me,pw,{five}\n\
+             ,,login,Counter,,,0,https://c.test,me,,{hotp}\n,,login,Good,,,0,https://g.test,me,pw,GEZDGNBV\n"
+        );
+        let r = parse(&t).unwrap();
+        assert_eq!(r.skipped, 0);
+        let got: Vec<(&str, &str)> = r.entries.iter().map(|e| (e.totp.as_str(), e.notes.as_str())).collect();
+        let (five, hotp) = (format!("login_totp: {five}"), format!("login_totp: {hotp}"));
+        assert_eq!(got, [("", "mine\n\nlogin_totp: steam://GEZDGNBV"), ("", five.as_str()), ("", hotp.as_str()), ("GEZDGNBV", "")]);
+    }
+
+    /// The same file twice adds nothing, cards included; two cards of one name with two numbers are two cards.
+    #[test]
+    fn a_card_is_found_again() {
+        let t = "name,url,additional_urls,username,password,note,cardholdername,cardnumber,type\n\
+                 My card,,,,,,Test Person,4242,credit_card\nMy card,,,,,,Test Person,5555,credit_card\nMy card,,,,,see the safe,,,note\n";
+        let (a, b) = (parse(t).unwrap().entries, parse(t).unwrap().entries);
+        for (i, x) in a.iter().enumerate() {
+            let same: Vec<usize> = (0..b.len()).filter(|j| same_login(x, &b[*j])).collect();
+            assert_eq!(same, [i]);
+        }
+        let card = Entry { kind: Kind::Card, ..a[2].clone() };
+        assert!(!same_login(&card, &a[2]), "a card is not a note");
+        // what a card's row has in the columns of a login counts too: nothing of the file is taken for something else
+        let t = "name,url,username,password,type\nBank,,me,1111,card\nBank,,me,2222,card\nBank,,you,1111,card\n";
+        let (a, b) = (parse(t).unwrap().entries, parse(t).unwrap().entries);
+        let same = |x: &Entry| b.iter().filter(|y| same_login(x, y)).count();
+        assert_eq!(a.iter().map(same).collect::<Vec<_>>(), [1, 1, 1]);
+    }
+
     /// Two logins without an address are the same only under the same name, and what the file knows more goes to the login
     /// already there.
     #[test]
@@ -404,8 +557,8 @@ mod tests {
 
     #[test]
     fn not_a_password_file() {
-        assert!(parse("a,b,c\n1,2,3\n").is_none());
-        assert!(parse("").is_none());
+        assert_eq!(parse("a,b,c\n1,2,3\n").err(), Some(Refused::Columns));
+        assert_eq!(parse("").err(), Some(Refused::Columns));
         assert_eq!(host_of("https://user@www.Example.com:8080/a"), "example.com:8080");
     }
 }

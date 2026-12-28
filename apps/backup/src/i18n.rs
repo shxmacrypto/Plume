@@ -41,18 +41,9 @@ pub fn fill(s: &str, args: &[&str]) -> String {
     out
 }
 
-/// 1204 → "1,204" (English), "1 204" (French).
+/// 1204 → "1,204" (English), "1 204" (French), "1.204" (German).
 pub fn count(n: u64) -> String {
-    let digits = n.to_string();
-    let sep = if french() { '\u{202f}' } else { ',' };
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(ch);
-    }
-    out
+    plume_ui::lang::count(plume_ui::dates::lang(french()), n)
 }
 
 /// "1 file", "12 files".
@@ -60,10 +51,9 @@ pub fn files(n: u64) -> String {
     if n == 1 { tr("1 file").into() } else { fill(tr("{} files"), &[&count(n)]) }
 }
 
-/// 1_500_000 → "1.4 MB" (English), "1,4 Mo" (French).
+/// 1_500_000 → "1.4 MB" (English), "1,4 Mo" (French), "1,4 MB" (German).
 pub fn size(b: u64) -> String {
-    let fr = french();
-    let units: [&str; 5] = if fr { ["o", "Ko", "Mo", "Go", "To"] } else { ["B", "KB", "MB", "GB", "TB"] };
+    let units = ["B", "KB", "MB", "GB", "TB"];
     let mut v = b as f64;
     let mut u = 0;
     while v >= 1024.0 && u < units.len() - 1 {
@@ -71,8 +61,7 @@ pub fn size(b: u64) -> String {
         u += 1;
     }
     let s = if u == 0 || v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
-    let s = if fr { s.replace('.', ",") } else { s };
-    format!("{s} {}", units[u])
+    plume_ui::lang::size(plume_ui::dates::lang(french()), &format!("{s} {}", units[u]))
 }
 
 /// A moment, near `now`: "Today 14:30", "Yesterday 09:05", "Nov 3, 14:30", "Nov 3, 2025".
@@ -84,10 +73,10 @@ pub fn when(t: u64, now: u64) -> String {
     let l = crate::sys::local(t);
     let hm = format!("{:02}:{:02}", l.hour, l.minute);
     let today = crate::sys::day_start(now);
-    if t >= today && t < today + 86_400 {
+    if t >= today && t < crate::sys::clock_at(now, 1, 0) {
         return format!("{} {hm}", plume_ui::dates::today(lang));
     }
-    if t < today && t + 86_400 >= today {
+    if t < today && t >= crate::sys::clock_at(now, -1, 0) {
         return format!("{} {hm}", plume_ui::dates::yesterday(lang));
     }
     use plume_ui::{dates, lang::Lang};
@@ -346,6 +335,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "The oldest versions go, one at a time, never the last {}." => "Les plus anciennes versions partent, une par une, jamais les {} dernières.",
         "The destination was full. Oldest versions removed: {}." => "La destination était pleine. Plus anciennes versions retirées : {}.",
         "No plan backs up this folder." => "Aucun plan ne sauvegarde ce dossier.",
+        // 2.0.1
+        "Too big for this drive." => "Trop gros pour ce disque.",
         "The backups do not hold it yet." => "Les sauvegardes ne le contiennent pas encore.",
         _ => en,
     }
@@ -367,7 +358,7 @@ mod tests {
         assert_eq!(size(300 << 20), "300 MB");
         let now = crate::engine::now();
         assert!(when(now, now).starts_with("Today "));
-        assert!(when(now - 86_400, now).starts_with("Yesterday "));
+        assert!(when(crate::sys::clock_at(now, -1, 12), now).starts_with("Yesterday "));
         assert_eq!(when(0, now), "");
     }
 }

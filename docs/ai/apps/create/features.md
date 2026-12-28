@@ -37,9 +37,9 @@ Kinds: `Kind::Image`, `Kind::Text`, `Kind::Shape`, `Kind::Group`. Every layer ha
 | Reorder | `Ctrl+[`/`Ctrl+]` → `ops::step`; to top/bottom `Act::ToTop`/`ToBottom` → `ops::move_to`; drag in the list → `App::drop_place` | a group cannot go into itself |
 | Visibility, lock | `Hit::LayerEye`, `Hit::LayerLock` | each an undo step; lock icon shows on hover |
 | Rename | double-click a row → `Field::LayerName` | |
-| Flip | `Act::FlipH`, `Act::FlipV` → `ui::flip` | groups mirror children across the group's centre; rotation is negated |
+| Flip | `Act::FlipH`, `Act::FlipV` → `ui::flip` | groups mirror children across the group's centre; rotation is negated; locked layers stay |
 | Place and size typed | Move tool's bar, `App::geo_set` | X, Y, W, H in pixels, one undo step each |
-| Align / distribute | `ops::align`, `ops::distribute` | one layer: to the canvas; several: to their union; distribute needs 3+ |
+| Align / distribute | `ops::align`, `ops::distribute` | one layer: to the canvas; several: to their union; distribute needs 3+; locked layers count but stay |
 | Blend mode | `Hit::BlendMenu` → `Popup::Blend` | applies to all selected |
 | Opacity, rotation | sliders `Sl::Opacity` (0-100 %), `Sl::Rotation` (-180..180) | rotation of a group turns children around its frame centre |
 | Masks | `Act::MaskAdd` (white, or from the selection), `Act::MaskInvert`, `Act::MaskDelete`, switch `Tg::MaskOn` | not on groups; mask size = picture pixels, else box size clamped 1..4096 (`mask_size`) |
@@ -78,15 +78,15 @@ Rect (corner radius 0..500), ellipse, line, arrow. Fill on/off, solid or linear 
 ## Copy, cut, paste, drop (`ui/mod.rs` "the clipboard")
 
 - Ctrl+C: picture of the selected layers alone (or the whole document), cut to the selection if any, else to the layers' opaque pixels; never beyond the canvas. Also remembers the layers in `OwnClip` (not when a selection limited the copy).
-- Ctrl+X: copy then `Act::Delete`.
-- Ctrl+V: own layers come back as editable layers (offset when the originals are still there); a picture becomes a layer (back at its origin if on canvas, else fitted and centred) or a new document on the start page; Explorer files act as a drop.
+- Ctrl+X: copy then `Act::Delete`. With a selection: the part copied is cleared in the photos selected; a text, a shape, a group or a locked layer among them: refused, nothing copied ("Select a photo layer first").
+- Ctrl+V: own layers come back as editable layers (offset when the originals are still there, centred when their place is not on this canvas); a picture becomes a layer (back at its origin if on canvas, else fitted and centred) or a new document, not saved yet, on the start page; Explorer files act as a drop.
 - Drop: a `.plumecreate` replaces the document (asks about unsaved changes); pictures become layers centred where they fell; on the start page the first picture that opens is the document.
 
 ## Save, export, close
 
 - Save (Ctrl+S) / Save as (Ctrl+Shift+S): `.plumecreate`, extension forced; title shows `name •` when dirty.
 - Export (Ctrl+E): `Dialog::Export` PNG / JPEG / WebP, width/height kept proportional (`project::export_size`, max 16000 a side), 50 / 100 / 200 %, quality 1..100 (default 90). Never overwrites ("name (2).png"). It is made on a thread (one can go on working, the PC stays awake).
-- Unsaved changes: closing, Home, Open, dropping a project ask Save / Don't save / Cancel (`Dialog::Unsaved`).
+- Unsaved changes: closing, Home, Open, dropping a project ask Save / Don't save / Cancel (`Dialog::Unsaved`); a name or a number still being typed counts (`App::take_field`). "Don't save" then nothing opened: the document stays, still not saved.
 - After a crash, a power cut or a restart of Windows, the next start offers the copy kept of a design that was not saved (at most a minute old): see [data.md](data.md), "Recovery copies". "Later" leaves it on the start page, marked "Not saved".
 
 ## View

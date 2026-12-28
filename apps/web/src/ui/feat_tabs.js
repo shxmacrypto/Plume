@@ -208,7 +208,7 @@ function tsGo(k) {
   const it = TS.items[k]; if (!it) return;
   setMode(null);
   if (it.kind === 'open') send('goto-tab', { id: it.x.id });
-  else if (it.kind === 'closed') send('reopen-url', { u: it.x.u });
+  else if (it.kind === 'closed') send('reopen-url', { u: it.x.u, cn: it.x.c });
   else { const i = (TS.data.archive || []).indexOf(it.x); send('archive-open', { i }); }
 }
 FX.click['ts-go'] = (el) => tsGo(+el.dataset.k);
@@ -246,12 +246,14 @@ window.panelHook = (under) => {
 
 /* ---------- #12 Sessions (plume://sessions) ---------- */
 let SESS_L = null;
+// a session keeps pages, never those of an InPrivate window: is there one among these tabs?
+const keeps = (which) => (S.tabs || []).some((x) => x.u && !x.p && which(x));
 window.SESS = (l) => { SESS_L = l; if (mode === 'pg' && PG.name === 'sessions') renderPage(); };
 FX.pages.sessions = {
   search: 1,
   title: () => t('ss.title'),
   open: () => send('sess-list'),
-  actions: () => `<button class="pill" data-f="ss-import">${t('ss.import')}</button><button class="pill" data-f="ss-export">${t('ss.export')}</button><button class="pill pri" data-f="ss-save">${t('ss.saveWin')}</button>`,
+  actions: () => `<button class="pill" data-f="ss-import">${t('ss.import')}</button><button class="pill" data-f="ss-export">${t('ss.export')}</button>${keeps(() => true) ? `<button class="pill pri" data-f="ss-save">${t('ss.saveWin')}</button>` : ''}`,
   body: (f) => {
     if (!on('sessions')) return `<div class="empty">${t('k.sessions.d')}</div>`;
     if (!SESS_L) return `<div class="empty">…</div>`;
@@ -274,7 +276,7 @@ FX.act['sess-page'] = () => openPage('sessions');
 const featCtx0 = ctxHtml;
 ctxHtml = function () {
   const h = featCtx0();
-  if (ctx && ctx.g && on('sessions')) return h.replace(/<\/div>$/, row('grp-sess', t('ss.saveGrp')) + '</div>');
+  if (ctx && ctx.g && on('sessions') && keeps((x) => x.g === ctx.g)) return h.replace(/<\/div>$/, row('grp-sess', t('ss.saveGrp')) + '</div>');
   return h;
 };
 FX.act['grp-sess'] = () => { const g = grp(ctx.g); send('sess-save', { g: ctx.g, name: (g && g.name) || t('g.unnamed') }); };
@@ -284,10 +286,10 @@ FX.tab.push((x, narrow) => on('notes') && x.nt && !narrow ? `<span class="tnote"
 FX.ctx.push((x) => on('notes') && x.u && /^https?:/.test(x.u) ? row('note', t('nt.ctx')) : '');
 const NOTE_S = { id: 0, u: '', text: '', locked: false };
 window.NOTE = (n) => { Object.assign(NOTE_S, n); if (mode === 'modal' && POP.html === noteForm) { renderPanel(); setTimeout(() => $('ntx')?.focus(), 30); } };
-FX.act.note = (d, id) => { NOTE_S.id = id; NOTE_S.text = ''; NOTE_S.locked = false; send('note-get', { id }); openModal(noteForm); };
+FX.act.note = (d, id) => { NOTE_S.id = id; NOTE_S.u = ''; NOTE_S.text = ''; NOTE_S.locked = false; send('note-get', { id }); openModal(noteForm); };
 function noteForm() {
   const x = (S.tabs || []).find((y) => y.id === NOTE_S.id) || {};
-  const scope = C().notesScope === 'tab' ? t('nt.tab') : t('nt.site', { h: host(x.u || NOTE_S.u) });
+  const scope = C().notesScope === 'tab' ? t('nt.tab') : t('nt.site', { h: host(NOTE_S.u || x.u) }); // (the page may have gone elsewhere since)
   if (NOTE_S.locked) return `<h3>${t('nt.title')}</h3><p class="lead" style="margin:8px 0 16px">${t('nt.locked')}</p><div class="acts"><button class="pill" data-m="close-ov">${t('b.close')}</button><button class="pill pri" data-f="nt-unlock">${t('b.unlock')}</button></div>`;
   return `<h3>${t('nt.title')} <span class="lead" style="font-size:13px;font-weight:400">· ${esc(scope)}</span></h3>`
     + `<textarea class="inp ntx" id="ntx" placeholder="${esc(t('nt.ph'))}">${esc(NOTE_S.text)}</textarea>`

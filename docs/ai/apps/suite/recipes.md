@@ -17,6 +17,14 @@ Read this when you make one of the usual changes to Plume Suite; each lists ever
 7. `tests/test_setup.py`: `NEW` and `COUNT`. All the places, outside the hub too: [new-app](../../global/new-app.md).
 Mistake: another place in one of the per-app arrays: they are indexed by `app as usize`. A missing item does not compile; a wrong order is only seen at run time (another app's logo or text).
 
+## Stop updating an app
+
+1. `src/apps.rs` `RETIRED`: add it, and move it to the end of `SHOWN`, in the same order; take it out of `list::GROUPS`.
+2. `tools/versions.py` `RETIRED`: its last version (publish that version first, or in the same release).
+3. README (its line of the table goes to "No longer updated"), its own README, the changelogs, the website.
+Leave it in every other table, in the installer and in `apps.json`: whoever has it must still be able to open, repair,
+move and remove it, and Plume Suite never takes an installed app away.
+
 ## Add a setting shared with every app
 
 Write it with `pages::set_setting(key, value)` (null removes; keep "default = key absent"), read it in the apps
@@ -51,9 +59,10 @@ test `broken_reason_follows_the_language` checks translations exist.
 ## Add a file kind to Move
 
 Edit the app's `AppData` in `moving_core::TABLE`: `include`/`exclude` patterns, `locked` for anything sealed by
-Windows (DPAPI, Hello), `tied` if it must move aside with the data, an `Extra` for optional bulky data. Old
+Windows (DPAPI, Hello), `tied` if it must move aside with the data, an `Extra` for optional bulky data, `cache` for what the app
+makes again by itself, `stays` for what a restore must leave alone. Old
 `.plumepack` files are checked against the new table when opened: removing a pattern makes older files that carry it
-`Damaged`.
+`Damaged` (moving it to `cache` does not).
 
 ## Add a what's new field
 

@@ -225,6 +225,9 @@ fn fr(en: &str) -> Option<&'static str> {
         "“{name}” was changed by another program since you opened it. Replacing it loses those changes. You can save a copy instead." => {
             "« {name} » a été modifié par un autre programme depuis son ouverture. Le remplacer perd ces modifications. Vous pouvez plutôt enregistrer une copie."
         }
+        "This file is digitally signed: once it is replaced, its signature will no longer be valid." => {
+            "Ce fichier est signé numériquement : une fois remplacé, sa signature ne sera plus valable."
+        }
         "The author limited what can be done with “{name}”. Enter the author's password to change that." => {
             "L'auteur a limité ce qu'on peut faire de « {name} ». Entrez le mot de passe de l'auteur pour changer cela."
         }

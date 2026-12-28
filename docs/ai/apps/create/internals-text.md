@@ -48,11 +48,11 @@ Room for effects: `TextL::reach` = max(outline width, max(|dx|,|dy|) + blur × 1
 
 ## Very large text
 
-`Renderer::text_local` estimates the longest side, (max(box width, measured height) + 2 × reach) × scale + 8; past 90 % of `MAX_GLYPHS` the letters are drawn at a smaller scale (`Local::ppu` follows) and stretched when composited: whole, a little softer. If `glyphs` still returns None the scale is halved, up to 4 times (non-empty text only). Any size that fits is drawn at full scale, unchanged. Test `text_wider_than_the_largest_bitmap_is_drawn_whole`.
+`Renderer::text_local` estimates the longest side, (max(box width, measured height) + 2 × reach) × scale + 8; past 90 % of `MAX_GLYPHS` the letters are drawn at the largest scale that fits, the same whatever the zoom (`Local::ppu` follows) and stretched when composited: whole, a little softer. If `glyphs` still returns None the scale is halved, up to 4 times (non-empty text only). Any size that fits is drawn at full scale, unchanged. Test `text_wider_than_the_largest_bitmap_is_drawn_whole`.
 
 ## Cache
 
-`Renderer::texts` keyed by hash of `serde_json::to_string(TextL)` + width bits + scale bits; cleared when over 200 entries. Changing anything in `TextL` or zoom makes a new raster.
+`Renderer::texts` keyed by hash of `serde_json::to_string(TextL)` + width bits + scale bits; limited by weight (512 MB), see [internals-compositor.md](internals-compositor.md). Changing anything in `TextL` or zoom makes a new raster (past the largest scale, zoom no longer does).
 
 ## Limits
 

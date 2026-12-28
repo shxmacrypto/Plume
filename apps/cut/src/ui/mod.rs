@@ -14,7 +14,7 @@ use crate::{
     i18n::tr,
     model::{self, History, Id, MediaKind, Project, TextStyle, TrackKind},
     preview::{Cache, Grabber, Key, Player},
-    project,
+    project::{self, Card},
     render::Codec,
     settings::Settings,
     source, tools,
@@ -26,12 +26,14 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
 pub const TICK: usize = 1;
+/// The pictures of a video's filmstrip.
+pub const STRIP: usize = 24;
 pub const TOP_H: f32 = plume_ui::parts::TITLE_H;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,6 +235,39 @@ pub fn autosave(p: &Project, file: &Path, dirty: &mut Option<Instant>, failed: &
     }
 }
 
+/// A project of the start screen. Its place in `App::cards` never changes while the screen is shown (`Hit::Recent`).
+pub struct Recent {
+    pub file: PathBuf,
+    pub card: Look,
+}
+
+/// What a thread found of a recent project.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Look {
+    /// Not known yet: it is shown under the name of its file.
+    Waiting,
+    Gone,
+    There(Card),
+}
+
+/// A file read for an import.
+struct Read {
+    path: PathBuf,
+    media: Result<model::Media, String>,
+    /// It is not as it was when it was last read.
+    changed: bool,
+}
+
+/// An answer that waits for the mouse to let go of the project (`App::later`).
+type Later = Box<dyn FnOnce(&mut App, &mut Cx)>;
+
+/// A project read from its file, or why it is not.
+type Loaded = Result<Project, String>;
+
+/// How long the window waits for a project it opens: nearly all are read by then, and the others come later without
+/// holding it.
+const READ_WAIT: Duration = Duration::from_millis(250);
+
 /// What the mouse is doing after a press.
 pub enum Drag {
     None,
@@ -244,6 +279,19 @@ pub enum Drag {
     Slider { prop: Prop, track: Rect, before: Box<Project> },
     Handle { handle: Handle, id: Id, start: Pt, orig: Box<model::Clip>, before: Box<Project> },
     ZoomBar { track: Rect },
+}
+
+impl Drag {
+    /// The project as it was at the press, when the mouse holds a part of it: until the button is let go, that one is
+    /// the person's, and `App::project` is only what is shown.
+    pub fn before(&self) -> Option<&Project> {
+        match self {
+            Drag::Move { before, .. } | Drag::TrimL { before, .. } | Drag::TrimR { before, .. } | Drag::Slider { before, .. } | Drag::Handle { before, .. } => {
+                Some(before)
+            }
+            Drag::None | Drag::Scrub | Drag::FromBin { .. } | Drag::ZoomBar { .. } => None,
+        }
+    }
 }
 
 /// Plume Cut's colours: the suite's (plume_ui::Theme), with the magenta of its icon.
@@ -323,6 +371,8 @@ pub struct App {
     pub pressed: Option<Hit>,
     pub mouse: Pt,
     pub drag: Drag,
+    /// What came while the mouse held the project: done once it lets go.
+    later: Vec<Later>,
     pub bin_tab: BinTab,
     pub tab: Tab,
     pub bin_scroll: f32,
@@ -352,8 +402,23 @@ pub struct App {
     /// Changes with each project opened: media ids start again in every project, so what was made for the
     /// last one (thumbnails, filmstrips, frames on their way) is told apart by it.
     pub generation: u64,
-    /// Name and length of the recent projects (read once).
-    pub recents: HashMap<PathBuf, (String, String)>,
+    assets: crate::assets::Assets,
+    /// The recent projects as the start screen shows them, looked at on threads (`ask_cards`).
+    pub cards: Vec<Recent>,
+    /// The start screen was just opened: its projects are to be looked at.
+    pub cards_new: bool,
+    /// The number of the last look at them.
+    cards_asked: u64,
+    /// The last number given (to such a look, to a project asked for).
+    asked: u64,
+    /// The project being read (its number): the last one asked for is the one that opens.
+    opening: Option<u64>,
+    /// Counts the edits.
+    edits: u64,
+    /// Files to import once FFmpeg is there: in which project (`generation`), and on its timeline or not.
+    waiting: Vec<(Vec<PathBuf>, bool, u64)>,
+    /// Media drawn again: the timeline's small pictures of before are to be forgotten at the next drawing.
+    pub redrawn: Vec<Id>,
     pub trim_left: bool,
     /// Typing in a field since this id was set: one undo step for it all.
     pub typing: Option<Id>,
@@ -366,6 +431,8 @@ pub struct App {
     pub value_prop: Option<Prop>,
     /// Pictures of the recent projects (None: asked for, or there is none).
     pub covers: HashMap<PathBuf, Option<Arc<Frame>>>,
+    /// A thread is making some.
+    pub covers_busy: bool,
     /// Small pictures as bitmaps of the window's surface (its identity first).
     pub bitmaps: (usize, HashMap<u64, windows::Win32::Graphics::Direct2D::ID2D1Bitmap>),
     /// The last save failed (said once; said again when it works).
@@ -383,6 +450,8 @@ pub struct App {
     /// The person chose to stop the export and close.
     pub stop_export: bool,
 }
+
+pub const OTHER_KIND: &str = "This file is not of the same kind: a video replaces a video, a picture a picture, a sound a sound.";
 
 /// The choices of the Language setting: Like Windows, then every language of Plume under its own name (code, label).
 pub fn lang_choices() -> Vec<(&'static str, &'static str)> {
@@ -421,6 +490,7 @@ impl App {
         }
         .expect("WIC");
         let sender = win.sender();
+        let assets = Self::asset_workers(win.sender());
         let grabber = Grabber::new(move |key, frame| {
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
@@ -463,6 +533,7 @@ impl App {
             pressed: None,
             mouse: Pt::default(),
             drag: Drag::None,
+            later: Vec::new(),
             bin_tab: BinTab::Media,
             tab: Tab::Picture,
             bin_scroll: 0.0,
@@ -487,7 +558,15 @@ impl App {
             tl_rows: Vec::new(),
             tl_x0: 0.0,
             generation: 0,
-            recents: HashMap::new(),
+            assets,
+            cards: Vec::new(),
+            cards_new: true,
+            cards_asked: 0,
+            asked: 0,
+            opening: None,
+            edits: 0,
+            waiting: Vec::new(),
+            redrawn: Vec::new(),
             trim_left: false,
             typing: None,
             menu: None,
@@ -495,6 +574,7 @@ impl App {
             clipboard: Vec::new(),
             value_prop: None,
             covers: HashMap::new(),
+            covers_busy: false,
             bitmaps: (0, HashMap::new()),
             save_failed: false,
             then: None,
@@ -542,6 +622,12 @@ impl App {
 
     fn reset_view(&mut self) {
         self.stop_play();
+        // nothing held or typed goes from the project before into this one
+        self.drag = Drag::None;
+        self.pressed = None;
+        self.snap_line = None;
+        self.edit_for = None;
+        self.opening = None;
         self.history.clear();
         self.selected.clear();
         self.media_sel = None;
@@ -554,13 +640,14 @@ impl App {
         self.thumbs.clear();
         self.strips.clear();
         self.waves.clear();
+        self.assets.clear();
         self.generation += 1;
         self.dirty = None;
     }
 
     /// A new, empty project saved at once in the projects folder.
     pub fn new_project(&mut self, cx: &mut Cx) -> bool {
-        if !self.may_leave(Then::New) {
+        if !self.may_leave(Then::New, cx) {
             return false;
         }
         let dir = project::projects_dir();
@@ -582,13 +669,60 @@ impl App {
         true
     }
 
+    /// Opens a project. It is read on a thread: on a network disk that is off, that lasts.
     pub fn open_project(&mut self, file: &Path, cx: &mut Cx) {
         // the open project's last edits first: it may be the file opened now
-        if !self.may_leave(Then::Open(file.to_path_buf())) {
+        if !self.may_leave(Then::Open(file.to_path_buf()), cx) {
             cx.repaint();
             return;
         }
-        match project::load(file) {
+        self.asked += 1;
+        let (n, edits, file, sender) = (self.asked, self.edits, file.to_path_buf(), cx.sender());
+        self.opening = Some(n);
+        let answer: Arc<(Mutex<Option<Loaded>>, Condvar)> = Arc::default();
+        let (theirs, from) = (answer.clone(), file.clone());
+        std::thread::spawn(move || {
+            let read = project::load(&from);
+            *theirs.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(read);
+            theirs.1.notify_one();
+            sender.send(move |h, cx| {
+                // (nothing is left there when the window had the answer at once)
+                let read = theirs.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+                if let (Some(app), Some(read)) = (with_app(h), read) {
+                    app.read_late(n, from, read, edits, cx);
+                }
+            });
+        });
+        let g = answer.0.lock().unwrap_or_else(|e| e.into_inner());
+        let read = answer.1.wait_timeout_while(g, READ_WAIT, |a| a.is_none()).unwrap_or_else(|e| e.into_inner()).0.take();
+        match read {
+            Some(read) => self.opened(&file, read, cx),
+            None => self.say(crate::i18n::fill(tr("Reading {} file(s)…"), &["1"]), cx),
+        }
+    }
+
+    /// A project that took long to read. `edits`: how many there had been when it was asked for.
+    fn read_late(&mut self, n: u64, file: PathBuf, read: Loaded, edits: u64, cx: &mut Cx) {
+        if self.opening != Some(n) {
+            // something else was asked for meanwhile
+            return;
+        }
+        // (what was done to the open project meanwhile is saved first)
+        if read.is_ok() && !self.may_leave(Then::Open(file.clone()), cx) {
+            self.opening = None;
+            return cx.repaint();
+        }
+        if self.file.as_ref() == Some(&file) && self.edits != edits {
+            // it is that one, and what was read is older
+            return self.open_project(&file, cx);
+        }
+        self.toast = None;
+        self.opened(&file, read, cx);
+    }
+
+    fn opened(&mut self, file: &Path, read: Loaded, cx: &mut Cx) {
+        self.opening = None;
+        match read {
             Ok(p) => {
                 self.reset_view();
                 let missing = p.media.iter().filter(|m| m.missing).count();
@@ -599,7 +733,7 @@ impl App {
                 self.fit_zoom();
                 for m in self.project.media.clone() {
                     if !m.missing {
-                        self.load_assets(&m, cx);
+                        self.assets.ask(&m, self.generation);
                     }
                 }
                 if missing > 0 {
@@ -627,7 +761,9 @@ impl App {
             self.dirty = None;
             return true;
         };
-        if let Some(msg) = autosave(&self.project, &f, &mut self.dirty, &mut self.save_failed) {
+        // (not what the mouse holds: it may be put back)
+        let project = self.drag.before().unwrap_or(&self.project);
+        if let Some(msg) = autosave(project, &f, &mut self.dirty, &mut self.save_failed) {
             self.note(format!("autosave: {msg}"));
             self.toast = Some((msg, Instant::now()));
             self.win.repaint();
@@ -637,7 +773,9 @@ impl App {
 
     /// Before leaving the project (closing, home, another one): true when it is saved; else the question is asked and
     /// `then` is done once it is answered.
-    pub fn may_leave(&mut self, then: Then) -> bool {
+    pub fn may_leave(&mut self, then: Then, cx: &mut Cx) -> bool {
+        // (what the mouse still holds goes back to its place, and what waited for it joins the project)
+        self.cancel_drag(cx);
         self.end_voice();
         if self.closing || self.save_now() {
             return true;
@@ -654,7 +792,7 @@ impl App {
         if busy {
             self.dialog = Some(Dialog::Exporting);
         }
-        let stay = busy || !self.may_leave(Then::Close);
+        let stay = busy || !self.may_leave(Then::Close, cx);
         if stay {
             if std::env::var_os("PLUME_CUT_NOACTIVATE").is_none() {
                 self.win.bring_to_front();
@@ -736,32 +874,57 @@ impl App {
         cx.repaint();
     }
 
-    /// A recent project's name and length (from its file, kept until the start screen shows again).
-    pub fn recent_info(&mut self, f: &Path) -> (String, String) {
-        if let Some(v) = self.recents.get(f) {
-            return v.clone();
+    /// The start screen shows: its projects are looked at, each on a thread of its own (one on a network disk that is off
+    /// holds neither the window nor the others). Until then, what was known of them stays.
+    pub fn ask_cards(&mut self) {
+        if !std::mem::take(&mut self.cards_new) {
+            return;
         }
-        let v = match project::load(f) {
-            Ok(p) => (p.name.clone(), model::clock(p.duration() as f64 / p.fps())),
-            Err(_) => (f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), String::new()),
-        };
-        self.recents.insert(f.to_path_buf(), v.clone());
-        v
+        self.asked += 1;
+        let n = self.asked;
+        let known: HashMap<PathBuf, Look> = std::mem::take(&mut self.cards).into_iter().map(|r| (r.file, r.card)).collect();
+        for file in self.set.recent.clone() {
+            let card = known.get(&file).filter(|k| **k != Look::Gone).cloned().unwrap_or(Look::Waiting);
+            let (sender, f) = (self.win.sender(), file.clone());
+            self.cards.push(Recent { file, card });
+            std::thread::spawn(move || {
+                let card = project::card(&f).map_or(Look::Gone, Look::There);
+                sender.send(move |h, cx| {
+                    if let Some(app) = with_app(h)
+                        && app.cards_asked == n
+                        && let Some(r) = app.cards.iter_mut().find(|r| r.file == f)
+                    {
+                        r.card = card;
+                        cx.repaint();
+                    }
+                });
+            });
+        }
+        self.cards_asked = n;
     }
 
     pub fn go_home(&mut self, cx: &mut Cx) {
         self.stop_play();
-        if !self.may_leave(Then::Home) {
+        if !self.may_leave(Then::Home, cx) {
             cx.repaint();
             return;
         }
-        self.recents.clear();
+        self.opening = None;
+        // (the files that wait for FFmpeg were for the project that is left)
+        self.waiting.clear();
+        self.cards_new = true;
         self.covers.clear();
         self.menu = None;
         self.screen = Screen::Start;
         self.dialog = None;
         self.edit_for = None;
         cx.repaint();
+    }
+
+    /// What waits: answers for the mouse to let go, lists of files for FFmpeg, and is a project being read?
+    #[cfg(feature = "test-hook")]
+    pub fn waits(&self) -> (usize, usize, bool) {
+        (self.later.len(), self.waiting.len(), self.opening.is_some())
     }
 
     // ───────────────────────── edits ─────────────────────────
@@ -779,6 +942,7 @@ impl App {
 
     /// Something in the project changed (already in the history).
     pub fn changed(&mut self) {
+        self.edits += 1;
         self.dirty = Some(Instant::now());
         self.selected.retain(|id| self.project.find(*id).is_some());
         if self.player.is_some() {
@@ -980,6 +1144,11 @@ impl App {
             return;
         }
         if self.tools != Tools::Ready {
+            // they are taken up when it is there (`tools_ready`); the same ones given again count once
+            let files = (files, append, self.generation);
+            if !self.waiting.contains(&files) {
+                self.waiting.push(files);
+            }
             self.say(tr("Plume Cut needs FFmpeg to read videos: install it first"), cx);
             self.install_tools(cx);
             return;
@@ -993,7 +1162,13 @@ impl App {
         let born = self.generation;
         std::thread::spawn(move || {
             // one after the other, in the order given (the timeline keeps it)
-            let results: Vec<(PathBuf, Result<model::Media, String>)> = files.into_iter().map(|f| (f.clone(), ffmpeg::probe(&f))).collect();
+            let read = |path: PathBuf| {
+                let was = source::of(&path);
+                let media = ffmpeg::probe(&path);
+                let changed = was.is_some() && source::of(&path) != was;
+                Read { path, media, changed }
+            };
+            let results: Vec<Read> = files.into_iter().map(read).collect();
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.imported(results, append, born, cx);
@@ -1003,7 +1178,11 @@ impl App {
         cx.repaint();
     }
 
-    fn imported(&mut self, results: Vec<(PathBuf, Result<model::Media, String>)>, append: bool, born: u64, cx: &mut Cx) {
+    fn imported(&mut self, results: Vec<Read>, append: bool, born: u64, cx: &mut Cx) {
+        if self.drag.before().is_some() {
+            // the mouse holds the project, and puts back the one of before
+            return self.later.push(Box::new(move |app, cx| app.imported(results, append, born, cx)));
+        }
         self.importing = self.importing.saturating_sub(results.len());
         if self.generation != born {
             // they were for the project open then
@@ -1012,12 +1191,24 @@ impl App {
         }
         let mut failed = Vec::new();
         let mut added = Vec::new();
-        for (path, r) in results {
-            match r {
+        let mut back = false;
+        for Read { path, media, changed } in results {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            match media {
                 Ok(mut m) => {
                     // the same file twice is one media
-                    if let Some(old) = self.project.media.iter().find(|o| o.path == path) {
-                        added.push(old.id);
+                    if let Some(old) = self.project.media.iter().find(|o| o.path == path).cloned() {
+                        if old.kind != m.kind {
+                            failed.push(format!("{name}: {}", tr(OTHER_KIND)));
+                            continue;
+                        }
+                        let id = old.id;
+                        if old.missing || changed || !old.same_file(&m) {
+                            // there again, or made again: as it is now
+                            back |= old.missing;
+                            self.replace_media(&[(id, m)]);
+                        }
+                        added.push(id);
                         continue;
                     }
                     let id = self.edit(|p| {
@@ -1026,11 +1217,11 @@ impl App {
                         m.id
                     });
                     m.id = id;
-                    self.load_assets(&m, cx);
+                    self.assets.ask(&m, self.generation);
                     added.push(id);
                 }
                 Err(e) => {
-                    failed.push(format!("{}: {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), crate::i18n::tr_dyn(&e)))
+                    failed.push(format!("{name}: {}", crate::i18n::tr_dyn(&e)));
                 }
             }
         }
@@ -1045,6 +1236,8 @@ impl App {
         }
         if let Some(e) = failed.first() {
             self.say(e.clone(), cx);
+        } else if back {
+            self.say_missing(cx);
         }
         self.note(format!("imported {} failed {}", added.len(), failed.len()));
         cx.repaint();
@@ -1078,35 +1271,52 @@ impl App {
                 }
             }
             sender.send(move |h, cx| {
-                if let Some(app) = with_app(h)
-                    && app.generation == born
-                {
-                    app.found_media(id, first, found, cx);
+                if let Some(app) = with_app(h) {
+                    app.found_media(id, first, found, born, cx);
                 }
             });
         });
     }
 
-    fn found_media(&mut self, id: Id, first: Result<model::Media, String>, mut found: Vec<(Id, model::Media)>, cx: &mut Cx) {
+    fn found_media(&mut self, id: Id, first: Result<model::Media, String>, mut found: Vec<(Id, model::Media)>, born: u64, cx: &mut Cx) {
+        if self.generation != born {
+            return;
+        }
+        if self.drag.before().is_some() {
+            // (as in `imported`)
+            return self.later.push(Box::new(move |app, cx| app.found_media(id, first, found, born, cx)));
+        }
         match first {
             Err(e) => return self.say(crate::i18n::tr_dyn(&e), cx),
             Ok(f) if self.project.media(id).is_some_and(|m| m.kind != f.kind) => {
-                return self.say(tr("This file is not of the same kind: a video replaces a video, a picture a picture, a sound a sound."), cx);
+                return self.say(tr(OTHER_KIND), cx);
             }
             Ok(f) => found.insert(0, (id, f)),
         }
+        self.replace_media(&found);
+        self.say_missing(cx);
+    }
+
+    /// The files of these media, as they were just read (one step of undo).
+    fn replace_media(&mut self, found: &[(Id, model::Media)]) {
         self.edit(|p| {
-            for (id, f) in &found {
+            for (id, f) in found {
                 if let Some(m) = p.media.iter_mut().find(|m| m.id == *id) {
                     *m = model::Media { id: *id, ..f.clone() };
                 }
             }
         });
-        for (id, _) in &found {
+        // (the frames read before may be of another file)
+        self.cache.clear();
+        for (id, _) in found {
             if let Some(m) = self.project.media(*id).cloned() {
-                self.load_assets(&m, cx);
+                self.assets.ask(&m, self.generation);
             }
         }
+    }
+
+    /// Files were found again: how many are still missing.
+    fn say_missing(&mut self, cx: &mut Cx) {
         let left = self.project.media.iter().filter(|m| m.missing).count();
         if left > 0 {
             self.say(crate::i18n::fill(tr("{} file(s) of this project cannot be found"), &[&left.to_string()]), cx);
@@ -1223,51 +1433,58 @@ impl App {
         self.playhead = (at + len).min(self.project.duration());
         self.note(format!("voice: {} {secs:.2}", file.display()));
         if let Some(m) = self.project.media(id).cloned() {
-            let sender = self.win.sender();
-            self.load_assets_with(&m, sender);
+            self.assets.ask(&m, self.generation);
         }
         self.win.repaint();
     }
 
-    /// Thumbnail, filmstrip and sound outline of a media, made on a thread.
-    pub fn load_assets(&mut self, m: &model::Media, cx: &mut Cx) {
-        self.load_assets_with(m, cx.sender());
-    }
-
-    fn load_assets_with(&mut self, m: &model::Media, sender: plume_ui::Sender) {
-        let m = m.clone();
-        let born = self.generation;
-        let known = source::of(&m.path);
-        std::thread::spawn(move || {
-            // what FFmpeg is to be given, first (a project just opened)
-            if m.visual() {
-                let _ = source::look(&m.path);
+    fn asset_workers(sender: plume_ui::Sender) -> crate::assets::Assets {
+        use crate::assets::{Assets, Step};
+        Assets::new(move |step, job, ctl| {
+            let m = &job.media;
+            if step == Step::Look {
+                if m.visual() {
+                    let _ = source::look(&m.path);
+                }
+                return;
             }
-            let read_otherwise = source::of(&m.path).is_some_and(|s| Some(&s) != known.as_ref() && (s.input != m.path || s.hdr.is_some()));
-            let mut strip = Vec::new();
-            if m.visual() {
-                let (w, h) = (96, 54);
-                strip = ffmpeg::filmstrip(&m.path, m.duration, m.kind == MediaKind::Image, if m.kind == MediaKind::Image { 1 } else { 24 }, w, h);
+            let read_otherwise = source::of(&m.path).is_some_and(|s| Some(&s) != job.known.as_ref() && (s.input != m.path || s.hdr.is_some()));
+            let strip = if m.visual() {
+                let picture = m.kind == MediaKind::Image;
+                ffmpeg::filmstrip(&m.path, m.duration, picture, if picture { 1 } else { STRIP }, (96, 54), ctl)
+            } else {
+                Vec::new()
+            };
+            let wave = if m.has_audio { ffmpeg::waveform(&m.path, 20, ctl) } else { Vec::new() };
+            if ctl.cancelled() {
+                return;
             }
-            let wave = if m.has_audio { ffmpeg::waveform(&m.path, 20) } else { Vec::new() };
+            let (id, born) = (m.id, job.born);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h)
                     && app.generation == born
                 {
+                    // (kept even when an undo took the media away meanwhile: a redo brings it back, and asks for nothing)
                     if read_otherwise {
                         // the frames shown until now were read without it
                         app.cache.clear();
                     }
                     let strip: Vec<Arc<Frame>> = strip.into_iter().map(Arc::new).collect();
                     if let Some(f) = strip.get(strip.len() / 3) {
-                        app.thumbs.insert(m.id, f.clone());
+                        app.thumbs.insert(id, f.clone());
+                    } else {
+                        app.thumbs.remove(&id);
                     }
-                    app.strips.insert(m.id, strip);
-                    app.waves.insert(m.id, wave);
+                    if app.strips.insert(id, strip).is_some() {
+                        // (the bin's now: it is drawn before the timeline)
+                        app.bitmaps.1.remove(&panels::thumb_key(born, id, panels::THUMB));
+                        app.redrawn.push(id);
+                    }
+                    app.waves.insert(id, wave);
                     cx.repaint();
                 }
             });
-        });
+        })
     }
 
     pub fn pick_media(&mut self, cx: &mut Cx) {
@@ -1307,14 +1524,35 @@ impl App {
             });
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
-                    app.tools = match r {
-                        Ok(()) => Tools::Ready,
-                        Err(e) => Tools::Failed(e),
-                    };
+                    match r {
+                        Ok(()) => app.tools_ready(cx),
+                        // (the files given meanwhile wait for the next try)
+                        Err(e) => app.tools = Tools::Failed(e),
+                    }
                     cx.repaint();
                 }
             });
         });
+        cx.repaint();
+    }
+
+    /// FFmpeg is there: the files given before it are imported, in the order they came.
+    fn tools_ready(&mut self, cx: &mut Cx) {
+        self.tools = Tools::Ready;
+        let mut lists: Vec<(Vec<PathBuf>, bool)> = Vec::new();
+        for (files, append, born) in std::mem::take(&mut self.waiting) {
+            if born != self.generation {
+                continue;
+            }
+            // (those that go to the same place are read one after the other, by one thread)
+            match lists.last_mut() {
+                Some((all, a)) if *a == append => all.extend(files),
+                _ => lists.push((files, append)),
+            }
+        }
+        for (files, append) in lists {
+            self.import(files, append, cx);
+        }
         cx.repaint();
     }
 
@@ -1534,7 +1772,7 @@ impl App {
             self.end_voice();
             self.say(tr("The recording stopped: the microphone no longer answers, or the disk is full."), cx);
         }
-        if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(4500)) {
+        if self.opening.is_none() && self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(4500)) {
             self.toast = None;
             cx.repaint();
         }
@@ -1556,7 +1794,9 @@ impl App {
             } else {
                 self.tools.clone()
             };
-            if now != self.tools {
+            if now == Tools::Ready {
+                self.tools_ready(cx);
+            } else if now != self.tools {
                 self.tools = now;
                 cx.repaint();
             }
@@ -1564,7 +1804,7 @@ impl App {
     }
 
     pub fn open_args(&mut self, text: &str, cx: &mut Cx) {
-        if split_args(text).iter().any(|a| !a.starts_with("--")) && !self.may_leave(Then::Args(text.to_string())) {
+        if split_args(text).iter().any(|a| !a.starts_with("--")) && !self.may_leave(Then::Args(text.to_string()), cx) {
             cx.repaint();
             return;
         }
@@ -1632,6 +1872,11 @@ impl Handler for App {
         }
     }
 
+    /// (the button was let go where this window hears nothing: as Esc)
+    fn drag_lost(&mut self, cx: &mut Cx) {
+        self.cancel_drag(cx);
+    }
+
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
@@ -1661,6 +1906,10 @@ impl App {
             }
             Event::MouseDown { p, button: Button::Left, clicks, mods } => {
                 self.mouse = p;
+                if !matches!(self.drag, Drag::None) {
+                    // (its release never came)
+                    self.cancel_drag(cx);
+                }
                 self.pressed = self.hits.at(p).cloned();
                 // while a voice is recorded, a click only ends it (its own button does that too)
                 if self.voice.is_some() && !matches!(self.pressed, None | Some(Hit::Tool("voice") | Hit::Min | Hit::Max | Hit::Close)) {
@@ -1681,7 +1930,7 @@ impl App {
             }
             Event::MouseUp { p, button: Button::Left, mods } => {
                 cx.capture(false);
-                let dragged = self.end_drag(p, mods, cx);
+                let dragged = self.end_drag(p, cx);
                 let up = self.hits.at(p).cloned();
                 if !dragged
                     && let (Some(a), Some(b)) = (self.pressed.take(), up)
@@ -1712,6 +1961,7 @@ impl App {
                 self.open_args(&text, cx);
             }
             Event::Close | Event::EndSession => {
+                self.cancel_drag(cx);
                 self.stop_play();
                 // no half-made video left behind
                 if let Some(c) = &self.export_ctl {

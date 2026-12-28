@@ -5,12 +5,12 @@ Paths start at `apps/drop/src/`. Program `plume-drop.exe`, crate `plume-drop`, w
 
 ## Start (`main.rs` `main`, then `ui::App::new`)
 
-1. Arguments kept as given (paths). If a Drop window exists (and no `PLUME_DROP_TEST_PORT`): send `"a" "b"…` with `Window::send_text`, exit.
+1. Arguments kept as given (paths). Without `PLUME_DROP_TEST_PORT`: `plume_ui::launch::start(MARK, …)`; if a copy is open or starting, it receives `"a" "b"…` and this one exits.
 2. Per-monitor DPI v2, `OleInitialize`, COM STA.
 3. Theme: Plume's light/dark choice (`plume_ui::look::dark("system")`), accent from Plume Suite else green `#22c55e` (dark) / `#16a34a` (light).
 4. Window 1060 × 720, min 480 × 520; activates unless `PLUME_DROP_NOACTIVATE`.
 5. `App::new`: `Settings::load()` (creates a code if missing or shorter than 16), test overrides (`PLUME_DROP_TOKEN`, `PLUME_DROP_PORT`, test-hook only), `i18n::set(lang)`.
-6. `Hub::new(token, folder, devices.json, notify)`: cleans crash leftovers in the inbox, loads known devices (drops pre-key ones), `rev` = clock in ms, PC name = `COMPUTERNAME`. `notify` sends each `HubEvent` to the window through its `Sender` → `App::on_hub`.
+6. `Hub::new(token, folder, devices.json, notify)`: cleans crash leftovers in the inbox on a thread of its own (the folder may be slow to answer), loads known devices (drops pre-key ones), `rev` and the ids start at the clock in ms, PC name = `COMPUTERNAME`. `notify` sends each `HubEvent` to the window through its `Sender` → `App::on_hub`.
 7. `Hub::start(bind_ip(), port)` → listening thread; `port` = None if no port could be bound (card says "Can't start").
 8. `net::lan_ip()`; `settings::load_history()`; timer `TICK` every 1 s.
 9. `win.mark(MARK)`; `DragAcceptFiles`; window hook for `WM_DROPFILES` → `App::share`. Command-line paths are offered at once.
@@ -53,4 +53,4 @@ Shared server state: `Hub { inner: Mutex<Inner>, cv: Condvar, doors: Mutex<Doors
 
 ## Shutdown
 
-Closing the window ends `window::run`; `Event::Close` and `Event::EndSession` remove the files still waiting for their phone (`Hub::close`) and save the history. Connection threads die with the process; offers are not kept (at the next start `Shared` rows become `Done`, `Running` rows `Failed`). No tray icon, no background mode, no start with Windows.
+Closing the window ends `window::run`; `Event::Close` and `Event::EndSession` call `Hub::close`: nothing new comes in, the uploads on their way are cut and their beginnings removed with those that wait for their phone, a file whose last byte is here takes its name (`CLOSE_WAIT`, 3 s at most; its line is returned, since events reach the window no more); then the history is saved, lines still `Running` as `Failed`. Connection threads die with the process; offers are not kept (at the next start `Shared` rows become `Done`). No tray icon, no background mode, no start with Windows.

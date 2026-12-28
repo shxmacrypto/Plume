@@ -30,5 +30,8 @@
  "28": "Yeniden dene",
  "29": "Bu uygulamalar kaldırılmak için kapatılsın mı?",
  "30": "Şu anda açık: {apps}.\n\nKaydedilmemiş çalışması olan uygulama önce size sorar.",
- "31": "Plume Suite yüklendi, ancak şu uygulamalar önceki sürümünde kaldı: {apps}.\n\n{error}"
+ "31": "Plume Suite yüklendi, ancak şu uygulamalar önceki sürümünde kaldı: {apps}.\n\n{error}",
+ "32": "Bazı Windows ayarları eski hâline dönmedi",
+ "33": "Plume Boost, Windows’ta yaptığı tüm değişiklikleri geri alamadı. Yönetici izni gerekebilir. Windows izin isterse onayla.\n\nPlume Boost’u kaldırırsan bu ayarlar olduğu gibi kalır. Daha sonra geri yüklemek için Plume Boost’u yeniden kur.",
+ "34": "Yine de kaldır"
 }

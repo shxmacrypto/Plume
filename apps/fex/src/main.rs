@@ -27,8 +27,8 @@ use windows::Win32::{
 /// chemins absolus.
 fn start_folders() -> Vec<std::path::PathBuf> {
     let cwd = std::env::current_dir().ok();
-    std::env::args()
-        .skip(1)
+    plume_ui::launch::args()
+        .into_iter()
         .filter(|a| !a.starts_with("--"))
         .filter_map(|a| parse_given(&a, cwd.as_deref()))
         .filter(|p| app::model::open_target(p).is_some())
@@ -111,14 +111,14 @@ fn main() {
         std::process::exit(shell::sftp::askpass(&pipe));
     }
     // retrait de Plume FEx (Plume Suite) : rendre à Windows les dossiers, Win+E et le clic droit, puis s'arrêter
-    if std::env::args().skip(1).any(|a| a.eq_ignore_ascii_case("--unregister")) {
+    if plume_ui::launch::args().into_iter().any(|a| a.eq_ignore_ascii_case("--unregister")) {
         std::process::exit(unregister());
     }
-    if std::env::args().skip(1).any(|a| a.eq_ignore_ascii_case("--make-default")) {
+    if plume_ui::launch::args().into_iter().any(|a| a.eq_ignore_ascii_case("--make-default")) {
         std::process::exit(make_default());
     }
     // le veilleur de Win+E (lancé avec Windows quand Plume FEx est l'explorateur par défaut) : pas de fenêtre
-    if std::env::args().skip(1).any(|a| a.eq_ignore_ascii_case("--hotkey")) {
+    if plume_ui::launch::args().into_iter().any(|a| a.eq_ignore_ascii_case("--hotkey")) {
         std::process::exit(shell::hotkey::run());
     }
     unsafe {
@@ -146,9 +146,12 @@ fn main() {
         placement: set.win,
     };
     let g = gfx.clone();
+    let copies = set.dir.join(shell::copies::LIST_FILE);
     let win = ui::window::create(&gfx, o, move |win| Box::new(App::new(win, g, set, start))).expect("fenêtre");
     win.mark(&name);
     app::jobs::watch_close(win);
+    // the files opened from servers, once they are old and if nobody changed them
+    std::thread::spawn(move || shell::copies::clean(&copies, &shell::copies::root(), app::undo::filetime_now()));
     // les autres dossiers de la ligne de commande : un onglet chacun
     win.with(|h, _| {
         if let Some(app) = h.as_any().downcast_mut::<App>() {

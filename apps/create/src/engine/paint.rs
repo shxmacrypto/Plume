@@ -57,7 +57,7 @@ pub struct Stroke {
     sel: Option<Selection>,
     /// Heal: the base, softened.
     soft: Option<Vec<[f32; 3]>>,
-    /// Changed area in target pixels: x0, y0, x1, y1.
+    /// Changed area in target pixels, since it was last taken: x0, y0, x1, y1.
     pub dirty: Option<(u32, u32, u32, u32)>,
 }
 

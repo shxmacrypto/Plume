@@ -6,7 +6,7 @@ Read this when you add a setting, a message, a page function, a panel or interna
 
 1. Add an item to `src/settings.json` `items`: `k`, `s` (section), `t`, `d` or `dm` (both modes), `p` parent, `o`/`min`/`max`/`step`/`u`, `net` if it contacts the network, `rs` if it needs a restart, `free` if shown without a parent switch. `settings::tests::registry_is_valid` checks it.
 2. The generic renderer in `src/ui/settings.js` draws it (unless `ui: 0`); add its label texts (`TXT.en`/`TXT.fr` and translations, see the project's i18n guide).
-3. Read it where needed: Rust `self.cfg["key"]`, interface `C().key`, a page through `App::cfg_script` + `guard::page_cfg_for` + page.js `digest` (all three, and `tests/page_cfg.test.js` / `guard` tests).
+3. Read it where needed: Rust `self.cfg["key"]`, interface `C().key`, a page through `App::cfg_script` + `guard::page_cfg_for` + `src/page_cfg.js` or `guard::page_cfg_code` (all three, and `tests/page_cfg.test.js` / `guard` tests).
 4. Immediate effect beyond the interface: add a branch in `App::cfg_effect` (and in `cfg_effect_all`'s list if a mode change must re-apply it). Prefix-based branches exist (`ram*`, `lite*`, `prefetch*`, `sleep*`, `peek*`, `gest*`, `nav*`, `pw*`, `batt*`) — a new key with such a prefix gets those effects too.
 5. Mistake to avoid: a key outside the registry is never reset or defaulted; a new registry key appears in old profiles only through `settings::migrate` (automatic).
 

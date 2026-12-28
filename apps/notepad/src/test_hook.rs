@@ -17,6 +17,7 @@
 //!   {"cmd":"tray_menu"}  {"cmd":"tray","id":1}  {"cmd":"show"}  {"cmd":"quit"}
 //!   {"cmd":"right","a":[0,5]}  {"cmd":"menu_items"}  {"cmd":"wrong"}   a right click in the text, the open menu, the
 //!                                                      wrong words on screen
+//!   {"cmd":"mouse","do":"down|move|up","a":[0,5],"clicks":2}   the left button at a position of the text
 //!   {"cmd":"active"}                                  the window comes back to the front
 //!   {"cmd":"lang_menu"}  {"cmd":"lang","id":403}       the settings' language menu, and one of its lines chosen
 //!   {"cmd":"print","selection":false,"pages":[[2,3]]}  printed as the dialog would say, into PLUME_NOTEPAD_PRINT_FILE
@@ -291,6 +292,17 @@ fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
             let r = ed.point_of(p);
             app.event(Event::MouseDown { p: r, button: Button::Right, clicks: 1, mods: Mods::default() }, cx);
             json!({ "ok": app.menu.is_some(), "sel": sel(app) })
+        }
+        "mouse" => {
+            let ed = &app.tab().ed;
+            let p = ed.point_of(ed.doc.clamp(pos(cmd["a"][0].as_u64().unwrap_or(0) as usize, cmd["a"][1].as_u64().unwrap_or(0) as usize)));
+            let (button, mods) = (Button::Left, mods(cmd));
+            match s("do").as_str() {
+                "down" => app.event(Event::MouseDown { p, button, clicks: cmd["clicks"].as_u64().unwrap_or(1) as u8, mods }, cx),
+                "up" => app.event(Event::MouseUp { p, button, mods }, cx),
+                _ => app.event(Event::MouseMove { p, mods }, cx),
+            }
+            json!({ "sel": sel(app) })
         }
         "menu_items" => {
             json!(app.menu.as_ref().map(|m| m.items.iter().map(|i| json!({ "id": i.id, "label": i.label, "off": i.disabled })).collect::<Vec<_>>()))

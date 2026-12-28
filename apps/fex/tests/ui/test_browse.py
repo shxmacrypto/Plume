@@ -67,9 +67,11 @@ try:
     # address bar
     x.key(L("L"), ctrl=True); s = x.state(); check("Ctrl+L edits the address", s["edit"] == "Address" and s["edit_text"] == d, (s["edit"], s["edit_text"]))
     x.shot("browse-e")
-    x.edit(r"C:\Windows\Fonts\.."); x.editkey(VK["ENTER"]); s = x.wait()
+    x.edit(r"C:\Windows\Fonts\.."); x.editkey(VK["ENTER"])
+    # (the disk is asked on another thread)
+    s = x.wait(lambda s: s["loc"] != d and s["load"] == "ready" and not s["stale"], what="typed address")
     check("typed address is normalised and opened", s["loc"] == r"C:\Windows", s["loc"])
-    x.key(L("L"), ctrl=True); x.edit(r"C:\nope\nothing"); x.editkey(VK["ENTER"]); s = x.state()
+    x.key(L("L"), ctrl=True); x.edit(r"C:\nope\nothing"); x.editkey(VK["ENTER"]); s = x.wait(lambda s: s["toast"], what="message")
     check("wrong address shows a message", s["toast"] and "nope" in s["toast"] and s["loc"] == r"C:\Windows", s["toast"])
     x.shot("browse-f")
     # breadcrumb and sidebar

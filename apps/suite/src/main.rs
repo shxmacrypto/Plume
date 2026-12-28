@@ -35,7 +35,11 @@ mod video_slide;
 mod weekly;
 mod welcome;
 
-use plume_ui::{Gfx, Theme, window};
+use plume_ui::{
+    Gfx, Theme,
+    launch::{self, Start},
+    window,
+};
 use std::rc::Rc;
 use windows::Win32::{
     Foundation::RECT,
@@ -84,7 +88,7 @@ fn not_for_the_hub(args: &[String]) -> bool {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
+    let args: Vec<String> = launch::args().iter().map(|a| a.to_lowercase()).collect();
     // an app's command, not the hub's: a hub that opened for it would ask its apps in turn, without end when one of
     // them is a copy of the hub
     if not_for_the_hub(&args) {
@@ -119,11 +123,10 @@ fn main() {
     }
     let at_startup = start.found.is_some();
     // déjà ouverte : elle reçoit la demande et passe au premier plan
-    if !at_startup
-        && std::env::var_os("PLUME_SUITE_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        w.send_text(&args.join(" "));
+    let line = args.join(" ");
+    if std::env::var_os("PLUME_SUITE_TEST_PORT").is_none() && launch::start(MARK, (!at_startup).then_some(&line)) != Start::Open {
+        // (the feather of `--startup`, if any, ends first)
+        splash::wait();
         return;
     }
     // the feather of the start, on its own thread, while the window is created (the one of `--startup` came earlier)
@@ -165,12 +168,15 @@ fn main() {
     }
     #[cfg(feature = "test-hook")]
     test_hook::start(win);
-    // the weekly copy of the settings, out of the way of the opening
+    // what a restore that was cut left, then the weekly copy of the settings, out of the way of the opening
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(4));
+        pages::moving_core::tidy(&pages::moving_core::root());
         weekly::run();
     });
     window::run();
+    // closed while files were being moved or installed: that work ends first
+    apps::finish_work();
     // after an update or going back: the new program, now that this window is gone
     apps::relaunch();
 }

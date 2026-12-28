@@ -28,13 +28,13 @@ Beside the tools, the choices of the one taken (`options_w`, `paint_options`): S
 
 Pages centred horizontally, stacked with `GAP`, on the `area` colour, soft shadow, white (or dark) paper. Status screens: "Opening…", the lock screen ("This file is protected", button "Enter the password"), "This file could not be opened" with the error. Over pages: search matches, form fields, pending annotations with selection frame and resize handle, drag previews. A vertical scrollbar (draggable, `Hit::VScroll`) when content is taller than the view.
 
-Mouse on a page, by tool: Move → pan; Select → a drag selects text from character to character (`App::caret`, `text::caret`), a double click a word; both click the form fields; highlight → drag; ink → draw; text → drag a box; note and sign → click. On a read-only or still-loading file the editing tools only show a toast. Right-click: on an annotation "Edit text" (notes and text boxes) and "Delete"; on a thumbnail rotate left/right, save pages as a new file, delete pages (selecting it first if not selected); on a page the same plus "Print…", or only "Copy" when text is selected.
+Mouse on a page, by tool: Move → pan; Select → a drag selects text from character to character (`App::caret`, `text::caret`), a double click a word; both click the form fields; highlight → drag; ink → draw; text → drag a box; note and sign → click. On a read-only or still-loading file the editing tools only show a toast. Right-click: on an annotation "Edit text" (notes and text boxes) and "Delete"; on a thumbnail rotate left/right, save pages as a new file, delete pages (selecting it first if not selected); on a page the same plus "Print…", done to that page (`Menu.page`) unless it is one of the selected ones, or only "Copy" when text is selected.
 
 ## Navigation pill (`paint_nav`, bottom centre, 420 wide, hidden if the area is narrower)
 
 Previous page, page box "n / N" (click to type a number, Enter goes), next page, zoom out, zoom % (click = 100 %), zoom in, fit width, fit page (active state shown).
 
-Zoom: steps 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 200, 250, 300, 400, 600 %; beyond them 800 % and 10 %; range clamped 0.1..8. Ctrl+wheel multiplies by `1.1^dy` around the pointer, keeping the point under it fixed (`App::zoom_to`). Fit width = `(view width - 2 × MARGIN - 12) / widest page`; fit page also fits the tallest page height. The "current page" is the first page whose bottom (+ GAP/2) is below 35 % of the view height.
+Zoom: steps 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 200, 250, 300, 400, 600 %; beyond them 800 % and 10 %; range clamped 0.1..8. Ctrl+wheel multiplies by `1.1^dy` around the pointer, keeping the point under it fixed (`App::zoom_to`). Fit width = `(view width - 2 × MARGIN - 12) / widest page`; fit page also fits the tallest page height. A fitting zoom that changes with the window or the sidebar keeps the same place of the same page at the top (`lay_out`). The "current page" is the first page whose bottom (+ GAP/2) is below 35 % of the view height.
 
 ## Search box (`paint_search`, top right of the page area)
 
@@ -55,7 +55,7 @@ Dimmed window behind (`Hit::Shade`), sheet at least 460 wide (540 for the signat
 | Modal | Title | `ModalOk` | `ModalAlt` |
 |---|---|---|---|
 | `Password { wrong }` | Password needed (red text when wrong) | Open | – |
-| `ConfirmSave { changed }` | Replace the original file? (`changed`: another program wrote it since it was opened) | Replace | Save a copy… |
+| `ConfirmSave { changed, signed }` | Replace the original file? (`changed`: another program wrote it since it was opened; `signed`: it has a digital signature that will no longer be valid) | Replace | Save a copy… |
 | `ConfirmClose(i)` | Save the changes? | Close without saving (apart, on the left) | Save (main button: written in the file, then the tab closes; a document without a file: Save a copy…) |
 | `ConfirmQuit` | Quit without saving? | Quit | – |
 | `Split` | Split into files (field prefilled `1-h, h+1-n`) | Choose a folder… | – |
@@ -64,7 +64,7 @@ Dimmed window behind (`Hit::Shade`), sheet at least 460 wide (540 for the signat
 | `Unprotected { then }` | The protection can't be kept | Save without protection | – |
 | `Signature { strokes, pad }` | Draw your signature (pad 180 high) | Save signature | Clear |
 
-The modal's text field is the window's single edit box (`EditFor::Modal`; password style for the password dialog). Enter = OK except in the note/text editors (Ctrl+Enter). Escape closes.
+The modal's text field is the window's single edit box (`EditFor::Modal`; password style for the password dialog). Enter = OK except in the note/text editors (Ctrl+Enter). Escape closes. While a dialog other than the password's is open, no other shortcut works (`App::asking`).
 
 ## Keyboard (`App::key`)
 

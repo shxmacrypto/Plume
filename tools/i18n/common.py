@@ -3,6 +3,13 @@ import json, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def space_separator(item, text):
+    """A thousands separator may itself be a non-breaking space."""
+    return item.get("field") == "group" and item["en"] == "," and text in ("\u00a0", "\u202f")
+
+
 # code, the Rust name of the language, its own name
 LANGS = [("es", "Es", "Español"), ("de", "De", "Deutsch"), ("it", "It", "Italiano"), ("pt", "Pt", "Português"),
          ("nl", "Nl", "Nederlands"), ("pl", "Pl", "Polski"), ("tr", "Tr", "Türkçe"), ("ja", "Ja", "日本語"),

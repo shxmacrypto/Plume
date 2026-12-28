@@ -50,10 +50,20 @@ pub fn list(vault: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// What a copy cut in the middle (a power cut, an older version on a full disk) left in the folder.
+fn sweep(vault: &Path) {
+    for p in std::fs::read_dir(dir(vault)).into_iter().flatten().flatten().map(|e| e.path()) {
+        if p.extension().is_some_and(|x| x == "tmp") && made(&p.with_extension("")).is_some() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Before the vault is written over: keeps it as it is on the disk, unless this day (of the Unix time `now`) already
 /// has a copy. Whatever goes wrong here never stops the vault itself from being saved.
 pub fn before_write(vault: &Path, now: u64) {
     let Some(t) = local(now) else { return };
+    sweep(vault);
     if list(vault).iter().any(|p| made(p).is_some_and(|m| m[..3] == t[..3])) {
         return;
     }
@@ -129,6 +139,23 @@ mod tests {
         assert_eq!((read[0].as_str(), read[9].as_str()), ("day 13 part 0", "day 4 part 0"));
         assert_eq!((days[0], days[9]), (20, 11));
         assert_eq!((back, there.as_str(), again, aside.as_str()), (true, "day 13 part 0", true, "damaged"));
+    }
+
+    /// Halves of copies go at the next save; every other file of the folder stays.
+    #[test]
+    fn what_was_cut_is_swept() {
+        let v = temp("sweep");
+        std::fs::write(&v, "sealed").unwrap();
+        std::fs::create_dir_all(dir(&v)).unwrap();
+        for n in ["vault-20261201-101010.ppw.tmp", "vault-20261201-101010.ppw", "vault-mine.ppw.tmp", "theirs.tmp"] {
+            std::fs::write(dir(&v).join(n), "x").unwrap();
+        }
+        before_write(&v, 1_796_644_800);
+        let there = |n: &str| dir(&v).join(n).exists();
+        let got = ["vault-20261201-101010.ppw.tmp", "vault-20261201-101010.ppw", "vault-mine.ppw.tmp", "theirs.tmp"].map(there);
+        let copies = list(&v).len();
+        let _ = std::fs::remove_dir_all(v.parent().unwrap());
+        assert_eq!((got, copies), ([false, true, true, true], 2));
     }
 
     #[test]

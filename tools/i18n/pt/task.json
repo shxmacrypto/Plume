@@ -162,5 +162,8 @@
 "160": "30 segundos",
 "161": "2 minutos",
 "162": "Tempo em que este disco trabalha",
-"163": "Espaço livre"
+"163": "Espaço livre",
+"164": "Em vez disso, feche a janela dele.",
+"165": "O Windows ainda está fechando {}.",
+"166": "{} usa {} do processador."
 }

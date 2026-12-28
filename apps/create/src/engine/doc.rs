@@ -553,10 +553,14 @@ impl Layer {
             }
         }
     }
-    /// Scales the layer from a point of the document (groups: all their children). Text grows its letters.
+    /// Scales the layer from a point of the document (groups: all their children). Text grows its letters. A turned
+    /// layer stretches along the document's axes: its own sides take their share (exact at quarter turns; in between
+    /// it would have to lean, and this is the nearest box).
     pub fn scale_about(&mut self, px: f32, py: f32, kx: f32, ky: f32) {
         self.xf.cx = px + (self.xf.cx - px) * kx;
         self.xf.cy = py + (self.xf.cy - py) * ky;
+        let (s, c) = self.xf.rot.to_radians().sin_cos();
+        let (kw, kh) = ((kx * c).hypot(ky * s), (kx * s).hypot(ky * c));
         match &mut self.kind {
             Kind::Group(ch) => {
                 for l in ch {
@@ -575,19 +579,19 @@ impl Layer {
                     s.2 *= k;
                     s.3 *= k;
                 }
-                self.xf.w *= kx.abs();
-                self.xf.h *= ky.abs();
+                self.xf.w *= kw;
+                self.xf.h *= kh;
             }
             Kind::Shape(s) => {
                 let k = (kx * ky).abs().sqrt();
                 s.stroke_w *= k;
                 s.radius *= k;
-                self.xf.w *= kx.abs();
-                self.xf.h *= ky.abs();
+                self.xf.w *= kw;
+                self.xf.h *= kh;
             }
             Kind::Image(_) => {
-                self.xf.w *= kx.abs();
-                self.xf.h *= ky.abs();
+                self.xf.w *= kw;
+                self.xf.h *= kh;
             }
         }
     }
@@ -775,5 +779,39 @@ mod tests {
         assert_eq!(Rgba::parse("f80"), Some(Rgba([255, 136, 0, 255])));
         assert_eq!(Rgba::hex(0x123456).to_hex(), "#123456");
         assert_eq!(Rgba::parse("nope"), None);
+    }
+
+    /// Several layers stretched by a side: a turned one stretches the same way as the others.
+    #[test]
+    fn turned_layers_stretch_along_the_document() {
+        let of = |rot: f32, kx: f32, ky: f32| {
+            let mut xf = Xf::new(100.0, 50.0, 60.0, 20.0);
+            xf.rot = rot;
+            let mut l = Layer::new(1, "s", xf, Kind::Shape(ShapeL { stroke_w: 4.0, ..ShapeL::default() }));
+            l.scale_about(0.0, 0.0, kx, ky);
+            l
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} {b}");
+        for rot in [90.0, -90.0] {
+            // on its side it is 20 wide and 60 high in the document
+            let (x0, y0, x1, y1) = of(rot, 2.0, 1.0).xf.bounds(0.0);
+            near(x1 - x0, 40.0);
+            near(y1 - y0, 60.0);
+            near((x0 + x1) / 2.0, 200.0);
+        }
+        for rot in [0.0, 180.0] {
+            let l = of(rot, 2.0, 1.5);
+            near(l.xf.w, 120.0);
+            near(l.xf.h, 30.0);
+        }
+        near(of(45.0, 2.0, 1.0).xf.w, 60.0 * 2.5f32.sqrt());
+        near(of(45.0, 2.0, 1.0).xf.h, 20.0 * 2.5f32.sqrt());
+        for rot in [0.0, 17.0, 90.0, 133.0] {
+            let l = of(rot, 3.0, 3.0);
+            near(l.xf.w, 180.0);
+            near(l.xf.h, 60.0);
+            let Kind::Shape(s) = &l.kind else { panic!() };
+            near(s.stroke_w, 12.0);
+        }
     }
 }

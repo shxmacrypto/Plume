@@ -38,6 +38,16 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 136: App::pub fn bm_export(&mut self)
 144: App::pub fn bm_import(&mut self) — The end is the one of an import from a browser (`Ev::Imported`).
 
+## apps/web/src/clip.rs
+6: pub const TEXT: u32 = 13; — Windows' numbers for a text (UTF-16) and for a picture (`BITMAPINFOHEADER`, then its pixels).
+7: pub const DIB: u32 = 8;
+10: pub fn wide(text: &str) -> Vec<u8> — A text as the clipboard wants it.
+15: pub fn qr_dib(n: usize, k: usize, dark: &str) -> Option<Vec<u8>> — The picture of a QR code: `n` modules a side, `k` pixels each, `dark` is a text of n × n "0" and "1", line after line.
+38: pub enum Clear
+143: fn note(v: serde_json::Value) — Test builds never touch the clipboard of the person: what would go there is written, a line each time, in `PLUME_TEST_CLIPBOARD`.
+152: pub fn copy(_: Option<windows::Win32::Foundation::HWND>, fmt: u32, bytes: &[u8], secret: bool) -> Option<u32>
+159: pub fn clear_if_ours(_: Option<windows::Win32::Foundation::HWND>, seq: u32) -> Clear
+
 ## apps/web/src/defbrowser.rs
 24: pub const PROG_ID: &str = "PlumeHTML"; — Type de document de Plume (liens http/https, pages .html) dans le registre.
 25: const CLASSES: &str = r"Software\Classes\PlumeHTML";
@@ -117,28 +127,39 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 322: App::pub fn stop_page(&mut self, id: u32) — The page `id` is stopped: its process is found among the engine's, then ended;
 
 ## apps/web/src/ext.rs
-14: pub const RECOMMENDED: &[(&str, &str, &str)] = &[ — Extensions suggérées (compatibles WebView2).
-22: pub fn store_id(link: &str) -> Option<String> — Extrait l'identifiant (32 lettres a-p) d'un lien du Chrome Web Store ou d'un ID brut.
-28: pub fn fetch(id: &str, root: &Path) -> Result<PathBuf, String> — Télécharge une extension et la décompresse à côté de la copie installée, dans `root/<id>.part` (voir `unpack`).
-42: pub fn unpack(data: &[u8], root: &Path, id: &str) -> Result<PathBuf, String> — Le fichier CRX décompressé dans `root/<id>.part`, jamais dans le dossier d'une extension installée : celui-ci ne change qu'une foi
-56: fn sibling(dir: &Path, suffix: &str) -> PathBuf — `dir` avec un suffixe (`<id>.old`, `<id>.part`).
-64: pub fn swap_in(part: &Path) -> Result<PathBuf, String> — L'ajout est confirmé : `<id>.part` devient `<id>`, le dossier que WebView2 connaît (il nomme une extension décompressée d'après so
-82: pub fn swap_done(dir: &Path) — WebView2 a accepté la nouvelle copie : l'ancienne part.
-87: pub fn swap_back(dir: &Path) — WebView2 a refusé (ou Plume s'est arrêté avant sa réponse) : la copie installée revient telle qu'elle était.
-97: pub fn recover(root: &Path) — Au démarrage, avant WebView2 : ce qu'un ajout interrompu a laissé (`<id>.part`, `<id>.old`) est défait, l'extension installée rest
-113: pub fn adopt(meta: &mut Value, reported: &[(String, String)], root: &Path, ubol_id: &str) -> bool — Extensions que WebView2 signale mais que `meta.json` ne connaît pas (fichier perdu ou illisible, ajout interrompu juste après l'ac
-145: pub fn load_meta(root: &Path) -> Value — `meta.json`, ou rien s'il manque ou ne se lit pas (les extensions sont alors retrouvées par `adopt`).
-149: fn u32le(d: &[u8], o: usize) -> usize
-152: fn u16le(d: &[u8], o: usize) -> usize
-157: fn crx_zip(d: &[u8]) -> Result<&[u8], String> — Partie ZIP d'un fichier CRX2/CRX3.
-173: pub fn unzip_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> — Extrait seulement les fichiers nommés (à plat, dans `dir`).
-177: pub fn unzip(z: &[u8], dir: &Path) -> Result<(), String>
-183: fn unzip_filter(z: &[u8], dir: &Path, only: Option<&[&str]>) -> Result<(), String> — Extracteur ZIP minimal (stocké / deflate), protégé contre les chemins « ../ » et contre les archives tronquées ou fabriquées (chaq
-225: pub fn manifest(dir: &Path) -> Value — Le manifeste d'une extension décompressée.
-230: fn inside(dir: &Path, rel: &str) -> Option<PathBuf> — Chemin d'un fichier de l'extension, dans son dossier seulement (pas de « ..
-236: pub fn manifest_name(dir: &Path, m: &Value) -> String — Nom de l'extension tel qu'elle le montre (« __MSG_nom__ » lu dans sa langue par défaut).
-249: pub fn manifest_info(dir: &Path) -> Value — Infos utiles du manifeste : page popup, page d'options, icône (data: URI).
-272: pub fn b64(d: &[u8]) -> String
+19: pub const RECOMMENDED: &[(&str, &str, &str)] = &[ — Extensions suggérées (compatibles WebView2).
+27: pub fn store_id(link: &str) -> Option<String> — Extrait l'identifiant (32 lettres a-p) d'un lien du Chrome Web Store ou d'un ID brut.
+33: pub fn fetch(id: &str, root: &Path) -> Result<PathBuf, String> — Télécharge une extension et la décompresse à côté de la copie installée, dans `root/<id>.part` (voir `unpack`).
+47: pub fn unpack(data: &[u8], root: &Path, id: &str) -> Result<PathBuf, String> — Le fichier CRX décompressé dans `root/<id>.part`, jamais dans le dossier d'une extension installée : celui-ci ne change qu'une foi
+61: fn sibling(dir: &Path, suffix: &str) -> PathBuf — `dir` avec un suffixe (`<id>.old`, `<id>.part`).
+69: pub fn swap_in(part: &Path) -> Result<PathBuf, String> — L'ajout est confirmé : `<id>.part` devient `<id>`, le dossier que WebView2 connaît (il nomme une extension décompressée d'après so
+87: pub fn swap_done(dir: &Path) — WebView2 a accepté la nouvelle copie : l'ancienne part.
+92: pub fn swap_back(dir: &Path) — WebView2 a refusé (ou Plume s'est arrêté avant sa réponse) : la copie installée revient telle qu'elle était.
+102: pub fn recover(root: &Path) — Au démarrage, avant WebView2 : ce qu'un ajout interrompu a laissé (`<id>.part`, `<id>.old`) est défait, l'extension installée rest
+118: pub fn adopt(meta: &mut Value, reported: &[(String, String)], root: &Path, ubol_id: &str) -> bool — Extensions que WebView2 signale mais que `meta.json` ne connaît pas (fichier perdu ou illisible, ajout interrompu juste après l'ac
+150: pub fn load_meta(root: &Path) -> Value — `meta.json`, ou rien s'il manque ou ne se lit pas (les extensions sont alors retrouvées par `adopt`).
+156: fn folder_here(e: &Value, root: &Path) -> Option<PathBuf> — The folder of the extension `e` of `meta.json` on this PC, if it is there.
+164: pub enum Missing — An extension of `meta.json` that WebView2 does not have (its own list stays on the PC when Plume Web's data moves).
+174: const TRIES: u64 = 3; — How many starts try to add an extension that WebView2 does not take.
+178: pub fn missing(meta: &Value, reported: &[String], root: &Path) -> Vec<(String, Missing)> — What to do with each extension of `meta` that is not among those WebView2 has (`reported`, those switched off included).
+198: pub fn at_home(meta: &mut Value, reported: &[String], root: &Path) -> bool — The extensions WebView2 has keep the folder of this PC (one with a key of its own has the same id everywhere).
+210: pub fn rename(meta: &mut Value, old: &str, new: Option<&str>) — The extension `old` of `meta.json` is `new` from now on (None: it is there no more).
+228: pub fn rename_in(list: &Value, old: &str, new: Option<&str>) -> Value — The same in a list of ids (the buttons kept in the bar).
+240: App::pub fn exts_missing(&mut self, reported: &[String]) — The first list of a session: the extensions of `meta.json` that WebView2 does not have are added again, one after the other (a new
+259: App::fn ext_add_next(&mut self, mut rest: VecDeque<(String, PathBuf)>)
+302: App::fn ext_added_again(&mut self, old: &str, id: &str, dir: &Path)
+315: App::fn ext_renamed(&mut self, old: &str, new: Option<&str>) — An extension has another id, or is there no more: everything that names it follows.
+328: fn u32le(d: &[u8], o: usize) -> usize
+331: fn u16le(d: &[u8], o: usize) -> usize
+336: fn crx_zip(d: &[u8]) -> Result<&[u8], String> — Partie ZIP d'un fichier CRX2/CRX3.
+352: pub fn unzip_only(z: &[u8], dir: &Path, names: &[&str]) -> Result<(), String> — Extrait seulement les fichiers nommés (à plat, dans `dir`).
+356: pub fn unzip(z: &[u8], dir: &Path) -> Result<(), String>
+362: fn unzip_filter(z: &[u8], dir: &Path, only: Option<&[&str]>) -> Result<(), String> — Extracteur ZIP minimal (stocké / deflate), protégé contre les chemins « ../ » et contre les archives tronquées ou fabriquées (chaq
+404: pub fn manifest(dir: &Path) -> Value — Le manifeste d'une extension décompressée.
+409: fn inside(dir: &Path, rel: &str) -> Option<PathBuf> — Chemin d'un fichier de l'extension, dans son dossier seulement (pas de « ..
+415: pub fn manifest_name(dir: &Path, m: &Value) -> String — Nom de l'extension tel qu'elle le montre (« __MSG_nom__ » lu dans sa langue par défaut).
+428: pub fn manifest_info(dir: &Path) -> Value — Infos utiles du manifeste : page popup, page d'options, icône (data: URI).
+451: pub fn b64(d: &[u8]) -> String
 
 ## apps/web/src/extupd.rs
 11: const DAY: u64 = 86_400_000;
@@ -159,8 +180,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/web/src/feats07.rs
 5: App::pub fn on_ui07b(&mut self, c: &str, v: &Value)
-123: App::fn set_cfg07(&mut self, k: &str, val: Value) — Réglage modifié par Plume à la demande de l'utilisateur (marqué « modifié » pour les changements de mode).
-130: App::pub fn on_page07b(&mut self, i: usize, c: &str, v: &Value, trusted: bool)
+131: App::fn set_cfg07(&mut self, k: &str, val: Value) — Réglage modifié par Plume à la demande de l'utilisateur (marqué « modifié » pour les changements de mode).
+138: App::pub fn on_page07b(&mut self, i: usize, c: &str, v: &Value, trusted: bool)
 
 ## apps/web/src/frames.rs
 13: struct Frame — Un cadre suivi : l'onglet qui le contient, le cadre, et son nombre de navigations (un document de plus à chaque navigation : ce qu
@@ -173,6 +194,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 57: pub unsafe fn hook(core: &ICoreWebView2, tab: u32, proxy: &EventLoopProxy<Ev>) -> Result<()> — Suit les cadres de l'onglet `tab` (ceux qui naîtront : appelé à la création de la vue).
 75: unsafe fn follow(f: &ICoreWebView2Frame, tab: u32, proxy: &EventLoopProxy<Ev>) -> Result<()> — Un cadre vient de naître : ses messages, ses navigations, sa fin, et les cadres qu'il contiendra.
 145: pub fn accepted(body: &Value) -> bool — Ce qu'un cadre peut demander à Plume : ses propres mots de passe, rien d'autre.
+151: pub fn may_offer(bar: Option<&Value>, host: &str) -> bool — May a login typed in a frame of `host` take the place of the bar the tab shows? Only of that frame's own bar about passwords: anot
 
 ## apps/web/src/guard.rs
 9: pub fn is_ui_origin(uri: &str) -> bool — The interface's own document: `plume://ui/`, which WebView2 serves as `http://plume.ui/` (wry's custom protocol).
@@ -182,21 +204,26 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 55: pub fn origin_parts(url: &str) -> Option<(String, String)> — scheme, host (lower case, without "www.", with a port that is not the scheme's default) of an http(s) address.
 71: pub enum Fit — How a saved login relates to the page asking for it.
 82: pub fn login_scheme(item: &Value) -> &str — Scheme of a saved login: "s" when Plume wrote it (1.7.1 and later);
-90: pub fn login_fit(item: &Value, page_url: &str) -> Fit — Saved login (`o` = host[:port] without www., `s` = scheme) against the page's address.
-120: pub fn store_page_id(url: &str) -> Option<String> — The Chrome Web Store page of an extension: its id, only on the store's own host and path.
-142: pub fn clamp_rect(x: i32, y: i32, w: i32, h: i32, work: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) — A popup window asked by a page (x, y, w, h in physical pixels) kept whole on the work area that holds it (or the nearest one): nev
-150: pub fn reader_pref(v: &Value) -> Option<(u64, &'static str)> — The reader settings a page may write: a text size and one of the reader's themes, nothing else.
-164: pub fn page_cfg_for(full: &Value, host: &str) -> Value — What a page is told about Plume's settings: only what concerns its own host (never the user's lists of sites).
-184: pub struct Asks(Vec<(u32, &'static str, Instant)>); — Answers Plume asked a page for (Markdown export, Read later, colour picker, privacy report): a page's own message is accepted only
-187: Asks::pub fn ask(&mut self, tab: u32, what: &'static str)
-193: Asks::pub fn take(&mut self, tab: u32, what: &str, within: Duration) -> bool — The answer was asked for (within `within`): true once.
-203: pub struct Rate(Vec<(u32, Instant)>); — At most `n` uses per `per` (per tab): a page that has the person's click still cannot open tabs in a loop.
-206: Rate::pub fn allow(&mut self, tab: u32, n: usize, per: Duration) -> bool
-217: pub fn ext_hosts(m: &Value) -> (bool, Vec<String>) — Host permissions of an extension, from its manifest: "all" for every site, else the hosts (deduplicated).
-255: pub fn dl_shown(d: &Value, private_win: bool) -> bool — A download started in a private window (`"priv": true` in its entry) is listed only in private windows.
-261: pub fn dl_kept_on_clear(d: &Value, private_win: bool) -> bool — "Clear" in a window empties only what that window lists: running downloads stay, and so does what a normal window does not show (a
-266: pub fn dl_can_retry(d: &Value) -> bool — "Try again" on a failed download: its address opened again.
-271: pub fn dl_kept_without_private(d: &Value) -> bool — No private window left: a private window's finished downloads leave the list (a running one leaves it at its end).
+90: const SHARED: &[&str] = &[ — Hosts that give each of their customers a name of its own below theirs, sometimes with the name of a region between.
+155: fn owner(h: &str) -> String — The part of a host that says whose site it is: its registrable domain (`popups::site`), one label more below the national names su
+166: pub fn same_owner(a: &str, b: &str) -> bool — Two hosts (port left aside) of one owner: where the logins of one are offered on the other.
+187: pub fn login_fit(item: &Value, page_url: &str) -> Fit — Saved login (`o` = host[:port] without www., `s` = scheme) against the page's address.
+217: pub fn store_page_id(url: &str) -> Option<String> — The Chrome Web Store page of an extension: its id, only on the store's own host and path.
+239: pub fn clamp_rect(x: i32, y: i32, w: i32, h: i32, work: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) — A popup window asked by a page (x, y, w, h in physical pixels) kept whole on the work area that holds it (or the nearest one): nev
+247: pub fn reader_pref(v: &Value) -> Option<(u64, &'static str)> — The reader settings a page may write: a text size and one of the reader's themes, nothing else.
+260: pub fn nearest<K: AsRef<str>, T>(host: &str, of: impl IntoIterator<Item = (K, T)>) -> Option<T> — What `of` has for `host`: its own entry, else the one of the nearest domain above it.
+267: pub fn page_cfg_for(full: &Value, host: &str) -> Value — What a page is told about Plume's settings: only what concerns its own host (never the user's lists of sites).
+285: pub fn page_cfg_code(full: &Value) -> String — The same thing for the pages to come: the script every document starts with (page_cfg.js), which works out by itself what concerns
+320: pub struct Asks(Vec<(u32, &'static str, Instant)>); — Answers Plume asked a page for (Markdown export, Read later, colour picker, privacy report): a page's own message is accepted only
+323: Asks::pub fn ask(&mut self, tab: u32, what: &'static str)
+329: Asks::pub fn take(&mut self, tab: u32, what: &str, within: Duration) -> bool — The answer was asked for (within `within`): true once.
+339: pub struct Rate(Vec<(u32, Instant)>); — At most `n` uses per `per` (per tab): a page that has the person's click still cannot open tabs in a loop.
+342: Rate::pub fn allow(&mut self, tab: u32, n: usize, per: Duration) -> bool
+353: pub fn ext_hosts(m: &Value) -> (bool, Vec<String>) — Host permissions of an extension, from its manifest: "all" for every site, else the hosts (deduplicated).
+391: pub fn dl_shown(d: &Value, private_win: bool) -> bool — A download started in a private window (`"priv": true` in its entry) is listed only in private windows.
+397: pub fn dl_kept_on_clear(d: &Value, private_win: bool) -> bool — "Clear" in a window empties only what that window lists: running downloads stay, and so does what a normal window does not show (a
+402: pub fn dl_can_retry(d: &Value) -> bool — "Try again" on a failed download: its address opened again.
+407: pub fn dl_kept_without_private(d: &Value) -> bool — No private window left: a private window's finished downloads leave the list (a running one leaves it at its end).
 
 ## apps/web/src/hello.rs
 19: const NAME: &str = "Plume";
@@ -227,9 +254,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 130: pub fn run(sources: &[Value], hist: bool, bm: bool) -> Value — Importe depuis les profils choisis.
 146: fn chromium(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mut Vec<Value>) -> Result<(), String>
 208: fn firefox(p: &Path, hist: bool, bm: bool, n: usize, h: &mut Vec<Value>, b: &mut Vec<Value>) -> Result<(), String>
-243: pub fn parse_csv(text: &str) -> Vec<Value> — CSV de mots de passe exporté par un navigateur : détecte les colonnes url / username / password.
-264: pub fn host_of(u: &str) -> String — Hôte (sans www.) d'une URL ou d'un domaine nu.
-271: fn csv_rows(s: &str) -> Vec<Vec<String>>
+244: pub fn text_of(b: &[u8]) -> String — The text of a file exported by a browser, or saved again by a spreadsheet: UTF-8, UTF-16 with its mark, otherwise the characters o
+267: pub fn parse_csv(text: &str) -> Option<Vec<Value>> — CSV de mots de passe exporté par un navigateur : détecte les colonnes url / username / password.
+272: fn logins(rows: &[Vec<String>]) -> Option<Vec<Value>>
+291: pub fn host_of(u: &str) -> String — Hôte (sans www.) d'une URL ou d'un domaine nu.
+298: fn csv_rows(s: &str, sep: char) -> Vec<Vec<String>>
 
 ## apps/web/src/look07.rs
 7: pub const ZEN_STRIP: f64 = 4.0; — Bande du haut laissée à l'interface en mode zen : la survoler fait réapparaître la barre.
@@ -257,208 +286,230 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 298: App::pub fn cc_list(&self) -> Value
 313: App::fn cc_changed(&mut self)
 320: App::pub fn cc_run(&mut self, i: usize) — La page signale qu'elle est prête : son JS personnalisé est exécuté par Plume (non bloqué par la CSP du site).
-332: App::pub fn on_ui_look(&mut self, c: &str, v: &Value)
-427: fn pick_image(owner: HWND) -> Option<std::path::PathBuf> — Choix d'une image (fond de la nouvelle page).
+334: App::pub fn on_ui_look(&mut self, c: &str, v: &Value)
+429: fn pick_image(owner: HWND) -> Option<std::path::PathBuf> — Choix d'une image (fond de la nouvelle page).
 
 ## apps/web/src/main.rs
-83: type Res<T> = std::result::Result<T, String>;
-86: pub fn unpacked(cell: &'static OnceLock<String>, packed: &[u8]) -> &'static str — Un texte gardé compressé dans l'exe (build.rs), décompressé une fois, au premier usage.
-91: fn ui_html() -> &'static str — Interface assemblée à la compilation (un seul document servi par plume://, voir build.rs).
-96: fn page_js() -> &'static str — Le script ajouté à chaque page (page.js).
-102: fn inter_font() -> Option<Vec<u8>> — Inter, la police de l'interface, servie par plume://ui/inter.ttf : le fichier que l'installeur pose une fois à côté des programmes
-113: const VERSION: &str = env!("CARGO_PKG_VERSION"); — Version (une seule source : Cargo.toml) et dépôt GitHub (vérification des mises à jour).
-114: const REPO: &str = "shxmacrypto/Plume";
-116: const TEAR_GRAB: (f64, f64) = (70.0, 18.0); — Onglet détaché : la souris tombe à cet endroit de la nouvelle fenêtre (px logiques), sur son onglet.
-119: const SIDE_PANEL_JS: &str = r#"(() => — Les extensions peuvent demander le panneau latéral (chrome.sidePanel), absent de WebView2 : on le fournit.
-128: fn defaults() -> Value — Données de profil hors registre ;
-136: enum Cmd
-167: enum Who — Origine d'un raccourci clavier : l'interface d'une fenêtre ou un onglet.
-172: pub enum Ev
-231: pub struct NewWin — Nouvelle fenêtre demandée par une page : la vue créée (pas encore chargée) revient par `tx` et devient la fenêtre de window.open (
-241: type PopupGeom = (Option<(f64, f64)>, Option<(f64, f64)>); — Taille et position CSS demandées par window.open.
-244: pub struct SendCore(ICoreWebView2); — Vue WebView2 passée au fil du gestionnaire de wry, qui la remet ensuite au fil de l'interface.
-248: static RAM_EVERY: AtomicU32 = AtomicU32::new(0); — Fréquence du relevé mémoire (s) ;
-249: static POLLER: AtomicBool = AtomicBool::new(false);
-252: type DlWait = (ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Deferral, ICoreWebView2DownloadOperation, Value); — Téléchargement qui attend « Enregistrer sous » : arguments de l'événement, report, opération, entrée de la liste.
-264: pub static DL_ID: AtomicU32 = AtomicU32::new(0);
-266: static DL_ASK: AtomicBool = AtomicBool::new(true); — Demander où enregistrer chaque fichier (réglage dlAsk), lu par l'événement DownloadStarting.
-268: struct Tab
-333: Tab::fn new(id: u32, url: String, title: String, fav: String) -> Self
-377: Tab::fn still(&mut self) — Its page is gone: nothing plays, loads or waits in it any more.
-388: Tab::fn to_reopen(&self) -> Option<Value> — The tab as `closed` keeps it, for "Reopen closed tab" (nothing for an empty or InPrivate one).
-393: Tab::fn forget_pw(&mut self) — Le mot de passe tapé en attente d'« Enregistrer » est oublié (et effacé de la mémoire).
-400: Tab::fn shown(&self) -> &str — Adresse montrée à l'interface : celle du document affiché.
-406: struct Win — État propre à une fenêtre (les autres fenêtres sont rangées ici, la fenêtre courante vit dans App).
-427: struct WinReq — Demande d'ouverture de fenêtre (traitée dans la boucle, qui seule peut créer des fenêtres).
-439: struct App
-569: fn theme_of(cfg: &serde_json::Value) -> &'static str — The theme in use: this app's own setting, or Plume Suite's choice (Settings > Appearance) while it says "system".
-580: fn hub_look() -> serde_json::Value — Plume Suite's choice for the interface: a theme and an accent colour, each empty when it leaves that to this app (the page uses th
-596: fn main()
-934: App::fn swap_fields(&mut self, o: &mut Win)
-955: App::fn bring(&mut self, i: usize)
-961: App::fn focus_win(&mut self, wid: u32) -> bool
-974: App::fn focus_tab(&mut self, id: u32) -> bool
-987: App::fn focus_window_id(&mut self, id: tao::window::WindowId) -> bool
-1001: App::fn open_window(&mut self, target: &EventLoopWindowTarget<Ev>, req: WinReq) — Crée une fenêtre (vide, avec un onglet déplacé, ou restaurée) et en fait la fenêtre courante.
-1052: App::fn window_failed(&mut self, req: WinReq) — The window asked for could not be made: what it was to show stays in the current one.
-1068: App::fn put_tabs(&mut self, list: &[Value]) — Tabs of a saved session, asleep: those of the space on screen in the window, the others with their space.
-1096: App::fn every_tab(&self) -> impl Iterator<Item = &Tab> — Every tab: all windows, all their spaces.
-1101: App::fn every_tab_mut(&mut self) -> impl Iterator<Item = &mut Tab>
-1107: App::fn keep_closed(&mut self, tabs: impl IntoIterator<Item = Value>) — Kept for "Reopen closed tab", the last ones only.
-1114: App::fn bar(&mut self, b: Value) — Something to say above the page (engine back, tabs to restore…): shown in every window until it is closed.
-1121: App::fn in_every_window(&mut self, mut f: impl FnMut(&mut App)) — Each window in turn as the current one, the one in use last.
-1128: App::fn push_all(&mut self)
-1133: App::fn close_window(&mut self) — Ferme la fenêtre courante (la dernière ferme Plume).
-1176: App::fn next(&mut self) -> u32
-1182: App::fn js(&self, code: &str) — N'exécute du JS dans l'UI qu'une fois sa page chargée.
-1189: App::fn js_all(&self, code: &str) — Même chose dans toutes les fenêtres.
-1196: App::fn toast(&self, msg: &str)
-1200: App::fn scale(&self) -> f64
-1204: App::fn ui_scale(&self) -> f64
-1212: App::fn tear_pos(&self) -> Option<tao::dpi::PhysicalPosition<i32>> — Coin de la fenêtre d'un onglet lâché hors de la bande : son onglet arrive sous la souris, et la fenêtre reste visible sur l'écran 
-1226: App::fn win_hwnd(&self, wid: u32) -> Option<isize>
-1234: App::fn js_win(&self, wid: u32, code: &str) — JS dans l'interface d'une fenêtre précise (courante ou non).
-1245: App::fn tabs_under_cursor(&self, src: u32, skip: isize, private: bool) -> Option<(u32, f64, f64)> — Fenêtre (autre que `src`) dont la barre d'onglets est sous la souris et visible à cet endroit : (fenêtre, x, y dans son interface,
-1265: App::fn tab_over(&mut self, target: Option<(u32, f64, f64)>) — Montre dans la fenêtre visée l'endroit où l'onglet glissé arriverait (ou le retire).
-1277: App::fn tab_join(&mut self, id: u32, to: u32, x: f64, y: f64) -> bool — Onglet lâché sur la barre d'onglets d'une autre fenêtre : il la rejoint sans recharger sa page, à l'endroit visé (placé par l'inte
-1310: App::fn idx(&self, id: u32) -> Option<usize>
-1314: App::fn blank(&self) -> bool
-1318: App::fn to_url(&self, s: &str) -> String
-1323: App::fn search_template(&self) -> String — Modèle d'adresse du moteur choisi (search.rs) ;
-1336: App::fn content_rect(&self) -> Rect — Zone de la page : sous l'en-tête, à droite des onglets verticaux, au-dessus des DevTools.
-1352: App::fn relayout(&mut self) — L'UI recouvre toute la fenêtre quand un panneau est ouvert, sur un onglet vide, avec les onglets verticaux ou les DevTools ;
-1412: App::fn apply_ui_region(&self) — Menus sans clignotement : l'interface passe au-dessus de la page mais n'est visible (et cliquable) que sur la barre du haut et la 
-1451: App::fn ext_view(&mut self, url: &str, rect: Rect, popup: bool) -> Option<WebView> — Page d'extension (fenêtre « popup » flottante ou panneau latéral).
-1509: App::fn open_ext_popup(&mut self, url: &str, anchor_right: f64)
-1523: App::fn open_side_panel(&mut self, url: &str, ext: Value)
-1533: App::fn close_side_panel(&mut self)
-1541: App::fn cfg_script(&self) -> String
-1569: App::fn page_cfg_js(&self, url: &str) -> String — La configuration d'une page déjà ouverte : seulement ce qui concerne son propre site (voir guard::page_cfg_for).
-1581: App::fn build_view(&mut self, i: usize)
-1668: App::fn protected(&self, t: &Tab) -> bool — Onglet protégé de la veille (#3) : site en liste blanche, formulaire en cours, appel en cours.
-1677: App::fn dl_running(&self, tab: u32) -> bool — Téléchargement en cours lancé depuis cet onglet : sa page doit rester ouverte, sinon on ne le suit plus.
-1681: App::fn dl_count(&self) -> usize
-1687: App::fn release_view(&mut self, id: u32, v: Option<WebView>) — Page d'un onglet qui disparaît : libérée tout de suite (processus de rendu), sauf si un téléchargement en cours en dépend : elle r
-1704: App::fn drop_tabs(&mut self, gone: impl Fn(&Tab) -> bool) — Ferme les onglets choisis de la fenêtre (« Rouvrir l'onglet fermé » les retrouve), en passant leurs pages par release_view.
-1720: App::fn confirm_quit(&self) -> bool — Fermeture de Plume pendant un téléchargement : Oui ferme quand même.
-1731: App::fn sleep(&mut self, i: usize) — Onglet en arrière-plan : caché + suspendu (scripts et rendu arrêtés) + mémoire minimale.
-1749: App::fn activate(&mut self, i: usize)
-1805: App::fn count_blocked(&mut self, id: u32, h: String) — Requête, fenêtre ou redirection bloquée dans un onglet : compteur du bouclier et liste par domaine.
-1822: App::fn new_win(&mut self, target: &EventLoopWindowTarget<Ev>, r: NewWin) — window.open / target=_blank après un clic (Ev::NewWin) : crée la vue, vide, qui accueille la nouvelle page.
-1863: App::fn popup_window( — Fenêtre popup demandée avec une taille (connexion Google/Microsoft/Discord, paiement…) : vraie fenêtre Windows avec sa vue, même p
-1967: App::fn new_tab(&mut self, url: Option<String>, fg: bool, private: bool)
-2004: App::fn close_tab(&mut self, i: usize)
-2037: App::fn go(&mut self, text: &str)
-2070: App::fn discard_idle(&mut self) — Économiseur de mémoire : décharge les onglets inactifs depuis longtemps (sauf s'ils jouent du son).
-2136: App::fn poller(&self) — Relevé mémoire / CPU : seulement quand le badge des onglets ou le gestionnaire de tâches en a besoin.
-2162: App::fn poll_procs(&self) — Processus WebView2 (navigateur, rendu, GPU…) avec les cadres qu'ils affichent.
-2213: App::fn on_procs(&mut self, list: Vec<(u32, i32, Vec<u32>, Vec<String>)>)
-2284: App::fn update_power(&mut self) — Économie de batterie (#2) et connexion limitée (préchargement, #4).
-2298: App::fn sync_lite(&self) — Règles Lite (#5) pour le filtre des requêtes.
-2312: App::fn lite_set(&mut self, bit: u8, on: bool)
-2337: App::fn stat_add(&mut self, k: &str, n: f64) — Statistiques (#6) : compteurs par jour (heure locale), jamais envoyés.
-2347: App::fn push_stats(&self)
-2351: App::fn refocus(&self)
-2366: App::fn active_view(&self) -> Option<&WebView>
-2370: App::fn core(&self) -> Option<ICoreWebView2>
-2374: App::fn eval_tab(&self, i: usize, js: &str)
-2380: App::fn zoom(&self) -> f64
-2384: App::fn starred(&self) -> bool
-2389: App::fn push(&self)
-2438: App::fn push_lists(&self)
-2443: App::fn push_downloads(&self)
-2449: App::fn dl_visible(&self) -> impl Iterator<Item = &Value> — Les téléchargements que cette fenêtre montre : ceux d'une fenêtre InPrivate ne sont listés que dans une fenêtre InPrivate (comme d
-2456: App::fn dl_forget_private(&mut self) — Plus aucune fenêtre InPrivate : ses téléchargements terminés quittent la liste (un téléchargement encore en cours la quitte à sa f
-2465: App::fn dl_let_go(&self) — A cut download keeps its operation, to go on later: let go, with the part already on the disk, when its line leaves the list.
-2480: App::fn dl_give_up(&mut self) — Chaque minute : un téléchargement coupé que le moteur n'a pas repris depuis le passage précédent a échoué (sans cela il resterait 
-2493: App::fn dl_ask(&mut self, did: u32) — « Enregistrer sous » avant un téléchargement (réglage dlAsk) : dossier et nom au choix, ou annulation.
-2533: App::fn dl_tab_cleanup(&mut self, s: &Value) — Lien ouvert dans un nouvel onglet qui n'était qu'un téléchargement : l'onglet vide se ferme et on revient à l'onglet d'origine, co
-2566: App::fn open_arg(&self, s: &str) -> String — Argument de lancement → adresse : un fichier existant (page .html ouverte depuis l'Explorateur) devient file:///.
-2586: App::fn remote_open(&mut self, u: &str) — Lien reçu d'un autre lancement de Plume (lien cliqué dans une autre application) : nouvel onglet au premier plan.
-2616: App::fn open_from(&mut self, u: &str, src: guard::Src) — Adresse à ouvrir dans un nouvel onglet, selon sa provenance : seul endroit où se décide quels schémas une page (popup, coup d'œil,
-2626: App::fn check_default(&mut self) — Relu quand une fenêtre reprend le focus (retour des Paramètres Windows).
-2636: App::fn push_exts(&self)
-2641: App::fn push_vault(&self)
-2650: App::fn needs_restart(&self) -> bool
-2655: App::fn dark_on(&self, host: &str) -> bool
-2659: App::fn save(&mut self)
-2684: App::fn record_history(&mut self, i: usize)
-2698: App::fn toggle_star(&mut self)
-2724: App::fn set_overlay(&mut self, on: bool, focus_page: bool) — Panneau / menu ouvert par-dessus la page : on prend d'abord une photo de la page pour l'afficher figée dessous (la page ne « dispa
-2746: App::fn cmd(&mut self, c: Cmd)
-2815: App::fn reader(&self)
-2825: App::fn lang(&self) -> &'static str — The code of the language in use ("en", "fr", "ja"…): the Language setting, "auto" being the language chosen for Plume, otherwise W
-2831: App::fn set_cfg(&mut self, k: &str, v: Value)
-2842: App::fn cfg_effect(&mut self, k: &str) — Effet immédiat d'un réglage (au-delà de l'interface, qui lit la config à chaque état).
-2916: App::fn cfg_effect_all(&mut self) — Après un changement de mode ou une réinitialisation : réapplique tout.
-2928: App::fn push_page_cfg(&mut self) — Envoie la configuration (pubs, mode sombre) aux pages ouvertes et aux suivantes.
-2947: App::fn apply_profile(&self)
-2968: App::fn toggle_list(&mut self, key: &str, item: &str)
-2978: App::fn restart(&mut self)
-3004: App::fn update_check(&mut self, auto: bool) — Version installée = dernière version publiée ? Vérifié à chaque démarrage (une fois, quel que soit le nombre de fenêtres) et sur d
-3023: App::fn update_install(&mut self) — Télécharge PlumeSetup.exe, vérifie son SHA-256 et l'installe ;
-3057: App::fn update_restart(&mut self)
-3066: App::fn order_pins(&mut self) — Les onglets épinglés restent toujours en tête (ordre conservé).
-3075: App::fn gc_groups(&mut self) — Groups without a tab left go.
-3085: App::fn regroup(&mut self, i: usize) — Range l'onglet juste après le dernier onglet de son groupe (les groupes restent contigus).
-3099: App::fn fill(&mut self, i: usize, item: &Value, frame: Option<(frames::FrameAt, &str)>) — Remplit l'identifiant choisi dans la page de l'onglet `i`, et seulement dans le document qui l'a demandé : même origine (schéma, h
-3112: App::pub fn fill_now(&mut self, i: usize, item: &Value, url: &str, nav: u64, frame: Option<frames::FrameAt>)
-3145: App::fn pw_request(&mut self, i: usize, url: &str, trusted: bool, frame: Option<frames::FrameAt>) — Une page demande des identifiants (champ de connexion sélectionné).
-3203: App::fn save_pending(&mut self, i: usize, bar_host: &str) — « Enregistrer » sur la barre de l'onglet `i` : ses propres identifiants, pour l'hôte que la barre nomme.
-3218: App::fn vault_save(&mut self) -> bool — Writes the vault;
-3226: App::fn after_unlock(&mut self)
-3255: App::fn sync_pw_hosts(&mut self)
-3265: App::fn import_csv(&mut self)
-3284: App::fn profile7(&self) -> Option<ICoreWebView2Profile7>
-3288: App::fn refresh_exts(&self)
-3316: App::fn with_ext(&self, id: String, action: &'static str, on: bool) — Applique une action à une extension installée (activer / désactiver / supprimer).
-3348: App::fn install_ext(&mut self, link: &str)
-3366: App::fn ext_confirm(&mut self) — La personne a confirmé sur la barre « Ajouter … ? » : l'extension téléchargée entre dans Plume.
-3411: App::fn ext_drop(&mut self) — Extension téléchargée mais refusée (barre fermée) : son téléchargement (`<id>.part`) est supprimé ;
-3417: App::fn save_ext_meta(&self)
-3424: App::fn dev_toggle(&mut self)
-3437: App::fn dev_close(&mut self)
-3445: App::fn dev_retarget(&mut self) — Les DevTools suivent l'onglet actif.
-3462: App::fn dev_core(&self) -> Option<ICoreWebView2>
-3468: App::fn on_event(&mut self, ev: Ev)
-3875: App::fn on_page(&mut self, id: u32, uri: &str, body: &str) — Messages des pages web (script page.js).
-3893: App::fn with_gesture(&mut self, i: usize, uri: String, v: Value) — Vérifie que la page vient d'être utilisée par la personne (activation d'un vrai clic ou d'une vraie touche, lue par Plume dans un 
-3918: App::fn on_frame(&mut self, id: u32, at: frames::FrameAt, uri: &str, body: &str) — Messages des cadres de la page (frames.rs) : leurs propres mots de passe seulement, pour l'origine de leur document (donnée par We
-3934: App::fn pw_offer_save(&mut self, i: usize, uri: &str, v: &Value, frame: Option<frames::FrameAt>) -> bool — Identifiants tapés dans la page (ou dans un de ses cadres) : gardés dans l'onglet, la barre propose de les enregistrer pour l'hôte
-3963: App::fn on_page_cmd(&mut self, i: usize, uri: &str, v: &Value, trusted: bool) — `trusted` : la personne vient d'agir dans cette page (voir with_gesture).
-3999: App::fn on_ui(&mut self, msg: &str)
-4840: fn make_window( — Fenêtre Plume sans bordure (coins arrondis, mode sombre, icône).
-4875: fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev>, wid: u32) -> wry::Result<WebView> — Interface (onglets, barre d'adresse, panneaux) d'une fenêtre, servie par plume://.
-4937: fn add_doc_script(core: &ICoreWebView2, js: &str) -> Option<String> — Ajoute un script exécuté à la création de chaque document de la vue et rend son id WebView2 (attend la réponse en pompant les mess
-4949: fn is_popup(f: &wry::NewWindowFeatures) -> bool — Demande de fenêtre avec dimensions ou position = popup (et non un nouvel onglet).
-4954: fn main_frame(v: &WebView) -> Option<u32> — Identifiant du cadre principal d'une page (relie les processus WebView2 aux onglets).
-4964: fn today() -> String — Date locale « AAAA-MM-JJ » (statistiques par jour).
-4969: fn host_of(u: &str) -> &str
-4974: fn str_of(v: &Value) -> String
-4978: fn strs(v: &Value) -> Vec<String>
-4982: pub fn now_ms() -> u64
-4987: pub fn open_file(owner: HWND, filter: &str) -> Option<PathBuf> — Boîte de dialogue Windows « Ouvrir » ;
-5008: fn accel(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd> — Raccourcis clavier façon Chrome (interceptés avant la page).
-5039: unsafe fn hook_accel(ctrl: &ICoreWebView2Controller, p: &EventLoopProxy<Ev>, who: Who) -> Result<()>
-5069: unsafe fn hook_tab(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<()> — Bloqueur de pubs, téléchargements, suivi URL / favicon / historique, raccourcis : via l'API WebView2.
-5309: fn dl_name(path: &str) -> String
-5314: unsafe fn dl_cut(op: &ICoreWebView2DownloadOperation) -> bool — Coupé par le réseau, pas encore repris ni abandonné : l'opération reste « en cours », avec une raison d'arrêt.
-5321: unsafe fn dl_paused(op: &ICoreWebView2DownloadOperation) -> bool — Paused by the person: the engine calls it interrupted, with that reason.
-5328: unsafe fn dl_go(op: &ICoreWebView2DownloadOperation, did: u32) -> Result<()> — Goes on with a paused or cut download;
-5340: unsafe fn dl_resumed(op: &ICoreWebView2DownloadOperation) -> Option<(u32, String)> — Quand la connexion est coupée, le moteur redemande le fichier tout seul (cinq fois au plus) et l'annonce comme un nouveau téléchar
-5357: unsafe fn track_dl(op: &ICoreWebView2DownloadOperation, did: u32, p: &EventLoopProxy<Ev>, start: Value) -> Result<()> — Téléchargement accepté : il entre dans la liste, sa progression et sa fin arrivent à la boucle, et l'opération est gardée pour pou
-5421: unsafe extern "system" fn parent_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, data: usize) -> LRESULT
-5476: pub fn internal(url: &str) -> bool — Onglet d'une page de Plume (plume://settings, plume://downloads…, option « pageTabs ») : pas de page web, l'interface affiche le p
-5482: fn top_window_at(p: POINT, skip: isize) -> Option<isize> — Fenêtre de premier niveau visible sous `p`, dans l'ordre d'affichage, sans compter `skip` (la fenêtre qu'on déplace) ni les fenêtr
-5507: fn rects_of(v: &Value) -> Vec<[f64; 4]> — Texte tapé → URL (ou recherche) Zones `[x, y, largeur, hauteur]` envoyées par l'interface.
-5511: fn to_url(s: &str, search: &str) -> String
-5538: fn is_local(s: &str) -> bool — Hôte local ou réseau privé (accepte « hôte[:port][/chemin] » sans schéma).
-5554: const POPUP_STRIP: f64 = 30.0; — Hauteur (px logiques) de la ligne d'adresse des fenêtres popup.
-5558: fn popup_strip(win: &Window) -> isize — Ligne d'adresse d'une fenêtre popup : un champ Windows en lecture seule (la page ne peut ni le couvrir ni l'imiter, il est hors de
-5594: fn popup_label(url: &str, not_secure: &str) -> String — Ce que montre la ligne d'adresse : l'origine du document (https), « Non sécurisé » devant une page http, sinon l'adresse elle-même
-5602: fn popup_address(edit: isize, url: &str)
-5612: fn popup_layout(win: &Window, v: &WebView, edit: isize) — La ligne d'adresse en haut de la fenêtre popup, la page dessous.
-5627: fn clip_siblings(v: &WebView) — Les vues de wry ne se découpent pas entre elles (pas de WS_CLIPSIBLINGS) : sans ça, la page se dessine par-dessus l'interface même
+84: type Res<T> = std::result::Result<T, String>;
+87: pub fn unpacked(cell: &'static OnceLock<String>, packed: &[u8]) -> &'static str — Un texte gardé compressé dans l'exe (build.rs), décompressé une fois, au premier usage.
+92: fn ui_html() -> &'static str — Interface assemblée à la compilation (un seul document servi par plume://, voir build.rs).
+97: fn page_js() -> &'static str — Le script ajouté à chaque page (page.js).
+103: fn inter_font() -> Option<Vec<u8>> — Inter, la police de l'interface, servie par plume://ui/inter.ttf : le fichier que l'installeur pose une fois à côté des programmes
+114: const VERSION: &str = env!("CARGO_PKG_VERSION"); — Version (une seule source : Cargo.toml) et dépôt GitHub (vérification des mises à jour).
+115: const REPO: &str = "shxmacrypto/Plume";
+117: const TEAR_GRAB: (f64, f64) = (70.0, 18.0); — Onglet détaché : la souris tombe à cet endroit de la nouvelle fenêtre (px logiques), sur son onglet.
+120: const SIDE_PANEL_JS: &str = r#"(() => — Les extensions peuvent demander le panneau latéral (chrome.sidePanel), absent de WebView2 : on le fournit.
+129: fn defaults() -> Value — Données de profil hors registre ;
+137: enum Cmd
+168: enum Who — Origine d'un raccourci clavier : l'interface d'une fenêtre ou un onglet.
+173: pub enum Ev
+234: pub struct NewWin — Nouvelle fenêtre demandée par une page : la vue créée (pas encore chargée) revient par `tx` et devient la fenêtre de window.open (
+244: type PopupGeom = (Option<(f64, f64)>, Option<(f64, f64)>); — Taille et position CSS demandées par window.open.
+247: pub struct SendCore(ICoreWebView2); — Vue WebView2 passée au fil du gestionnaire de wry, qui la remet ensuite au fil de l'interface.
+251: static RAM_EVERY: AtomicU32 = AtomicU32::new(0); — Fréquence du relevé mémoire (s) ;
+252: static POLLER: AtomicBool = AtomicBool::new(false);
+255: type DlWait = (ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Deferral, ICoreWebView2DownloadOperation, Value); — Téléchargement qui attend « Enregistrer sous » : arguments de l'événement, report, opération, entrée de la liste.
+267: pub static DL_ID: AtomicU32 = AtomicU32::new(0);
+269: static DL_ASK: AtomicBool = AtomicBool::new(true); — Demander où enregistrer chaque fichier (réglage dlAsk), lu par l'événement DownloadStarting.
+271: struct Tab
+338: Tab::fn new(id: u32, url: String, title: String, fav: String) -> Self
+383: Tab::fn new_document(&mut self) — Another document in its page: nothing said by the one before counts any more.
+398: Tab::fn left(&mut self) — It leaves the screen: its idle time starts now.
+406: Tab::fn still(&mut self) — Its page is gone: nothing plays, loads or waits in it any more.
+418: Tab::fn heard(&self, sound: bool) -> bool — Its page is followed without being on screen: a video of its own window, a page read aloud (the voice is Windows', not a sound of
+423: Tab::fn to_reopen(&self) -> Option<Value> — The tab as `closed` keeps it, for "Reopen closed tab" (nothing for an empty or InPrivate one).
+428: Tab::fn forget_pw(&mut self) — Le mot de passe tapé en attente d'« Enregistrer » est oublié (et effacé de la mémoire).
+435: Tab::fn shown(&self) -> &str — Adresse montrée à l'interface : celle du document affiché.
+441: struct Win — État propre à une fenêtre (les autres fenêtres sont rangées ici, la fenêtre courante vit dans App).
+463: fn kept_window(tabs: &[Tab], active: usize, x: &WinX) -> Option<Value> — What a saved session keeps of a window: the tabs of all its spaces (no empty nor InPrivate one), the one in front, the space on sc
+475: const STEP_MS: u64 = 3000; — Addresses of one page (no new document) that follow each other faster than this (ms) are one visit.
+479: fn visit(history: &mut Vec<Value>, instead: Option<&str>, mut v: Value) — Puts the visit `v` at the top of the history, with the count of its address.
+494: struct WinReq — Demande d'ouverture de fenêtre (traitée dans la boucle, qui seule peut créer des fenêtres).
+506: struct App
+644: fn theme_of(cfg: &serde_json::Value) -> &'static str — The theme in use: this app's own setting, or Plume Suite's choice (Settings > Appearance) while it says "system".
+655: fn hub_look() -> serde_json::Value — Plume Suite's choice for the interface: a theme and an accent colour, each empty when it leaves that to this app (the page uses th
+671: fn main()
+1019: App::fn swap_fields(&mut self, o: &mut Win)
+1040: App::fn bring(&mut self, i: usize)
+1046: App::fn focus_win(&mut self, wid: u32) -> bool
+1059: App::fn focus_tab(&mut self, id: u32) -> bool
+1072: App::fn focus_window_id(&mut self, id: tao::window::WindowId) -> bool
+1086: App::fn open_window(&mut self, target: &EventLoopWindowTarget<Ev>, req: WinReq) — Crée une fenêtre (vide, avec un onglet déplacé, ou restaurée) et en fait la fenêtre courante.
+1137: App::fn window_failed(&mut self, req: WinReq) — The window asked for could not be made: what it was to show stays in the current one.
+1152: App::fn put_tabs(&mut self, list: &[Value]) — Tabs of a saved session, asleep: those of the space on screen in the window, the others with their space.
+1180: App::fn every_tab(&self) -> impl Iterator<Item = &Tab> — Every tab: all windows, all their spaces.
+1185: App::fn every_tab_mut(&mut self) -> impl Iterator<Item = &mut Tab>
+1191: App::fn tab_mut(&mut self, id: u32) -> Option<&mut Tab> — The tab `id`, in any window and any space.
+1196: App::fn keep_closed(&mut self, tabs: impl IntoIterator<Item = Value>) — Kept for "Reopen closed tab", the last ones only.
+1203: App::fn open_kept(&mut self, x: &Value) — Opens again a page kept by `to_reopen`, in its container (deleted since: as any new tab).
+1210: App::fn bar(&mut self, b: Value) — Something to say above the page (engine back, tabs to restore…): shown in every window until it is closed.
+1217: App::fn in_every_window(&mut self, mut f: impl FnMut(&mut App)) — Each window in turn as the current one, the one in use last.
+1224: App::fn push_all(&mut self)
+1229: App::fn close_window(&mut self) — Ferme la fenêtre courante (la dernière ferme Plume).
+1278: App::fn next(&mut self) -> u32
+1284: App::fn js(&self, code: &str) — N'exécute du JS dans l'UI qu'une fois sa page chargée.
+1291: App::fn js_all(&self, code: &str) — Même chose dans toutes les fenêtres.
+1298: App::fn toast(&self, msg: &str)
+1302: App::fn scale(&self) -> f64
+1306: App::fn ui_scale(&self) -> f64
+1314: App::fn tear_pos(&self) -> Option<tao::dpi::PhysicalPosition<i32>> — Coin de la fenêtre d'un onglet lâché hors de la bande : son onglet arrive sous la souris, et la fenêtre reste visible sur l'écran
+1328: App::fn win_hwnd(&self, wid: u32) -> Option<isize>
+1336: App::fn js_win(&self, wid: u32, code: &str) — JS dans l'interface d'une fenêtre précise (courante ou non).
+1347: App::fn tabs_under_cursor(&self, src: u32, skip: isize, private: bool) -> Option<(u32, f64, f64)> — Fenêtre (autre que `src`) dont la barre d'onglets est sous la souris et visible à cet endroit : (fenêtre, x, y dans son interface,
+1367: App::fn tab_over(&mut self, target: Option<(u32, f64, f64)>) — Montre dans la fenêtre visée l'endroit où l'onglet glissé arriverait (ou le retire).
+1379: App::fn tab_join(&mut self, id: u32, to: u32, x: f64, y: f64) -> bool — Onglet lâché sur la barre d'onglets d'une autre fenêtre : il la rejoint sans recharger sa page, à l'endroit visé (placé par l'inte
+1411: App::fn idx(&self, id: u32) -> Option<usize>
+1415: App::fn blank(&self) -> bool
+1419: App::fn to_url(&self, s: &str) -> String
+1424: App::fn search_template(&self) -> String — Modèle d'adresse du moteur choisi (search.rs) ;
+1437: App::fn content_rect(&self) -> Rect — Zone de la page : sous l'en-tête, à droite des onglets verticaux, au-dessus des DevTools.
+1453: App::fn relayout(&mut self) — L'UI recouvre toute la fenêtre quand un panneau est ouvert, sur un onglet vide, avec les onglets verticaux ou les DevTools ;
+1513: App::fn apply_ui_region(&self) — Menus sans clignotement : l'interface passe au-dessus de la page mais n'est visible (et cliquable) que sur la barre du haut et la
+1552: App::fn ext_view(&mut self, url: &str, rect: Rect, popup: bool) -> Option<WebView> — Page d'extension (fenêtre « popup » flottante ou panneau latéral).
+1610: App::fn open_ext_popup(&mut self, url: &str, anchor_right: f64)
+1624: App::fn open_side_panel(&mut self, url: &str, ext: Value)
+1634: App::fn close_side_panel(&mut self)
+1643: App::fn page_cfg_all(&self) -> Value — Everything the pages may have to know, every site together: never given as it is (guard::page_cfg_code, guard::page_cfg_for).
+1669: App::fn cfg_script(&self) -> String — Lu au tout début de chaque document, avant tout script de la page : il ne donne que ce qui concerne le site de ce document (aucune
+1674: App::fn page_cfg_js(&self, url: &str) -> String — La configuration d'une page déjà ouverte : seulement ce qui concerne son propre site (voir guard::page_cfg_for).
+1680: App::fn build_view(&mut self, i: usize)
+1767: App::fn protected(&self, t: &Tab) -> bool — Onglet protégé de la veille (#3) : site en liste blanche, formulaire en cours, appel en cours.
+1776: App::fn may_unload(&self, t: &Tab) -> bool — Its page may be unloaded: nothing in it would be lost, and Plume can load it again.
+1782: App::fn dl_running(&self, tab: u32) -> bool — Téléchargement en cours lancé depuis cet onglet : sa page doit rester ouverte, sinon on ne le suit plus.
+1786: App::fn dl_count(&self) -> usize
+1792: App::fn release_view(&mut self, id: u32, v: Option<WebView>) — Page d'un onglet qui disparaît : libérée tout de suite (processus de rendu), sauf si un téléchargement en cours en dépend : elle r
+1809: App::fn drop_tabs(&mut self, gone: impl Fn(&Tab) -> bool) — Ferme les onglets choisis de la fenêtre (« Rouvrir l'onglet fermé » les retrouve), en passant leurs pages par release_view.
+1825: App::fn confirm_quit(&self) -> bool — Fermeture de Plume pendant un téléchargement : Oui ferme quand même.
+1836: App::fn sleep(&mut self, i: usize) — Onglet en arrière-plan : caché + suspendu (scripts et rendu arrêtés) + mémoire minimale.
+1854: App::fn activate(&mut self, i: usize)
+1909: App::fn count_blocked(&mut self, id: u32, h: String) — Requête, fenêtre ou redirection bloquée dans un onglet : compteur du bouclier et liste par domaine.
+1925: App::fn new_win(&mut self, target: &EventLoopWindowTarget<Ev>, r: NewWin) — window.open / target=_blank après un clic (Ev::NewWin) : crée la vue, vide, qui accueille la nouvelle page.
+1966: App::fn popup_window( — Fenêtre popup demandée avec une taille (connexion Google/Microsoft/Discord, paiement…) : vraie fenêtre Windows avec sa vue, même p
+2075: App::fn new_tab(&mut self, url: Option<String>, fg: bool, private: bool)
+2112: App::fn close_tab(&mut self, i: usize)
+2145: App::fn go(&mut self, text: &str)
+2178: App::fn discard_idle(&mut self) — Économiseur de mémoire : décharge les onglets inactifs depuis longtemps (sauf s'ils jouent du son).
+2243: App::fn poller(&self) — Relevé mémoire / CPU : seulement quand le badge des onglets ou le gestionnaire de tâches en a besoin.
+2269: App::fn poll_procs(&self) — Processus WebView2 (navigateur, rendu, GPU…) avec les cadres qu'ils affichent.
+2317: App::fn on_procs(&mut self, list: Vec<(u32, i32, Vec<u32>, Vec<String>)>)
+2388: App::fn update_power(&mut self) — Économie de batterie (#2) et connexion limitée (préchargement, #4).
+2402: App::fn sync_lite(&self) — Règles Lite (#5) pour le filtre des requêtes.
+2416: App::fn lite_set(&mut self, bit: u8, on: bool)
+2441: App::fn stat_add(&mut self, k: &str, n: f64) — Statistiques (#6) : compteurs par jour (heure locale), jamais envoyés.
+2451: App::fn push_stats(&self)
+2455: App::fn refocus(&self)
+2470: App::fn active_view(&self) -> Option<&WebView>
+2474: App::fn core(&self) -> Option<ICoreWebView2>
+2478: App::fn eval_tab(&self, i: usize, js: &str)
+2484: App::fn zoom(&self) -> f64
+2488: App::fn starred(&self) -> bool
+2494: App::fn push(&self)
+2543: App::fn push_lists(&self)
+2548: App::fn push_downloads(&self)
+2554: App::fn dl_visible(&self) -> impl Iterator<Item = &Value> — Les téléchargements que cette fenêtre montre : ceux d'une fenêtre InPrivate ne sont listés que dans une fenêtre InPrivate (comme d
+2561: App::fn dl_forget_private(&mut self) — Plus aucune fenêtre InPrivate : ses téléchargements terminés quittent la liste (un téléchargement encore en cours la quitte à sa f
+2570: App::fn dl_let_go(&self) — A cut download keeps its operation, to go on later: let go, with the part already on the disk, when its line leaves the list.
+2585: App::fn dl_give_up(&mut self) — Chaque minute : un téléchargement coupé que le moteur n'a pas repris depuis le passage précédent a échoué (sans cela il resterait
+2598: App::fn focus_dl(&mut self, d: &Value) — The window of a download becomes the current one: where its tab is now, or the one that opened its popup window or peek (which are
+2609: App::fn dl_ask(&mut self, did: u32) — « Enregistrer sous » avant un téléchargement (réglage dlAsk) : dossier et nom au choix, ou annulation.
+2649: App::fn dl_tab_cleanup(&mut self, s: &Value) — Lien ouvert dans un nouvel onglet qui n'était qu'un téléchargement : l'onglet vide se ferme et on revient à l'onglet d'origine, co
+2682: App::fn open_arg(&self, s: &str) -> String — Argument de lancement → adresse : un fichier existant (page .html ouverte depuis l'Explorateur) devient file:///.
+2702: App::fn remote_open(&mut self, u: &str) — Lien reçu d'un autre lancement de Plume (lien cliqué dans une autre application) : nouvel onglet au premier plan.
+2732: App::fn open_from(&mut self, u: &str, src: guard::Src) — Adresse à ouvrir dans un nouvel onglet, selon sa provenance : seul endroit où se décide quels schémas une page (popup, coup d'œil,
+2742: App::fn check_default(&mut self) — Relu quand une fenêtre reprend le focus (retour des Paramètres Windows).
+2752: App::fn push_exts(&self)
+2758: App::fn vault_js(&self) -> String — The logins as the interface lists them, without their passwords;
+2768: App::fn push_vault(&self) — Every change of the vault goes to all windows: each one shows its own list.
+2772: App::fn lock_vault(&mut self)
+2780: App::fn copy(&self, fmt: u32, mut bytes: Vec<u8>, secret: bool) -> Option<u32> — Puts `bytes` on the clipboard, then forgets them.
+2787: App::fn uncopy(&mut self) — A password that is still on the clipboard leaves it;
+2795: App::fn uncopy_later(&self, secs: u64)
+2810: App::fn needs_restart(&self) -> bool
+2815: App::fn dark_on(&self, host: &str) -> bool
+2819: App::fn save(&mut self)
+2839: App::fn record_history(&mut self, id: u32, same: bool) — The page of the tab `id` goes to the top of the history.
+2851: App::fn toggle_star(&mut self)
+2880: App::fn set_overlay(&mut self, on: bool, focus_page: bool) — Panneau / menu ouvert par-dessus la page : on prend d'abord une photo de la page pour l'afficher figée dessous (la page ne « dispa
+2902: App::fn cmd(&mut self, c: Cmd)
+2971: App::fn reader(&self)
+2981: App::fn lang(&self) -> &'static str — The code of the language in use ("en", "fr", "ja"…): the Language setting, "auto" being the language chosen for Plume, otherwise W
+2987: App::fn set_cfg(&mut self, k: &str, v: Value)
+2998: App::fn cfg_effect(&mut self, k: &str) — Effet immédiat d'un réglage (au-delà de l'interface, qui lit la config à chaque état).
+3077: App::fn cfg_effect_all(&mut self) — Après un changement de mode ou une réinitialisation : réapplique tout.
+3096: App::fn push_page_cfg(&mut self) — Envoie la configuration (pubs, mode sombre) aux pages ouvertes et aux suivantes.
+3115: App::fn apply_profile(&self)
+3136: App::fn toggle_list(&mut self, key: &str, item: &str)
+3146: App::fn restart(&mut self)
+3175: App::fn update_check(&mut self, auto: bool) — Version installée = dernière version publiée ? Vérifié à chaque démarrage (une fois, quel que soit le nombre de fenêtres) et sur d
+3194: App::fn update_install(&mut self) — Télécharge PlumeSetup.exe, vérifie son SHA-256 et l'installe ;
+3228: App::fn update_restart(&mut self)
+3237: App::fn order_pins(&mut self) — Les onglets épinglés restent toujours en tête (ordre conservé).
+3246: App::fn gc_groups(&mut self) — Groups without a tab left go.
+3257: App::fn regroup(&mut self, i: usize) — Range l'onglet juste après le dernier onglet de son groupe (les groupes restent contigus).
+3271: App::fn fill(&mut self, i: usize, item: &Value, frame: Option<(frames::FrameAt, &str)>) — Remplit l'identifiant choisi dans la page de l'onglet `i`, et seulement dans le document qui l'a demandé : même origine (schéma, h
+3284: App::pub fn fill_now(&mut self, i: usize, item: &Value, url: &str, nav: u64, frame: Option<frames::FrameAt>)
+3317: App::fn pw_request(&mut self, i: usize, url: &str, trusted: bool, frame: Option<frames::FrameAt>) — Une page demande des identifiants (champ de connexion sélectionné).
+3371: App::fn save_pending(&mut self, i: usize, bar_host: &str) — « Enregistrer » sur la barre de l'onglet `i` : ses propres identifiants, pour l'hôte que la barre nomme.
+3378: App::fn save_login(&mut self, p: Value)
+3390: App::fn vault_save(&mut self) -> bool — Writes the vault;
+3400: App::fn after_unlock(&mut self, saves: bool) — The vault has just been opened.
+3449: App::fn forget_ask(&mut self) — A click on "Save" that waited for the vault does not wait any more.
+3456: App::fn drop_choices(&mut self) — The bars that offer a choice of logins name them by their place in the vault: gone when these places change.
+3462: App::fn sync_pw_hosts(&mut self)
+3472: App::fn import_csv(&mut self)
+3502: App::fn profile7(&self) -> Option<ICoreWebView2Profile7>
+3506: App::fn refresh_exts(&self)
+3535: App::fn with_ext(&self, id: String, action: &'static str, on: bool) — Applique une action à une extension installée (activer / désactiver / supprimer).
+3567: App::fn install_ext(&mut self, link: &str)
+3585: App::fn ext_confirm(&mut self) — La personne a confirmé sur la barre « Ajouter … ? » : l'extension téléchargée entre dans Plume.
+3630: App::fn ext_drop(&mut self) — Extension téléchargée mais refusée (barre fermée) : son téléchargement (`<id>.part`) est supprimé ;
+3636: App::fn save_ext_meta(&self)
+3643: App::fn dev_toggle(&mut self)
+3656: App::fn dev_close(&mut self)
+3664: App::fn dev_retarget(&mut self) — Les DevTools suivent l'onglet actif.
+3681: App::fn dev_core(&self) -> Option<ICoreWebView2>
+3687: App::fn on_event(&mut self, ev: Ev)
+4049: App::fn moved(&mut self, id: u32, u: String, same: bool) -> bool — The page of the tab `id` shows the address `u` (`same`: without a new document, history.pushState).
+4116: App::fn on_page(&mut self, id: u32, uri: &str, body: &str) — Messages des pages web (script page.js).
+4134: App::fn hidden_page(&mut self, id: u32, body: &str) — A page kept open in a space that is not shown only says what is over in it: a form sent, a call, a video or a reading that ended.
+4148: App::fn with_gesture(&mut self, i: usize, uri: String, v: Value) — Vérifie que la page vient d'être utilisée par la personne (activation d'un vrai clic ou d'une vraie touche, lue par Plume dans un
+4173: App::fn on_frame(&mut self, id: u32, at: frames::FrameAt, uri: &str, body: &str) — Messages des cadres de la page (frames.rs) : leurs propres mots de passe seulement, pour l'origine de leur document (donnée par We
+4189: App::fn pw_offer_save(&mut self, i: usize, uri: &str, v: &Value, frame: Option<frames::FrameAt>) -> bool — Identifiants tapés dans la page (ou dans un de ses cadres) : gardés dans l'onglet, la barre propose de les enregistrer pour l'hôte
+4221: App::fn on_page_cmd(&mut self, i: usize, uri: &str, v: &Value, trusted: bool) — `trusted` : la personne vient d'agir dans cette page (voir with_gesture).
+4257: App::fn on_ui(&mut self, msg: &str)
+5146: fn make_window( — Fenêtre Plume sans bordure (coins arrondis, mode sombre, icône).
+5181: fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev>, wid: u32) -> wry::Result<WebView> — Interface (onglets, barre d'adresse, panneaux) d'une fenêtre, servie par plume://.
+5243: fn add_doc_script(core: &ICoreWebView2, js: &str) -> Option<String> — Ajoute un script exécuté à la création de chaque document de la vue et rend son id WebView2 (attend la réponse en pompant les mess
+5255: fn is_popup(f: &wry::NewWindowFeatures) -> bool — Demande de fenêtre avec dimensions ou position = popup (et non un nouvel onglet).
+5260: fn main_frame(v: &WebView) -> Option<u32> — Identifiant du cadre principal d'une page (relie les processus WebView2 aux onglets).
+5270: fn today() -> String — Date locale « AAAA-MM-JJ » (statistiques par jour).
+5275: fn host_of(u: &str) -> &str
+5280: fn str_of(v: &Value) -> String
+5284: fn strs(v: &Value) -> Vec<String>
+5288: pub fn now_ms() -> u64
+5293: pub fn open_file(owner: HWND, filter: &str) -> Option<PathBuf> — Boîte de dialogue Windows « Ouvrir » ;
+5314: fn hist_has(h: &Value, q: &str) -> bool — Is `q`, in lower case, in the title or the address of this page of the history?
+5320: fn accel(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd> — Raccourcis clavier façon Chrome (interceptés avant la page).
+5351: unsafe fn hook_accel(ctrl: &ICoreWebView2Controller, p: &EventLoopProxy<Ev>, who: Who) -> Result<()>
+5381: unsafe fn hook_tab(v: &WebView, id: u32, wid: u32, private: bool, proxy: &EventLoopProxy<Ev>) -> Result<()> — Bloqueur de pubs, téléchargements, suivi URL / favicon / historique, raccourcis : via l'API WebView2.
+5625: fn dl_name(path: &str) -> String
+5630: unsafe fn dl_cut(op: &ICoreWebView2DownloadOperation) -> bool — Coupé par le réseau, pas encore repris ni abandonné : l'opération reste « en cours », avec une raison d'arrêt.
+5637: unsafe fn dl_paused(op: &ICoreWebView2DownloadOperation) -> bool — Paused by the person: the engine calls it interrupted, with that reason.
+5644: unsafe fn dl_go(op: &ICoreWebView2DownloadOperation, did: u32) -> Result<()> — Goes on with a paused or cut download;
+5656: unsafe fn dl_resumed(op: &ICoreWebView2DownloadOperation) -> Option<(u32, String)> — Quand la connexion est coupée, le moteur redemande le fichier tout seul (cinq fois au plus) et l'annonce comme un nouveau téléchar
+5673: unsafe fn track_dl(op: &ICoreWebView2DownloadOperation, did: u32, p: &EventLoopProxy<Ev>, start: Value) -> Result<()> — Téléchargement accepté : il entre dans la liste, sa progression et sa fin arrivent à la boucle, et l'opération est gardée pour pou
+5737: unsafe extern "system" fn parent_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, data: usize) -> LRESULT
+5792: pub fn internal(url: &str) -> bool — Onglet d'une page de Plume (plume://settings, plume://downloads…, option « pageTabs ») : pas de page web, l'interface affiche le p
+5798: fn top_window_at(p: POINT, skip: isize) -> Option<isize> — Fenêtre de premier niveau visible sous `p`, dans l'ordre d'affichage, sans compter `skip` (la fenêtre qu'on déplace) ni les fenêtr
+5823: fn rects_of(v: &Value) -> Vec<[f64; 4]> — Texte tapé → URL (ou recherche) Zones `[x, y, largeur, hauteur]` envoyées par l'interface.
+5827: fn to_url(s: &str, search: &str) -> String
+5854: fn is_local(s: &str) -> bool — Hôte local ou réseau privé (accepte « hôte[:port][/chemin] » sans schéma).
+5870: const POPUP_STRIP: f64 = 30.0; — Hauteur (px logiques) de la ligne d'adresse des fenêtres popup.
+5874: fn popup_strip(win: &Window) -> isize — Ligne d'adresse d'une fenêtre popup : un champ Windows en lecture seule (la page ne peut ni le couvrir ni l'imiter, il est hors de
+5910: fn popup_label(url: &str, not_secure: &str) -> String — Ce que montre la ligne d'adresse : l'origine du document (https), « Non sécurisé » devant une page http, sinon l'adresse elle-même
+5918: fn popup_address(edit: isize, url: &str)
+5928: fn popup_layout(win: &Window, v: &WebView, edit: isize) — La ligne d'adresse en haut de la fenêtre popup, la page dessous.
+5943: fn clip_siblings(v: &WebView) — Les vues de wry ne se découpent pas entre elles (pas de WS_CLIPSIBLINGS) : sans ça, la page se dessine par-dessus l'interface même
 
 ## apps/web/src/marks.rs
 7: const NAME_MAX: usize = 200; — Longest name kept for a favorite (characters), longest address (bytes).
@@ -466,14 +517,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 12: pub fn address(typed: &str) -> Option<String> — The address of a favorite as typed: with a scheme it is kept, a site name gets https:// (http:// for a local server).
 31: fn name_of(typed: &str, url: &str) -> String
 37: pub fn folder(typed: &str) -> String — The name of a folder as kept: '' for none.
-42: fn folder_of(b: &Value) -> &str
-46: fn set_folder(b: &mut Value, name: &str)
-57: pub fn gather(list: &mut Vec<Value>) — The favorites of a folder stand together, where the first of them is.
-71: pub fn place(list: &mut Vec<Value>, from: usize, to: usize, whole: bool) -> bool — Puts the favorite `from` where `to` is (after it when it comes from before).
-100: pub fn refold(list: &mut Vec<Value>, d: &str, name: &str) -> bool — Another name for the folder `d`;
-111: pub fn add(list: &mut Vec<Value>, v: &Value) -> bool — Adds a favorite at place `at` (the end by default).
-136: pub fn edit(list: &mut Vec<Value>, v: &Value) -> bool — Changes the name and, when `nu` or `d` is there, the address or the folder of the favorite `u`.
-169: App::pub fn on_ui_marks(&mut self, c: &str, v: &Value) — Messages from the interface: `bm-add` {u, t, f, d, sp, at}, `bm-set` {u, t, nu, d}, `bm-move` {from, to, whole}, `bm-fold` {d, nam
+43: fn space_of(b: &Value) -> u64 — The space a favorite belongs to (Main when it does not say).
+48: pub fn here(b: &Value, sp: Option<u32>) -> bool — The favorite shows in the space `sp` (None: every space shares the same favorites).
+53: pub fn to_main(list: &mut Vec<Value>, sp: u32) — The space `sp` is deleted: its favorites go to Main, those Main already has only once.
+59: fn folder_of(b: &Value) -> &str
+63: fn set_folder(b: &mut Value, name: &str)
+74: pub fn gather(list: &mut Vec<Value>) — The favorites of a folder stand together, where the first of them is.
+88: pub fn place(list: &mut Vec<Value>, from: usize, to: usize, whole: bool) -> bool — Puts the favorite `from` where `to` is (after it when it comes from before).
+117: pub fn refold(list: &mut Vec<Value>, d: &str, name: &str) -> bool — Another name for the folder `d`;
+129: pub fn add(list: &mut Vec<Value>, v: &Value, apart: bool) -> bool — Adds a favorite at place `at` (the end by default).
+154: pub fn edit(list: &mut Vec<Value>, v: &Value, sp: Option<u32>) -> bool — Changes the name and, when `nu` or `d` is there, the address or the folder of the favorite `u`.
+186: App::pub fn bm_space(&self) -> Option<u32> — The space whose favorites the current window shows;
+192: App::pub fn on_ui_marks(&mut self, c: &str, v: &Value) — Messages from the interface: `bm-add` {u, t, f, d, sp, at}, `bm-set` {u, t, nu, d}, `bm-move` {from, to, whole}, `bm-fold` {d, nam
 
 ## apps/web/src/media.rs
 31: const NO_WINDOW: u32 = 0x0800_0000; // pas de console qui s'ouvre
@@ -490,83 +545,99 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 59: Group::fn of(c: &Child) -> Self
 70: Group::fn stop(&self)
 77: Group::fn drop(&mut self)
-85: fn downloads_dir() -> PathBuf — The person's Downloads folder, wherever they moved it.
-96: pub fn tools_dir() -> PathBuf
-99: fn ytdlp() -> PathBuf
-102: fn ffmpeg() -> PathBuf
-105: pub fn have_ytdlp() -> bool
-108: pub fn have_ffmpeg() -> bool
-113: struct H(*mut core::ffi::c_void); — Poignée WinINet, fermée automatiquement.
-115: H::fn drop(&mut self)
-126: fn fetch(url: &str) -> Result<Vec<u8>, String> — GET en mémoire par WinINet (proxy de Windows, sans cache ni cookies), redirections suivies : rien n'est écrit sur le disque avant 
-134: pub enum Got — What one request gives.
-141: pub fn get_once(url: &str, max: usize) -> Result<Got, String> — One request, whose redirection is not followed but told;
-145: fn get(url: &str, extra: u32, max: usize) -> Result<Got, String>
-202: fn release_sum(sums: &str, file: &str) -> Option<String> — Le SHA-256 que la liste `SHA2-256SUMS` d'une version de yt-dlp donne pour `file` (« <hash>  <fichier> »).
-210: fn install_ytdlp_from(exe_url: &str, sums_url: &str, dir: &Path) -> Result<(), String> — yt-dlp.exe, gardé seulement s'il correspond à la liste de sommes de sa version.
-229: fn install_ffmpeg_from(url: &str, sha256: &str, dir: &Path) -> Result<(), String> — FFmpeg épinglé : l'archive est vérifiée en mémoire avant que rien ne soit écrit ;
-247: pub fn install(with_ffmpeg: bool, p: &EventLoopProxy<Ev>) -> Result<(), String> — Installe yt-dlp (et FFmpeg si demandé).
-269: fn cmd() -> Command
-279: pub fn probe(url: &str) -> Result<Value, String> — Infos de la vidéo : titre, miniature, durée, liste complète des formats.
-305: fn format_args(kind: &str, fmt: &str, h: u64) -> Vec<String> — Arguments yt-dlp selon le format choisi.
-327: pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, p: EventLoopProxy<Ev>) — Lance un téléchargement ;
-394: pub fn cancel(id: u32) -> bool — Annule un téléchargement média (renvoie false si ce n'en est pas un).
-406: pub fn self_update() — Mise à jour silencieuse de yt-dlp (YouTube change souvent) — au plus une fois par jour.
+85: fn downloads_dir() -> PathBuf — The person's Downloads folder, wherever they moved it (in the sandbox: its own).
+99: pub fn tools_dir() -> PathBuf
+102: fn ytdlp() -> PathBuf
+105: fn ffmpeg() -> PathBuf
+108: pub fn have_ytdlp() -> bool
+111: pub fn have_ffmpeg() -> bool
+116: struct H(*mut core::ffi::c_void); — Poignée WinINet, fermée automatiquement.
+118: H::fn drop(&mut self)
+129: fn fetch(url: &str) -> Result<Vec<u8>, String> — GET en mémoire par WinINet (proxy de Windows, sans cache ni cookies), redirections suivies : rien n'est écrit sur le disque avant
+137: pub enum Got — What one request gives.
+144: pub fn get_once(url: &str, max: usize) -> Result<Got, String> — One request, whose redirection is not followed but told;
+148: fn get(url: &str, extra: u32, max: usize) -> Result<Got, String>
+205: fn release_sum(sums: &str, file: &str) -> Option<String> — Le SHA-256 que la liste `SHA2-256SUMS` d'une version de yt-dlp donne pour `file` (« <hash>  <fichier> »).
+213: fn install_ytdlp_from(exe_url: &str, sums_url: &str, dir: &Path) -> Result<(), String> — yt-dlp.exe, gardé seulement s'il correspond à la liste de sommes de sa version.
+232: fn install_ffmpeg_from(url: &str, sha256: &str, dir: &Path) -> Result<(), String> — FFmpeg épinglé : l'archive est vérifiée en mémoire avant que rien ne soit écrit ;
+250: pub fn install(with_ffmpeg: bool, p: &EventLoopProxy<Ev>) -> Result<(), String> — Installe yt-dlp (et FFmpeg si demandé).
+272: fn cmd() -> Command
+282: pub fn probe(url: &str) -> Result<Value, String> — Infos de la vidéo : titre, miniature, durée, liste complète des formats.
+308: fn format_args(kind: &str, fmt: &str, h: u64) -> Vec<String> — Arguments yt-dlp selon le format choisi.
+333: pub const PARTS: &str = "media-parts.json"; — The folders of unfinished files of this profile (setup.rs `OWN_FILES`): a download stopped with Plume Web is cleaned at the next s
+334: static PARTS_FILE: Mutex<()> = Mutex::new(());
+337: const PART_PREFIX: &str = ".plume-"; — The start of the name of such a folder, followed by hexadecimal digits.
+339: fn is_part(dir: &Path) -> bool
+344: fn parts_edit(file: &Path, change: impl FnOnce(&mut Vec<String>))
+354: fn parts_list(file: &Path) -> Vec<String>
+361: fn part_open(file: &Path, home: &Path, id: u32) -> std::io::Result<PathBuf> — A folder of its own for the unfinished files of one download, in `home`: on the drive of the finished file, which is then moved an
+369: fn part_forget(file: &Path, dir: &Path)
+375: fn part_close(file: &Path, dir: &Path) — Removes the folder of a download that ended.
+387: pub fn sweep(file: &Path) — At the start of the browser, before any download: the folders left by a run that did not end by itself.
+400: fn place_args(home: &Path, part: &Path) -> Vec<std::ffi::OsString> — Where yt-dlp writes: the finished file in `home`, everything before in `part`.
+411: pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, private: bool, p: EventLoopProxy<Ev>) — Lance un téléchargement ;
+439: fn run(id: u32, mut c: Command, label: String, send: impl Fn(Value) + Clone + Send + 'static) — Runs yt-dlp to its end (or until `cancel`), telling what it says of the download `id`.
+486: pub fn cancel(id: u32) -> bool — Annule un téléchargement média (renvoie false si ce n'en est pas un).
+498: pub fn self_update() — Mise à jour silencieuse de yt-dlp (YouTube change souvent) — au plus une fois par jour.
+510: fn update_due(stamp: &Path) -> bool — Whether a day has gone by since the date of the file `stamp`, which then becomes now.
 
 ## apps/web/src/page.js
 8: const post = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch {} };
-14: const ccHost = () => location.host.replace(/^www\./, '').toLowerCase();
-15: function digest(c)
-18: const has = (l, h) => Array.isArray(l) && l.indexOf(h) >= 0;
-28: function takeCfg(o)
-34: const cfg = () => CFG;
-42: function apply()
-61: function nativeDark()
-74: const isPw = (el) => el && el.tagName === 'INPUT' && el.type === 'password';
-75: const userOf = (pw) =>
-81: const loginPw = () => [...document.querySelectorAll('input[type=password]')].find((i) => i.offsetParent !== null);
-83: const loginField = (t) =>
-94: const ask2 = (e) => { if (filled || again >= 3 || !e.isTrusted || !loginField(e.target)) return; again++; asked = true; post({ c: 
-97: function capture(pw)
-115: function setVal(el, v)
-124: function article()
-137: function clean(root)
-155: const raw = (s) =>
-159: const absUrl = (v) => { try { const u = new URL(v, location.href); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { re
-160: function safeArticle()
-163: const walk = (el) =>
-183: const articleTitle = () => (((document.querySelector('h1') || {}).innerText || document.title || location.hostname) + '').trim().s
-185: function toMd(n, img)
-213: function mediaCtl(a)
-229: async function pipAuto(sound)
-240: const ptx = (tx, k, en) => String((tx && typeof tx === 'object' && typeof tx[k] === 'string' && tx[k]) || en)
-243: function ruler(tx)
-254: const show = (x, y, txt) => { lbl.hidden = false; lbl.textContent = txt; lbl.style.left = Math.min(x + 12, innerWidth - 160) + 'px
-255: const move = (e) =>
-262: const down = (e) => { if (e.button === 2) return quit(); e.preventDefault(); st = { x: e.clientX, y: e.clientY }; };
-263: const up = () => { st = null; };
-264: const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); quit(); } };
-265: function quit() { host.remove(); removeEventListener('keydown', key, true); }
-273: const copyText = (s) =>
-281: const colorFmt = (hex, f) =>
-292: async function pickColor(b64, fmt, tx)
-312: const at = (e) =>
-317: const move = (e) =>
-326: const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); } };
-327: function finish(hex)
-341: function toggleReader(opts)
-348: const T = (k, en) => ptx(o.t, k, en);
-373: const upd = () => { reader.setAttribute('t', t); sh.querySelector('main').style.setProperty('--s', size + 'px'); };
-391: function speak(rate, text)
-409: function feat(k, want, add)
-413: function features()
-595: function ccJs()
-598: const go = () => post({ c: 'cc-js' });
-601: function ccApply()
-615: const bgOpen = (e) =>
-630: const onScroll = () =>
-634: function sync(on2) { if (on2 === syncOn) return; syncOn = on2; if (on2) addEventListener('scroll', onScroll, { passive: true }); e
-635: function scrollToF(f) { syncLock = Date.now() + 200; const max = document.documentElement.scrollHeight - innerHeight; window.scrol
+14: function takeCfg(o)
+20: const cfg = () => CFG;
+28: function apply()
+49: function nativeDark()
+62: const isPw = (el) => el && el.tagName === 'INPUT' && el.type === 'password';
+63: const userOf = (pw) =>
+69: const loginPw = () => [...document.querySelectorAll('input[type=password]')].find((i) => i.offsetParent !== null);
+71: const loginField = (t) =>
+82: const ask2 = (e) => { if (filled || again >= 3 || !e.isTrusted || !loginField(e.target)) return; again++; asked = true; post({ c:
+86: const typed = (pw) => { const u = userOf(pw); return (u ? u.value : '') + '\n' + pw.value; };
+87: function capture(pw)
+104: function setVal(el, v)
+113: function article()
+127: function clean(root)
+145: const raw = (s) =>
+149: const absUrl = (v) => { try { const u = new URL(v, location.href); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { re
+150: function safeArticle()
+153: const walk = (el) =>
+173: const articleTitle = () => (((document.querySelector('h1') || {}).innerText || document.title || location.hostname) + '').trim().s
+176: const linkText = (k) => k.replace(/(!\[[^\]]*\]\([^()\s]*\))|[[\]]/g, (m, img) => img || '');
+177: function toMd(n, img)
+205: function mediaCtl(a)
+221: async function pipAuto(sound)
+232: const ptx = (tx, k, en) => String((tx && typeof tx === 'object' && typeof tx[k] === 'string' && tx[k]) || en)
+235: function ruler(tx)
+246: const show = (x, y, txt) => { lbl.hidden = false; lbl.textContent = txt; lbl.style.left = Math.min(x + 12, innerWidth - 160) + 'px
+247: const move = (e) =>
+254: const down = (e) => { if (e.button === 2) return quit(); e.preventDefault(); st = { x: e.clientX, y: e.clientY }; };
+255: const up = () => { st = null; };
+256: const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); quit(); } };
+257: function quit() { host.remove(); removeEventListener('keydown', key, true); }
+265: const copyText = (s) =>
+273: const colorFmt = (hex, f) =>
+284: async function pickColor(b64, fmt, tx)
+304: const at = (e) =>
+309: const move = (e) =>
+318: const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); } };
+319: function finish(hex)
+333: function toggleReader(opts)
+340: const T = (k, en) => ptx(o.t, k, en);
+365: const upd = () => { reader.setAttribute('t', t); sh.querySelector('main').style.setProperty('--s', size + 'px'); };
+383: function speak(rate, text)
+401: function feat(k, want, add)
+405: function features()
+590: function ccJs()
+593: const go = () => post({ c: 'cc-js' });
+596: function ccApply()
+610: const bgOpen = (e) =>
+625: const onScroll = () =>
+629: function sync(on2) { if (on2 === syncOn) return; syncOn = on2; if (on2) addEventListener('scroll', onScroll, { passive: true }); e
+630: function scrollToF(f) { syncLock = Date.now() + 200; const max = document.documentElement.scrollHeight - innerHeight; window.scrol
+
+## apps/web/src/page_cfg.js
+7: const from = (s, i) => { let r = ''; for (; i < s.length; i++) r += s[i]; return r; };
+8: const site = (s) => (s[0] === 'w' && s[1] === 'w' && s[2] === 'w' && s[3] === '.' ? from(s, 4) : s);
 
 ## apps/web/src/perf.rs
 14: pub struct Power
@@ -597,41 +668,58 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 62: fn pump_until(rx: &mpsc::Receiver<()>, n: usize, deadline: Instant) -> bool — Pompe les messages de la fenêtre en attendant `n` réponses de WebView2 (au plus jusqu'à `deadline`).
 85: const PENDING: &str = "clear-pending.json"; — Effacement à la fermeture qui n'a pas pu finir : refait au démarrage suivant, avant toute page.
 89: pub fn clear_conts(cfg: &Value, exists: impl Fn(u32) -> bool) -> Vec<u32> — Les conteneurs dont le profil existe sur le disque : leurs cookies sont effacés même sans onglet ouvert (cookies des sessions préc
-94: fn cont_profile_exists(id: u32) -> bool — Le dossier WebView2 du profil d'un conteneur.
-98: const STORAGE: &str
-101: unsafe fn drop_cookies(w: &ICoreWebView2, uri: &str, keep: Vec<String>, tx: Option<mpsc::Sender<()>>) -> bool — Supprime les cookies (tous, ou ceux envoyés à `uri`) sauf ceux des sites gardés.
-131: unsafe fn drop_storage(w: &ICoreWebView2, host: &str, tx: Option<mpsc::Sender<()>>) -> usize — Efface le stockage d'un site (DevTools : Storage.clearDataForOrigin, valable pour tout le profil).
-155: App::pub fn conts(&self) -> Vec<Value>
-159: App::pub fn cont_ok(&self, id: u32) -> bool
-164: App::pub fn cont_site(&self, url: &str) -> Option<u32> — Site toujours ouvert dans un conteneur (« Toujours ouvrir dans un conteneur »).
-174: App::pub fn cont_for(&mut self, url: Option<&str>) -> u32 — Conteneur d'un nouvel onglet : demandé (lien ouvert depuis un conteneur, « ouvrir dans… »), site associé, ou celui de l'espace.
-195: App::pub fn cont_exts(&mut self, cont: u32, v: &WebView) — Les extensions installées sont ajoutées au profil d'un conteneur à sa première ouverture de la session.
-213: App::pub fn cont_gc(dir: &std::path::Path, cfg: &Value) — Données des conteneurs supprimés : effacées au démarrage suivant, avant que WebView2 n'ouvre les profils.
-227: App::pub fn reopen_in(&mut self, i: usize, cont: u32) — Rouvre l'onglet dans un autre conteneur (0 = sans conteneur) à la même place.
-256: App::pub fn note_visit(&mut self, cont: u32, url: &str) — Mémorise les sites visités (par conteneur) quand l'effacement est activé : leur stockage sera vidé.
-263: App::pub fn profile_views(&self) -> Vec<(u32, ICoreWebView2)> — Une WebView vivante par profil : l'interface pour le profil par défaut, un onglet pour chaque conteneur.
-277: App::pub fn clear_on_exit(&mut self)
-287: App::fn clear_plan(&mut self) -> Value — Ce que l'effacement à la fermeture doit retirer du moteur ;
-308: App::pub fn clear_after_fall(&mut self) — Plume Web did not close itself last time: what "clear when Plume closes" had to remove is removed now, before any page is loaded.
-317: App::pub fn session_ends(&mut self) — Windows closes the session: everything is on the disk within the moment it leaves;
-331: App::pub fn session_goes_on(&mut self) — Another program refused the shutdown: Plume Web goes on as before.
-339: App::pub fn clear_everything(&mut self) — "Clear browsing data": cookies, cache and the data of sites, of the normal profile and of every container.
-350: App::fn clear_now(&mut self, plan: &Value)
-359: App::pub fn clear_pending(&mut self) — Au démarrage, avant toute page : un effacement à la fermeture qui n'avait pas fini est refait.
-380: App::fn cont_ok_any(&self, id: u32) -> bool — Le conteneur est encore dans la liste (activés ou non).
-386: App::fn run_clear(&mut self, plan: &Value) -> bool — Efface ce que `plan` décrit dans le profil normal et dans chaque conteneur ;
-483: App::pub fn clear_if_last(&mut self, t: &Tab) — Mode « dernier onglet du site » : le site est oublié dès que son dernier onglet se ferme.
-511: App::pub fn priv_report(&mut self)
-520: App::pub fn priv_page(&mut self, i: usize, v: &Value) — Réponse de la page (domaines tiers, permissions) + traqueurs bloqués + nombre de cookies du site.
-550: App::pub fn pw_generate(&self) -> String
-556: App::pub fn pw_offer(&mut self, i: usize) — Formulaire d'inscription repéré dans la page : barre « Utiliser un mot de passe solide ».
-567: App::pub fn pw_audit(&self)
-586: App::pub fn pw_hibp_all(&self) — Vérifie tout le coffre auprès de Have I Been Pwned (k-anonymat), hors du fil de l'interface.
-618: App::pub fn pw_hibp_one(&self, pw: &str) — Vérification automatique d'un mot de passe qu'on vient d'enregistrer.
-634: App::pub fn hello_ready(&self) -> bool
-639: App::pub fn hello_toggle(&mut self) — Réglage activé : protège une copie de la clé du coffre avec Windows Hello (coffre ouvert nécessaire).
-677: App::pub fn hello_unlock(&mut self) — Déverrouillage du coffre par Windows Hello (PIN, empreinte, visage).
-704: App::pub fn hello_gate(&mut self, i: usize, item: &Value, url: &str, nav: u64, frame: Option<crate::frames::FrameAt>) -> bool — Mode « avant chaque remplissage » : Windows Hello confirme la présence avant de remplir.
+94: pub fn cont_profile_exists(id: u32) -> bool — Le dossier WebView2 du profil d'un conteneur.
+100: pub fn cont_number(list: &[Value], top: u64, exists: impl Fn(u64) -> bool) -> u64 — The number of a new container: one that no container ever had.
+109: const VISITED: &str = "clear-sites.json"; — The sites visited since the last clearing, while Plume clears them when it closes: a bad end does not forget them.
+112: fn visited_host(url: &str) -> Option<String> — The host of a web address as its storage is kept: port and "www." included, never the user's name.
+117: fn both_hosts(site: &str) -> Vec<String> — The hosts that one site (written without "www.") may have used: itself, and the same with "www.".
+124: fn sites_of(v: &Value) -> Vec<(u32, String)> — `[[container, host], …]`, as the list of visited sites and the plan of a clearing write it.
+129: fn plan_sites(plan: &Value) -> Vec<(u32, String)> — The sites of a plan left by an earlier run.
+135: fn session_sites(saved: &Value) -> Vec<(u32, String)> — The addresses of a saved session (`plume.json`), with their container.
+141: const STORAGE: &str
+144: unsafe fn drop_cookies(w: &ICoreWebView2, uri: &str, keep: Vec<String>, tx: Option<mpsc::Sender<()>>) -> bool — Supprime les cookies (tous, ou ceux envoyés à `uri`) sauf ceux des sites gardés.
+174: unsafe fn drop_storage(w: &ICoreWebView2, host: &str, tx: Option<mpsc::Sender<()>>) -> usize — Efface le stockage d'un site (DevTools : Storage.clearDataForOrigin, valable pour tout le profil).
+198: fn leaks(items: &[Value], seen: &[(String, Option<u64>)]) -> Value — How many leaks hold the password of each login of the vault as it is now, by its place in it: `seen` gives the answer for each pas
+207: struct ExtState — An extension as the profile of a container must have it: its folder, and whether its switch is on.
+214: fn ext_states(meta: &Value, ids: Option<&[String]>) -> Vec<ExtState> — What `meta.json` says of the extensions `ids` (all of them: None).
+220: fn profile_of(w: &ICoreWebView2) -> Option<ICoreWebView2Profile7>
+225: unsafe fn ext_add(p7: &ICoreWebView2Profile7, ext: &ExtState, proxy: &EventLoopProxy<Ev>) — Adds an extension to the profile of a container, switched on (it may have been there, off).
+249: unsafe fn ext_follow(p7: ICoreWebView2Profile7, want: Vec<ExtState>, gone: Vec<String>, proxy: &EventLoopProxy<Ev>) — Brings the extensions `want` of a container to their state, and takes those of `gone` out of it.
+283: App::pub fn conts(&self) -> Vec<Value>
+287: App::pub fn cont_ok(&self, id: u32) -> bool
+292: App::pub fn cont_site(&self, url: &str) -> Option<u32> — Site toujours ouvert dans un conteneur (« Toujours ouvrir dans un conteneur »).
+302: App::pub fn cont_for(&mut self, url: Option<&str>) -> u32 — Conteneur d'un nouvel onglet : demandé (lien ouvert depuis un conteneur, « ouvrir dans… »), site associé, ou celui de l'espace.
+324: App::pub fn cont_exts(&mut self, cont: u32, v: &WebView) — Les extensions installées sont ajoutées au profil d'un conteneur à sa première ouverture de la session ;
+342: App::pub fn conts_follow(&mut self, ids: &[String]) — The person switched the extensions `ids` on or off, or removed them (no longer in `meta.json`): the containers do the same, those
+353: App::pub fn cont_gc(dir: &std::path::Path, cfg: &Value) — Données des conteneurs supprimés : effacées au démarrage suivant, avant que WebView2 n'ouvre les profils.
+367: App::pub fn reopen_in(&mut self, i: usize, cont: u32) — Rouvre l'onglet dans un autre conteneur (0 = sans conteneur) à la même place.
+396: App::pub fn note_visit(&mut self, cont: u32, url: &str) — Mémorise les sites visités (par conteneur) quand l'effacement est activé : leur stockage sera vidé.
+405: App::fn clears_sites(&self) -> bool
+410: App::pub fn save_visited(&self) — The list of visited sites follows on the disk;
+421: App::pub fn load_visited(&mut self) — At the start: the sites that the last run could not clear (it did not close itself) are still to be cleared.
+430: App::pub fn profile_views(&self) -> Vec<(u32, ICoreWebView2)> — Une WebView vivante par profil : l'interface pour le profil par défaut, un onglet pour chaque conteneur.
+444: App::pub fn clear_on_exit(&mut self)
+454: App::fn clear_plan(&mut self) -> Value — Ce que l'effacement à la fermeture doit retirer du moteur ;
+474: App::pub fn clear_after_fall(&mut self, saved: &Value) — Plume Web did not close itself last time: what "clear when Plume closes" had to remove is removed now, before any page is loaded.
+485: App::pub fn session_ends(&mut self) — Windows closes the session: everything is on the disk within the moment it leaves;
+499: App::pub fn session_goes_on(&mut self) — Another program refused the shutdown: Plume Web goes on as before.
+507: App::pub fn clear_everything(&mut self) — "Clear browsing data": cookies, cache and the data of sites, of the normal profile and of every container.
+519: App::fn clear_now(&mut self, plan: &Value)
+531: App::pub fn clear_pending(&mut self) — Au démarrage, avant toute page : un effacement à la fermeture qui n'avait pas fini est refait.
+554: App::fn cont_ok_any(&self, id: u32) -> bool — Le conteneur est encore dans la liste (activés ou non).
+560: App::fn run_clear(&mut self, plan: &Value) -> bool — Efface ce que `plan` décrit dans le profil normal et dans chaque conteneur ;
+656: App::pub fn clear_if_last(&mut self, t: &Tab) — Mode « dernier onglet du site » : le site est oublié dès que son dernier onglet se ferme.
+692: App::pub fn priv_report(&mut self)
+701: App::pub fn priv_page(&mut self, i: usize, v: &Value) — Réponse de la page (domaines tiers, permissions) + traqueurs bloqués + nombre de cookies du site.
+731: App::pub fn pw_generate(&self) -> String
+737: App::pub fn pw_offer(&mut self, i: usize) — Formulaire d'inscription repéré dans la page : barre « Utiliser un mot de passe solide ».
+748: App::pub fn pw_audit(&self)
+767: App::pub fn pw_hibp_all(&self) — Vérifie tout le coffre auprès de Have I Been Pwned (k-anonymat), hors du fil de l'interface.
+792: App::pub fn pw_hibp_one(&self, pw: &str) — Vérification automatique d'un mot de passe qu'on vient d'enregistrer.
+808: App::pub fn hello_ready(&self) -> bool
+813: App::pub fn hello_toggle(&mut self) — Réglage activé : protège une copie de la clé du coffre avec Windows Hello (coffre ouvert nécessaire).
+851: App::pub fn hello_unlock(&mut self, saves: bool) — Déverrouillage du coffre par Windows Hello (PIN, empreinte, visage).
+878: App::pub fn hello_gate(&mut self, i: usize, item: &Value, url: &str, nav: u64, frame: Option<crate::frames::FrameAt>) -> bool — Mode « avant chaque remplissage » : Windows Hello confirme la présence avant de remplir.
 
 ## apps/web/src/pwgen.rs
 6: const WORDS: &[&str] = &[
@@ -660,18 +748,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 22: const GOOGLE: &str = "https://www.google.com/search?q=%s";
 24: pub const MAX_LEN: usize = 2048; — Longueur maximale d'une adresse de moteur personnalisé.
 28: pub enum Bad — Pourquoi une adresse de moteur personnalisé est refusée (mêmes codes que l'interface).
-41: pub fn check_custom(url: &str) -> Result<(), Bad> — Une adresse de moteur personnalisé est acceptée si : http ou https, un seul %s, placé après le nom du site, ni identifiant ni mot 
+41: pub fn check_custom(url: &str) -> Result<(), Bad> — Une adresse de moteur personnalisé est acceptée si : http ou https, un seul %s, placé après le nom du site, ni identifiant ni mot
 79: pub fn encode(q: &str, in_query: bool) -> String — Les mots cherchés, encodés pour une adresse : seuls A-Z a-z 0-9 - _ .
 92: pub fn fill(template: &str, q: &str) -> String — L'adresse de recherche : le premier %s du modèle remplacé par les mots encodés.
 103: fn hex6(c: &str) -> String — Une couleur « #rrggbb » sans le dièse, sinon le bleu de Plume.
-111: pub fn plume_ddg(dark: bool, accent: &str) -> String — Le moteur « Plume » : la page de résultats de DuckDuckGo dans les couleurs de Plume (sombre ou clair, accent), uniquement par les 
+111: pub fn plume_ddg(dark: bool, accent: &str) -> String — Le moteur « Plume » : la page de résultats de DuckDuckGo dans les couleurs de Plume (sombre ou clair, accent), uniquement par les
 120: pub fn template(cfg: &Value, dark: bool, accent: &str) -> String — Le modèle d'adresse du moteur choisi (`dark` et `accent` ne servent qu'au moteur Plume).
 134: const SITE_SEARCH_JS: &str = r#"(() => { try — Lu dans la page ouverte, sans aucune requête : son formulaire de recherche (GET), en modèle « {searchTerms} ».
 151: pub fn menu_query(sel: &str) -> Option<(String, String)> — Texte sélectionné dans la page → (mots cherchés, extrait pour le menu).
 163: pub unsafe fn hook_menu(v: &wry::WebView, id: u32, proxy: &tao::event_loop::EventLoopProxy<crate::Ev>) — Clic droit sur du texte sélectionné dans la page : « Rechercher « … » » en tête du menu de WebView2, avec le moteur choisi, dans u
 215: crate::App::pub fn search_for(&mut self, q: &str) — Recherche demandée telle quelle (palette, « Rechercher ») : toujours le moteur choisi, même pour « node.js ».
 224: crate::App::pub fn search_new_tab(&mut self, from: u32, q: &str) — Recherche du texte sélectionné dans la page de l'onglet `from` : un nouvel onglet, privé si celui-là l'est.
-232: crate::App::pub fn site_search(&mut self) — « Ajouter la recherche de ce site » : le modèle lu dans la page active est envoyé à l'interface (siteSearchFound), qui le vérifie 
+232: crate::App::pub fn site_search(&mut self) — « Ajouter la recherche de ce site » : le modèle lu dans la page active est envoyé à l'interface (siteSearchFound), qui le vérifie
 
 ## apps/web/src/settings.rs
 7: pub const JSON: &str = include_str!("settings.json");
@@ -685,7 +773,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 63: pub fn migrate(cfg: &mut Value) — À l'ouverture : complète les réglages manquants avec la valeur par défaut du mode choisi.
 90: pub fn apply_mode(cfg: &mut Value, mode: &str) — Changement de mode : réapplique ses valeurs par défaut, sauf aux réglages modifiés à la main.
 100: pub fn mark(cfg: &mut Value, k: &str) — Le réglage `k` a été changé à la main : un changement de mode ne le touchera plus.
-112: pub fn reset(cfg: &mut Value, section: Option<&str>) -> Vec<String> — Remet des réglages à leur valeur par défaut (celle du mode actuel).
+113: const KEPT: [&str; 2] = ["contList", "contSites"]; — Lists the person made that live among the settings: the containers, whose cookies and sign-ins go with them, and their sites.
+116: pub fn reset(cfg: &mut Value, section: Option<&str>) -> Vec<String> — Remet des réglages à leur valeur par défaut (celle du mode actuel).
 
 ## apps/web/src/setup.rs
 26: const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Plume";
@@ -703,30 +792,38 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 114: pub fn data_dir() -> PathBuf — Données de l'utilisateur (favoris, historique, coffre, extensions) : elles survivent aux mises à jour.
 118: pub fn exe() -> PathBuf
 124: pub fn in_suite() -> bool — Plume Suite est installée à côté : c'est elle qui tient l'entrée de Paramètres › Applications, et le dossier contient d'autres app
-128: fn start_menu() -> PathBuf
-132: fn desktop() -> Option<PathBuf>
-142: pub fn installed() -> bool — Plume tourne depuis son dossier d'installation (et non depuis un build de développement).
-150: pub fn mark_running()
-157: pub fn running() -> bool
-169: fn reg_sz(name: &str, value: &str) -> bool
-176: fn reg_dword(name: &str, value: u32) -> bool
-180: fn shortcut(lnk: &Path, exe: &Path) -> windows::core::Result<()>
-196: fn dir_kb(dir: &Path) -> u32
-201: const LNK: &str = "Plume Web.lnk"; — The shortcuts' file name: what Windows shows in the Start menu, its search and on the desktop.
-202: const OLD_LNK: &str = "Plume.lnk";
-206: pub fn register(with_desktop: bool) -> bool — `plume.exe --register [--desktop]` : raccourci du menu Démarrer (+ bureau à la première installation) et entrée « Plume » dans Par
-250: fn choose_lang() — Langue des boîtes de dialogue : celle choisie dans Plume Web, sinon celle de Plume (Plume Suite), sinon Windows.
-254: fn dialog(text: &str, style: MESSAGEBOX_STYLE) -> bool
-259: pub fn uninstall(quiet: bool) -> i32 — `plume.exe --uninstall [--quiet]` (lancé depuis Paramètres › Applications).
-327: const OWN_FILES: &[&str] = &[ — The browser's own data in the Plume folder (%LOCALAPPDATA%\Plume), which also holds every other Plume app's folder (Passwords, Mus
-365: const OWN_DIRS: &[&str] = &["EBWebView", "extensions", "reading"];
-368: const PROGRAM_DIRS: &[&str] = &["app", "updates"]; — Parts of the program kept next to the data, never data: the copies unpacked by the old standalone Plume.exe (≤ 0.5) and the downlo
-370: const TOOLS: &str = "tools"; — The downloaded tools (yt-dlp, FFmpeg) are shared: Plume Music, Plume Convert and Plume Cut use them too.
-371: const TOOLS_USERS: &[&str] = &["plume-music.exe", "plume-convert.exe", "plume-cut.exe"];
-376: fn own_paths(data: &Path, programs: &Path, wipe: bool) -> Vec<PathBuf> — What Plume Web's uninstall removes from `data` (the Plume folder), `programs` being the folder of the programs: the program's part
-392: fn remove_own(data: &Path, programs: &Path, wipe: bool) — Removes what [`own_paths`] lists;
-405: pub fn cleanup() — Au démarrage de la version installée : efface les fichiers mis de côté par la mise à jour précédente, les copies décompressées par
-423: fn remove_older(dir: &Path, start: std::time::SystemTime) — Removes what was in `dir` before `start` (an update may be downloading there already), then `dir` if it is empty.
+128: fn suite_in(dir: &Path) -> bool
+137: fn web_entry(root: HKEY, key: &str) -> bool — The entry `key` of Settings › Apps is the browser's own.
+148: fn remove_entry(root: HKEY, key: &str) — The browser is gone: its own entry goes, the one of Plume Suite stays.
+156: fn start_menu() -> PathBuf
+160: fn desktop() -> Option<PathBuf>
+170: pub fn installed() -> bool — Plume tourne depuis son dossier d'installation (et non depuis un build de développement).
+178: pub fn mark_running()
+185: pub fn running() -> bool
+191: pub fn wait_for_the_one_closing() — A Plume Web whose windows are closed may still be at work (clearing at exit, last save): its end, 15 s at most.
+198: fn mutex_exists(name: &str) -> bool
+210: fn reg_sz(name: &str, value: &str) -> bool
+217: fn reg_dword(name: &str, value: u32) -> bool
+221: fn shortcut(lnk: &Path, exe: &Path) -> windows::core::Result<()>
+237: fn dir_kb(dir: &Path) -> u32
+242: const LNK: &str = "Plume Web.lnk"; — The shortcuts' file name: what Windows shows in the Start menu, its search and on the desktop.
+243: const OLD_LNK: &str = "Plume.lnk";
+247: pub fn register(with_desktop: bool) -> bool — `plume.exe --register [--desktop]` : raccourci du menu Démarrer (+ bureau à la première installation) et entrée « Plume » dans Par
+291: fn choose_lang() — Langue des boîtes de dialogue : celle choisie dans Plume Web, sinon celle de Plume (Plume Suite), sinon Windows.
+295: fn dialog(text: &str, style: MESSAGEBOX_STYLE) -> bool
+300: pub fn uninstall(quiet: bool) -> i32 — `plume.exe --uninstall [--quiet]` (lancé depuis Paramètres › Applications).
+355: fn clean_programs(dir: &Path) -> Command — Removes the update files of the browser from the programs folder, and gives the command that deletes its program two seconds later
+384: const OWN_FILES: &[&str] = &[ — The browser's own data in the Plume folder (%LOCALAPPDATA%\Plume), which also holds every other Plume app's folder (Passwords, Mus
+426: const OWN_DIRS: &[&str] = &["EBWebView", "extensions", "reading"];
+429: const PROGRAM_DIRS: &[&str] = &["app", "updates"]; — Parts of the program kept next to the data, never data: the copies unpacked by the old standalone Plume.exe (≤ 0.5) and the downlo
+431: const TOOLS: &str = "tools"; — The downloaded tools (yt-dlp, FFmpeg) are shared: Plume Music, Plume Convert and Plume Cut use them too.
+432: const TOOLS_USERS: &[&str] = &["plume-music.exe", "plume-convert.exe", "plume-cut.exe"];
+437: fn own_paths(data: &Path, programs: &Path, wipe: bool) -> Vec<PathBuf> — What Plume Web's uninstall removes from `data` (the Plume folder), `programs` being the folder of the programs: the program's part
+453: fn remove_own(data: &Path, programs: &Path, wipe: bool) — Removes what [`own_paths`] lists;
+466: pub fn cleanup() — Au démarrage de la version installée : efface les fichiers mis de côté par la mise à jour précédente, les copies décompressées par
+478: fn installing(dir: &Path) -> bool — An installer is writing in the programs folder `dir` (it holds a mutex while it works).
+484: fn remove_replaced(dir: &Path) — Removes from the programs folder `dir` the browser's own files that an update set aside while they ran.
+495: fn remove_older(dir: &Path, start: std::time::SystemTime) — Removes what was in `dir` before `start` (an update may be downloading there already), then `dir` if it is empty.
 
 ## apps/web/src/site07.rs
 12: const KINDS: [&str; 12] — Autorisations exposées par WebView2 (COREWEBVIEW2_PERMISSION_KIND, 1 à 12) et leur nom dans l'interface.
@@ -740,25 +837,25 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 65: unsafe fn wide(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String
 73: fn profile4(w: &ICoreWebView2) -> Option<ICoreWebView2Profile4>
 78: unsafe fn cdp(w: &ICoreWebView2, method: &str, params: Value, done: impl FnOnce(Value) + 'static) — Appel DevTools dont la réponse (JSON, Null si refusé) est rendue à `done`, sur le fil de l'interface.
-98: pub unsafe fn user_active(w: &ICoreWebView2, done: impl FnOnce(bool) + 'static) — La personne vient-elle d'agir dans la page (vrai clic, vraie touche : « activation » de Chromium, environ 5 s) ? Lu dans un monde 
+98: pub unsafe fn user_active(w: &ICoreWebView2, done: impl FnOnce(bool) + 'static) — La personne vient-elle d'agir dans la page (vrai clic, vraie touche : « activation » de Chromium, environ 5 s) ? Lu dans un monde
 113: unsafe fn cookies_of( — Tous les cookies du profil qui seraient envoyés à ce site : (liste, gestionnaire).
 149: pub unsafe fn hook_site(core: &ICoreWebView2, id: u32, proxy: &EventLoopProxy<Ev>) -> Result<()> — Branché sur chaque onglet : ce que la page demande (le moteur pose la question) et les certificats refusés.
 183: fn sec_stop() — Le panneau ne suit plus l'état de sécurité de la page.
-194: App::fn si_core(&self, id: u32) -> Option<ICoreWebView2> — Page dont le profil sert à lire et à changer les choix du site ;
-205: App::fn si_send(&self, v: Value)
-210: App::fn si_later(&self, id: u32) -> impl Fn(Value) + Clone + 'static — Réponse asynchrone : rendue à la fenêtre de l'onglet, s'il existe toujours.
-222: App::pub fn si_asked(&mut self, id: u32, o: String, kind: i32) — Autorisation demandée par la page : sa ligne apparaît dans le panneau, jusqu'à ce que l'onglet change de site.
-239: App::pub fn si_cert(&mut self, id: u32, o: String)
-252: App::pub fn si_moved(&mut self, i: usize, url: &str) — L'onglet change de site : ce que l'ancien site a demandé n'est plus montré.
-262: App::fn si_perms(&self, id: u32, o: Option<String>) — Autorisations d'une origine (celle de l'onglet par défaut) : réglées dans le profil, et demandées par la page.
-291: App::fn si_all(&self, id: u32) — Tous les sites qui ont un choix dans le profil de cet onglet.
-304: App::fn si_set(&mut self, id: u32, o: &str, sets: Vec<(i32, &'static str)>) — Choix d'une autorisation : `v` = allow | deny | default (demander).
-351: App::fn si_reset(&mut self, id: u32, o: &str) — « Réinitialiser les autorisations » : tout ce qui est réglé pour ce site redevient « demander ».
-378: App::fn si_data(&self, id: u32, o: Option<String>) — Cookies (noms, jamais les valeurs) et place occupée par le site.
-409: App::fn si_clear(&mut self, id: u32, o: &str) — Cookies et données de ce site (et de lui seul) supprimés, dans le profil de l'onglet.
-440: App::fn si_sec(&self, id: u32) — Connexion : le moteur décrit le certificat et le chiffrement de la page (suivi tant que le panneau est ouvert).
-472: App::fn si_about(&self, id: u32) — « À propos de cette page » : rien ne sort du PC, tout vient de la page et de l'historique de Plume.
-559: fn settings_of(list: Option<ICoreWebView2PermissionSettingCollectionView>) -> Result<Vec<(&'static str, String, &'static str)>> — Choix non par défaut d'un profil : (autorisation, origine, allow | deny).
+194: Tab::pub fn si_moved(&mut self, url: &str) — L'onglet change de site : ce que l'ancien site a demandé n'est plus montré.
+205: App::fn si_core(&self, id: u32) -> Option<ICoreWebView2> — Page dont le profil sert à lire et à changer les choix du site ;
+216: App::fn si_send(&self, v: Value)
+221: App::fn si_later(&self, id: u32) -> impl Fn(Value) + Clone + 'static — Réponse asynchrone : rendue à la fenêtre de l'onglet, s'il existe toujours.
+233: App::pub fn si_asked(&mut self, id: u32, o: String, kind: i32) — Autorisation demandée par la page : sa ligne apparaît dans le panneau, jusqu'à ce que l'onglet change de site.
+250: App::pub fn si_cert(&mut self, id: u32, o: String)
+263: App::fn si_perms(&self, id: u32, o: Option<String>) — Autorisations d'une origine (celle de l'onglet par défaut) : réglées dans le profil, et demandées par la page.
+292: App::fn si_all(&self, id: u32) — Tous les sites qui ont un choix dans le profil de cet onglet.
+305: App::fn si_set(&mut self, id: u32, o: &str, sets: Vec<(i32, &'static str)>) — Choix d'une autorisation : `v` = allow | deny | default (demander).
+352: App::fn si_reset(&mut self, id: u32, o: &str) — « Réinitialiser les autorisations » : tout ce qui est réglé pour ce site redevient « demander ».
+379: App::fn si_data(&self, id: u32, o: Option<String>) — Cookies (noms, jamais les valeurs) et place occupée par le site.
+410: App::fn si_clear(&mut self, id: u32, o: &str) — Cookies et données de ce site (et de lui seul) supprimés, dans le profil de l'onglet.
+441: App::fn si_sec(&self, id: u32) — Connexion : le moteur décrit le certificat et le chiffrement de la page (suivi tant que le panneau est ouvert).
+473: App::fn si_about(&self, id: u32) — « À propos de cette page » : rien ne sort du PC, tout vient de la page et de l'historique de Plume.
+560: fn settings_of(list: Option<ICoreWebView2PermissionSettingCollectionView>) -> Result<Vec<(&'static str, String, &'static str)>> — Choix non par défaut d'un profil : (autorisation, origine, allow | deny).
 
 ## apps/web/src/sqlite.rs
 7: type Open = unsafe extern "system" fn(*const c_char, *mut *mut c_void, c_int, *const c_char) -> c_int;
@@ -804,45 +901,46 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 36: pub type Shortcut = (u32, bool, bool, bool, Cmd); — Un raccourci personnalisé : (touche virtuelle, Ctrl, Maj, Alt, commande).
 39: pub static KEYS: RwLock<Vec<Shortcut>> = RwLock::new(Vec::new()); — Raccourcis personnalisés (réglages *Key), consultés avant les raccourcis fixes.
 42: pub fn parse_combo(s: &str) -> Option<(u32, bool, bool, bool)> — « Ctrl+Shift+A » → (touche virtuelle, Ctrl, Maj, Alt).
-67: pub fn session_tabs_ok(tabs: Vec<Value>) -> Vec<Value> — Les onglets d'une session qu'une session enregistrée par Plume peut contenir : http(s), fichier local, page de Plume, page d'exten
-77: pub fn custom_accel(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd>
-81: fn ms_of(period: &str) -> u64
-92: pub fn data_file(name: &str) -> PathBuf — Dossier des données de Plume (profil).
-97: pub fn load_json(name: &str, def: Value) -> Value — The file `name` of the profile, `def` when there is none (what a damaged or held file means: store.rs).
-101: pub fn save_json(name: &str, v: &Value)
-106: fn trim_sessions(l: &mut Vec<Value>, max: usize) — Keeps `max` sessions: the ones saved by themselves leave first, then the oldest.
-115: fn renumber_groups(tabs: Vec<Value>, saved: &Value, now: &[Value]) -> (Vec<Value>, Vec<Value>) — The groups of a saved session, with numbers free in `now` (a number may since belong to another group).
-138: pub fn pick_json(owner: HWND, save: bool, name: &str) -> Option<PathBuf> — Boîte de dialogue « Enregistrer » / « Ouvrir » pour un fichier JSON (export / import).
-164: App::pub fn sync_keys(&self)
-183: App::pub fn spaces_json(&self) -> Value
-192: App::pub fn switch_space(&mut self, sp: u32) — Change l'espace affiché dans la fenêtre courante : ses onglets remplacent ceux de l'espace quitté.
-234: App::pub fn show_stash(&mut self) -> bool — The space on screen has no tab left: another space of the window that has some takes its place (Main first).
-247: App::pub fn spaces_off(&mut self) — Spaces switched off: every tab of a window shows again in it.
-255: App::pub fn space_nth(&mut self, n: usize)
-262: App::pub fn auto_close(&mut self)
-316: App::pub fn split_rects(&self, r: Rect, sp: Split) -> (Rect, Rect)
-335: App::pub fn split_with(&mut self, other: u32)
-364: App::pub fn split_toggle(&mut self) — Raccourci : sépare l'écran avec l'onglet consulté juste avant (ou un nouvel onglet), ou le referme.
-386: App::pub fn unsplit_from(&mut self, id: u32) — The tab `id` leaves the window: a split screen with it ends.
-392: App::pub fn unsplit(&mut self)
-407: App::fn sync_scroll(&self, on: bool) — Défilement synchronisé des deux pages (#9, désactivé par défaut).
-418: App::pub fn peek_rect(&self) -> Rect
-431: App::pub fn open_peek(&mut self, url: &str)
-501: App::pub fn close_peek(&mut self)
-510: App::fn all_tabs(&self) -> Value
-532: App::fn goto_tab(&mut self, id: u32) — Va à un onglet : autre fenêtre, autre espace ou onglet de la fenêtre.
-549: App::fn session_tabs(&self, tabs: &[Tab]) -> Vec<Value>
-564: App::fn session_groups(&mut self, tabs: Vec<Value>, saved: &Value) -> Vec<Value> — The tabs of a session being opened again, their groups back with them.
-570: App::pub fn save_session(&mut self, name: &str, tabs: Vec<Value>, auto: bool)
-588: App::pub fn on_quit(&mut self) — Plume se ferme : dernière session gardée automatiquement (#12).
-608: App::pub fn note_key(&self, url: &str) -> String
-612: App::pub fn note_of(&self, url: &str) -> Option<String>
-617: App::pub fn load_notes(&mut self) — Charge les notes : en clair sans coffre, sinon déchiffrées seulement quand le coffre est ouvert.
-656: App::pub fn save_notes(&self) -> bool
-665: App::pub fn notes_reset(&mut self) — The vault is deleted: the notes sealed with its key go with it (nothing can open them any more).
-670: App::pub fn has_note(&self, url: &str) -> bool
-675: App::pub fn on_ui07(&mut self, c: &str, v: &Value)
-934: App::pub fn on_page07(&mut self, i: usize, c: &str, v: &Value, trusted: bool)
+68: pub fn session_tabs_ok(tabs: Vec<Value>) -> Vec<Value> — Les onglets d'une session qu'une session enregistrée par Plume peut contenir : http(s), fichier local, page de Plume, page d'exten
+78: pub fn custom_accel(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd>
+82: fn ms_of(period: &str) -> u64
+93: pub fn data_file(name: &str) -> PathBuf — Dossier des données de Plume (profil).
+98: pub fn load_json(name: &str, def: Value) -> Value — The file `name` of the profile, `def` when there is none (what a damaged or held file means: store.rs).
+102: pub fn save_json(name: &str, v: &Value)
+107: fn trim_sessions(l: &mut Vec<Value>, max: usize) — Keeps `max` sessions: the ones saved by themselves leave first, then the oldest.
+116: fn renumber_groups(tabs: Vec<Value>, saved: &Value, now: &[Value]) -> (Vec<Value>, Vec<Value>) — The groups of a saved session, with numbers free in `now` (a number may since belong to another group).
+139: pub fn pick_json(owner: HWND, save: bool, name: &str) -> Option<PathBuf> — Boîte de dialogue « Enregistrer » / « Ouvrir » pour un fichier JSON (export / import).
+165: App::pub fn sync_keys(&self)
+184: App::pub fn spaces_json(&self) -> Value
+193: App::pub fn switch_space(&mut self, sp: u32) — Change l'espace affiché dans la fenêtre courante : ses onglets remplacent ceux de l'espace quitté.
+238: App::pub fn show_stash(&mut self) -> bool — The space on screen has no tab left: another space of the window that has some takes its place (Main first).
+251: App::pub fn spaces_off(&mut self) — Spaces switched off: every tab of a window shows again in it.
+260: App::pub fn space_nth(&mut self, n: usize)
+267: App::pub fn auto_close(&mut self)
+321: App::pub fn split_rects(&self, r: Rect, sp: Split) -> (Rect, Rect)
+340: App::pub fn split_with(&mut self, other: u32)
+369: App::pub fn split_toggle(&mut self) — Raccourci : sépare l'écran avec l'onglet consulté juste avant (ou un nouvel onglet), ou le referme.
+391: App::pub fn unsplit_from(&mut self, id: u32) — The tab `id` leaves the window: a split screen with it ends.
+397: App::pub fn unsplit(&mut self)
+413: App::fn sync_scroll(&self, on: bool) — Défilement synchronisé des deux pages (#9, désactivé par défaut).
+424: App::pub fn peek_rect(&self) -> Rect
+437: App::pub fn open_peek(&mut self, url: &str)
+510: App::pub fn close_peek(&mut self)
+519: App::fn all_tabs(&self) -> Value
+541: App::fn goto_tab(&mut self, id: u32) — Va à un onglet : autre fenêtre, autre espace ou onglet de la fenêtre.
+558: App::fn session_tabs<'a>(&self, tabs: impl IntoIterator<Item = &'a Tab>) -> Vec<Value>
+573: App::fn session_groups(&mut self, tabs: Vec<Value>, saved: &Value) -> Vec<Value> — The tabs of a session being opened again, their groups back with them.
+579: App::pub fn save_session(&mut self, name: &str, tabs: Vec<Value>, auto: bool)
+597: App::fn kept_tabs(&self) -> Vec<Value> — The tabs of the last normal window, closed before the InPrivate ones (`App::kept`), as `session_tabs` gives them.
+612: App::pub fn on_quit(&mut self) — Plume se ferme : dernière session gardée automatiquement (#12).
+633: App::pub fn note_key(&self, url: &str) -> String
+637: App::pub fn note_of(&self, url: &str) -> Option<String>
+642: App::pub fn load_notes(&mut self) — Charge les notes : en clair sans coffre, sinon déchiffrées seulement quand le coffre est ouvert.
+681: App::pub fn save_notes(&self) -> bool
+690: App::pub fn notes_reset(&mut self) — The vault is deleted: the notes sealed with its key go with it (nothing can open them any more).
+695: App::pub fn has_note(&self, url: &str) -> bool
+700: App::pub fn on_ui07(&mut self, c: &str, v: &Value)
+961: App::pub fn on_page07(&mut self, i: usize, c: &str, v: &Value, trusted: bool)
 
 ## apps/web/src/tools07.rs
 15: fn stream_bytes(s: &IStream) -> Vec<u8> — Contenu d'un flux mémoire (capture de la page).
@@ -855,7 +953,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 77: const mb=document.getElementById('more');if(mb)mb.onclick=()=>post({{c:'focus-more',u}});
 86: unsafe fn eval_gesture(w: &ICoreWebView2, expr: &str, done: impl FnOnce(Value) + 'static) — Évalue du JS avec un « geste utilisateur » (PiP, pipette) via le protocole DevTools, sans le port de débogage.
 102: pub fn file_name(title: &str, ext: &str) -> String — Nom de fichier sûr à partir du titre d'une page.
-111: pub fn public_host(host: &str) -> bool — Hôte qu'on peut demander depuis Plume lui-même (images d'un article enregistré) : un nom de domaine public, jamais une adresse du 
+111: pub fn public_host(host: &str) -> bool — Hôte qu'on peut demander depuis Plume lui-même (images d'un article enregistré) : un nom de domaine public, jamais une adresse du
 127: fn public_ip(ip: IpAddr) -> bool — An address of the public Internet (not of this PC, of the local network, or kept for special uses), including an IPv4 address writ
 157: fn public_url(u: &str) -> bool — The host of `u` is public, and so is every address its name leads to.
 170: fn image(url: &str) -> Option<Vec<u8>> — An image of a saved article: from public addresses only, checked again at each redirection;
@@ -868,30 +966,31 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 319: pub fn rl_page(u: &str) -> Option<String> — `https://reading.plume/<id>.html` → `<id>.html` (des chiffres seulement), sinon rien (les images restent servies par le dossier).
 327: pub unsafe fn hook_reading(v: &WebView) — Les pages d'articles enregistrés servies par Plume, nettoyées (`rl_clean`) et avec `RL_CSP` en en-tête : les pages enregistrées pa
 357: const READER_CSS: &str
-360: fn rl_write(dir: std::path::PathBuf, id: u64, v: Value, imgs_on: bool, date: String) -> std::result::Result<(), String> — Enregistrement d'un article pour plus tard (#38), hors du fil de l'interface : images téléchargées puis page autonome.
-402: App::pub fn auto_pip(&mut self, i: usize) — On quitte l'onglet `i` : sa vidéo en lecture passe en PiP (avec du son si demandé, hors sites exclus).
-432: App::pub fn pip_back(&mut self, i: usize) — Retour sur un onglet en PiP : la vidéo revient dans la page.
-440: App::pub fn hook_audio(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>)
-460: App::pub fn on_audio(&mut self, id: u32, on: bool) — Son qui démarre ou s'arrête : 1 = en lecture, 2 = en pause après avoir joué (reste dans le contrôle média).
-478: App::pub fn set_mute(&mut self, i: usize, m: bool)
-491: App::pub fn bg_mute(&mut self, i: usize) — Nouvel onglet ouvert en arrière-plan : coupé d'office si demandé (il retrouve le son à sa première visite).
-499: App::pub fn focus_start(&mut self, phase: &str)
-532: App::fn focus_next(&mut self, g: u64)
-541: App::pub fn focus_stop(&mut self)
-549: App::pub fn focus_block(&mut self, id: u32, url: &str) — Navigation vers un site bloqué : la page de blocage la remplace.
-572: App::fn focus_more(&mut self, i: usize, u: &str)
-593: App::pub fn dq_color(&mut self) — La pipette système (EyeDropper) est annulée d'office dans WebView2 : Plume capture la partie visible de la page et la page l'affic
-626: App::fn export_target(&self, title: &str, ext: &str, filter: &str) -> Option<std::path::PathBuf>
-641: App::pub fn export(&mut self, fmt: &str)
-671: App::fn export_md(&mut self, v: &Value)
-679: App::pub fn rl_dir() -> std::path::PathBuf
-683: App::fn rl_index(&self) -> Vec<Value>
-688: App::pub fn rl_list(&mut self) — Liste, après avoir retiré les articles lus depuis plus de N jours (si demandé).
-705: App::fn rl_files_rm(&self, id: u64)
-715: App::fn rl_save(&mut self, i: usize, v: &Value) — La page a extrait son article : il est enregistré avec ses images (dans un fil), puis ajouté à la liste.
-747: App::fn rl_open(&mut self, id: u64) — Ouvrir un article : version hors ligne (https://reading.plume/…) ou l'adresse d'origine.
-756: App::pub fn on_ui_tools(&mut self, c: &str, v: &Value)
-834: App::pub fn on_page_tools(&mut self, i: usize, c: &str, v: &Value, trusted: bool) — Messages des pages (outils).
+360: fn rl_images(html: &str, srcs: &[String]) -> String — Each mark `__PLUME_IMG_<n>__` that page.js left in the article becomes the address `srcs[n]`.
+380: fn rl_write(dir: std::path::PathBuf, id: u64, v: Value, imgs_on: bool, date: String) -> std::result::Result<(), String> — Enregistrement d'un article pour plus tard (#38), hors du fil de l'interface : images téléchargées puis page autonome.
+422: App::pub fn auto_pip(&mut self, i: usize) — On quitte l'onglet `i` : sa vidéo en lecture passe en PiP (avec du son si demandé, hors sites exclus).
+452: App::pub fn pip_back(&mut self, i: usize) — Retour sur un onglet en PiP : la vidéo revient dans la page.
+460: App::pub fn hook_audio(v: &WebView, id: u32, proxy: &EventLoopProxy<Ev>)
+480: App::pub fn on_audio(&mut self, id: u32, on: bool) — Son qui démarre ou s'arrête : 1 = en lecture, 2 = en pause après avoir joué (reste dans le contrôle média).
+497: App::pub fn set_mute(&mut self, i: usize, m: bool)
+510: App::pub fn bg_mute(&mut self, i: usize) — Nouvel onglet ouvert en arrière-plan : coupé d'office si demandé (il retrouve le son à sa première visite).
+518: App::pub fn focus_start(&mut self, phase: &str)
+551: App::fn focus_next(&mut self, g: u64)
+560: App::pub fn focus_stop(&mut self)
+568: App::pub fn focus_block(&mut self, id: u32, url: &str) — Navigation vers un site bloqué : la page de blocage la remplace.
+591: App::fn focus_more(&mut self, i: usize, u: &str)
+612: App::pub fn dq_color(&mut self) — La pipette système (EyeDropper) est annulée d'office dans WebView2 : Plume capture la partie visible de la page et la page l'affic
+645: App::fn export_target(&self, title: &str, ext: &str, filter: &str) -> Option<std::path::PathBuf>
+660: App::pub fn export(&mut self, fmt: &str)
+690: App::fn export_md(&mut self, v: &Value)
+698: App::pub fn rl_dir() -> std::path::PathBuf
+702: App::fn rl_index(&self) -> Vec<Value>
+707: App::pub fn rl_list(&mut self) — Liste, après avoir retiré les articles lus depuis plus de N jours (si demandé).
+724: App::fn rl_files_rm(&self, id: u64)
+734: App::fn rl_save(&mut self, i: usize, v: &Value) — La page a extrait son article : il est enregistré avec ses images (dans un fil), puis ajouté à la liste.
+779: App::fn rl_open(&mut self, id: u64) — Ouvrir un article : version hors ligne (https://reading.plume/…) ou l'adresse d'origine.
+788: App::pub fn on_ui_tools(&mut self, c: &str, v: &Value)
+866: App::pub fn on_page_tools(&mut self, i: usize, c: &str, v: &Value, trusted: bool) — Messages des pages (outils).
 
 ## apps/web/src/ubol.rs
 29: pub const STORE_ID: &str = "ddkjiahejlhfcafbddmgiahcphecmpfh"; — uBOL's id in the Chrome Web Store (the "Recommended" row of Settings › Extensions).
@@ -911,182 +1010,191 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 136: pub fn check(data: &[u8], sha: &str) -> Result<(), String> — The file is the pinned one (SHA-256), or it is refused.
 143: pub fn fetch(pin: &Pin, root: &Path, into: &str) -> Result<PathBuf, String> — Downloads the pinned file, checks it, unpacks it into `root/<into>` (through a `.part` folder: a cut never leaves half an extensio
 163: pub fn apply_staged(root: &Path) — At start, before WebView2 opens the profile: a staged update replaces the copy Plume added, if it is still there.
-193: pub fn site_host(h: &str) -> Option<String> — The host name uBOL keys its per-site mode on: Plume's site key (`import::host_of`, "www." already gone) without its port.
-200: pub fn sync_js(off: &[String], on: &[String]) -> String — The script run in a hidden page of uBOL: the same messages its own window sends ("setFilteringMode": 0 = no filtering on that site
-209: const DONE: &str = "plume-ubol-done";
-213: pub struct Run — This session's run: one try at a time, and quiet retries;
-223: Run::pub fn new(root: &Path) -> Run
-229: App::fn ubol_installed(&self) -> Vec<Installed>
-243: App::pub fn ubol_tick(&mut self) — Called when a window is ready, after the first-start choices and when a retry is due.
-267: App::fn ubol_retry(&mut self)
-281: App::fn ubol_fetched(&mut self, r: Result<PathBuf, String>, update: bool, ver: String)
-327: App::fn ubol_added(&mut self, r: Result<String, String>, dir: PathBuf, ver: String)
-350: App::fn ubol_on(&self) -> Option<String> — uBOL's id when it is in this profile and on (added by Plume or from the store).
-356: App::pub fn ubol_shield(&mut self, host: &str, tab: u32) -> bool — Plume's shield was switched for `host` (the active tab, `tab`): uBOL follows (paused there, or back to its default), then the tab 
-363: App::fn ubol_sites(&mut self, id: &str, off: &[String], on: &[String], reload: Option<u32>) -> bool
-406: App::pub fn ubol_ui(&self) -> Value — For the interface: show the one-time note? and the id of uBOL when it is installed and on (shield menu).
-412: App::pub fn ubol_seen(&mut self) — The note was seen (closed, or its button used): never again.
+193: fn renamed(st: &mut Value, old: &str, new: Option<&str>) -> bool — The uBOL that Plume added has another id on this PC, or is there no more: then it is added again, as in a new profile (the person
+206: pub fn site_host(h: &str) -> Option<String> — The host name uBOL keys its per-site mode on: Plume's site key (`import::host_of`, "www." already gone) without its port.
+212: fn changes(was: &[String], now: &[String]) -> (Vec<String>, Vec<String>) — What was added to a list, and what left it.
+219: pub fn sync_js(off: &[String], on: &[String]) -> String — The script run in a hidden page of uBOL: the same messages its own window sends ("setFilteringMode": 0 = no filtering on that site
+228: const DONE: &str = "plume-ubol-done";
+232: pub struct Run — This session's run: one try at a time, and quiet retries;
+244: Run::pub fn new(root: &Path) -> Run
+250: App::fn ubol_installed(&self) -> Vec<Installed>
+264: App::pub fn ubol_tick(&mut self) — Called when a window is ready, after the first-start choices and when a retry is due.
+288: App::fn ubol_retry(&mut self)
+302: App::fn ubol_fetched(&mut self, r: Result<PathBuf, String>, update: bool, ver: String)
+348: App::fn ubol_added(&mut self, r: Result<String, String>, dir: PathBuf, ver: String)
+370: App::fn ubol_allow(&mut self, id: &str) — Sites where the person already turned Plume's shield off stay unblocked.
+376: App::pub fn ubol_renamed(&mut self, old: &str, new: Option<&str>) — An extension brought from another PC has its id of this one, or could not come (`App::ext_renamed`).
+391: App::fn ubol_on(&self) -> Option<String> — uBOL's id when it is in this profile and on (added by Plume or from the store).
+398: App::pub fn ubol_follow(&mut self, was: &[String], now: &[String]) — The sites where Plume's shield is off were `was` and are `now`, wherever it was changed: uBOL follows (paused on the new ones, bac
+408: App::fn ubol_sites(&mut self, id: &str, off: &[String], on: &[String], reload: Option<u32>) -> bool
+451: App::pub fn ubol_ui(&self) -> Value — For the interface: show the one-time note? and the id of uBOL when it is installed and on (shield menu).
+457: App::pub fn ubol_seen(&mut self) — The note was seen (closed, or its button used): never again.
 
 ## apps/web/src/ui/app.js
 2: const send = (c, o) => window.ipc.postMessage(JSON.stringify(Object.assign({ c }, o || {})));
-4: const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
-5: const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };
-7: const svg = (p, vb = 16) => `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true">${p}</svg>`;
-42: const logo = (fixed) =>
-54: const act = () => S.tabs.find((x) => x.id === S.a) || {};
-55: const isBlank = () => !act().u;
-56: const C = () => S.cfg || {};
-57: const grp = (id) => S.groups.find((g) => g.id === id);
-60: const bmUnits = () =>
-71: const bmShow = (b) => !(C().spaces && C().spacesBm === 'separate') || (b.sp || 0) === (S.space || 0);
-72: const engine = () => (window.engineName ? engineName() : ENGINES[C().search]) || 'Google';
-75: function icon(u, f, fb)
-92: const focName = (a) => JSON.stringify([a.tagName, a.id, Object.entries(a.dataset).filter(([k]) => !['sv', 'on', 'r'].includes(k)),
-94: function focOf(root)
-100: function focBack(root, f)
-109: function setHtml(el, html)
-115: const shown = (x) => !x.disabled && x.offsetParent !== null;
-116: const tabbable = (root) => [...root.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter((x) => x.tabIndex 
-118: function radioPass(root)
-133: const calm = () => { const b = document.body.classList; return b.contains('rm') || b.contains('rmb') || matchMedia('(prefers-reduc
-134: const ctlName = (x) => x.getAttribute('aria-labelledby') || x.getAttribute('aria-label') || focName(x);
-135: function ctlShot(root)
-142: function ctlMove(root, m)
-158: function toast(k, v, act2)
-173: function toastHide()
-184: const toastRect = () => { const el = $('toast'), w = el.offsetWidth, h = el.offsetHeight, dh = parseFloat(document.documentElement
-186: const edgeRects = () => ['dt', 'sidep', 'splitbar'].map($).filter((x) => x && x.offsetWidth).map((x) => { const r = x.getBoundingC
-189: function tipSend()
-197: function applyCfg()
-216: function applyLang()
-252: function sendOvr()
-264: const ovrSoon = () => { cancelAnimationFrame(ovrRaf); ovrRaf = requestAnimationFrame(sendOvr); };
-279: const bTile = (x, style) => x.icon ? `<img class="btile bimg" src="${esc(x.icon)}" alt="" style="${style || ''}">` : `<span class=
-280: const bColor = (n) => B_COLORS[n.split(' ')[0]] || '#636366';
-282: function countUp(root)
-285: const step = (now) => { const p = Math.min(1, (now - t0) / d); el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3))).toLocal
-291: function render()
-337: function renderShield()
-345: function renderDlBtn()
-358: function showUrl()
-364: function tabHtml(x, narrow)
-376: function renderTabs()
-400: function renderSide()
-421: function renderInfo()
-465: const pgName = (u) => { const r = /^plume:\/\/([\w-]+)/i.exec(u || ''); return r ? r[1].toLowerCase() : ''; };
-467: const pgMode = (n) => n === 'settings' || n === 'passwords' ? 'set' : n === 'history' ? 'hist' : n === 'downloads' ? 'dl' : n && t
-468: const pgTitle = (n) => n === 'settings' || n === 'passwords' ? t('s.title') : n === 'history' ? t('hist.title') : n === 'downloads
-469: const tabName = (x) => pgName(x.u) ? pgTitle(pgName(x.u)) : x.t || (x.u ? host(x.u) : t('tab.new'));
-471: function openAsTab(n)
-477: function pgShow()
-486: function pgSyncTab()
-490: function setMode(m, focusPage)
-509: function panelFocus(m)
-521: function closeBack()
-533: const ovRelease = () =>
-542: function ovSet(html, key)
-559: function renderPanel()
-588: function startHtml()
-595: function suggest(raw)
-612: function renderSuggest()
-621: const row = (c, label, kb, dis, cls, extra) => `<button class="row${cls ? ' ' + cls : ''}" role="menuitem" data-m="${c}"${dis ? ' 
-622: function menuHtml()
-642: function extMenuHtml()
-650: function ctxHtml()
-677: function medProbe(u)
-683: const isVideoSite = () => { const u = act().u || ''; return /^https?:/.test(u) && VIDEO_SITES.test(host(u)); };
-684: function openMedia()
-701: const fmtDur = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h
-702: function renderMedia(under)
-705: const spin = (txt) => `<div class="medwait"><i class="spin" style="width:28px;height:28px;border-width:3px"></i><p>${txt}</p></div
-717: const chip = (k, label, sub) => `<button class="medfmt" data-md="get" data-k="${k}"><b>${label}</b><span>${sub}</span></button>`;
-747: function renderUnlock(under)
-754: const go = (e) => { e && e.preventDefault(); if ($('ulp').value) send('vault-unlock', { pw: $('ulp').value }); };
-770: const pwErr = (e) => e === 'wrong' ? t('unlock.wrong') : e === 'short' ? t('pw.short') : TXT.en['pw.e.' + e] ? t('pw.e.' + e) : St
-772: function renderHist()
-791: function dayLabel(d)
-797: const fmtB = (b) =>
-801: const dlBtnHtml = (a, id, label, ic, cls) => `<button class="icb${cls || ''}" data-dl="${a}" data-id="${id}" aria-label="${esc(lab
-802: const dlPct = (d) => d.total > 0 ? Math.min(100, d.recv / d.total * 100) : 0;
-805: function dlSpeed(l)
-814: function dlRate(d)
-819: const dlStatus = (d) => (d.state === 'run' ? `${fmtB(d.recv)}${d.total > 0 ? ' / ' + fmtB(d.total) : ''}${d.paused ? ' · ' + t('dl
-821: const dlAgain = (d) => d.state === 'fail' && !d.media && /^https?:/.test(d.url || '');
-822: const dlExt = (n) => { const m = /\.([a-z0-9]{1,4})$/i.exec(n || ''); return m ? `<span class="dlx" aria-hidden="true">${esc(m[1].
-824: function dlRow(d, pop)
-831: function renderDl()
-837: const dlPop = () => `<div class="dlpop"><h3 class="ph3">${t('dl.title')}</h3><div class="group">${DLS.slice(0, 4).map((d) => dlRow
-839: const dlPopOpen = () => mode === 'pop' && POP.html === dlPop;
-840: function openDlPop(auto)
-844: const tick = () =>
-854: function noteBar()
-863: function ubolBar()
-870: function defBar()
-878: function go(u)
-895: function leaveOmni(focusPage)
-1002: function menuAction(m, d)
-1004: const close = () => setMode(null, true);
-1095: const tabMove = (vert, px) => px ? (vert ? `translateY(${px}px)` : `translateX(${px}px)`) : '';
-1097: function tabsShift(d, c)
-1113: function tabsDrop(d)
-1120: function tabsSettle(list, vert, seen)
-1137: const tabsOf = () => [...list.querySelectorAll('.tab,.vtab')];
-1138: const center = (d, dp) => { const r = d.rects[d.from]; return vert ? r.top + r.height / 2 + dp : r.left + r.width / 2 + dp; };
-1151: const isOut = (d, e) => (vert ? Math.max(d.box.left - e.clientX, e.clientX - d.box.right) : Math.max(d.box.top - e.clientY, e.clie
-1174: const endDrag = (e) =>
-1207: const tabSlot = (els, x, y, vert) => els.findIndex((e) => { const r = e.getBoundingClientRect(); return vert ? y < r.top + r.heigh
-1238: function sendH()
-1258: const onbDef = () => !!S.installed && !S.isDefault;
-1259: function renderOnb()
-1276: const card = (m, ic, list, tag) => `<button class="mode" role="radio" aria-checked="${ONB.mode === m}" data-om="${m}"><b>${ic}${t(
-1335: function finishOnb()
-1353: function endSplash()
-1393: const dropUrl = (dt) =>
-1422: const verNum = (v) => String(v || '').replace(/^v/, '').split(/[.-]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
-1423: const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; r
-1424: const updBusy = () => UPD.state === 'downloading' || UPD.state === 'installing';
-1425: const updTag = (v) => String(v || '').replace(/^v/i, '').replace(/[^\w.+-]/g, ''); // affiché tel quel : « Plume 0.6.1 »
-1426: const updPage = () => UPD.page || `https://github.com/${S.repo}/releases/latest`;
-1427: function updRender() { render(); if (mode === 'set') renderSettings(true); }
-1429: function updWatch()
-1434: function checkUpdate(force)
-1454: function updInstall()
-1460: function updAct(a)
-1474: function updLabel()
-1482: const updProg = () => `<span class="upbar${UPD.recv || UPD.state === 'installing' ? '' : ' wait'}" aria-hidden="true"><i style="wi
-1484: function updBar()
-1499: function updRow()
+4: const copyText = (text, ok, ko, secret) => send('copy', { t: text, ok, ko, secret });
+6: const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+7: const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };
+9: const svg = (p, vb = 16) => `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true">${p}</svg>`;
+44: const logo = (fixed) =>
+56: const act = () => S.tabs.find((x) => x.id === S.a) || {};
+57: const isBlank = () => !act().u;
+58: const C = () => S.cfg || {};
+59: const grp = (id) => S.groups.find((g) => g.id === id);
+62: const bmUnits = () =>
+73: const bmShow = (b) => !(C().spaces && C().spacesBm === 'separate') || (b.sp || 0) === (S.space || 0);
+74: const engine = () => (window.engineName ? engineName() : ENGINES[C().search]) || 'Google';
+77: function icon(u, f, fb)
+94: const focName = (a) => JSON.stringify([a.tagName, a.id, Object.entries(a.dataset).filter(([k]) => !['sv', 'on', 'r'].includes(k)),
+96: function focOf(root)
+102: function focBack(root, f)
+111: function setHtml(el, html)
+117: const shown = (x) => !x.disabled && x.offsetParent !== null;
+118: const tabbable = (root) => [...root.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')].filter((x) => x.tabIndex
+120: function radioPass(root)
+135: const calm = () => { const b = document.body.classList; return b.contains('rm') || b.contains('rmb') || matchMedia('(prefers-reduc
+136: const ctlName = (x) => x.getAttribute('aria-labelledby') || x.getAttribute('aria-label') || focName(x);
+137: function ctlShot(root)
+144: function ctlMove(root, m)
+160: function toast(k, v, act2)
+175: function toastHide()
+186: const toastRect = () => { const el = $('toast'), w = el.offsetWidth, h = el.offsetHeight, dh = parseFloat(document.documentElement
+188: const edgeRects = () => ['dt', 'sidep', 'splitbar'].map($).filter((x) => x && x.offsetWidth).map((x) => { const r = x.getBoundingC
+191: function tipSend()
+199: function applyCfg()
+218: function applyLang()
+231: function histFind(q)
+267: function sendOvr()
+279: const ovrSoon = () => { cancelAnimationFrame(ovrRaf); ovrRaf = requestAnimationFrame(sendOvr); };
+294: const bTile = (x, style) => x.icon ? `<img class="btile bimg" src="${esc(x.icon)}" alt="" style="${style || ''}">` : `<span class=
+295: const bColor = (n) => B_COLORS[n.split(' ')[0]] || '#636366';
+297: function countUp(root)
+300: const step = (now) => { const p = Math.min(1, (now - t0) / d); el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3))).toLocal
+306: function render()
+352: function renderShield()
+360: function renderDlBtn()
+373: function showUrl()
+379: function tabHtml(x, narrow)
+391: function renderTabs()
+415: function renderSide()
+436: function renderInfo()
+480: const pgName = (u) => { const r = /^plume:\/\/([\w-]+)/i.exec(u || ''); return r ? r[1].toLowerCase() : ''; };
+482: const pgMode = (n) => n === 'settings' || n === 'passwords' ? 'set' : n === 'history' ? 'hist' : n === 'downloads' ? 'dl' : n && t
+483: const pgTitle = (n) => n === 'settings' || n === 'passwords' ? t('s.title') : n === 'history' ? t('hist.title') : n === 'downloads
+484: const tabName = (x) => pgName(x.u) ? pgTitle(pgName(x.u)) : x.t || (x.u ? host(x.u) : t('tab.new'));
+486: function openAsTab(n)
+492: function pgShow()
+501: function pgSyncTab()
+509: function setMode(m, focusPage)
+531: function panelFocus(m)
+543: function closeBack()
+555: const ovRelease = () =>
+564: function ovSet(html, key)
+581: function renderPanel()
+610: function startHtml()
+617: function suggest(raw)
+635: function renderSuggest()
+644: const row = (c, label, kb, dis, cls, extra) => `<button class="row${cls ? ' ' + cls : ''}" role="menuitem" data-m="${c}"${dis ? '
+645: function menuHtml()
+665: function extMenuHtml()
+673: function ctxHtml()
+700: function medProbe(u)
+706: const isVideoSite = () => { const u = act().u || ''; return /^https?:/.test(u) && VIDEO_SITES.test(host(u)); };
+707: function openMedia()
+724: const fmtDur = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h
+725: function renderMedia(under)
+728: const spin = (txt) => `<div class="medwait"><i class="spin" style="width:28px;height:28px;border-width:3px"></i><p>${txt}</p></div
+740: const chip = (k, label, sub) => `<button class="medfmt" data-md="get" data-k="${k}"><b>${label}</b><span>${sub}</span></button>`;
+770: function renderUnlock(under)
+777: const go = (e) => { e && e.preventDefault(); if ($('ulp').value) send('vault-unlock', { pw: $('ulp').value, save: renderUnlock.sav
+785: function unlockDrop()
+800: const pwErr = (e) => e === 'wrong' ? t('unlock.wrong') : e === 'short' ? t('pw.short') : TXT.en['pw.e.' + e] ? t('pw.e.' + e) : St
+802: function renderHist()
+822: function dayLabel(d)
+828: const fmtB = (b) =>
+832: const dlBtnHtml = (a, id, label, ic, cls) => `<button class="icb${cls || ''}" data-dl="${a}" data-id="${id}" aria-label="${esc(lab
+833: const dlPct = (d) => d.total > 0 ? Math.min(100, d.recv / d.total * 100) : 0;
+836: function dlSpeed(l)
+845: function dlRate(d)
+850: const dlStatus = (d) => (d.state === 'run' ? `${fmtB(d.recv)}${d.total > 0 ? ' / ' + fmtB(d.total) : ''}${d.paused ? ' · ' + t('dl
+852: const dlAgain = (d) => d.state === 'fail' && !d.media && /^https?:/.test(d.url || '');
+853: const dlExt = (n) => { const m = /\.([a-z0-9]{1,4})$/i.exec(n || ''); return m ? `<span class="dlx" aria-hidden="true">${esc(m[1].
+855: function dlRow(d, pop)
+862: function renderDl()
+868: const dlPop = () => `<div class="dlpop"><h3 class="ph3">${t('dl.title')}</h3><div class="group">${DLS.slice(0, 4).map((d) => dlRow
+870: const dlPopOpen = () => mode === 'pop' && POP.html === dlPop;
+871: function openDlPop(auto)
+875: const tick = () =>
+885: function noteBar()
+894: function ubolBar()
+901: function defBar()
+909: function go(u)
+926: function leaveOmni(focusPage)
+1033: function menuAction(m, d)
+1035: const close = () => setMode(null, true);
+1126: const tabMove = (vert, px) => px ? (vert ? `translateY(${px}px)` : `translateX(${px}px)`) : '';
+1128: function tabsShift(d, c)
+1144: function tabsDrop(d)
+1151: function tabsSettle(list, vert, seen)
+1168: const tabsOf = () => [...list.querySelectorAll('.tab,.vtab')];
+1169: const center = (d, dp) => { const r = d.rects[d.from]; return vert ? r.top + r.height / 2 + dp : r.left + r.width / 2 + dp; };
+1182: const isOut = (d, e) => (vert ? Math.max(d.box.left - e.clientX, e.clientX - d.box.right) : Math.max(d.box.top - e.clientY, e.clie
+1205: const endDrag = (e) =>
+1238: const tabSlot = (els, x, y, vert) => els.findIndex((e) => { const r = e.getBoundingClientRect(); return vert ? y < r.top + r.heigh
+1269: function sendH()
+1289: const onbDef = () => !!S.installed && !S.isDefault;
+1290: function renderOnb()
+1307: const card = (m, ic, list, tag) => `<button class="mode" role="radio" aria-checked="${ONB.mode === m}" data-om="${m}"><b>${ic}${t(
+1366: function finishOnb()
+1384: function endSplash()
+1424: const dropUrl = (dt) =>
+1453: const verNum = (v) => String(v || '').replace(/^v/, '').split(/[.-]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
+1454: const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; r
+1455: const updBusy = () => UPD.state === 'downloading' || UPD.state === 'installing';
+1456: const updTag = (v) => String(v || '').replace(/^v/i, '').replace(/[^\w.+-]/g, ''); // affiché tel quel : « Plume 0.6.1 »
+1457: const updPage = () => UPD.page || `https://github.com/${S.repo}/releases/latest`;
+1458: function updRender() { render(); if (mode === 'set') renderSettings(true); }
+1460: function updWatch()
+1465: function checkUpdate(force)
+1485: function updInstall()
+1491: function updAct(a)
+1505: function updLabel()
+1513: const updProg = () => `<span class="upbar${UPD.recv || UPD.state === 'installing' ? '' : ' wait'}" aria-hidden="true"><i style="wi
+1515: function updBar()
+1530: function updRow()
 
 ## apps/web/src/ui/devtools.js
-59: function scheduleRender(name)
-64: const fileOf = (u) => { try { const x = new URL(u); return x.pathname.split('/').pop() || x.host; } catch { return u || ''; } };
-65: function addLog(l)
-73: function dtHeadCounts()
-77: function dtRender(soft)
-105: function gripDrag(e)
-108: const mv = (ev) => { DT.h = Math.max(120, Math.min(innerHeight - 160, h0 + (y0 - ev.clientY))); sendH(); };
-109: const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); store.set('dtH', DT.h); };
-114: function fmtObj(o, deep)
-138: function consoleHtml()
-143: async function evalCmd(src)
-152: async function expandObj(el)
-162: function indexNode(n, parentId)
-168: async function loadDoc()
-176: function nodeHtml(n, depth)
-198: function elementsHtml()
-211: async function selectNode(id)
-218: const sh = (a, b, c, d) => [a, b, c, d].every((x) => x === a) ? a : `${a} ${b} ${c} ${d}`;
-219: const get = (k) => k === 'margin' || k === 'padding' ? sh(map.get(k + '-top'), map.get(k + '-right'), map.get(k + '-bottom'), map.
-223: async function revealBackend(bid)
-236: function networkHtml()
-245: const kv = (o) => Object.entries(o || {}).map(([k, v]) => `<b>${esc(k)}</b><span>${esc(v)}</span>`).join('');
-256: async function loadStorage()
-265: function storageHtml()
-268: const tbl = (kind, rows) => `<table class="nt"><thead><tr><th>${t('dt.key')}</th><th>${t('dt.value')}</th><th></th></tr></thead><t
-275: async function pollPerf()
-283: function stopPerf() { clearInterval(DT.perfTimer); DT.perfTimer = 0; }
-284: function perfHtml()
-289: const card = (k, v, extra) => `<div class="metric"><span>${t(k)}</span><b>${v}</b>${extra || ''}</div>`;
+61: function scheduleRender(name)
+66: const fileOf = (u) => { try { const x = new URL(u); return x.pathname.split('/').pop() || x.host; } catch { return u || ''; } };
+67: function addLog(l)
+75: function dtHeadCounts()
+79: function dtRender(soft)
+88: const caretOf = (x) => x && document.activeElement === x ? [x.selectionStart, x.selectionEnd, x.selectionDirection] : null;
+110: function gripDrag(e)
+113: const mv = (ev) => { DT.h = Math.max(120, Math.min(innerHeight - 160, h0 + (y0 - ev.clientY))); sendH(); };
+114: const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); store.set('dtH', DT.h); };
+119: function fmtObj(o, deep)
+143: function consoleHtml()
+148: async function evalCmd(src)
+157: const kidsHtml = (oid) => '<div class="kids">' + DT.openO.get(oid).map((p) => `<div><span class="tok-u">${esc(p.name)}</span>: ${p
+158: async function expandObj(el)
+170: function indexNode(n, parentId)
+176: async function loadDoc()
+184: function nodeHtml(n, depth)
+206: function elementsHtml()
+219: async function selectNode(id)
+226: const sh = (a, b, c, d) => [a, b, c, d].every((x) => x === a) ? a : `${a} ${b} ${c} ${d}`;
+227: const get = (k) => k === 'margin' || k === 'padding' ? sh(map.get(k + '-top'), map.get(k + '-right'), map.get(k + '-bottom'), map.
+231: async function revealBackend(bid)
+244: function networkHtml()
+253: const kv = (o) => Object.entries(o || {}).map(([k, v]) => `<b>${esc(k)}</b><span>${esc(v)}</span>`).join('');
+264: async function loadStorage()
+273: function storageHtml()
+276: const tbl = (kind, rows) => `<table class="nt"><thead><tr><th>${t('dt.key')}</th><th>${t('dt.value')}</th><th></th></tr></thead><t
+283: async function pollPerf()
+291: function stopPerf() { clearInterval(DT.perfTimer); DT.perfTimer = 0; }
+292: function perfHtml()
+297: const card = (k, v, extra) => `<div class="metric"><span>${t(k)}</span><b>${v}</b>${extra || ''}</div>`;
 
 ## apps/web/src/ui/feat_core.js
 6: const on = (k) => !!C()[k];
@@ -1150,15 +1258,16 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 59: function paletteHtml() { return `<div class="palhd">${I.cmd}<input class="inp tsq" id="palq" placeholder="${esc(t('pl.ph'))}" aria
 60: function palItems()
 62: const rank = (list, max) => list.map((x) => ({ x, s: fuzzyScore(q, x.label + ' ' + (x.sub || '')) })).filter((r) => r.s > 0).sort(
-77: function renderPal()
-94: function palKey(e)
-99: function palGo(k)
-114: function fxRates()
-124: function calcResult(raw)
-192: function kwFor(raw)
-200: const kwUrl = (k, text) =>
-209: function kwEnter(k)
-218: function kwExit()
+74: const pages = (l) => rank(l.map((h) => ({ kind: 'url', label: h.t || host(h.u), sub: host(h.u), u: h.u, f: h.f })), 5), near = pag
+83: function renderPal()
+100: function palKey(e)
+105: function palGo(k)
+120: function fxRates()
+130: function calcResult(raw)
+198: function kwFor(raw)
+206: const kwUrl = (k, text) =>
+215: function kwEnter(k)
+224: function kwExit()
 
 ## apps/web/src/ui/feat_perf.js
 97: const litePop = () =>
@@ -1241,7 +1350,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 203: function tsKey(e)
 207: function tsGo(k)
 228: function peekBar()
-288: function noteForm()
+250: const keeps = (which) => (S.tabs || []).some((x) => x.u && !x.p && which(x));
+290: function noteForm()
 
 ## apps/web/src/ui/feat_tools.js
 40: const tlIcon = (k) => svg(TL_I[k]);
@@ -1252,11 +1362,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 80: const foClock = () => { const s = Math.round(foLeft()); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 92: const focusPop = () =>
 118: const dqFmt = (hex) =>
-136: const dqOk = () => on('devQuick') && web();
-144: const mk = (f, ic, lbl) => () => { const n = document.createElement('button'); n.className = 'nb'; n.dataset.f = f; n.innerHTML = 
-158: const qrPop = () =>
-200: const match = (x) => !q || ((x.t || '') + ' ' + (x.site || '') + ' ' + (x.ex || '')).toLowerCase().includes(q);
-201: const item = (x) => `<div class="row rlr" style="height:auto;padding:10px 12px">${icon('https://' + x.site, x.f || '')}<div class=
+137: const dqOk = () => on('devQuick') && web();
+145: const mk = (f, ic, lbl) => () => { const n = document.createElement('button'); n.className = 'nb'; n.dataset.f = f; n.innerHTML =
+159: const qrPop = () =>
+199: const match = (x) => !q || ((x.t || '') + ' ' + (x.site || '') + ' ' + (x.ex || '')).toLowerCase().includes(q);
+200: const item = (x) => `<div class="row rlr" style="height:auto;padding:10px 12px">${icon('https://' + x.site, x.f || '')}<div class=
 
 ## apps/web/src/ui/i18n.js
 185: function t(k, v)
@@ -1289,7 +1399,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 189: const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
 211: const set = (x, y, d) => { m[y * size + x] = d ? 1 : 0; fn[y * size + x] = 1; };
 224: const drawFormat = (mask) =>
-248: const applyMask = (k) => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y * size + x] && MASKS[k](x, y)) 
+248: const applyMask = (k) => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y * size + x] && MASKS[k](x, y))
 250: const penalty = () =>
 252: const line = (get) =>
 280: function qrSvg(q, px)
@@ -1309,6 +1419,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 368: function plumeLangs()
 373: function langCode(x)
 381: function uiLang(setting, rust, nav)
+387: function comboOf(e)
 
 ## apps/web/src/ui/search_pure.js
 6: function searchCheck(url)
@@ -1318,60 +1429,64 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 49: function searchFromSite(template, pageUrl)
 
 ## apps/web/src/ui/settings.js
-32: async function copyText(p)
-40: const sw = (k, label, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>${sub}</span>` : ''}</d
-41: const seg = (k, label, opts, sub) => `<div class="opt"><div class="lbl"><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</div><d
-42: const selx = (k, label, opts, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>${sub}</span>` 
-43: const rng = (k, label, min, max, step, fmt, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>$
-44: const head = (k, lead) => `<h2>${t(SECNAME[k])}</h2><p class="lead">${lead}</p>`;
-45: const box = (inner, title) => `${title ? `<h3 class="ghd">${title}</h3>` : ''}<div class="group">${inner}</div>`;
-47: const defRow = () => `<div class="opt"><div class="lbl"><b>${t(S.isDefault ? 'def.yes' : 'def.no')}</b><span>${t(S.isDefault ? 'de
-49: const restartNote = () => S.restart ? `<div class="note warn">${I.gear}<span>${t('s.restartNote')}</span><button class="pill pri" 
-100: const regItem = (k) => REG.find((i) => i.k === k);
-102: const optLabel = (i, o) => { const key = `k.${i.k}.${o}`; return TXT.en[key] ? t(key) : (i.u === 'min' ? t('pw.min', { n: o }) : o
-103: const unitFmt = (i, v) => i.u === '%' ? Math.round(v) + '%' : i.u ? `${v} ${i.u}` : String(v);
-105: function regRow(i)
-140: function reg(sec)
-143: const flush = () => { if (cur) out += box(cur, title); cur = title = ''; };
-153: const secReset = (sec) => `<div class="sreset"><button class="pill" data-sa="reset-sec" data-v="${sec}">${SET.resetSec === sec ? t
-155: const norm = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-157: function markWords(root, words)
-172: function searchHtml()
-196: function updBox()
-210: function chipsBox(k, title)
-216: function strength(p)
-223: function pwBody()
-258: function extBody()
-274: function extUpd(x)
-283: function impBody()
-294: function renderSettings(fromState)
-315: function bindSettings()
-316: const f = (id, fn) => { const el = $(id); if (el) fn(el); };
-343: const ovFocusNav = () => document.querySelector('.set nav .on')?.focus();
+19: const pwKey = (x) => [x.o, x.u, x.s].join('\n'); // what a saved login is, whatever its place in the list
+30: const sw = (k, label, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>${sub}</span>` : ''}</d
+31: const seg = (k, label, opts, sub) => `<div class="opt"><div class="lbl"><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</div><d
+32: const selx = (k, label, opts, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>${sub}</span>`
+33: const rng = (k, label, min, max, step, fmt, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>$
+34: const head = (k, lead) => `<h2>${t(SECNAME[k])}</h2><p class="lead">${lead}</p>`;
+35: const box = (inner, title) => `${title ? `<h3 class="ghd">${title}</h3>` : ''}<div class="group">${inner}</div>`;
+37: const defRow = () => `<div class="opt"><div class="lbl"><b>${t(S.isDefault ? 'def.yes' : 'def.no')}</b><span>${t(S.isDefault ? 'de
+39: const restartNote = () => S.restart ? `<div class="note warn">${I.gear}<span>${t('s.restartNote')}</span><button class="pill pri"
+90: const regItem = (k) => REG.find((i) => i.k === k);
+92: const optLabel = (i, o) => { const key = `k.${i.k}.${o}`; return TXT.en[key] ? t(key) : (i.u === 'min' ? t('pw.min', { n: o }) : o
+93: const unitFmt = (i, v) => i.u === '%' ? Math.round(v) + '%' : i.u ? `${v} ${i.u}` : String(v);
+95: function regRow(i)
+130: function reg(sec)
+133: const flush = () => { if (cur) out += box(cur, title); cur = title = ''; };
+143: const secReset = (sec) => `<div class="sreset"><button class="pill" data-sa="reset-sec" data-v="${sec}">${SET.resetSec === sec ? t
+145: const norm = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+147: function markWords(root, words)
+162: function searchHtml()
+186: function updBox()
+200: function chipsBox(k, title)
+206: function strength(p)
+213: function pwBody()
+249: function extBody()
+265: function extUpd(x)
+274: function impBody()
+285: function renderSettings(fromState)
+306: function bindSettings()
+307: const f = (id, fn) => { const el = $(id); if (el) fn(el); };
+334: const ovFocusNav = () => document.querySelector('.set nav .on')?.focus();
 
 ## apps/web/src/vault.rs
 14: const MAGIC: &[u8; 4] = b"PLV1";
 17: pub fn wipe(v: &mut Value) — Remplit de zéros chaque texte de `v` (identifiants, mots de passe) avant qu'il soit libéré.
-27: pub struct Vault
-34: fn derive(pw: &str, salt: &[u8; 16]) -> Result<[u8; 32], String>
-43: enum Way<'a> — The two ways into a vault: the master password, or the key itself (Windows Hello).
-49: Vault::pub fn new(path: PathBuf) -> Self
-53: Vault::pub fn exists(&self) -> bool
-57: Vault::fn copy(&self) -> PathBuf
-62: Vault::fn enter(&mut self, way: Way) -> Result<(), String> — Opens the vault file, or its copy when the file is gone or damaged;
-111: Vault::pub fn unlocked(&self) -> bool
-117: Vault::pub fn create(&mut self, pw: &str) -> Result<(), String> — Crée un coffre vide (ou ré-chiffre le contenu actuel) avec un nouveau mot de passe maître.
-134: Vault::pub fn unlock(&mut self, pw: &str) -> Result<(), String>
-139: Vault::pub fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> — Chiffre des données annexes (notes d'onglet…) avec la clé du coffre : nonce (12) | données chiffrées.
-146: Vault::pub fn open(&self, data: &[u8]) -> Option<Vec<u8>>
-155: Vault::pub fn hello_path(&self) -> PathBuf — Clé du coffre protégée par Windows Hello (#24), à côté du coffre.
-160: Vault::pub fn key(&self) -> Option<[u8; 32]> — Clé du coffre ouvert (activation de Windows Hello).
-165: Vault::pub fn unlock_with_key(&mut self, key: [u8; 32]) -> Result<(), String> — Déverrouillage par une clé déjà connue (Windows Hello) au lieu du mot de passe maître.
-170: Vault::pub fn random(n: usize) -> Vec<u8> — Octets aléatoires (générateur de mots de passe).
-177: Vault::pub fn lock(&mut self) — Oublie la clé et les mots de passe déchiffrés (effacés de la mémoire, pas seulement libérés).
-188: Vault::pub fn save(&self) -> Result<(), String>
-210: Vault::pub fn upsert(&mut self, item: Value) -> bool — Ajoute ou met à jour (même site, même schéma + même identifiant).
-226: Vault::pub fn delete(&mut self) -> Result<(), String>
+28: pub fn at(items: &[Value], v: &Value) -> Option<usize> — The place in `items` of a login that the interface names: `i` its place in the list it shows, `o`, `u` and `s` what it shows there
+36: pub enum Typed — What the open vault says of a login typed in a page.
+46: pub fn typed(items: &[Value], p: &Value) -> Typed — `p`: the login as a tab keeps it (`o` host, `s` scheme, `u` name, `p` password).
+66: pub fn settle(items: &[Value], pend: &mut Option<Value>, bar: &mut Option<Value>) -> bool — The vault opens while a tab proposes to save a login (`pend`, with its `bar`).
+87: pub struct Vault
+94: fn derive(pw: &str, salt: &[u8; 16]) -> Result<[u8; 32], String>
+103: enum Way<'a> — The two ways into a vault: the master password, or the key itself (Windows Hello).
+109: Vault::pub fn new(path: PathBuf) -> Self
+113: Vault::pub fn exists(&self) -> bool
+117: Vault::fn copy(&self) -> PathBuf
+122: Vault::fn enter(&mut self, way: Way) -> Result<(), String> — Opens the vault file, or its copy when the file is gone or damaged;
+171: Vault::pub fn unlocked(&self) -> bool
+177: Vault::pub fn create(&mut self, pw: &str) -> Result<(), String> — Crée un coffre vide (ou ré-chiffre le contenu actuel) avec un nouveau mot de passe maître.
+194: Vault::pub fn unlock(&mut self, pw: &str) -> Result<(), String>
+199: Vault::pub fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> — Chiffre des données annexes (notes d'onglet…) avec la clé du coffre : nonce (12) | données chiffrées.
+206: Vault::pub fn open(&self, data: &[u8]) -> Option<Vec<u8>>
+215: Vault::pub fn hello_path(&self) -> PathBuf — Clé du coffre protégée par Windows Hello (#24), à côté du coffre.
+220: Vault::pub fn key(&self) -> Option<[u8; 32]> — Clé du coffre ouvert (activation de Windows Hello).
+225: Vault::pub fn unlock_with_key(&mut self, key: [u8; 32]) -> Result<(), String> — Déverrouillage par une clé déjà connue (Windows Hello) au lieu du mot de passe maître.
+230: Vault::pub fn random(n: usize) -> Vec<u8> — Octets aléatoires (générateur de mots de passe).
+237: Vault::pub fn lock(&mut self) — Oublie la clé et les mots de passe déchiffrés (effacés de la mémoire, pas seulement libérés).
+248: Vault::pub fn save(&self) -> Result<(), String>
+270: Vault::pub fn upsert(&mut self, item: Value) -> bool — Ajoute ou met à jour (même site, même schéma + même identifiant).
+286: Vault::pub fn delete(&mut self) -> Result<(), String>
 
 ## apps/web/src/zoom.rs
 9: const STEPS: [f64; 17] — The steps of Chrome.
@@ -1379,13 +1494,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 15: fn step(z: f64, up: bool) -> f64
 20: App::fn zoom_default(&self) -> f64
 25: App::pub fn zoom_of(&self, t: &Tab) -> Option<f64> — The zoom kept for the site of this tab.
-31: App::pub fn zoom_apply(&mut self, i: usize) — The tab shows another site (or a new view): its own zoom.
-42: App::pub fn zoom_set(&mut self, i: usize, z: Option<f64>) — The person chose `z` for the site of tab `i`;
-72: App::pub fn zoom_step(&mut self, d: f64)
-79: App::pub fn zoom_changed(&mut self, id: u32) — The zoom of a view changed: by the person when it is not the one Plume gave it.
-90: App::pub fn zoom_forget(&mut self) — Setting "Remember the zoom of each site" switched off: the ones kept are forgotten.
-102: pub fn view_zoom(v: &WebView) -> f64
-109: pub fn watch(v: &WebView, id: u32, p: &EventLoopProxy<Ev>) — Announces the changes of zoom of the tab `id`.
+31: App::pub fn zoom_apply(&mut self, id: u32) — The tab `id` shows another site (or a new view): its own zoom.
+44: App::pub fn zoom_set(&mut self, i: usize, z: Option<f64>) — The person chose `z` for the site of tab `i`;
+74: App::pub fn zoom_step(&mut self, d: f64)
+81: App::pub fn zoom_changed(&mut self, id: u32) — The zoom of a view changed: by the person when it is not the one Plume gave it.
+92: App::pub fn zoom_forget(&mut self) — Setting "Remember the zoom of each site" switched off: the ones kept are forgotten.
+104: pub fn view_zoom(v: &WebView) -> f64
+111: pub fn watch(v: &WebView, id: u32, p: &EventLoopProxy<Ev>) — Announces the changes of zoom of the tab `id`.
 
 ## apps/web/tests/health_e2e.py
 32: def log(*a):
@@ -1425,8 +1540,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 457: def part_e():
 494: def part_z():
 521: def part_p():
-570: def part_f():
-624: def part_x():
+567: def part_f():
+621: def part_x():
 
 ## apps/web/tests/home_e2e.py
 32: def log(*a):
@@ -1450,8 +1565,24 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 230: def url(p):
 
 ## apps/web/tests/page_cfg.test.js
-10: const make = (hostname, hostport) =>
-12: const ccHost = () => location.host.replace(/^www\\./, '').toLowerCase();
+8: const read = (f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
+10: const cases = (l) => l.map((h) => `case ${JSON.stringify(h)}:`).join('');
+12: const fill = (m) => Object.entries(m).reduce((t, [k, v]) => { assert.ok(t.includes(`/*${k}*/`), k); return t.replace(`/*${k}*/`, (
+18: const run = (host, marks = FULL) =>
+
+## apps/web/tests/page_pw.test.js
+14: function page(...fields)
+16: class HTMLInputElement { get value() { return this.v; } set value(x) { this.v = x; } }
+25: const fillIn = (u, p) => { api.fill(u, p, 'https://a.example'); assert.equal(inputs.at(-1).value, p); };
+
+## apps/web/tests/page_read.test.js
+10: const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return src.slice(i, j); };
+13: const article = (document) => new Function('document', cut('  function article() {', '  function clean(') + 'return article;')(doc
+14: const block = (...texts) => { const el = { children: [] }; el.children = texts.map((t) => ({ tagName: 'P', innerText: t, parentEle
+27: const txt = (t) => ({ nodeType: 3, nodeValue: t });
+28: const el = (tag, attrs, ...kids) => ({ nodeType: 1, tagName: tag.toUpperCase(), childNodes: kids, getAttribute: (k) => attrs[k] ??
+39: const run = (html, body, color) =>
+42: const getComputedStyle = (el) => el === document.documentElement
 
 ## apps/web/tests/search_e2e.py
 30: def check(name, ok, detail=""):
@@ -1518,32 +1649,32 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 32: def log(*a):
 38: def check(name, ok, detail=""):
 58: def page(title, body, script=""):
-138: class H(http.server.BaseHTTPRequestHandler):
-139: def log_message(self, *a):
-142: def do_GET(self):
-178: def reports(k):
-183: def hits(path):
-223: def loop_window(h):
-230: def windows_of(pid, visible=True):
-234: def each(h, _):
-245: def rect(h):
-251: def text_of(h):
-258: def children(h):
-262: def each(c, _):
-272: def work_areas():
-276: class MI(ctypes.Structure):
-279: def cb(hm, hdc, r, lp):
-297: def U(js):
-309: def tabs():
-313: def ntabs():
-317: def active_url():
-321: def open_tab(path, wait=3.0):
-326: def click(sess, sel, modifiers=0):
-336: def run(name):
-622: def mouse(sess, ty, x, y, button="none", buttons=0, modifiers=0, count=1):
-625: def rdrag(sess, path, wait=0.0):
-638: def tree_pids():
-644: def visible_windows(pids):
+141: class H(http.server.BaseHTTPRequestHandler):
+142: def log_message(self, *a):
+145: def do_GET(self):
+181: def reports(k):
+186: def hits(path):
+226: def loop_window(h):
+233: def windows_of(pid, visible=True):
+237: def each(h, _):
+248: def rect(h):
+254: def text_of(h):
+261: def children(h):
+265: def each(c, _):
+275: def work_areas():
+279: class MI(ctypes.Structure):
+282: def cb(hm, hdc, r, lp):
+300: def U(js):
+312: def tabs():
+316: def ntabs():
+320: def active_url():
+324: def open_tab(path, wait=3.0):
+329: def click(sess, sel, modifiers=0):
+339: def run(name):
+625: def mouse(sess, ty, x, y, button="none", buttons=0, modifiers=0, count=1):
+628: def rdrag(sess, path, wait=0.0):
+641: def tree_pids():
+647: def visible_windows(pids):
 
 ## apps/web/tests/security/frames_e2e.py
 56: def log(*a):
@@ -1564,6 +1695,39 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 215: def info(ui):
 220: def ask_in(sess):
 226: def vault_items(ui):
+
+## apps/web/tests/security/guard_e2e.py
+27: def log(*a):
+34: def check(name, ok, detail=""):
+39: def wait_for(fn, secs=12.0):
+66: def crx():
+75: class H(http.server.BaseHTTPRequestHandler):
+76: def log_message(self, *a):
+79: def do_GET(self):
+101: def url(p, host="127.0.0.1"):
+105: def windows_of(pid):
+109: def each(h, _):
+124: class Plume:
+127: def __init__(self, name, **cfg):
+137: def path(self, name):
+140: def write(self, name, v):
+144: def start(self):
+159: def js(self, s):
+162: def go(self, u, ui=None):
+168: def new(self, u, cont=0):
+174: def quit(self):
+190: def kill(self):
+195: def click(s, sel, modifiers=0):
+202: def on_page(part, js):
+211: def part_w():
+216: def leave_data():
+225: def look():
+252: def part_v():
+257: def saved():
+264: def type_in(path, pw, name=None):
+340: def part_e():
+386: def part_s():
+411: def part_d():
 
 ## apps/web/tests/security/peek_e2e.py
 31: def log(*a):
@@ -1603,56 +1767,114 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 232: def fresh_dls(sess):
 241: def ui_targets():
 
+## apps/web/tests/tabs_e2e.py
+33: def log(*a):
+40: def check(name, ok, detail=""):
+45: def wait_for(fn, secs=12.0):
+65: class H(http.server.BaseHTTPRequestHandler):
+66: def log_message(self, *a):
+69: def do_GET(self):
+79: class Server(http.server.ThreadingHTTPServer):
+83: def handle_error(self, *a):
+91: def url(p, host="127.0.0.1"):
+95: def path_of(u):
+99: def windows_of(pid):
+103: def each(h, _):
+118: class Ui:
+121: def __init__(self, target):
+125: def js(self, s):
+128: def send(self, c, **v):
+132: def tabs(self):
+135: def paths(self):
+138: def tab(self, path):
+141: def go(self, u):
+146: def new(self, u, cont=0):
+152: class Plume(Ui):
+155: def __init__(self, name, files=None, **cfg):
+168: def path(self, name):
+171: def write(self, name, v):
+175: def read(self, name):
+179: def launch(self):
+190: def start(self):
+198: def uis():
+201: def window(self, c="private", by=None):
+208: def ended(self, secs=30):
+216: def quit(self, ui=None):
+229: def pages():
+233: def open_page(path):
+237: def on_page(part, js):
+245: def shown():
+256: def click(path, sel, text=""):
+268: def part_k():
+306: def part_s():
+353: def part_v():
+391: def part_u():
+406: def part_c():
+469: def part_p():
+504: def part_n():
+527: def part_h():
+531: def hist():
+570: def part_x():
+593: def part_b():
+620: def part_m():
+623: class PMC(ctypes.Structure):
+629: def private():
+664: def run(parts, here):
+
 ## apps/web/tests/ubol_e2e.py
 43: def log(*a):
 50: def check(name, ok, detail=""):
 56: def fake_zip(version, name="uBlock Origin Lite", extra=None):
-81: def page(title, body, script=""):
-96: class H(http.server.BaseHTTPRequestHandler):
-97: def log_message(self, *a):
-100: def do_GET(self):
-120: class TS(http.server.ThreadingHTTPServer):
-125: def serve(port):
-134: def hits(port=PEXT, path=None):
-140: def loop_window(h):
-147: def windows_of(pid, visible=True):
-151: def each(h, _):
-166: class Plume:
-167: def __init__(self, name, exe=None):
-175: def fresh(self, cfg=None, extra=None):
-184: def start(self, url="/ubol.zip", sha=None, ver="9.9.9", port=PEXT, retry=5, cdp=True):
-205: def first_window(self, limit=30):
-212: def connect(self):
-217: def U(self, js):
-220: def stop(self):
-237: def state(self):
-243: def meta(self):
-249: def wait_state(self, cond, limit=40):
-258: def ext_list(self):
-268: def click(self, sel):
-278: def toast(self):
-281: def shot(self, name, sess=None):
-294: def run(name):
-298: def ours(p):
-303: def sc_new():
-326: def sc_existing():
-362: def sc_removed():
-390: def sc_disabled():
-417: def pre_ext(p, folder, name):
-425: def sc_already():
-442: def sc_extoff():
-455: def sc_offline():
-476: def sc_damaged():
-494: def sc_twowin():
-514: def sc_update(p=None, eid=None):
-541: def sc_startup():
-569: def sc_shots():
-597: def sc_real():
+85: def page(title, body, script=""):
+100: class H(http.server.BaseHTTPRequestHandler):
+101: def log_message(self, *a):
+104: def do_GET(self):
+124: class TS(http.server.ThreadingHTTPServer):
+129: def serve(port):
+138: def hits(port=PEXT, path=None):
+144: def loop_window(h):
+151: def windows_of(pid, visible=True):
+155: def each(h, _):
+170: class Plume:
+171: def __init__(self, name, exe=None):
+179: def fresh(self, cfg=None, extra=None):
+188: def start(self, url="/ubol.zip", sha=None, ver="9.9.9", port=PEXT, retry=5, cdp=True):
+209: def first_window(self, limit=30):
+216: def connect(self):
+221: def U(self, js):
+224: def stop(self):
+241: def state(self):
+247: def meta(self):
+253: def wait_state(self, cond, limit=40):
+262: def ext_list(self):
+272: def click(self, sel):
+282: def toast(self):
+285: def shot(self, name, sess=None):
+298: def run(name):
+302: def ours(p):
+307: def sc_new():
+330: def sc_sites():
+363: def sc_existing():
+399: def sc_removed():
+427: def sc_disabled():
+454: def pre_ext(p, folder, name):
+462: def sc_already():
+479: def sc_extoff():
+492: def sc_offline():
+513: def sc_damaged():
+531: def sc_twowin():
+551: def sc_update(p=None, eid=None):
+581: def from_another_pc(p, entries, ubol):
+591: def sc_moved():
+696: def sc_startup():
+724: def sc_shots():
+752: def sc_real():
 
 ## apps/web/tests/ui07.test.js
 35: const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≈ ${b}`);
 83: function qrRead(q)
 106: const num = (p, l) => parseInt(dbits.slice(p, p + l).join(''), 2);
+205: const press = (key, keyCode, mods = '', graph = false) => comboOf({ key, keyCode, ctrlKey: mods.includes('c'), altKey: mods.includ
 
 ## apps/web/tests/ui_cdp.js
 12: const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -1660,6 +1882,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 22: function defaults()
 28: async function start()
 49: const cmd = (method, params, sessionId) => new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); S.send(JSON.stringify
+
+## apps/web/tests/ui_e2e.py
+44: def part_g():
+66: def part_v():
+121: def part_d():
+131: def part_f():
 
 ## apps/web/tests/ui_home.test.js
 12: const favs = (n) => Array.from({ length: n }, (_, i) => ({ u: `https://fav${i}.example/`, t: `Favorite ${i}`, f: '' }));
@@ -1669,9 +1897,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 25: const done = async (p) => { assert.deepEqual(await p.errors(), []); await p.close(); };
 33: const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${w}x${h}, ${n} favorites, ${what}: ${a} / ${b}`);
 111: const folded = () => { const l = favs(5); l[1].d = l[2].d = 'Work'; return l; };
-262: const rgb = (s) => { const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); c.clearRect(0, 0, 
+262: const rgb = (s) => { const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); c.clearRect(0, 0,
 263: const over = (a, b) => a.slice(0, 3).map((v, i) => v * a[3] + b[i] * (1 - a[3])).concat(1);
-264: const lum = (c) => { const f = c.slice(0, 3).map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; 
+264: const lum = (c) => { const f = c.slice(0, 3).map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
 266: const seen = (x) => { const r = x.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(x).visibility !=
 293: const look = async (what, js) => { if (js) await p.ev(`(() => { ${js} })()`); await sleep(260); const l = await p.ev(AUDIT); if (l
 
@@ -1681,5 +1909,21 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 40: const step = (name, fn) =>
 46: const tab = (id, u, t, x) => Object.assign({ id, u, t, f: u + '/favicon.ico', l: false }, x || {});
 47: const state = () => (
-86: const blank = () => { const s = state(); s.tabs.push(tab(9, '', '')); s.a = 9; s.cfg = Object.assign({}, cfg, { widgets: ['freq', 
+86: const blank = () => { const s = state(); s.tabs.push(tab(9, '', '')); s.a = 9; s.cfg = Object.assign({}, cfg, { widgets: ['freq',
 104: function P_() { window.P([{ i: 1, o: P, u: P }]); setMode('set'); }
+
+## apps/web/tests/ui_lists.test.js
+13: const state = (o = {}) => ({ tabs: [{ id: 1, u: 'https://news.example/a', t: 'News' }], a: 1, bm: [], groups: [], exts: [], vault:
+15: async function open(o = {})
+23: const done = async (p) => { assert.deepEqual(await p.errors(), []); await p.close(); };
+25: const pick = (l) => ({ i: l.i, o: l.o, u: l.u, s: l.s });
+30: const bin = (i) => `.pwr [data-spw=del][data-i="${i}"]`;
+53: const type = async () => { await p.ev('openUnlock()'); await sleep(80); await p.text('master password'); assert.equal(await p.ev(`
+54: const empty = async (how) =>
+97: const page = (n) => ({ u: `https://old.example/${n}`, t: `Page ${n}`, f: '', n: 1.7e12 - n, c: 1 });
+99: const rows = () => p.ev(`[...document.querySelectorAll('#ov [data-hrm]')].map((x) => x.dataset.hrm.split('/').pop())`);
+132: const press = (key, code, mod) => p.c('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, windowsVirtualKeyCode: code, modifiers:
+149: const title = (t) => p.push({ tabs: [{ ...tabs[0], t }, tabs[1]] });
+168: const req = (i) => p.ev(`DT.ev('Network.requestWillBeSent', { requestId: 'r${i}', request: { url: 'https://x.example/${i}', method
+175: const log = (args) => p.ev(`DT.ev('Runtime.consoleAPICalled', { type: 'log', args: ${JSON.stringify(args)} }); 0`);
+183: const shown = () => p.ev(`document.querySelectorAll('#dt .kids').length + '/' + !!$('bad')`);

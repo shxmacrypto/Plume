@@ -30,6 +30,8 @@ const GO_BACK_SURE: u16 = 5;
 const RETRY_ALL: u16 = 6;
 /// "Prepare a report" (the "Report a problem" dialog, report.rs).
 const REPORT: u16 = 7;
+/// Gone back, except for the apps just named: Plume Suite restarts once it was read.
+const BACK_READ: u16 = 8;
 /// The Repair button of the line `n - LINE`.
 const LINE: u16 = 100;
 const RETRY: u16 = 300;
@@ -168,11 +170,22 @@ impl Repair {
             later::<Repair>(&sender, super::REPAIR, move |page, hub, cx| {
                 page.work = None;
                 match r {
-                    Ok(v) => {
-                        page.note = Some((fill(tr("Back to version {v}."), &[("v", &v)]), true));
+                    Ok((v, left)) => {
+                        let mut said = fill(tr("Back to version {v}."), &[("v", &v)]);
+                        if !left.is_empty() {
+                            said.push_str("\n\n");
+                            said.push_str(&fill(tr("Not updated: {apps}."), &[("apps", &left)]));
+                            said.push(' ');
+                            said.push_str(tr("They keep the version they had, and still work."));
+                        }
+                        page.note = Some((said.replace("\n\n", " "), left.is_empty()));
                         hub.refresh();
                         // the older Plume Suite takes the place of this one (no what's new screen: nothing is new)
-                        if apps::running_installed() {
+                        if apps::running_installed() && !left.is_empty() {
+                            // (the answer goes to the page that shows)
+                            hub.show_tab(crate::ui::Tab::Settings, 3, cx);
+                            hub.ask(said, hub.s.continue_, false, BACK_READ);
+                        } else if apps::running_installed() {
                             restart(cx);
                         } else {
                             page.start_check(hub);
@@ -308,7 +321,10 @@ impl Page for Repair {
         // how it is, in one line, and what to do about it
         let sub = match (&self.note, &report) {
             (Some((n, _)), _) => n.clone(),
-            (None, Some(r)) if !self.checking => fill(tr("Checked in {s} s"), &[("s", &format!("{:.1}", r.took.as_secs_f32()))]),
+            (None, Some(r)) if !self.checking => {
+                let s = plume_ui::lang::decimal(plume_ui::lang::current(), &format!("{:.1}", r.took.as_secs_f32()));
+                fill(tr("Checked in {s} s"), &[("s", &s)])
+            }
             _ => String::new(),
         };
         let sub_ink = match &self.note {
@@ -451,6 +467,7 @@ impl Page for Repair {
                 }
             }
             GO_BACK_SURE => self.go_back(hub, cx),
+            BACK_READ => restart(cx),
             REPORT => hub.open_report(cx),
             n if (LINE..RETRY).contains(&n) || n >= RETRY => {
                 let i = (if n >= RETRY { n - RETRY } else { n - LINE }) as usize;

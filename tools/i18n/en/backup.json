@@ -1013,6 +1013,11 @@
    "fr": "Aucun plan ne sauvegarde ce dossier."
   },
   {
+   "id": 214,
+   "en": "Too big for this drive.",
+   "fr": "Trop gros pour ce disque."
+  },
+  {
    "id": 213,
    "en": "The backups do not hold it yet.",
    "fr": "Les sauvegardes ne le contiennent pas encore."

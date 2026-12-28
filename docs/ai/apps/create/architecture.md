@@ -7,7 +7,7 @@ Paths start at `apps/create/src/`.
 
 1. `plume_defaults::switch(&plume_defaults::CREATE, args)`: `--register-defaults`, `--register-links`, `--unregister-defaults` run and exit with 0/1.
 2. `file` = first argument that is an existing file.
-3. Single instance: unless `PLUME_CREATE_TEST_PORT` is set, `window::find("PlumeCreateWindow")` (`MARK`); if found, `send_text("\"<path>\"")` (or `""`) and exit. The running window gets `Event::Opened`.
+3. Unless `PLUME_CREATE_TEST_PORT` is set, `launch::start` passes the quoted path or an empty string to an existing `PlumeCreateWindow`. It receives `Event::Opened`.
 4. `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`, `OleInitialize`, `CoInitializeEx(COINIT_APARTMENTTHREADED)`.
 5. `Settings::load`, `i18n::set(&set.lang)`, `Gfx::new()` (panics "Direct2D" on failure).
 6. `window::create` with title "Plume Create", size 1360 × 860, min 980 × 620, background `0x1c1c1e` (dark) / `0xf2f2f7`, `activate` false when `PLUME_CREATE_NOACTIVATE` is set. Handler: `ui::App::new`.
@@ -42,6 +42,7 @@ Paths start at `apps/create/src/`.
 | `popup`, `dialog`, `field`, `field_before` | overlays; `field_before` = doc before typing/slider/colour edits |
 | `thumbs`, `looks`, `tpl_bitmaps`, `recent_bmps`, `font_formats` | Direct2D caches, dropped when the render target changes (`rt_id`) |
 | `own_clip: Option<OwnClip>` | last own copy: clipboard sequence number, layers, origin |
+| `drag_button` | the button that began `drag`: only it ends it |
 | `closing` | set once the user chose to close |
 
 ## Change flow and undo

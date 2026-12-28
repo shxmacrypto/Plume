@@ -35,6 +35,22 @@ pub enum LoadError {
     Other(String),
 }
 
+/// The highest object number readers accept (ISO 32000-1, annex C).
+const MAX_NUMBER: u32 = 8_388_607;
+
+/// The numbers the objects of a document have, and those of the objects to come, stay in the range readers accept,
+/// whatever the file's table announces. An ordinary file keeps its own.
+fn settle_numbers(doc: &mut Document) {
+    let last = doc.objects.keys().next_back().map_or(0, |k| k.0);
+    if last.max(doc.max_id) <= MAX_NUMBER {
+        return;
+    }
+    doc.max_id = last;
+    if last > MAX_NUMBER {
+        doc.renumber_objects();
+    }
+}
+
 /// Reads a PDF from memory. `password`: for a protected file.
 pub fn load(bytes: &[u8], password: Option<&str>) -> Result<Document, LoadError> {
     let doc = match password {
@@ -43,7 +59,10 @@ pub fn load(bytes: &[u8], password: Option<&str>) -> Result<Document, LoadError>
     };
     match doc {
         Ok(d) if d.is_encrypted() => Err(LoadError::Password),
-        Ok(d) => Ok(d),
+        Ok(mut d) => {
+            settle_numbers(&mut d);
+            Ok(d)
+        }
         Err(err) => {
             let s = err.to_string();
             let l = s.to_lowercase();
@@ -123,12 +142,40 @@ pub fn may_unprotect(doc: &Document, password: Option<&str>) -> bool {
     probe.encrypt(state).is_ok() && password.is_some_and(|p| probe.authenticate_owner_password(p).is_ok())
 }
 
+/// Another program signed the file: a signature covers its bytes, and holds only as long as they do not change. (A
+/// signature drawn here is a drawing, not one of these.)
+pub fn is_signed(doc: &Document) -> bool {
+    fn signature(o: &Object) -> bool {
+        match o {
+            Object::Dictionary(d) => d.has(b"ByteRange") && d.has(b"Contents") || d.iter().any(|(_, x)| signature(x)),
+            Object::Array(a) => a.iter().any(signature),
+            _ => false,
+        }
+    }
+    doc.objects.values().any(signature)
+}
+
+/// Leaves out of a document about to be written what nothing in it leads to any more: the look a text box or a field
+/// had before its words changed, an attachment deleted. An object is known by its number alone: some programs call one
+/// by another generation than its own, and readers show it all the same.
+fn prune(doc: &mut Document) {
+    let (mut seen, mut next) = (HashSet::new(), Vec::new());
+    doc.trailer.iter().for_each(|(_, o)| crate::annots::refs(o, &mut next));
+    while let Some((n, _)) = next.pop() {
+        if seen.insert(n) {
+            doc.objects.range((n, 0)..=(n, u16::MAX)).for_each(|(_, o)| crate::annots::refs(o, &mut next));
+        }
+    }
+    doc.objects.retain(|id, _| seen.contains(&id.0));
+}
+
 /// The file's bytes, protected as the file it comes from was (see `protection_problem`; an error rather than a
 /// weaker protection). A document that had none, given a password, is protected with it, everything allowed (there
 /// is no author's choice to keep), with the standard AES-256 protection of PDF 2.0 (revision 6): Acrobat, Edge, Chrome
 /// and Firefox open it, and `render::open` shows it here.
 pub fn to_bytes(doc: &Document, password: Option<&str>) -> Res<Vec<u8>> {
     let mut d = doc.clone();
+    prune(&mut d);
     d.compress();
     if let Some(state) = doc.encryption_state.clone() {
         if let Some(why) = protection_problem(doc) {
@@ -187,8 +234,17 @@ pub fn reserve_file(folder: &Path, stem: &str) -> Res<std::path::PathBuf> {
 }
 
 pub fn write_file(path: &Path, bytes: &[u8]) -> Res<()> {
+    use std::io::Write;
     let tmp = path.with_extension("pdf.plume-tmp");
-    if let Err(err) = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path)) {
+    let put = || {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        // on the disk before it takes the other's place: a power cut leaves one of the two whole
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    };
+    if let Err(err) = put() {
         let _ = std::fs::remove_file(&tmp);
         return Err(e(err));
     }
@@ -763,13 +819,15 @@ pub fn append(doc: &mut Document, mut other: Document) -> Res<()> {
         let form_id = acroform_id(doc)?;
         // a field named as one already here would be the same field for other readers (one value for both
         // copies of a form merged): it takes a free name ("name_2"…)
-        let mine = doc.get_dictionary(form_id).map_err(e)?.get(b"Fields").and_then(|a| a.as_array()).cloned().unwrap_or_default();
+        // (the list may be an object of its own)
+        let form = doc.get_dictionary(form_id).map_err(e)?;
+        let mut all = form.get(b"Fields").ok().and_then(|a| deref(doc, a).as_array().ok()).cloned().unwrap_or_default();
         let top_name = |doc: &Document, f: &Object| {
             let id = f.as_reference().ok()?;
             let t = doc.get_dictionary(id).ok()?.get(b"T").ok()?;
             Some((id, decode_text_string(deref(doc, t)).ok()?))
         };
-        let here: HashSet<String> = mine.iter().filter_map(|f| top_name(doc, f)).map(|(_, t)| t).collect();
+        let here: HashSet<String> = all.iter().filter_map(|f| top_name(doc, f)).map(|(_, t)| t).collect();
         let theirs: Vec<(ObjectId, String)> = o_fields.iter().filter_map(|f| top_name(doc, f)).collect();
         let mut taken: HashSet<String> = here.iter().chain(theirs.iter().map(|(_, t)| t)).cloned().collect();
         for (id, t) in theirs {
@@ -784,9 +842,8 @@ pub fn append(doc: &mut Document, mut other: Document) -> Res<()> {
             }
         }
         let f = doc.get_dictionary_mut(form_id).map_err(e)?;
-        let mut fields = f.get(b"Fields").and_then(|a| a.as_array()).cloned().unwrap_or_default();
-        fields.extend(o_fields);
-        f.set("Fields", fields);
+        all.extend(o_fields);
+        f.set("Fields", all);
         if !f.has(b"DR")
             && let Some(dr) = o_dr
         {
@@ -1392,6 +1449,8 @@ pub struct Field {
     pub on: bool,
     /// Checkbox, radio button: the name of this box's "on" state (the field's value when it is chosen).
     pub state: Vec<u8>,
+    /// Checkbox: the boxes of its field have different states ("Yes", "No"): ticking one unticks the others.
+    pub apart: bool,
     /// Drop-down list and list box: the options (the value written in the file, the text shown)…
     pub options: Vec<(String, String)>,
     /// …and the ones chosen (their places in `options`).
@@ -1434,7 +1493,7 @@ impl Field {
 pub enum FieldValue {
     Text(String),
     Check(bool),
-    /// A group of radio buttons: the "on" state of the one chosen (None: none is).
+    /// A group of radio buttons, or of boxes told apart: the "on" state of the one chosen (None: none is).
     Radio(Option<Vec<u8>>),
     /// A drop-down list or a list box: the options chosen (their places in the field's options).
     Choice(Vec<usize>),
@@ -1445,9 +1504,9 @@ pub fn current(all: &[Field], i: usize) -> Option<FieldValue> {
     let f = all.get(i)?;
     Some(match f.kind {
         FieldKind::Text => FieldValue::Text(f.value.clone()),
-        FieldKind::Check => FieldValue::Check(f.on),
+        FieldKind::Check if !f.apart => FieldValue::Check(f.on),
         // the group's value: the state of whichever of its buttons is on
-        FieldKind::Radio => FieldValue::Radio(all.iter().find(|g| g.id == f.id && g.on).map(|g| g.state.clone())),
+        FieldKind::Check | FieldKind::Radio => FieldValue::Radio(all.iter().find(|g| g.id == f.id && g.on).map(|g| g.state.clone())),
         FieldKind::Combo | FieldKind::List if f.chosen.is_empty() && !f.value.is_empty() => FieldValue::Text(f.value.clone()),
         FieldKind::Combo | FieldKind::List => FieldValue::Choice(f.chosen.clone()),
     })
@@ -1457,10 +1516,18 @@ pub fn current(all: &[Field], i: usize) -> Option<FieldValue> {
 /// changes (the button chosen, clicked again, stays chosen when the group says one must always be).
 pub fn radio_click(f: &Field, cur: &FieldValue) -> Option<FieldValue> {
     let on = matches!(cur, FieldValue::Radio(Some(s)) if *s == f.state);
-    match (on, f.flags & FF_NO_TOGGLE_TO_OFF != 0) {
+    match (on, f.kind == FieldKind::Radio && f.flags & FF_NO_TOGGLE_TO_OFF != 0) {
         (false, _) => Some(FieldValue::Radio(Some(f.state.clone()))),
         (true, false) => Some(FieldValue::Radio(None)),
         (true, true) => None,
+    }
+}
+
+/// A click on a box to tick or a radio button `f` while its field's value is `cur`: the new value (None: nothing changes).
+pub fn click_box(f: &Field, cur: &FieldValue) -> Option<FieldValue> {
+    match cur {
+        FieldValue::Check(on) => Some(FieldValue::Check(!on)),
+        cur => radio_click(f, cur),
     }
 }
 
@@ -1675,6 +1742,7 @@ pub fn fields(doc: &Document) -> Vec<Field> {
             _ => typed,
         };
         let top = d.get(b"TI").and_then(Object::as_i64).ok().and_then(|t| usize::try_from(t).ok()).unwrap_or(0);
+        let first = out.len();
         for (k, w) in widgets.into_iter().enumerate() {
             let Ok(wd) = doc.get_dictionary(w) else { continue };
             if !boxes.insert(w) {
@@ -1710,12 +1778,21 @@ pub fn fields(doc: &Document) -> Vec<Field> {
                 value: text.clone(),
                 on,
                 state,
+                apart: false,
                 options: options.clone(),
                 chosen: chosen.clone(),
                 top,
                 flags: ff,
                 hidden,
             });
+        }
+        // boxes to tick with different states: the value says which one is ticked
+        let these = out.get_mut(first..).unwrap_or_default();
+        if kind == FieldKind::Check && these.windows(2).any(|w| w[0].state != w[1].state) {
+            for f in these {
+                f.apart = true;
+                f.on = v_name.as_ref().map_or(f.on, |v| *v == f.state);
+            }
         }
     }
     out
@@ -1815,6 +1892,22 @@ fn disc(cx: f32, cy: f32, r: f32) -> Vec<Operation> {
     ]
 }
 
+/// A check mark.
+fn tick(w: f32, h: f32) -> Vec<Operation> {
+    vec![
+        op("q", &[]),
+        op("w", &[(w.min(h) * 0.12).max(1.0)]),
+        op("J", &[1.0]),
+        op("j", &[1.0]),
+        op("RG", &[0.0, 0.0, 0.0]),
+        op("m", &[w * 0.2, h * 0.52]),
+        op("l", &[w * 0.42, h * 0.28]),
+        op("l", &[w * 0.8, h * 0.76]),
+        op("S", &[]),
+        op("Q", &[]),
+    ]
+}
+
 /// Fills form fields (`id`: the field, as [`fields`] gives it) and draws their new look.
 pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
     let all = fields(doc);
@@ -1851,23 +1944,7 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                     let has_ap = wd.get(b"AP").ok().and_then(|ap| deref(doc, ap).as_dict().ok()).is_some_and(|ap| ap.has(b"N"));
                     if !has_ap {
                         let face = Face::of(doc, f);
-                        let (w, h) = (face.w, face.h);
-                        let yes = face.look(
-                            doc,
-                            Dictionary::new(),
-                            vec![
-                                op("q", &[]),
-                                op("w", &[(w.min(h) * 0.12).max(1.0)]),
-                                op("J", &[1.0]),
-                                op("j", &[1.0]),
-                                op("RG", &[0.0, 0.0, 0.0]),
-                                op("m", &[w * 0.2, h * 0.52]),
-                                op("l", &[w * 0.42, h * 0.28]),
-                                op("l", &[w * 0.8, h * 0.76]),
-                                op("S", &[]),
-                                op("Q", &[]),
-                            ],
-                        )?;
+                        let yes = face.look(doc, Dictionary::new(), tick(face.w, face.h))?;
                         let off = face.look(doc, Dictionary::new(), vec![])?;
                         doc.get_dictionary_mut(f.widget).map_err(e)?.set("AP", dictionary! { "N" => dictionary! { name.clone() => yes, "Off" => off } });
                     }
@@ -1887,9 +1964,14 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
                     if !has_ap {
                         let face = Face::of(doc, f);
                         let (w, h) = (face.w, face.h);
-                        let mut ops = vec![op("q", &[]), op("g", &[0.0])];
-                        ops.extend(disc(w / 2.0, h / 2.0, w.min(h) * 0.25));
-                        ops.push(op("Q", &[]));
+                        let ops = if f.kind == FieldKind::Check {
+                            tick(w, h)
+                        } else {
+                            let mut ops = vec![op("q", &[]), op("g", &[0.0])];
+                            ops.extend(disc(w / 2.0, h / 2.0, w.min(h) * 0.25));
+                            ops.push(op("Q", &[]));
+                            ops
+                        };
                         let dot = face.look(doc, Dictionary::new(), ops)?;
                         let off = face.look(doc, Dictionary::new(), vec![])?;
                         doc.get_dictionary_mut(f.widget).map_err(e)?.set("AP", dictionary! { "N" => dictionary! { f.state.clone() => dot, "Off" => off } });
@@ -1954,6 +2036,9 @@ pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> {
         if !f.has(b"DR") {
             f.set("DR", dictionary! { "Font" => dictionary! { "Helv" => helv() } });
         }
+        // the same form described a second time (XFA) still has the former values, and some readers show that one
+        f.remove(b"XFA");
+        doc.catalog_mut().map_err(e)?.remove(b"NeedsRendering");
     }
     Ok(())
 }
@@ -3056,6 +3141,278 @@ mod tests {
         save(&five(), &p, None).unwrap();
         assert_eq!(texts(&load(&std::fs::read(&p).unwrap(), None).unwrap()).len(), 5);
         assert!(!dir.join("out.pdf.plume-tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two forms put together, the list of fields of the open one kept in an object of its own (many programs write
+    /// it so): every field stays, those of the same name are told apart.
+    #[test]
+    fn a_form_whose_list_is_an_object_keeps_its_fields_when_merged() {
+        let apart = || {
+            let mut d = sample_form();
+            let form = d.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap();
+            let list = d.get_dictionary(form).unwrap().get(b"Fields").unwrap().clone();
+            let list = d.add_object(list);
+            d.get_dictionary_mut(form).unwrap().set("Fields", list);
+            d
+        };
+        for (first, second) in [(apart(), sample_form()), (apart(), apart()), (sample_form(), apart())] {
+            let m = merge(vec![first, second]).unwrap();
+            for doc in [&m, &reload(&m)] {
+                let mut names: Vec<String> = fields(doc).into_iter().map(|f| f.name).collect();
+                names.sort();
+                assert_eq!(names, ["agree", "agree_2", "name", "name_2"]);
+            }
+        }
+    }
+
+    /// The words a text box or a field had before, and a deleted attachment, are not in the file saved.
+    #[test]
+    fn replaced_words_and_deleted_attachments_leave_the_file() {
+        let mut doc = sample_form();
+        let boxed = Annot {
+            kind: Kind::Text,
+            page: 0,
+            rect: [100.0, 300.0, 200.0, 40.0],
+            boxes: vec![],
+            strokes: vec![],
+            text: "Salary 4200".into(),
+            color: [0.0; 3],
+            width: 12.0,
+        };
+        add_annots(&mut doc, &[boxed]).unwrap();
+        let file = doc.add_object(Stream::new(dictionary! { "Type" => "EmbeddedFile" }, b"plan of the vault".to_vec()));
+        let spec = doc.add_object(dictionary! { "Type" => "Filespec", "F" => Object::string_literal("plan.txt"), "EF" => dictionary! { "F" => file } });
+        let page = page_ids(&doc)[0];
+        let clip = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "FileAttachment", "FS" => spec, "Rect" => vec![10.into(), 10.into(), 30.into(), 30.into()],
+        });
+        let mut all = doc.get_dictionary(page).unwrap().get(b"Annots").unwrap().as_array().unwrap().clone();
+        all.push(clip.into());
+        doc.get_dictionary_mut(page).unwrap().set("Annots", all);
+        let name = fields(&doc).iter().find(|f| f.name == "name").unwrap().id;
+        fill(&mut doc, &[(name, FieldValue::Text("Account 7788".into()))]).unwrap();
+        let mut doc = reload(&doc);
+        let bytes = to_bytes(&doc, None).unwrap();
+        assert!(["4200", "7788", "plan of the vault"].iter().all(|w| leaks(&bytes, w)), "what is there now stays");
+        let at = |doc: &Document, kind: &str| crate::annots::list(doc).iter().find(|o| o.kind == kind).unwrap().at;
+        let k = at(&doc, "FreeText");
+        crate::annots::set_text(&mut doc, 0, k, "Salary: ask").unwrap();
+        fill(&mut doc, &[(name, FieldValue::Text("Nothing".into()))]).unwrap();
+        let k = at(&doc, "FileAttachment");
+        crate::annots::delete(&mut doc, 0, k).unwrap();
+        for bytes in [to_bytes(&doc, None).unwrap(), to_bytes_unprotected(&doc).unwrap()] {
+            for gone in ["4200", "7788", "plan of the vault"] {
+                assert!(!leaks(&bytes, gone), "{gone} is still in the file");
+            }
+            assert!(leaks(&bytes, "Salary: ask") && leaks(&bytes, "Nothing"));
+        }
+    }
+
+    /// What a file holds is still all there after a save, protected or not: only what nothing leads to is left out.
+    /// An object called by another generation than its own (some programs write it so) is not taken for lost.
+    #[test]
+    fn a_save_keeps_everything_the_file_uses() {
+        let mut doc = append_all(with_outline(five()), sample_form());
+        let info = doc.add_object(dictionary! { "Title" => Object::string_literal("A title") });
+        doc.trailer.set("Info", info);
+        let lost = doc.add_object(Object::string_literal("nobody"));
+        let old = page_ids(&doc)[1];
+        let content = doc.get_dictionary(old).unwrap().get(b"Contents").unwrap().as_reference().unwrap();
+        doc.get_dictionary_mut(old).unwrap().set("Contents", Object::Reference((content.0, 3)));
+        for pw in [None, Some("pw")] {
+            let back = load(&to_bytes(&doc, pw).unwrap(), pw).unwrap();
+            assert_eq!(page_ids(&back).len(), 6);
+            assert_eq!(texts(&back)[4], "five");
+            assert_eq!(outline(&back).len(), 5);
+            assert_eq!(fields(&back).len(), 2);
+            assert!(back.objects.contains_key(&content) && !back.objects.contains_key(&lost));
+            let info = back.trailer.get(b"Info").map(|i| deref(&back, i).as_dict().unwrap().clone()).unwrap();
+            assert_eq!(info.get(b"Title").unwrap().as_str().unwrap(), b"A title");
+        }
+        // the document in the window is as it was
+        assert!(doc.objects.contains_key(&lost));
+    }
+
+    fn append_all(mut doc: Document, other: Document) -> Document {
+        append(&mut doc, other).unwrap();
+        doc
+    }
+
+    /// The form also described in the XML of another form technology: once filled here, only the values written here
+    /// count. A file only looked at or annotated keeps both.
+    #[test]
+    fn a_form_filled_here_has_one_set_of_values() {
+        let mut doc = sample_form();
+        let form = doc.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap();
+        let data = doc.add_object(Stream::new(dictionary! {}, b"<name>old</name>".to_vec()));
+        doc.get_dictionary_mut(form).unwrap().set("XFA", vec![Object::string_literal("datasets"), data.into()]);
+        doc.catalog_mut().unwrap().set("NeedsRendering", true);
+        fill(&mut doc, &[]).unwrap();
+        let back = reload(&doc);
+        assert!(back.get_dictionary(form).unwrap().has(b"XFA") && back.catalog().unwrap().has(b"NeedsRendering"));
+        let name = fields(&doc).iter().find(|f| f.name == "name").unwrap().id;
+        fill(&mut doc, &[(name, FieldValue::Text("Ada".into()))]).unwrap();
+        let back = reload(&doc);
+        assert!(!back.get_dictionary(form).unwrap().has(b"XFA") && !back.catalog().unwrap().has(b"NeedsRendering"));
+        assert_eq!(fields(&back).iter().find(|f| f.name == "name").unwrap().value, "Ada");
+    }
+
+    /// One page and a text field; the table of objects says that there are numbers up to 4294967294: a free one, or
+    /// (`real`) an object of that number, on the page.
+    fn far_numbers(real: bool) -> Vec<u8> {
+        let objs = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>".to_string(),
+            format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [5 0 R {}] >>", if real { "4294967294 0 R" } else { "" }),
+            raw_stream("", "q Q"),
+            "<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 /FT /Tx /T (name) /Rect [100 700 200 720] >>".to_string(),
+        ];
+        let text = String::from_utf8_lossy(&raw_pdf(&objs)[15..]).into_owned();
+        let mut out = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
+        let (body, end) = text.split_at(text.find("xref\n").unwrap());
+        out.extend(body.as_bytes());
+        let at = out.len();
+        let mut entry = "0000000000 65535 f ".to_string();
+        if real {
+            out.extend(b"4294967294 0 obj\n<< /Type /Annot /Subtype /Text /Contents (far) /Rect [300 700 320 720] >>\nendobj\n");
+            entry = format!("{at:010} 00000 n ");
+        }
+        let xref = out.len();
+        let (table, trailer) = end.split_at(end.find("trailer\n").unwrap());
+        out.extend(format!("{table}4294967294 1\n{entry}\n").as_bytes());
+        out.extend(format!("{}startxref\n{xref}\n%%EOF\n", trailer.split_once("startxref").unwrap().0).as_bytes());
+        out
+    }
+
+    /// A file that counts its objects up to the last number there is can still be annotated, filled and completed.
+    #[test]
+    fn a_file_with_far_object_numbers_can_be_changed() {
+        for real in [false, true] {
+            let mut doc = load(&far_numbers(real), None).unwrap();
+            assert!(doc.max_id <= MAX_NUMBER && doc.objects.keys().all(|k| k.0 <= doc.max_id), "{real}: {}", doc.max_id);
+            let note = Annot {
+                kind: Kind::Note,
+                page: 0,
+                rect: [300.0, 100.0, 22.0, 20.0],
+                boxes: vec![],
+                strokes: vec![],
+                text: "a remark".into(),
+                color: [1.0, 0.8, 0.2],
+                width: 1.0,
+            };
+            add_annots(&mut doc, &[note]).unwrap();
+            let id = fields(&doc)[0].id;
+            fill(&mut doc, &[(id, FieldValue::Text("Ada".into()))]).unwrap();
+            append(&mut doc, sample(&["more", "pages"])).unwrap();
+            let back = reload(&doc);
+            assert_eq!(page_ids(&back).len(), 3);
+            assert_eq!(texts(&back)[1..], ["more", "pages"]);
+            assert_eq!(fields(&back)[0].value, "Ada");
+            let said: Vec<String> = crate::annots::list(&back).into_iter().map(|o| o.text).collect();
+            assert_eq!(said, if real { vec!["far", "a remark"] } else { vec!["a remark"] });
+        }
+        // an ordinary file keeps its numbers
+        let form = load(&crafted_form(), None).unwrap();
+        assert_eq!((form.max_id, form.objects.len()), (19, 19));
+    }
+
+    /// Two boxes of one field, "Yes" and "No", are told apart: one at most is ticked, and the value says which.
+    #[test]
+    fn check_boxes_that_exclude_each_other() {
+        let w = |rest: &str| format!("<< /Type /Annot /Subtype /Widget /P 3 0 R /F 4 {rest} >>");
+        let tick = |parent: u32, state: &str, x: i32| {
+            w(&format!("/Parent {parent} 0 R /Rect [{x} 700 {} 714] /AS /Off /AP << /N << /{state} 5 0 R /Off 6 0 R >> >>", x + 14))
+        };
+        let objs = vec![
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R 10 0 R] >> >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [8 0 R 9 0 R 11 0 R 12 0 R] >>".to_string(),
+            raw_stream("", "q Q"),
+            raw_stream("/Type /XObject /Subtype /Form /BBox [0 0 14 14]", "0 g 4 4 6 6 re f"),
+            raw_stream("/Type /XObject /Subtype /Form /BBox [0 0 14 14]", ""),
+            "<< /FT /Btn /T (married) /V /Off /Kids [8 0 R 9 0 R] >>".to_string(),
+            tick(7, "Yes", 100),
+            tick(7, "No", 140),
+            "<< /FT /Btn /T (agree) /V /Off /Kids [11 0 R 12 0 R] >>".to_string(),
+            tick(10, "On", 200),
+            tick(10, "On", 240),
+        ];
+        let mut doc = load(&raw_pdf(&objs), None).unwrap();
+        // a click on box `k` of field `name`, as the window does it, then a save and what is read again
+        let mut click = |name: &str, k: usize| {
+            let all = fields(&doc);
+            let f = named(&all, name)[k];
+            let v = click_box(f, &current(&all, place(&all, f)).unwrap()).unwrap();
+            fill(&mut doc, &[(f.id, v)]).unwrap();
+            doc = reload(&doc);
+            let all = fields(&doc);
+            let boxes = named(&all, name);
+            let shown = |f: &Field| name_of(doc.get_dictionary(f.widget).unwrap().get(b"AS").ok()).unwrap();
+            assert!(boxes.iter().all(|f| f.on == (shown(f) != b"Off")), "read as it is shown");
+            let v = name_of(doc.get_dictionary(boxes[0].id).unwrap().get(b"V").ok()).unwrap();
+            (String::from_utf8(v).unwrap(), boxes.iter().map(|f| f.on).collect::<Vec<_>>())
+        };
+        assert_eq!(click("married", 1), ("No".to_string(), vec![false, true]));
+        assert_eq!(click("married", 0), ("Yes".to_string(), vec![true, false]));
+        assert_eq!(click("married", 1), ("No".to_string(), vec![false, true]));
+        assert_eq!(click("married", 1), ("Off".to_string(), vec![false, false]));
+        // the same name on both: one box shown twice
+        assert_eq!(click("agree", 1), ("On".to_string(), vec![true, true]));
+        assert_eq!(click("agree", 0), ("Off".to_string(), vec![false, false]));
+        // only one of the two has a look of its own: the other is given a tick, not a dot
+        let bare = objs[..8].iter().cloned().chain([w("/Parent 7 0 R /Rect [140 700 154 714]")]).chain(objs[9..].iter().cloned()).collect::<Vec<_>>();
+        let bare: Vec<String> = bare.into_iter().map(|o| o.replace("/Yes 5 0 R", "/Oui 5 0 R")).collect();
+        let mut doc = load(&raw_pdf(&bare), None).unwrap();
+        let all = fields(&doc);
+        let f = named(&all, "married")[1].clone();
+        assert_eq!(f.state, b"Yes");
+        fill(&mut doc, &[(f.id, FieldValue::Radio(Some(f.state.clone())))]).unwrap();
+        let ap = doc.get_dictionary(f.widget).unwrap().get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_dict().unwrap().clone();
+        let look = deref(&doc, ap.get(b"Yes").unwrap()).as_stream().unwrap().content.clone();
+        assert!(String::from_utf8(look).unwrap().contains(" l\n") && !fields(&doc).iter().any(|g| g.id == f.id && g.widget != f.widget && g.on));
+    }
+
+    /// A signature of another program is known by the bytes it covers; an empty place for one, or one drawn here, is none.
+    #[test]
+    fn a_signed_file_is_known() {
+        let mut doc = sample_form();
+        let page = page_ids(&doc)[0];
+        let sig = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget", "FT" => "Sig", "T" => Object::string_literal("sign here"), "P" => page,
+            "Rect" => vec![100.into(), 100.into(), 200.into(), 130.into()],
+        });
+        let drawn = Annot {
+            kind: Kind::Signature,
+            page: 0,
+            rect: [100.0, 100.0, 80.0, 30.0],
+            boxes: vec![],
+            strokes: vec![vec![[0.0, 0.0], [1.0, 1.0]]],
+            text: String::new(),
+            color: [0.0; 3],
+            width: 1.0,
+        };
+        add_annots(&mut doc, &[drawn]).unwrap();
+        assert!(!is_signed(&doc) && !is_signed(&reload(&doc)));
+        let value = dictionary! { "Type" => "Sig", "ByteRange" => vec![0.into(), 10.into(), 20.into(), 30.into()], "Contents" => Object::string_literal("x") };
+        let mut inside = doc.clone();
+        inside.get_dictionary_mut(sig).unwrap().set("V", value.clone());
+        let value = doc.add_object(value);
+        doc.get_dictionary_mut(sig).unwrap().set("V", value);
+        assert!(is_signed(&doc) && is_signed(&inside));
+    }
+
+    /// On the disk before it takes the place of the file: Windows writes the new name down before the content.
+    #[test]
+    fn a_file_is_flushed_before_it_replaces_the_other() {
+        let src = include_str!("edit.rs");
+        let body = src.split("pub fn write_file(").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert!(body.find(".sync_all()").expect("sync_all") < body.find("rename(").unwrap());
+        // a place that cannot be written: the error is given, the file there and its folder stay as they were
+        let dir = std::env::temp_dir().join(format!("plume-pdf-flush-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("taken.pdf")).unwrap();
+        assert!(write_file(&dir.join("taken.pdf"), b"x").is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

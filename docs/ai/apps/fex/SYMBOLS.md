@@ -7,55 +7,57 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 3: fn main()
 
 ## apps/fex/src/app/actions.rs
-105: pub const DATE_FILTERS: [&str; 7] — Ce que les filtres de date ajoutent à la recherche (syntaxe d'Everything) ;
-107: pub const SIZE_FILTERS: [&str; 6] — Les filtres de taille : ils ne gardent que des fichiers (la taille d'un dossier n'est pas dans l'index).
-109: const K_RETURN: u16 = 0x0D;
-110: const K_DELETE: u16 = 0x2E;
-111: const K_APPS: u16 = 0x5D;
-112: const K_F2: u16 = 0x71;
-113: const K_F10: u16 = 0x79;
-118: fn lang_index(setting: &str) -> Option<usize> — Redonne la main à l'application depuis un travail lancé par `Cx::after`.
-124: fn lang_of(id: u32) -> Option<&'static str> — Le code de la langue d'une entrée du menu Langue (None : pas une langue).
-128: pub fn with_app(win: &Window, f: impl FnOnce(&mut App, &mut Cx))
-138: App::pub fn later(&self, f: impl FnOnce(&Window) + Send + 'static) — Lance un travail qui peut ouvrir des boîtes de dialogue, une fois l'événement en cours terminé.
-144: App::pub fn context_menu(&mut self, id: Option<Id>, p: Pt, mods: Mods, cx: &mut Cx)
-187: App::fn row_menu(&mut self, row: usize, at: (i32, i32), extended: bool, cx: &mut Cx) — Menu d'un fichier ou de la sélection : celui de l'Explorateur, avec quelques entrées à nous en tête.
-291: App::fn background_menu(&mut self, at: (i32, i32), cx: &mut Cx) — Menu du fond de la liste : ce qui concerne le dossier ouvert.
-321: App::fn tab_menu(&mut self, i: usize, at: (i32, i32), cx: &mut Cx)
-356: App::pub fn more_menu(&mut self, cx: &mut Cx) — Menu « … » de la barre d'outils : affichage et réglages.
-397: App::fn view_items(&self) -> Menu — Les tailles de la vue, comme le menu « Affichage » de l'Explorateur.
-412: App::fn sort_menu(&self) -> Option<Menu> — Le menu « Trier par » du dossier ouvert ou des résultats de recherche (rien ailleurs).
-440: App::pub fn view_menu(&mut self, cx: &mut Cx) — Le menu du bouton « Affichage ».
-452: App::pub fn filter_menu(&mut self, cx: &mut Cx) — Menu du bandeau de recherche : le type d'éléments à garder, les façons de comparer, l'export.
-493: App::pub fn date_labels(&self) -> [&'static str; 7] — Les noms des filtres de date, dans l'ordre de `DATE_FILTERS`.
-499: App::pub fn size_labels(&self) -> [&'static str; 6] — Les noms des filtres de taille, dans l'ordre de `SIZE_FILTERS`.
-505: App::pub fn search_extra(&self) -> String — Ce que les filtres de date et de taille ajoutent au texte cherché.
-515: App::pub fn filtered(&self) -> bool — Un filtre est-il actif (type, date, taille, façon de comparer) ?
-519: App::fn set_search_filters(&mut self, date: usize, size: usize)
-529: App::fn set_search_opts(&mut self, o: Options) — Change les réglages du bandeau de recherche et relance la recherche en cours.
-539: App::fn export_results(&mut self, cx: &mut Cx) — Enregistre tous les résultats de la recherche en cours dans un fichier CSV choisi par l'utilisateur.
-572: App::pub fn command(&mut self, id: u32, cx: &mut Cx) — Exécute une de nos commandes de menu.
-666: App::fn windows_integration(&mut self, default: bool) — Inscrit ou retire Plume FEx dans Windows : `default` bascule l'option « explorateur par défaut », sinon c'est l'entrée du clic dro
-696: App::fn set_sort(&mut self, key: Option<SortKey>, asc: Option<bool>)
-716: App::pub fn copy_paths(&mut self, paths: &[PathBuf])
-723: App::pub fn pin(&mut self, path: PathBuf, on: bool) — Ajoute ou retire un dossier de la barre latérale.
-733: App::fn open_location(&mut self, path: &std::path::Path) — Ouvre le dossier d'un résultat de recherche, en y sélectionnant l'élément.
-740: App::fn verb(&mut self, verb: &'static str, shift: bool) — Commande du shell (« copy », « cut », « delete », « properties ») sur la sélection.
-768: App::pub fn paste(&mut self) — Colle le presse-papiers dans le dossier ouvert.
-800: App::fn paste_picture(&mut self, dir: &Path, picture: &[u8]) — Enregistre l'image du presse-papiers dans le dossier, sélectionnée, avec son nom ouvert à la saisie.
-817: App::pub fn new_folder(&mut self)
-837: App::fn job(&mut self, label: String, dir: PathBuf, asking: Option<(PathBuf, bool)>, work: impl FnOnce(&Work) -> Result<String, Failure> + Send + 'sta — Lance un travail de fond sur le dossier `dir` ;
-854: App::fn job_done(&mut self, id: u64, dir: &Path, asking: Option<(PathBuf, bool)>, result: Result<String, Failure>)
-883: App::pub fn extract(&mut self, archive: PathBuf, to_folder: bool, password: Option<String>) — Extrait une archive à côté d'elle : dans un dossier à son nom, ou directement (des noms déjà pris : une question).
-909: App::fn archive_plan(paths: &[PathBuf], ext: &str) -> Option<(PathBuf, Vec<String>, String)> — Les éléments à compresser (ceux du même dossier que le premier), leur dossier, et un nom d'archive libre.
-923: App::pub fn compress(&mut self, paths: Vec<PathBuf>) — Compresse des éléments d'un même dossier dans un fichier ZIP à côté d'eux.
-931: App::pub fn compress_locked(&mut self, paths: Vec<PathBuf>, password: String, format: Format) — Compresse des éléments d'un même dossier dans une archive protégée par mot de passe.
-946: App::pub fn start_rename(&mut self) — Ouvre le champ de saisie sur le nom de l'élément sélectionné.
-986: App::pub fn commit_rename(&mut self, tab_id: u64, old: &str, typed: &str)
-1029: App::pub fn set_view(&mut self, size: Option<u8>) — Touches des opérations sur les fichiers.
-1044: App::pub fn toggle_preview(&mut self) — Ouvre ou ferme le volet d'aperçu (Alt+P, comme dans l'Explorateur).
-1050: App::pub fn key_more(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool
-1113: App::fn keyboard_menu(&mut self, cx: &mut Cx) — Touche Menu : le menu contextuel s'ouvre sur la ligne active.
+108: pub const DATE_FILTERS: [&str; 7] — Ce que les filtres de date ajoutent à la recherche (syntaxe d'Everything) ;
+110: pub const SIZE_FILTERS: [&str; 6] — Les filtres de taille : ils ne gardent que des fichiers (la taille d'un dossier n'est pas dans l'index).
+112: const K_RETURN: u16 = 0x0D;
+113: const K_DELETE: u16 = 0x2E;
+114: const K_APPS: u16 = 0x5D;
+115: const K_F2: u16 = 0x71;
+116: const K_F10: u16 = 0x79;
+121: fn lang_index(setting: &str) -> Option<usize> — Redonne la main à l'application depuis un travail lancé par `Cx::after`.
+127: fn lang_of(id: u32) -> Option<&'static str> — Le code de la langue d'une entrée du menu Langue (None : pas une langue).
+133: fn address_of(loc: &Location, everywhere: bool) -> Option<String> — The address of a place, as the address bar takes it back: the folder a search was started from for its results.
+142: pub fn with_app(win: &Window, f: impl FnOnce(&mut App, &mut Cx))
+151: App::fn address(&self) -> Option<String>
+156: App::pub fn later(&self, f: impl FnOnce(&Window) + Send + 'static) — Lance un travail qui peut ouvrir des boîtes de dialogue, une fois l'événement en cours terminé.
+162: App::pub fn context_menu(&mut self, id: Option<Id>, p: Pt, mods: Mods, cx: &mut Cx)
+207: App::fn row_menu(&mut self, row: usize, at: (i32, i32), extended: bool, cx: &mut Cx) — Menu d'un fichier ou de la sélection : celui de l'Explorateur, avec quelques entrées à nous en tête.
+309: App::fn background_menu(&mut self, at: (i32, i32), cx: &mut Cx) — Menu du fond de la liste : ce qui concerne le dossier ouvert.
+339: App::fn tab_menu(&mut self, i: usize, at: (i32, i32), cx: &mut Cx)
+374: App::pub fn more_menu(&mut self, cx: &mut Cx) — Menu « … » de la barre d'outils : affichage et réglages.
+415: App::fn view_items(&self) -> Menu — Les tailles de la vue, comme le menu « Affichage » de l'Explorateur.
+430: App::fn sort_menu(&self) -> Option<Menu> — Le menu « Trier par » du dossier ouvert ou des résultats de recherche (rien ailleurs).
+458: App::pub fn view_menu(&mut self, cx: &mut Cx) — Le menu du bouton « Affichage ».
+470: App::pub fn filter_menu(&mut self, cx: &mut Cx) — Menu du bandeau de recherche : le type d'éléments à garder, les façons de comparer, l'export.
+511: App::pub fn date_labels(&self) -> [&'static str; 7] — Les noms des filtres de date, dans l'ordre de `DATE_FILTERS`.
+517: App::pub fn size_labels(&self) -> [&'static str; 6] — Les noms des filtres de taille, dans l'ordre de `SIZE_FILTERS`.
+523: App::pub fn search_extra(&self) -> String — Ce que les filtres de date et de taille ajoutent au texte cherché.
+533: App::pub fn filtered(&self) -> bool — Un filtre est-il actif (type, date, taille, façon de comparer) ?
+537: App::fn set_search_filters(&mut self, date: usize, size: usize)
+547: App::fn set_search_opts(&mut self, o: Options) — Change les réglages du bandeau de recherche et relance la recherche en cours.
+557: App::fn export_results(&mut self, cx: &mut Cx) — Enregistre tous les résultats de la recherche en cours dans un fichier CSV choisi par l'utilisateur.
+591: App::pub fn command(&mut self, id: u32, cx: &mut Cx) — Exécute une de nos commandes de menu.
+685: App::fn windows_integration(&mut self, default: bool) — Inscrit ou retire Plume FEx dans Windows : `default` bascule l'option « explorateur par défaut », sinon c'est l'entrée du clic dro
+715: App::fn set_sort(&mut self, key: Option<SortKey>, asc: Option<bool>)
+735: App::pub fn copy_paths(&mut self, paths: &[PathBuf])
+742: App::pub fn pin(&mut self, path: PathBuf, on: bool) — Ajoute ou retire un dossier de la barre latérale.
+752: App::fn open_location(&mut self, path: &std::path::Path) — Ouvre le dossier d'un résultat de recherche, en y sélectionnant l'élément.
+759: App::fn verb(&mut self, verb: &'static str, shift: bool) — Commande du shell (« copy », « cut », « delete », « properties ») sur la sélection.
+784: App::pub fn paste(&mut self) — Colle le presse-papiers dans le dossier ouvert.
+816: App::fn paste_picture(&mut self, dir: &Path, picture: &[u8]) — Enregistre l'image du presse-papiers dans le dossier, sélectionnée, avec son nom ouvert à la saisie.
+833: App::pub fn new_folder(&mut self)
+853: App::fn job(&mut self, label: String, dir: PathBuf, asking: Option<(PathBuf, bool)>, work: impl FnOnce(&Work) -> Result<String, Failure> + Send + 'sta — Lance un travail de fond sur le dossier `dir` ;
+871: App::fn job_done(&mut self, id: u64, dir: &Path, asking: Option<(PathBuf, bool)>, result: Result<String, Failure>, left: &Left)
+903: App::pub fn extract(&mut self, archive: PathBuf, to_folder: bool, password: Option<String>) — Extrait une archive à côté d'elle : dans un dossier à son nom, ou directement (des noms déjà pris : une question).
+930: App::fn archive_plan(paths: &[PathBuf], ext: &str) -> Option<(PathBuf, Vec<String>, String)> — Les éléments à compresser, leur dossier, et un nom d'archive libre.
+947: App::pub fn compress(&mut self, paths: Vec<PathBuf>) — Compresse des éléments d'un même dossier dans un fichier ZIP à côté d'eux.
+955: App::pub fn compress_locked(&mut self, paths: Vec<PathBuf>, password: String, format: Format) — Compresse des éléments d'un même dossier dans une archive protégée par mot de passe.
+970: App::pub fn start_rename(&mut self) — Ouvre le champ de saisie sur le nom de l'élément sélectionné.
+1009: App::pub fn commit_rename(&mut self, tab_id: u64, old: &str, path: Option<PathBuf>, hidden: &str, typed: &str) — Gives its new name to the file whose field was open: `path` itself, not whichever row bears the name `old` now.
+1057: App::pub fn set_view(&mut self, size: Option<u8>) — Touches des opérations sur les fichiers.
+1072: App::pub fn toggle_preview(&mut self) — Ouvre ou ferme le volet d'aperçu (Alt+P, comme dans l'Explorateur).
+1078: App::pub fn key_more(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool
+1141: App::fn keyboard_menu(&mut self, cx: &mut Cx) — Touche Menu : le menu contextuel s'ouvre sur la ligne active.
 
 ## apps/fex/src/app/format.rs
 14: pub struct Dates
@@ -64,48 +66,55 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 54: fn format(ft: u64) -> String
 
 ## apps/fex/src/app/i18n.rs
-6: pub enum Lang
-14: Lang::pub fn parse(s: &str) -> Lang — « fr », « en » ;
-24: Lang::pub fn system() -> Lang
-29: Lang::pub fn code(self) -> &'static str
-37: pub struct Strings
-306: pub static EN: Strings = Strings
-554: pub static FR: Strings = Strings
-802: pub fn strings(lang: Lang) -> &'static Strings
-815: Strings::pub fn num(&self, n: u64) -> String — Nombre entier avec séparateur de milliers : 12,345 ou 12 345.
-828: Strings::pub fn count(&self, n: u64, forms: (&str, &str)) -> String — « 1 item », « 12,345 items ».
-833: Strings::pub fn fill(&self, template: &str, args: &[&str]) -> String — Remplace les « {} » d'un modèle, dans l'ordre.
-847: Strings::pub fn size(&self, bytes: u64) -> String — Taille lisible : « 512 bytes », « 12 KB », « 4.4 MB », « 1.25 GB ».
+7: pub enum Lang
+15: Lang::pub fn parse(s: &str) -> Lang — « fr », « en » ;
+25: Lang::pub fn system() -> Lang
+30: Lang::pub fn code(self) -> &'static str
+38: pub struct Strings
+309: pub static EN: Strings = Strings
+559: pub static FR: Strings = Strings
+809: pub fn strings(lang: Lang) -> &'static Strings
+822: Strings::pub fn num(&self, n: u64) -> String — Nombre entier avec séparateur de milliers : 12,345 ou 12 345.
+835: Strings::pub fn count(&self, n: u64, forms: (&str, &str)) -> String — « 1 item », « 12,345 items ».
+840: Strings::pub fn copy_note(&self) -> &'static str — Said when a file of a server is opened.
+845: Strings::pub fn left_out(&self, left: &Left) -> Option<String> — The items a transfer or an extraction could not bring, the first ones by name.
+856: Strings::pub fn fill(&self, template: &str, args: &[&str]) -> String — Remplace les « {} » d'un modèle, dans l'ordre.
+870: Strings::pub fn size(&self, bytes: u64) -> String — Taille lisible : « 512 bytes », « 12 KB », « 4.4 MB », « 1.25 GB ».
 
 ## apps/fex/src/app/jobs.rs
 20: pub struct Run
 30: pub struct Jobs
-40: const PATIENCE: Duration = Duration::from_secs(3); — How long the window waits, closing, for its jobs to remove what they had half made.
-44: App::pub fn begin(&mut self, label: String, stoppable: bool) -> (u64, Going) — A job begins: its number, to give to `end`, and what its thread holds until it has finished.
-53: App::pub fn end(&mut self, id: u64)
-62: App::pub fn busy(&self) -> Option<&Run> — The job the status bar shows: the last one begun.
-67: App::pub fn stop_shown(&mut self) — Cancel, in the status bar: stops the job it shows.
-76: App::pub fn ask_in_turn(&mut self, kind: SheetKind) — Shows a question of a job, once no other box is open.
-82: App::pub fn set_question_aside(&mut self) — A box that cannot wait takes the place of a job's question: the question comes back after it.
-88: App::pub fn next_question(&mut self)
-100: App::pub fn ask_close(&mut self) -> bool — The window is asked to close.
-120: App::pub fn stop_and_close(&mut self) — "Stop and close": the window goes once what was half made is removed.
-132: App::fn stop_all(&mut self)
-141: App::pub fn finish_jobs(&mut self) — The program ends, whatever the reason: every job stops and has a moment to remove what it had half made.
-155: pub fn watch_close(win: Window) — What the window does with a message before the kit sees it: closing asks first while work is under way.
+41: Jobs::fn shown(&self) -> Option<usize> — The last job under way;
+46: Jobs::fn stop(&self, waiting: bool) — Tells the jobs that can be to stop.
+54: const PATIENCE: Duration = Duration::from_secs(3); — How long the window waits, closing, for its jobs to remove what they had half made.
+58: App::pub fn begin(&mut self, label: String, stoppable: bool) -> (u64, Going) — A job begins: its number, to give to `end`, and what its thread holds until it has finished.
+65: App::pub fn queue(&mut self, label: String, stoppable: bool) -> (u64, Going) — The same for a job that waits for its turn (one server does one thing at a time): it says itself when it starts.
+74: App::pub fn end(&mut self, id: u64)
+83: App::pub fn busy(&self) -> Option<&Run> — The job the status bar shows, and that its Cancel button stops.
+88: App::pub fn stop_shown(&mut self) — Cancel, in the status bar: stops the job it shows.
+97: App::pub fn ask_in_turn(&mut self, kind: SheetKind) — Shows a question of a job, once no other box is open.
+103: App::pub fn set_question_aside(&mut self) — A box that cannot wait takes the place of a job's question: the question comes back after it.
+109: App::pub fn next_question(&mut self)
+121: App::pub fn ask_close(&mut self) -> bool — The window is asked to close.
+141: App::pub fn stop_and_close(&mut self) — "Stop and close": the window goes once what was half made is removed.
+155: App::fn stop_all(&mut self)
+162: App::pub fn finish_jobs(&mut self) — The program ends, whatever the reason: every job stops and has a moment to remove what it had half made.
+176: pub fn watch_close(win: Window) — What the window does with a message before the kit sees it: closing asks first while work is under way.
 
 ## apps/fex/src/app/load.rs
 31: pub struct ListOpts
 39: pub enum LoadError
 45: pub struct Loaded
-54: pub struct Listing
-63: pub fn com_init() — Les API du shell (icônes, noms affichés) demandent COM sur le fil qui les appelle.
-70: pub fn visible(attrs: u32, o: &ListOpts) -> bool — Faut-il montrer un élément portant ces attributs ?
-80: pub fn list(loc: &Location, o: &ListOpts, cancel: &AtomicBool, prev: Option<u64>) -> Result<Listing, LoadError> — Lit et trie un dossier (ou la liste des lecteurs).
-126: pub fn spawn_list(sender: Sender, tab: u64, generation: u64, loc: Location, opts: ListOpts, cancel: Arc<AtomicBool>, silent: Option<u64>) — Lance la lecture d'un dossier sur un autre fil ;
-143: pub struct IconJob — Demande d'icônes exactes pour quelques fichiers d'un dossier.
-150: pub fn icon_worker(sender: Sender) -> mpsc::Sender<IconJob> — Démarre le fil des icônes : il traite les demandes une à une, la plus récente d'abord quand elles s'accumulent.
-177: pub fn spawn_places(sender: Sender, pinned: Vec<PathBuf>, check: Vec<PathBuf>) — Les lieux de la barre latérale (dossiers personnels, lecteurs), lus hors du fil de l'interface.
+56: pub struct Listing
+65: pub fn com_init() — Les API du shell (icônes, noms affichés) demandent COM sur le fil qui les appelle.
+72: pub fn is_dir(p: &Path) -> bool — Is there a folder at `p`? Asks the disk: a server that does not answer makes it wait, so never on the window's thread.
+79: pub fn target(p: &Path) -> Option<(PathBuf, Option<String>)> — What a path leads to (see `open_target`).
+86: pub fn visible(attrs: u32, o: &ListOpts) -> bool — Faut-il montrer un élément portant ces attributs ?
+96: pub fn list(loc: &Location, o: &ListOpts, cancel: &AtomicBool, prev: Option<u64>) -> Result<Listing, LoadError> — Lit et trie un dossier (ou la liste des lecteurs).
+144: pub fn spawn_list(sender: Sender, tab: u64, generation: u64, loc: Location, opts: ListOpts, cancel: Arc<AtomicBool>, silent: Option<u64>) — Lance la lecture d'un dossier sur un autre fil ;
+163: pub struct IconJob — Demande d'icônes exactes pour quelques fichiers d'un dossier.
+170: pub fn icon_worker(sender: Sender) -> mpsc::Sender<IconJob> — Démarre le fil des icônes : il traite les demandes une à une, la plus récente d'abord quand elles s'accumulent.
+197: pub fn spawn_places(sender: Sender, pinned: Vec<PathBuf>, check: Vec<PathBuf>) — Les lieux de la barre latérale (dossiers personnels, lecteurs), lus hors du fil de l'interface.
 
 ## apps/fex/src/app/mark.rs
 7: const TEXT: [&str; 11] — Prefixes that are followed by text of the name (the others, `size:`, `dm:`…, are about something else).
@@ -113,174 +122,190 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 47: pub fn ranges(name: &str, terms: &[Vec<u8>]) -> Vec<Range<usize>> — Where these pieces are in `name` (bytes), from left to right, joined when they touch.
 
 ## apps/fex/src/app/mod.rs
-69: pub const ROW_H: f32 = 28.0; — Hauteur d'une ligne de la liste, et marge au-dessus de la première.
-70: pub const LIST_TOP: f32 = 4.0;
-71: pub const PAD: f32 = 8.0;
-73: const TIMER_LASSO: usize = 1;
-74: const TIMER_TOAST: usize = 2;
-76: const TIMER_POLL: usize = 3; — Vérifie régulièrement si le dossier affiché a changé sur le disque.
-79: const K_BACK: u16 = 0x08;
-80: const K_TAB: u16 = 0x09;
-81: const K_RETURN: u16 = 0x0D;
-82: const K_ESCAPE: u16 = 0x1B;
-83: const K_SPACE: u16 = 0x20;
-84: const K_PRIOR: u16 = 0x21;
-85: const K_NEXT: u16 = 0x22;
-86: const K_END: u16 = 0x23;
-87: const K_HOME: u16 = 0x24;
-88: const K_LEFT: u16 = 0x25;
-89: const K_UP: u16 = 0x26;
-90: const K_RIGHT: u16 = 0x27;
-91: const K_DOWN: u16 = 0x28;
-92: const K_F3: u16 = 0x72;
-93: const K_F4: u16 = 0x73;
-94: const K_F5: u16 = 0x74;
-95: const fn letter(c: char) -> u16
-101: pub enum Col — Les colonnes de la liste.
-117: pub enum Id — Ce que la souris peut toucher.
-204: pub enum Drag — Geste de souris en cours (bouton gauche enfoncé).
-283: pub enum EditKind
-301: pub enum Sec — Les sections repliables de la barre latérale.
-308: pub enum NavKind — Ce qu'est une ligne de la barre latérale.
-325: pub struct NavRow — Une ligne de la barre latérale.
-343: NavRow::pub fn new(kind: NavKind, loc: Option<Location>, label: &str, icon: i32) -> NavRow
-347: NavRow::pub fn path(&self) -> Option<&Path>
-354: pub struct Lay — Les rectangles de la dernière image, pour comprendre les gestes de la souris.
-373: pub struct App
-453: fn search_order(key: SortKey) -> Order — L'ordre des résultats de recherche pour la colonne de tri choisie.
-463: App::pub fn new(win: Window, gfx: Rc<Gfx>, set: Settings, start: Location) -> App
-533: App::pub fn tab(&self) -> &Tab
-537: App::pub fn tab_mut(&mut self) -> &mut Tab
-544: App::pub fn label_of(&self, p: &Path) -> String — Nom affiché d'un dossier : celui de Windows pour les lecteurs et les dossiers personnels.
-556: App::pub fn title_of(&self, loc: &Location) -> String
-568: App::fn update_title(&self)
-572: App::pub fn on_places(&mut self, places: Vec<Place>, drives: Vec<Drive>, gone: Vec<PathBuf>, cx: &mut Cx)
-583: App::fn list_opts(&self, tab: &Tab) -> ListOpts
-588: App::fn load(&mut self, i: usize) — (Re)lit le contenu de l'onglet `i` sur un autre fil.
-594: App::fn load_with(&mut self, i: usize, silent: bool) — `silent` : vérification de fond.
-626: App::pub fn check_now(&mut self) — Vérifie tout de suite si le dossier affiché a changé (retour sur la fenêtre, fin d'une opération).
-635: App::fn poll(&mut self) — Minuteur : le dossier affiché est relu de temps en temps, d'autant moins souvent qu'il est long à lire.
-672: App::fn leave_missing(&mut self, i: usize) — Le dossier d'un onglet a disparu : on remonte au premier dossier parent qui existe encore.
-691: App::fn hist(tab: &Tab) -> Hist
-697: App::fn came_from(from: &Location, to: &Location) -> Option<String> — Le sous-dossier de `from` par lequel on revient dans `to` (un de ses parents) : celui qu'on y retrouve sélectionné, quel que soit 
-712: App::fn go(&mut self, loc: Location, restore: Option<Restore>, push: bool)
-753: App::fn run_search(&mut self, i: usize) — Lance (ou relance) la recherche de l'onglet `i` dans l'index.
-777: App::pub fn on_search(&mut self, r: search::Results, cx: &mut Cx)
-809: App::pub fn on_index_ready(&mut self, cx: &mut Cx) — L'index vient d'être construit : une recherche déjà tapée passe du filtre du dossier à l'index.
-819: App::fn leave_search(&mut self) — Quitte les résultats de recherche pour revenir au dossier d'où elle a été lancée.
-828: App::fn set_scope(&mut self, everywhere: bool)
-837: App::pub fn navigate(&mut self, loc: Location) — Ouvre un lieu dans l'onglet actif.
-841: App::fn restore_of(h: &Hist) -> Restore
-845: App::pub fn back(&mut self)
-854: App::pub fn forward(&mut self)
-864: App::pub fn up(&mut self) — Remonte au dossier parent, en y sélectionnant le dossier que l'on quitte.
-877: App::pub fn refresh(&mut self)
-885: App::pub fn on_loaded(&mut self, l: Loaded, cx: &mut Cx)
-981: App::pub fn ask_folder_sizes(&mut self, i: usize, wake: bool) — Demande à l'index la taille des sous-dossiers du dossier de l'onglet `i` (si le réglage est activé).
-1000: App::fn on_folder_sizes(&mut self, tab: u64, generation: u64, sizes: Vec<(String, u64)>, cx: &mut Cx)
-1024: App::pub fn set_folder_sizes(&mut self, on: bool) — Active ou coupe l'affichage de la taille des dossiers.
-1043: App::fn col_width(&mut self, col: Col) -> Option<&mut f32> — Largeur d'une colonne que l'on peut régler (None : colonne à largeur fixe).
-1053: App::pub fn on_icons(&mut self, tab: u64, generation: u64, found: Vec<(String, i32)>, cx: &mut Cx)
-1072: App::fn ask_icons(&self, paths: Vec<(String, PathBuf)>) — Demande les icônes exactes de quelques lignes (appelé par le dessin).
-1081: App::pub fn new_tab(&mut self, loc: Location, activate: bool)
-1097: App::fn select_when_loaded_at(&mut self, i: usize, name: String) — L'onglet `i` sélectionne `name` (un fichier de son dossier) dès qu'il est lu, et le montre.
-1103: App::pub fn select_when_loaded(&mut self, name: String) — L'onglet courant sélectionne `name` (un fichier de son dossier) dès qu'il est lu, et le montre.
-1109: App::pub fn open_path_tab(&mut self, path: &Path, activate: bool) -> bool — Ouvre un chemin reçu d'un autre programme dans un nouvel onglet : un dossier, ou un fichier (son dossier, le fichier sélectionné).
-1119: App::pub fn close_tab(&mut self, i: usize, cx: &mut Cx)
-1139: App::fn watch_updates(&self) — Installée, l'application regarde s'il existe une version plus récente de la suite : un bouton l'annonce dans la barre de titre, et
-1156: App::pub fn activate_tab(&mut self, i: usize)
-1168: App::pub fn move_tab(&mut self, from: usize, to: usize) — Met l'onglet `from` à la place `to` (les autres glissent d'une place) ;
-1187: App::fn tab_drag_to(&mut self, id: u64, grab: f32, x: f32) — Un onglet tiré : sa place suit le pointeur (`x`), d'après la largeur des onglets à l'écran.
-1203: App::pub fn reveal(&mut self, row: usize) — Fait défiler la liste juste assez pour montrer la ligne `row`.
-1217: App::fn rows_per_page(&self) -> usize
-1221: App::fn move_focus(&mut self, vk: u16, mods: Mods)
-1256: App::fn type_ahead(&mut self, ch: char) — Saisie dans la liste : saute au premier fichier dont le nom commence par ce qui vient d'être tapé.
-1294: App::pub fn open_row(&mut self, row: usize, new_tab: bool, cx: &mut Cx) — Ouvre l'élément d'une ligne : entre dans un dossier, lance un fichier avec son application.
-1330: App::fn open_selection(&mut self, new_tab: bool, cx: &mut Cx)
-1351: App::pub fn toast(&mut self, text: String) — Message bref au bas de la fenêtre.
-1360: App::fn edit_style(&self, bg: Color, select: Option<(usize, usize)>, placeholder: &str) -> EditStyle
-1365: App::pub fn field_bg(&self) -> Color — Couleur opaque d'un champ de la barre d'outils (remplissage translucide sur l'en-tête).
-1369: App::pub fn start_address_edit(&mut self)
-1384: App::pub fn start_search_edit(&mut self)
-1401: App::pub fn search_hint(&self) -> String — Texte grisé du champ de recherche : « Rechercher dans Documents ».
-1409: App::pub fn end_edit(&mut self, commit: bool) — Ferme le champ de saisie ouvert.
-1425: App::fn commit_address(&mut self, text: &str, cx: &mut Cx)
-1465: App::fn set_filter(&mut self, text: String) — Le texte du champ de recherche a changé.
-1501: App::fn edit_key(&mut self, vk: u16, _mods: Mods, cx: &mut Cx)
-1538: App::pub fn apply_theme(&mut self)
-1545: App::pub fn set_show_hidden(&mut self, on: bool)
-1555: App::pub fn sort_by(&mut self, key: SortKey)
-1580: App::pub fn keep_sort(&mut self) — Le tri choisi devient celui des nouveaux onglets et des prochains lancements.
-1591: App::pub fn hit(&self, p: Pt) -> Option<Id> — Ce que la souris touche au point `p`.
-1598: App::pub fn row_at(&self, p: Pt) -> Option<usize>
-1616: App::fn on_name(&self, row: usize, p: Pt) -> bool — Le point est-il sur l'icône ou le nom de la ligne (et non dans le vide à sa droite) ?
-1624: App::fn set_hover(&mut self, p: Pt, cx: &mut Cx)
-1632: App::fn mouse_down(&mut self, p: Pt, button: Button, clicks: u8, mods: Mods, cx: &mut Cx)
-1776: App::fn row_down(&mut self, r: usize, p: Pt, clicks: u8, mods: Mods, cx: &mut Cx)
-1800: App::fn mouse_move(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
-1907: App::fn lasso_update(&mut self) — Met la sélection en accord avec le rectangle de sélection.
-1933: App::fn mouse_up(&mut self, p: Pt, button: Button, mods: Mods, cx: &mut Cx)
-1977: App::fn click(&mut self, id: Id, cx: &mut Cx) — Bouton gauche enfoncé puis relâché au même endroit.
-2063: App::fn wheel(&mut self, p: Pt, dy: f32, ctrl: bool, cx: &mut Cx)
-2096: App::fn start_item_drag(&mut self, row: usize) — Commence à faire glisser la sélection (ou la ligne attrapée, si elle n'est pas sélectionnée) : dans la fenêtre d'abord, puis par W
-2120: App::pub fn drop_at(&mut self, p: Option<Pt>) -> Option<PathBuf> — Un glisser-déposer survole le point `p` : renvoie le dossier qui recevrait les fichiers, et le met en évidence.
-2137: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — Renvoie vrai si la touche a été comprise.
-2220: App::fn on_close(&mut self)
-2233: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-2240: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-2364: App::fn area(&self, p: Pt) -> Area
-2374: App::fn cursor(&self, p: Pt) -> Cursor
-2381: App::fn as_any(&mut self) -> &mut dyn Any
+70: pub const ROW_H: f32 = 28.0; — Hauteur d'une ligne de la liste, et marge au-dessus de la première.
+71: pub const LIST_TOP: f32 = 4.0;
+72: pub const PAD: f32 = 8.0;
+74: const TIMER_LASSO: usize = 1;
+75: const TIMER_TOAST: usize = 2;
+77: const TIMER_POLL: usize = 3; — Vérifie régulièrement si le dossier affiché a changé sur le disque.
+80: const K_BACK: u16 = 0x08;
+81: const K_TAB: u16 = 0x09;
+82: const K_RETURN: u16 = 0x0D;
+83: const K_ESCAPE: u16 = 0x1B;
+84: const K_SPACE: u16 = 0x20;
+85: const K_PRIOR: u16 = 0x21;
+86: const K_NEXT: u16 = 0x22;
+87: const K_END: u16 = 0x23;
+88: const K_HOME: u16 = 0x24;
+89: const K_LEFT: u16 = 0x25;
+90: const K_UP: u16 = 0x26;
+91: const K_RIGHT: u16 = 0x27;
+92: const K_DOWN: u16 = 0x28;
+93: const K_F3: u16 = 0x72;
+94: const K_F4: u16 = 0x73;
+95: const K_F5: u16 = 0x74;
+96: const fn letter(c: char) -> u16
+102: pub enum Col — Les colonnes de la liste.
+118: pub enum Id — Ce que la souris peut toucher.
+205: pub enum Drag — Geste de souris en cours (bouton gauche enfoncé).
+284: pub enum EditKind
+305: pub enum Sec — Les sections repliables de la barre latérale.
+312: pub enum NavKind — Ce qu'est une ligne de la barre latérale.
+329: pub struct NavRow — Une ligne de la barre latérale.
+347: NavRow::pub fn new(kind: NavKind, loc: Option<Location>, label: &str, icon: i32) -> NavRow
+351: NavRow::pub fn path(&self) -> Option<&Path>
+358: pub struct Lay — Les rectangles de la dernière image, pour comprendre les gestes de la souris.
+377: pub struct App
+457: fn search_order(key: SortKey) -> Order — L'ordre des résultats de recherche pour la colonne de tri choisie.
+467: App::pub fn new(win: Window, gfx: Rc<Gfx>, set: Settings, start: Location) -> App
+537: App::pub fn tab(&self) -> &Tab
+541: App::pub fn tab_mut(&mut self) -> &mut Tab
+548: App::pub fn label_of(&self, p: &Path) -> String — Nom affiché d'un dossier : celui de Windows pour les lecteurs et les dossiers personnels.
+560: App::pub fn title_of(&self, loc: &Location) -> String
+572: App::fn update_title(&self)
+576: App::pub fn on_places(&mut self, places: Vec<Place>, drives: Vec<Drive>, gone: Vec<PathBuf>, cx: &mut Cx)
+587: App::fn list_opts(&self, tab: &Tab) -> ListOpts
+592: App::fn load(&mut self, i: usize) — (Re)lit le contenu de l'onglet `i` sur un autre fil.
+598: App::fn load_with(&mut self, i: usize, silent: bool) — `silent` : vérification de fond.
+633: App::pub fn check_now(&mut self) — Vérifie tout de suite si le dossier affiché a changé (retour sur la fenêtre, fin d'une opération).
+638: App::fn check(&mut self, i: usize, follow: bool) — Reads the folder of tab `i` again in the background, unless that is being done.
+656: App::fn drop_gone(&mut self, i: usize) — Takes out of the results of tab `i` the files that are no longer there (looked at on another thread).
+675: App::fn on_gone(&mut self, id: u64, generation: u64, gone: HashSet<PathBuf>, cx: &mut Cx)
+690: App::fn busy_with(&self, i: usize) -> bool — The person is dragging, or giving a name to a file of tab `i`: its rows must not move under their hand.
+696: App::fn poll(&mut self) — Minuteur : le dossier affiché est relu de temps en temps, d'autant moins souvent qu'il est long à lire.
+733: App::fn leave_missing(&mut self, i: usize) — Le dossier d'un onglet a disparu : on remonte au premier dossier parent qui existe encore.
+750: App::fn on_missing(&mut self, id: u64, went: u64, dir: PathBuf, to: Location)
+769: App::fn hist(tab: &Tab) -> Hist
+777: App::fn came_from(from: &Location, to: &Location) -> Option<String> — Le sous-dossier de `from` par lequel on revient dans `to` (un de ses parents) : celui qu'on y retrouve sélectionné, quel que soit
+792: App::fn go(&mut self, loc: Location, restore: Option<Restore>, push: bool)
+834: App::fn run_search(&mut self, i: usize) — The person changed what is searched for in tab `i`, or how: the new results start from the top, nothing selected.
+841: App::fn start_search(&mut self, i: usize, rerun: bool) — Lance (ou relance) la recherche de l'onglet `i` dans l'index.
+868: App::pub fn on_search(&mut self, r: search::Results, cx: &mut Cx)
+910: App::pub fn on_index_ready(&mut self, cx: &mut Cx) — L'index vient d'être construit : une recherche déjà tapée passe du filtre du dossier à l'index.
+920: App::fn leave_search(&mut self) — Quitte les résultats de recherche pour revenir au dossier d'où elle a été lancée.
+929: App::fn set_scope(&mut self, everywhere: bool)
+938: App::pub fn navigate(&mut self, loc: Location) — Ouvre un lieu dans l'onglet actif.
+942: App::fn restore_of(h: &Hist) -> Restore
+953: App::pub fn back(&mut self)
+962: App::pub fn forward(&mut self)
+972: App::pub fn up(&mut self) — Remonte au dossier parent, en y sélectionnant le dossier que l'on quitte.
+985: App::pub fn refresh(&mut self)
+993: App::pub fn on_loaded(&mut self, l: Loaded, cx: &mut Cx)
+1013: App::fn take_listing(&mut self, i: usize, l: Loaded, cx: &mut Cx)
+1102: App::pub fn ask_folder_sizes(&mut self, i: usize, wake: bool) — Demande à l'index la taille des sous-dossiers du dossier de l'onglet `i` (si le réglage est activé).
+1121: App::fn on_folder_sizes(&mut self, tab: u64, generation: u64, sizes: Vec<(String, u64)>, cx: &mut Cx)
+1145: App::pub fn set_folder_sizes(&mut self, on: bool) — Active ou coupe l'affichage de la taille des dossiers.
+1164: App::fn col_width(&mut self, col: Col) -> Option<&mut f32> — Largeur d'une colonne que l'on peut régler (None : colonne à largeur fixe).
+1174: App::pub fn on_icons(&mut self, tab: u64, generation: u64, found: Vec<(String, i32)>, cx: &mut Cx)
+1193: App::fn ask_icons(&self, paths: Vec<(String, PathBuf)>) — Demande les icônes exactes de quelques lignes (appelé par le dessin).
+1202: App::pub fn new_tab(&mut self, loc: Location, activate: bool)
+1218: App::fn select_when_loaded_at(&mut self, i: usize, name: String) — L'onglet `i` sélectionne `name` (un fichier de son dossier) dès qu'il est lu, et le montre.
+1224: App::pub fn select_when_loaded(&mut self, name: String) — L'onglet courant sélectionne `name` (un fichier de son dossier) dès qu'il est lu, et le montre.
+1230: App::pub fn open_path_tab(&mut self, path: &Path, activate: bool) -> bool — Ouvre un chemin reçu d'un autre programme dans un nouvel onglet : un dossier, ou un fichier (son dossier, le fichier sélectionné).
+1237: App::fn open_found(&mut self, (dir, name): (PathBuf, Option<String>), activate: bool) — Opens in a new tab a folder that is there, with one of its files selected if one is given.
+1247: App::fn open_given(&mut self, paths: Vec<PathBuf>) — Paths another launch of the program was given: each opens in a new tab once the disk has said what it is (on another thread).
+1266: App::pub fn close_tab(&mut self, i: usize, cx: &mut Cx)
+1286: App::fn watch_updates(&self) — Installée, l'application regarde s'il existe une version plus récente de la suite : un bouton l'annonce dans la barre de titre, et
+1303: App::pub fn activate_tab(&mut self, i: usize)
+1315: App::pub fn move_tab(&mut self, from: usize, to: usize) — Met l'onglet `from` à la place `to` (les autres glissent d'une place) ;
+1334: App::fn tab_drag_to(&mut self, id: u64, grab: f32, x: f32) — Un onglet tiré : sa place suit le pointeur (`x`), d'après la largeur des onglets à l'écran.
+1350: App::pub fn reveal(&mut self, row: usize) — Fait défiler la liste juste assez pour montrer la ligne `row`.
+1364: App::fn rows_per_page(&self) -> usize
+1368: App::fn move_focus(&mut self, vk: u16, mods: Mods)
+1403: App::fn type_ahead(&mut self, ch: char) — Saisie dans la liste : saute au premier fichier dont le nom commence par ce qui vient d'être tapé.
+1441: App::pub fn open_row(&mut self, row: usize, new_tab: bool, cx: &mut Cx) — Ouvre l'élément d'une ligne : entre dans un dossier, lance un fichier avec son application.
+1477: App::fn open_selection(&mut self, new_tab: bool, cx: &mut Cx)
+1498: App::pub fn toast(&mut self, text: String) — Message bref au bas de la fenêtre.
+1507: App::fn edit_style(&self, bg: Color, select: Option<(usize, usize)>, placeholder: &str) -> EditStyle
+1512: App::pub fn field_bg(&self) -> Color — Couleur opaque d'un champ de la barre d'outils (remplissage translucide sur l'en-tête).
+1516: App::pub fn start_address_edit(&mut self)
+1531: App::pub fn start_search_edit(&mut self)
+1548: App::pub fn search_hint(&self) -> String — Texte grisé du champ de recherche : « Rechercher dans Documents ».
+1556: App::pub fn end_edit(&mut self, commit: bool) — Ferme le champ de saisie ouvert.
+1572: App::fn commit_address(&mut self, text: &str, cx: &mut Cx)
+1615: App::fn on_address(&mut self, id: u64, went: u64, here: &Location, typed: &str, found: Option<(PathBuf, Option<String>)>) — The address typed in the tab `id` (which showed `here`) has been looked for.
+1633: App::fn set_filter(&mut self, text: String) — Le texte du champ de recherche a changé.
+1669: App::fn edit_key(&mut self, vk: u16, _mods: Mods, cx: &mut Cx)
+1706: App::pub fn apply_theme(&mut self)
+1713: App::pub fn set_show_hidden(&mut self, on: bool)
+1723: App::pub fn sort_by(&mut self, key: SortKey)
+1748: App::pub fn keep_sort(&mut self) — Le tri choisi devient celui des nouveaux onglets et des prochains lancements.
+1759: App::pub fn hit(&self, p: Pt) -> Option<Id> — Ce que la souris touche au point `p`.
+1766: App::pub fn row_at(&self, p: Pt) -> Option<usize>
+1784: App::fn on_name(&self, row: usize, p: Pt) -> bool — Le point est-il sur l'icône ou le nom de la ligne (et non dans le vide à sa droite) ?
+1792: App::fn set_hover(&mut self, p: Pt, cx: &mut Cx)
+1800: App::fn mouse_down(&mut self, p: Pt, button: Button, clicks: u8, mods: Mods, cx: &mut Cx)
+1944: App::fn row_down(&mut self, r: usize, p: Pt, clicks: u8, mods: Mods, cx: &mut Cx)
+1968: App::fn mouse_move(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
+2075: App::fn lasso_update(&mut self) — Met la sélection en accord avec le rectangle de sélection.
+2101: App::fn mouse_up(&mut self, p: Pt, button: Button, mods: Mods, cx: &mut Cx)
+2145: App::fn click(&mut self, id: Id, cx: &mut Cx) — Bouton gauche enfoncé puis relâché au même endroit.
+2231: App::fn wheel(&mut self, p: Pt, dy: f32, ctrl: bool, cx: &mut Cx)
+2264: App::fn start_item_drag(&mut self, row: usize) — Commence à faire glisser la sélection (ou la ligne attrapée, si elle n'est pas sélectionnée) : dans la fenêtre d'abord, puis par W
+2288: App::pub fn drop_at(&mut self, p: Option<Pt>) -> Option<PathBuf> — Un glisser-déposer survole le point `p` : renvoie le dossier qui recevrait les fichiers, et le met en évidence.
+2305: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — Renvoie vrai si la touche a été comprise.
+2388: App::fn on_close(&mut self)
+2401: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+2408: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+2524: App::fn area(&self, p: Pt) -> Area
+2534: App::fn cursor(&self, p: Pt) -> Cursor
+2541: App::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/fex/src/app/model.rs
-17: pub enum Location
-35: Location::pub fn path(&self) -> Option<&Path>
-43: Location::pub fn parent(&self) -> Option<Location> — Le dossier parent ;
-57: Location::pub fn remote_url(server: &str, path: &str) -> String — L'adresse d'un dossier de serveur, telle qu'on la lit et qu'on la tape : « sftp://sam@hôte/dossier ».
-62: Location::pub fn parse_remote(text: &str) -> Option<Location> — « sftp://utilisateur@hôte », avec ou sans port, avec ou sans chemin.
-76: Location::pub fn chain(&self) -> Vec<PathBuf> — Du lecteur jusqu'à ce dossier : `C:\`, `C:\Users`, `C:\Users\sasha`.
-89: pub fn leaf(p: &Path) -> String — Dernier élément d'un chemin (« sasha »), ou la racine sans barre finale (« C: », « \\serveur\partage »).
-96: fn expand_env(t: &str) -> String
-127: pub fn open_target(path: &Path) -> Option<(PathBuf, Option<String>)> — Comprend une adresse tapée par l'utilisateur : guillemets, `%VARIABLES%`, `~`, chemins relatifs au dossier ouvert (`base`), barres
-138: pub fn parse_address(text: &str, base: Option<&Path>) -> Option<PathBuf>
-144: pub fn parse_given(text: &str, base: Option<&Path>) -> Option<PathBuf> — Un chemin reçu d'un autre programme (ligne de commande, « Ouvrir dans Plume FEx », autre lancement) : pris tel quel, un dossier qu
-149: fn parse_path(text: &str, base: Option<&Path>, expand: bool) -> Option<PathBuf> — `expand` : variables d'environnement et « ~ », ce que la personne tape dans la barre d'adresse.
-175: pub struct Item
-195: Item::pub fn from_raw(r: &RawEntry<'_>) -> Item
-211: Item::pub fn from_drive(d: Drive) -> Item
-227: Item::pub fn is_dir(&self) -> bool
-230: Item::pub fn is_hidden(&self) -> bool
-234: Item::pub fn ext(&self) -> &str — Extension sans le point ;
-244: Item::pub fn is_shortcut(&self) -> bool — Raccourci : son icône porte la petite flèche.
-249: Item::pub fn wants_exact_icon(&self) -> bool — Faut-il demander l'icône du fichier lui-même ? (programmes, raccourcis, dossiers personnalisés par desktop.ini)
-259: pub fn sort_items(items: &mut Vec<Item>, key: SortKey, asc: bool)
-274: pub struct Hist — Un pas de l'historique d'un onglet.
-282: pub struct Restore — Ce qu'il faut retrouver une fois le dossier relu.
-291: pub enum Load
-297: pub struct Tab
-343: Tab::pub fn new(id: u64, loc: Location) -> Tab
-379: Tab::pub fn biggest(&self) -> u64 — La taille du plus gros élément, quand l'index a mesuré les dossiers (sinon 0).
-390: Tab::pub fn sizes_changed(&self) — Les éléments ou leurs tailles ont changé.
-395: Tab::pub fn rows(&self) -> usize — Nombre de lignes affichées.
-400: Tab::pub fn idx(&self, row: usize) -> usize — Numéro dans `items` de la ligne `row`.
-404: Tab::pub fn item(&self, row: usize) -> &Item
-408: Tab::pub fn item_mut(&mut self, row: usize) -> &mut Item
-414: Tab::pub fn path_of(&self, row: usize) -> Option<PathBuf> — Chemin complet de l'élément d'une ligne.
-425: Tab::pub fn row_of(&self, name: &str) -> Option<usize>
-429: Tab::pub fn recount(&mut self)
-442: Tab::pub fn clear_sel(&mut self)
-452: Tab::pub fn select_only(&mut self, row: usize) — Sélectionne cette ligne seule ;
-462: Tab::pub fn toggle(&mut self, row: usize)
-473: Tab::pub fn select_range(&mut self, a: usize, b: usize, keep: bool) — Sélectionne de `a` à `b` compris.
-486: Tab::pub fn select_all(&mut self)
-498: Tab::pub fn selected_rows(&self) -> Vec<usize>
-502: Tab::pub fn selected_names(&self) -> Vec<String>
-506: Tab::pub fn selected_paths(&self) -> Vec<PathBuf>
-513: Tab::pub fn selection_all_folders(&self) -> bool — La sélection n'a que des dossiers (pas de lecteur) : ils peuvent aller dans une catégorie.
-519: Tab::pub fn apply_filter(&mut self) — Recalcule les lignes affichées d'après le filtre (recherche dans le dossier ouvert).
-563: Tab::pub fn find_prefix(&self, from: usize, prefix: &str) -> Option<usize> — Première ligne, à partir de `from` (en bouclant), dont le nom commence par `prefix`.
-570: Tab::pub fn resort(&mut self) — Trie les éléments en gardant la sélection et la ligne active sur les mêmes fichiers.
-584: Tab::pub fn snapshot(&self) -> Restore — Ce qu'il faudra retrouver après une relecture du même dossier.
+18: pub enum Location
+36: Location::pub fn path(&self) -> Option<&Path>
+44: Location::pub fn parent(&self) -> Option<Location> — Le dossier parent ;
+58: Location::pub fn remote_url(server: &str, path: &str) -> String — L'adresse d'un dossier de serveur, telle qu'on la lit et qu'on la tape : « sftp://sam@hôte/dossier ».
+63: Location::pub fn parse_remote(text: &str) -> Option<Location> — « sftp://utilisateur@hôte », avec ou sans port, avec ou sans chemin.
+77: Location::pub fn chain(&self) -> Vec<PathBuf> — Du lecteur jusqu'à ce dossier : `C:\`, `C:\Users`, `C:\Users\sasha`.
+90: pub fn leaf(p: &Path) -> String — Dernier élément d'un chemin (« sasha »), ou la racine sans barre finale (« C: », « \\serveur\partage »).
+97: fn expand_env(t: &str) -> String
+127: pub fn open_target(path: &Path) -> Option<(PathBuf, Option<String>)> — Ce qu'un chemin de la ligne de commande demande d'ouvrir : un dossier tel quel, ou pour un fichier son dossier, avec le fichier sé
+140: pub fn first_parent(dir: &Path, is_dir: impl Fn(&Path) -> bool) -> Location — Where to go when `dir` is gone: the first parent that is still there, or This PC.
+148: pub fn parse_address(text: &str, base: Option<&Path>) -> Option<PathBuf> — Comprend une adresse tapée par l'utilisateur : guillemets, `%VARIABLES%`, `~`, chemins relatifs au dossier ouvert (`base`), barres
+154: pub fn parse_given(text: &str, base: Option<&Path>) -> Option<PathBuf> — Un chemin reçu d'un autre programme (ligne de commande, « Ouvrir dans Plume FEx », autre lancement) : pris tel quel, un dossier qu
+159: fn parse_path(text: &str, base: Option<&Path>, expand: bool) -> Option<PathBuf> — `expand` : variables d'environnement et « ~ », ce que la personne tape dans la barre d'adresse.
+185: pub struct Item
+205: Item::pub fn from_raw(r: &RawEntry<'_>) -> Item
+221: Item::pub fn from_drive(d: Drive) -> Item
+237: Item::pub fn is_dir(&self) -> bool
+240: Item::pub fn is_hidden(&self) -> bool
+244: Item::pub fn ext(&self) -> &str — Extension sans le point ;
+254: Item::pub fn is_shortcut(&self) -> bool — Raccourci : son icône porte la petite flèche.
+259: Item::pub fn wants_exact_icon(&self) -> bool — Faut-il demander l'icône du fichier lui-même ? (programmes, raccourcis, dossiers personnalisés par desktop.ini)
+269: pub fn sort_items(items: &mut Vec<Item>, key: SortKey, asc: bool)
+284: pub struct Hist — Un pas de l'historique d'un onglet.
+294: pub struct Restore — Ce qu'il faut retrouver une fois le dossier relu.
+309: pub struct Quiet — The background reads of a folder, one at a time: on a folder slow to read they would pile up, each one making the answer of the on
+317: Quiet::pub fn start(&mut self, follow: bool) -> bool — May a read start? If one is under way, no;
+323: Quiet::pub fn end(&mut self) -> bool — The read is over, or its answer no longer counts.
+330: pub enum Load
+336: pub struct Tab
+390: Tab::pub fn new(id: u64, loc: Location) -> Tab
+430: Tab::pub fn biggest(&self) -> u64 — La taille du plus gros élément, quand l'index a mesuré les dossiers (sinon 0).
+441: Tab::pub fn sizes_changed(&self) — Les éléments ou leurs tailles ont changé.
+446: Tab::pub fn rows(&self) -> usize — Nombre de lignes affichées.
+451: Tab::pub fn idx(&self, row: usize) -> usize — Numéro dans `items` de la ligne `row`.
+455: Tab::pub fn item(&self, row: usize) -> &Item
+459: Tab::pub fn item_mut(&mut self, row: usize) -> &mut Item
+465: Tab::pub fn path_of(&self, row: usize) -> Option<PathBuf> — Chemin complet de l'élément d'une ligne.
+476: Tab::pub fn row_of(&self, name: &str) -> Option<usize>
+480: Tab::pub fn recount(&mut self)
+493: Tab::pub fn clear_sel(&mut self)
+503: Tab::pub fn select_only(&mut self, row: usize) — Sélectionne cette ligne seule ;
+513: Tab::pub fn toggle(&mut self, row: usize)
+524: Tab::pub fn select_range(&mut self, a: usize, b: usize, keep: bool) — Sélectionne de `a` à `b` compris.
+537: Tab::pub fn select_all(&mut self)
+549: Tab::pub fn selected_rows(&self) -> Vec<usize>
+553: Tab::pub fn selected_names(&self) -> Vec<String>
+557: Tab::pub fn selected_paths(&self) -> Vec<PathBuf>
+564: Tab::pub fn selection_all_folders(&self) -> bool — La sélection n'a que des dossiers (pas de lecteur) : ils peuvent aller dans une catégorie.
+570: Tab::pub fn apply_filter(&mut self) — Recalcule les lignes affichées d'après le filtre (recherche dans le dossier ouvert).
+614: Tab::pub fn find_prefix(&self, from: usize, prefix: &str) -> Option<usize> — Première ligne, à partir de `from` (en bouclant), dont le nom commence par `prefix`.
+621: Tab::pub fn resort(&mut self) — Trie les éléments en gardant la sélection et la ligne active sur les mêmes fichiers.
+635: Tab::pub fn snapshot(&self) -> Restore — Ce qu'il faudra retrouver après une relecture du même dossier.
+647: Tab::pub fn remove_gone(&mut self, gone: &HashSet<PathBuf>) — Search results: takes away the files that are gone, the rest stays as it is (selection, scroll).
+658: Tab::pub fn reselect(&mut self, restore: &Restore) — Search results have been computed again: the rows of `restore` are selected again, by path.
 
 ## apps/fex/src/app/names.rs
 17: pub enum Way — How the new names are made.
@@ -299,150 +324,178 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 164: pub fn run(moves: &[(PathBuf, String)]) -> Result<Vec<(PathBuf, String)>, String> — Renames each item.
 
 ## apps/fex/src/app/panel.rs
-28: const PANEL_W: f32 = 300.0; — Largeur d'un mini-panneau : celle de la barre latérale, entre ces deux bornes.
-29: const MIN_W: f32 = 196.0;
-30: const PANEL_H: f32 = 340.0;
-31: const PANEL_MIN_H: f32 = 180.0;
-32: const HEAD_H: f32 = 44.0;
-33: const CRUMB_H: f32 = 30.0;
-34: pub const PROW_H: f32 = 28.0;
-35: const RADIUS: f32 = 16.0;
-38: pub enum PLoad
-44: pub struct Panel
-62: pub struct PanelLay — Les parties de la carte : en-tête (titre, fermer), fil d'Ariane, liste.
-70: Panel::pub fn lay(&self) -> PanelLay
-79: Panel::pub fn max_scroll(&self) -> f32
-83: Panel::pub fn path_of(&self, row: usize) -> Option<PathBuf>
-87: Panel::pub fn selected_paths(&self) -> Vec<PathBuf>
-91: Panel::pub fn select_only(&mut self, row: usize)
-96: Panel::pub fn clear_sel(&mut self)
-102: App::pub fn panel_ix(&self, id: usize) -> Option<usize>
-106: App::pub fn panel(&self, id: usize) -> Option<&Panel>
-110: App::pub fn panel_mut(&mut self, id: usize) -> Option<&mut Panel>
-115: App::pub fn open_panel(&mut self, dir: PathBuf, at: Pt) — Ouvre un dossier dans un nouveau mini-panneau, près du point `at` (sur la barre latérale si elle est là).
-145: App::pub fn close_panel(&mut self, id: usize)
-154: App::pub fn raise_panel(&mut self, id: usize) — Met un mini-panneau devant les autres.
-164: App::pub fn panel_go(&mut self, id: usize, dir: PathBuf) — Le mini-panneau montre un autre dossier.
-179: App::pub fn load_panel(&mut self, id: usize, silent: bool) — (Re)lit le dossier d'un mini-panneau sur un autre fil.
-206: App::fn on_panel_loaded(&mut self, id: usize, generation: u64, result: Result<Listing, LoadError>)
-236: App::pub fn refresh_panels(&mut self) — Relit tous les mini-panneaux (après une opération sur des fichiers, au retour sur la fenêtre).
-244: App::pub fn poll_panels(&mut self) — Minuteur : un mini-panneau ouvert se remet à jour de temps en temps.
-252: App::pub fn panel_target(&self, id: Option<Id>) -> Option<PathBuf> — Le dossier qu'il faudrait ouvrir dans un mini-panneau pour la zone `id` (Ctrl+clic droit), s'il y en a un.
-269: App::pub fn panel_open_row(&mut self, id: usize, row: usize, cx: &mut Cx) — Ouvre l'élément d'une ligne d'un mini-panneau : y entre (dossier) ou le lance (fichier).
-283: App::pub fn panel_select(&mut self, id: usize, row: usize, ctrl: bool, shift: bool) — Clic sur une ligne d'un mini-panneau.
-300: App::pub fn panel_wheel(&mut self, id: usize, dy: f32)
-309: App::pub fn panel_move(&mut self, id: usize, x: f32, y: f32) — Le mini-panneau suit la souris (tiré par son en-tête), sans sortir de la fenêtre.
-321: App::pub fn paint_panels(&mut self, c: &mut Canvas, t: &Theme)
-327: App::fn paint_panel(&mut self, c: &mut Canvas, t: &Theme, k: usize)
-428: App::pub fn panel_down(&mut self, id: Option<Id>, p: Pt, button: Button, clicks: u8, mods: Mods, cx: &mut Cx) — Bouton enfoncé sur un mini-panneau : il passe devant, puis selon la zone.
-470: App::fn panel_row_menu(&mut self, pid: usize, row: usize, p: Pt, extended: bool, cx: &mut Cx) — Menu d'un élément d'un mini-panneau : celui de l'Explorateur, et « Ouvrir dans un mini-panneau » pour un dossier.
-512: App::pub fn panel_at(&self, p: Pt) -> Option<usize> — Le mini-panneau sous le point `p` (le plus en avant).
+32: const PANEL_W: f32 = 300.0; — Largeur d'un mini-panneau : celle de la barre latérale, entre ces deux bornes.
+33: const MIN_W: f32 = 196.0;
+34: const PANEL_H: f32 = 340.0;
+35: const PANEL_MIN_H: f32 = 180.0;
+36: const HEAD_H: f32 = 44.0;
+37: const CRUMB_H: f32 = 30.0;
+38: pub const PROW_H: f32 = 28.0;
+39: const RADIUS: f32 = 16.0;
+42: pub enum PLoad
+48: pub struct Panel
+69: pub struct PanelLay — Les parties de la carte : en-tête (titre, fermer), fil d'Ariane, liste.
+77: Panel::fn new(id: usize, dir: PathBuf, rect: Rect) -> Panel
+96: Panel::fn loaded(&mut self, result: Result<Listing, LoadError>, s: &Strings) — What was read of the folder.
+122: Panel::pub fn lay(&self) -> PanelLay
+131: Panel::pub fn max_scroll(&self) -> f32
+135: Panel::pub fn path_of(&self, row: usize) -> Option<PathBuf>
+139: Panel::pub fn selected_paths(&self) -> Vec<PathBuf>
+143: Panel::pub fn select_only(&mut self, row: usize)
+148: Panel::pub fn clear_sel(&mut self)
+154: App::pub fn panel_ix(&self, id: usize) -> Option<usize>
+158: App::pub fn panel(&self, id: usize) -> Option<&Panel>
+162: App::pub fn panel_mut(&mut self, id: usize) -> Option<&mut Panel>
+167: App::pub fn open_panel(&mut self, dir: PathBuf, at: Pt) — Ouvre un dossier dans un nouveau mini-panneau, près du point `at` (sur la barre latérale si elle est là).
+185: App::pub fn close_panel(&mut self, id: usize)
+197: App::pub fn raise_panel(&mut self, id: usize) — Met un mini-panneau devant les autres.
+207: App::pub fn panel_go(&mut self, id: usize, dir: PathBuf) — Le mini-panneau montre un autre dossier.
+222: App::pub fn load_panel(&mut self, id: usize, silent: bool) — (Re)lit le dossier d'un mini-panneau sur un autre fil.
+260: App::fn on_panel_loaded(&mut self, id: usize, generation: u64, result: Result<Listing, LoadError>)
+275: App::fn check_panel(&mut self, id: usize, follow: bool) — Reads a panel again in the background, unless that is being done (see `Quiet`).
+282: App::pub fn refresh_panels(&mut self) — Relit tous les mini-panneaux (après une opération sur des fichiers, au retour sur la fenêtre).
+290: App::pub fn poll_panels(&mut self) — Minuteur : un mini-panneau ouvert se remet à jour de temps en temps.
+298: App::pub fn panel_target(&self, id: Option<Id>) -> Option<PathBuf> — Le dossier qu'il faudrait ouvrir dans un mini-panneau pour la zone `id` (Ctrl+clic droit), s'il y en a un.
+315: App::pub fn panel_open_row(&mut self, id: usize, row: usize, cx: &mut Cx) — Ouvre l'élément d'une ligne d'un mini-panneau : y entre (dossier) ou le lance (fichier).
+329: App::pub fn panel_select(&mut self, id: usize, row: usize, ctrl: bool, shift: bool) — Clic sur une ligne d'un mini-panneau.
+346: App::pub fn panel_wheel(&mut self, id: usize, dy: f32)
+355: App::pub fn panel_move(&mut self, id: usize, x: f32, y: f32) — Le mini-panneau suit la souris (tiré par son en-tête), sans sortir de la fenêtre.
+367: App::pub fn paint_panels(&mut self, c: &mut Canvas, t: &Theme)
+373: App::fn paint_panel(&mut self, c: &mut Canvas, t: &Theme, k: usize)
+474: App::pub fn panel_down(&mut self, id: Option<Id>, p: Pt, button: Button, clicks: u8, mods: Mods, cx: &mut Cx) — Bouton enfoncé sur un mini-panneau : il passe devant, puis selon la zone.
+516: App::fn panel_row_menu(&mut self, pid: usize, row: usize, p: Pt, extended: bool, cx: &mut Cx) — Menu d'un élément d'un mini-panneau : celui de l'Explorateur, et « Ouvrir dans un mini-panneau » pour un dossier.
+555: App::pub fn panel_at(&self, p: Pt) -> Option<usize> — Le mini-panneau sous le point `p` (le plus en avant).
 
 ## apps/fex/src/app/preview.rs
-32: const IMAGE_MAX: u32 = 1400; — Côté le plus long d'une image d'aperçu, en pixels.
-34: const TEXT_BYTES: usize = 48 * 1024; — Ce qui est lu d'un fichier texte.
-35: const TEXT_LINES: usize = 160;
-36: const IMAGES: [&str; 12]
-38: pub enum Content
-51: pub struct Preview
-65: Preview::pub fn new(gfx: Rc<Gfx>) -> Preview
-70: fn ext_of(p: &Path) -> String
-75: type Decoded = (Vec<u8>, u32, u32, (u32, u32)); — Pixels, largeur et hauteur de l'aperçu ;
-79: fn upright(frame: &IWICBitmapFrameDecode) -> Option<(WICBitmapTransformOptions, bool)> — Comment tourner une photo pour la voir droite, d'après ce que l'appareil y a noté (JPEG, TIFF ;
-108: fn decode(path: &Path) -> Option<Decoded> — Décode une image, réduite pour l'aperçu : ses pixels, leur taille, celle de l'image.
-144: pub fn read_text(path: &Path) -> Option<String> — Le début d'un fichier, s'il ressemble à du texte (UTF-8, ou UTF-16 avec sa marque).
-174: fn load(path: &Path) -> (Content, Option<(u32, u32)>)
-206: App::pub fn preview_wic(&self) -> IWICImagingFactory — La fabrique WIC du fil de l'interface (images faites de pixels en mémoire).
-211: App::fn preview_target(&self) -> Option<(PathBuf, (u64, u64))> — Le chemin de l'élément qui a le focus (dans un dossier du PC ou une recherche).
-223: App::fn preview_follow(&mut self) — Suit l'élément qui a le focus ;
-262: App::fn preview_forget(&mut self) — L'image montrée ne servira plus au canevas.
-269: App::pub fn open_quick(&mut self) — Ouvre le coup d'œil sur la ligne qui a le clavier (la première montrée si aucune ne l'a).
-283: App::fn paint_content(&mut self, c: &mut Canvas, t: &Theme, body: Rect, icon: (i32, bool)) -> f32 — Le contenu de l'élément dans `body`, posé en haut ;
-327: App::fn preview_facts(&self) -> Option<Facts> — Ce qu'on sait de l'élément qui a le clavier : son nom, son type et sa taille, puis les renseignements ligne à ligne.
-357: App::fn preview_ready(&mut self, c: &mut Canvas)
-364: App::pub fn paint_preview(&mut self, c: &mut Canvas, t: &Theme, pane: Rect)
-433: App::pub fn paint_quick(&mut self, c: &mut Canvas, t: &Theme, w: f32, h: f32) — Le coup d'œil : le contenu en grand, au milieu de la fenêtre.
-490: struct Facts — Ce que montrent le volet et le coup d'œil à côté du contenu.
+35: const IMAGE_MAX: u32 = 1400; — Côté le plus long d'une image d'aperçu, en pixels.
+37: const TEXT_BYTES: usize = 48 * 1024; — Ce qui est lu d'un fichier texte.
+38: const TEXT_LINES: usize = 160;
+39: const IMAGES: [&str; 12]
+41: pub enum Content
+54: pub struct Preview
+70: const READERS: usize = 2; — The threads that read.
+75: struct Desk — Where the interface leaves what is to be read.
+83: Desk::fn ask(&self, generation: u64, path: PathBuf)
+90: Desk::fn clear(&self, generation: u64) — The focus is on nothing to read: what was waiting is dropped.
+95: Desk::fn take(&self) -> (u64, PathBuf)
+105: Desk::fn current(&self, generation: u64) -> bool
+111: Preview::pub fn new(gfx: Rc<Gfx>) -> Preview
+116: fn ext_of(p: &Path) -> String
+121: type Decoded = (Vec<u8>, u32, u32, (u32, u32)); — Pixels, largeur et hauteur de l'aperçu ;
+125: fn upright(frame: &IWICBitmapFrameDecode) -> Option<(WICBitmapTransformOptions, bool)> — Comment tourner une photo pour la voir droite, d'après ce que l'appareil y a noté (JPEG, TIFF ;
+154: fn decode(path: &Path) -> Option<Decoded> — Décode une image, réduite pour l'aperçu : ses pixels, leur taille, celle de l'image.
+190: pub fn read_text(path: &Path) -> Option<String> — Le début d'un fichier, s'il ressemble à du texte (UTF-8, ou UTF-16 avec sa marque).
+220: fn load(path: &Path) -> (Content, Option<(u32, u32)>)
+254: App::pub fn preview_wic(&self) -> IWICImagingFactory — La fabrique WIC du fil de l'interface (images faites de pixels en mémoire).
+259: App::fn preview_target(&self) -> Option<(PathBuf, (u64, u64))> — Le chemin de l'élément qui a le focus (dans un dossier du PC ou une recherche).
+271: App::fn preview_follow(&mut self) — Suit l'élément qui a le focus ;
+301: App::fn start_readers(&self) -> Arc<Desk>
+327: App::fn on_preview(&mut self, generation: u64, content: Content, dims: Option<(u32, u32)>)
+340: App::fn preview_forget(&mut self) — L'image montrée ne servira plus au canevas.
+347: App::pub fn open_quick(&mut self) — Ouvre le coup d'œil sur la ligne qui a le clavier (la première montrée si aucune ne l'a).
+361: App::fn paint_content(&mut self, c: &mut Canvas, t: &Theme, body: Rect, icon: (i32, bool)) -> f32 — Le contenu de l'élément dans `body`, posé en haut ;
+405: App::fn preview_facts(&self) -> Option<Facts> — Ce qu'on sait de l'élément qui a le clavier : son nom, son type et sa taille, puis les renseignements ligne à ligne.
+435: App::fn preview_ready(&mut self, c: &mut Canvas)
+442: App::pub fn paint_preview(&mut self, c: &mut Canvas, t: &Theme, pane: Rect)
+511: App::pub fn paint_quick(&mut self, c: &mut Canvas, t: &Theme, w: f32, h: f32) — Le coup d'œil : le contenu en grand, au milieu de la fenêtre.
+568: struct Facts — Ce que montrent le volet et le coup d'œil à côté du contenu.
 
 ## apps/fex/src/app/remote.rs
-34: type Job = Box<dyn FnOnce(Result<&mut Session, &str>) + Send>; — Un travail confié au fil d'un serveur : il reçoit la session, ou la raison pour laquelle il n'y en a pas.
-38: pub struct Remotes — Les serveurs auxquels la fenêtre est reliée : pour chacun, le numéro de sa liaison et la file de ses travaux.
-59: enum Done — Ce qui vient de se terminer sur un serveur, et ce que la fenêtre doit en faire.
-66: fn to_app(sender: &Sender, f: impl FnOnce(&mut App, &mut Cx) + Send + 'static)
-76: fn open(server: &Server, ask: Ask) -> Result<Session, String> — Ouvre la session.
-87: fn download_targets(to: &std::path::Path, items: &[(String, bool)]) -> Vec<PathBuf> — Où arrive chaque élément téléchargé (chemin du serveur, dossier ?) dans le dossier `to` de ce PC : toujours un nom libre (« rappor
-108: fn upload_plan(dir: &str, items: &[(String, bool)], there: &[Entry], clash: Clash) -> Vec<Option<(String, String)>> — Où va chaque élément d'un envoi (nom, dossier ?) dans le dossier `dir` du serveur, sachant ce qui s'y trouve : `None` s'il est pas
-140: fn upload_items(files: &[PathBuf]) -> Vec<(String, bool)> — Les éléments d'un envoi : (nom, dossier ?).
-146: Item::pub fn remote(e: &Entry) -> Item — Un élément d'un dossier de serveur.
-174: fn watch_local(t: Arc<Work>, arriving: Vec<(PathBuf, PathBuf)>) — Tant que le transfert dure, regarde ce qui est déjà arrivé sur ce PC (un téléchargement s'écrit au fur et à mesure).
-185: fn fetch(s: &mut Session, path: &str, part: &std::path::Path, target: &std::path::Path, dir: bool, replace: bool) -> Result<(), String> — Télécharge un élément sous un nom provisoire, le marque venu d'Internet, puis lui donne son nom : un transfert interrompu ne laiss
-198: fn deliver(s: &mut Session, file: &std::path::Path, part: &str, to: &str, taken: bool) -> Result<(), String> — Envoie un fichier sous un nom provisoire du serveur, puis lui donne son nom : un envoi interrompu ne laisse jamais un fichier coup
-219: App::fn remote_here(&self) -> Option<(String, String)> — Le serveur et le dossier de l'onglet actif, s'il montre un serveur.
-227: App::fn remote_job(&mut self, server: &str, job: impl FnOnce(Result<&mut Session, &str>) + Send + 'static) — Confie un travail au fil du serveur.
-282: App::fn ask_secret(&mut self, server: String, q: Question, reply: mpsc::Sender<Option<String>>) — `ssh` pose une question pendant la connexion : la boîte de dialogue la montre, la réponse part par `reply`.
-299: App::pub fn sftp_text(&self, why: &str) -> String — Ce que dit `sftp.exe` (ou ce module), avec les mots de Plume quand on les a : la clé changée d'un serveur, une clé refusée, un acc
-316: App::pub fn remote_disconnect(&mut self, server: &str) — Se détache d'un serveur : sa session se ferme.
-320: App::pub fn remote_connected(&self, server: &str) -> bool
-327: App::pub fn remote_load(&mut self, i: usize) — (Re)lit le dossier de serveur de l'onglet `i`.
-351: App::fn on_remote_listed(&mut self, tab: u64, generation: u64, result: Result<(String, Vec<Entry>), String>, opts: ListOpts, took_ms: f32, cx: &mut Cx
-374: App::fn remember_server(&mut self, server: &str) — Garde un serveur dans la barre latérale, pour y revenir d'un clic.
-382: App::pub fn forget_server(&mut self, server: &str)
-392: App::pub fn remote_open(&mut self, row: usize, new_tab: bool) — Ouvre un élément d'un serveur : on entre dans un dossier (ou un lien) ;
-417: App::pub fn remote_open_anyway(&mut self, server: String, remote: String, folder: PathBuf, file: PathBuf) — La réponse « Ouvrir » à la question sur un fichier qui lance du code.
-424: App::pub fn remote_download(&mut self, server: String, items: Vec<(String, bool)>, to: PathBuf, open: Option<PathBuf>) — Télécharge des éléments du serveur (chemin, dossier ?) dans un dossier de ce PC.
-461: App::pub fn remote_upload(&mut self, files: Vec<PathBuf>) — Envoie des fichiers et des dossiers de ce PC dans le dossier de serveur de l'onglet actif.
-477: App::fn remote_upload_checked(&mut self, id: u64, server: String, dir: String, files: Vec<PathBuf>, there: Result<Vec<Entry>, String>) — Le dossier du serveur est lu : on envoie, ou on demande d'abord quoi faire des noms déjà là.
-497: App::pub fn remote_upload_go(&mut self, server: String, dir: String, files: Vec<PathBuf>, there: Vec<Entry>, clash: Clash) — Envoie, en suivant la réponse donnée pour les noms déjà sur le serveur.
-544: App::pub fn remote_delete(&mut self, server: String, dir: String, names: Vec<(String, bool)>) — Supprime des éléments du serveur (nom, dossier ?) : appelé une fois la confirmation donnée.
-556: App::pub fn remote_rename(&mut self, old: &str, new: &str) — Renomme un élément du dossier de serveur de l'onglet `tab`.
-574: App::pub fn remote_new_folder(&mut self) — Crée un dossier sur le serveur, puis ouvre son renommage.
-592: App::fn remote_done(&mut self, id: u64, result: Result<(), String>, done: Done, cx: &mut Cx)
-623: App::fn remote_selection(&self) -> Vec<(String, bool)> — Les éléments sélectionnés du dossier de serveur : (nom, dossier ?).
-629: App::fn remote_download_selection(&mut self, choose: bool, cx: &mut Cx) — Télécharge la sélection : dans le dossier Téléchargements, ou dans un dossier à choisir.
-652: App::pub fn remote_ask_delete(&mut self) — Demande confirmation avant de supprimer la sélection : sur un serveur, rien ne va à la corbeille.
-664: App::pub fn remote_paste(&mut self) — Envoie sur le serveur les fichiers copiés dans le presse-papiers.
-672: App::fn remote_command(&mut self, id: u32, row: Option<usize>, cx: &mut Cx)
-705: App::pub fn remote_row_menu(&mut self, row: usize, at: (i32, i32), cx: &mut Cx) — Menu d'un élément d'un dossier de serveur.
-733: App::pub fn remote_background_menu(&mut self, at: (i32, i32), cx: &mut Cx) — Menu du fond d'un dossier de serveur.
-761: App::pub fn remote_drop(&mut self, files: Option<&[PathBuf]>) -> bool — Un glisser-déposer au-dessus de la fenêtre.
-772: App::pub fn ask_server(&mut self) — Clic dans la barre latérale ou le menu : la boîte « Se connecter à un serveur ».
-779: App::pub fn remote_nav_menu(&mut self, server: String, at: (i32, i32), cx: &mut Cx) — Zone de la fenêtre touchée par un clic droit sur un serveur de la barre latérale : son menu.
+36: type Job = Box<dyn FnOnce(&mut Link) + Send>; — Un travail confié au fil d'un serveur, quand son tour vient : il demande la session, ou apprend pourquoi il n'y en a pas.
+40: struct Link — The connection of a server's thread.
+48: Link::fn new(open: impl FnMut() -> Result<Session, String> + Send + 'static) -> Link
+53: Link::fn broken(why: &str) -> Link — No connection is possible.
+57: Link::fn session(&mut self) -> Result<&mut Session, String>
+72: Link::fn turn(&mut self, going: &Going) -> Result<&mut Session, String> — The turn of the job `going` has come: the session, unless the job was cancelled while it waited.
+83: Link::fn settle(&mut self) -> bool — After a job: may the next one have a connection? The same, or a new one when Cancel cut it.
+98: pub struct Remotes — Les serveurs auxquels la fenêtre est reliée : pour chacun, le numéro de sa liaison et la file de ses travaux.
+119: enum Done — Ce qui vient d'arriver d'un serveur.
+127: struct Changed — Le dossier `dir` du serveur a changé : le relire, en retrouvant ces éléments.
+135: fn to_app(sender: &Sender, f: impl FnOnce(&mut App, &mut Cx) + Send + 'static)
+145: fn open(server: &Server, ask: Ask) -> Result<Session, String> — Ouvre la session.
+156: fn download_targets(to: &Path, items: &[(String, bool)]) -> Vec<PathBuf> — Où arrive chaque élément téléchargé (chemin du serveur, dossier ?) dans le dossier `to` de ce PC : toujours un nom libre (« rappor
+177: fn upload_plan(dir: &str, items: &[(String, bool)], there: &[Entry], clash: Clash) -> Vec<Option<(String, String)>> — Où va chaque élément d'un envoi (nom, dossier ?) dans le dossier `dir` du serveur, sachant ce qui s'y trouve : `None` s'il est pas
+209: fn upload_items(files: &[PathBuf]) -> Vec<(String, bool)> — Les éléments d'un envoi : (nom, dossier ?).
+215: Item::pub fn remote(e: &Entry) -> Item — Un élément d'un dossier de serveur.
+243: fn watch_local(t: Arc<Work>, arriving: Vec<(PathBuf, PathBuf)>) — Tant que le transfert dure, regarde ce qui est déjà arrivé sur ce PC (un téléchargement s'écrit au fur et à mesure).
+254: fn fetch<T>(s: &mut Session, path: &str, part: &Path, dir: bool, work: &Work, place: impl FnOnce() -> std::io::Result<T>) -> Result<T, String> — Télécharge un élément sous un nom provisoire, le marque venu d'Internet, puis lui donne son nom : un transfert interrompu ne laiss
+267: fn bring(s: &mut Session, items: &[(String, bool)], arriving: &[(PathBuf, PathBuf)], work: &Work) -> Result<(), String> — Downloads several items (path, folder?), each through its temporary name.
+287: fn rename_there(s: &mut Session, dir: &str, old: &str, new: &str, taken: &str) -> Result<(), String> — Renames an item of the folder `dir`.
+303: fn deliver(s: &mut Session, file: &Path, part: &str, to: &str, taken: bool) -> Result<(), String> — Envoie un fichier sous un nom provisoire du serveur, puis lui donne son nom : un envoi interrompu ne laisse jamais un fichier coup
+324: App::fn remote_here(&self) -> Option<(String, String)> — Le serveur et le dossier de l'onglet actif, s'il montre un serveur.
+332: App::fn remote_job(&mut self, server: &str, job: impl FnOnce(&mut Link) + Send + 'static) — Confie un travail au fil du serveur.
+390: App::fn ask_secret(&mut self, server: String, q: Question, reply: mpsc::Sender<Option<String>>) — `ssh` pose une question pendant la connexion : la boîte de dialogue la montre, la réponse part par `reply`.
+407: App::pub fn sftp_text(&self, why: &str) -> String — Ce que dit `sftp.exe` (ou ce module), avec les mots de Plume quand on les a : la clé changée d'un serveur, une clé refusée, un acc
+424: App::pub fn remote_disconnect(&mut self, server: &str) — Se détache d'un serveur : sa session se ferme.
+428: App::pub fn remote_connected(&self, server: &str) -> bool
+435: App::pub fn remote_load(&mut self, i: usize) — (Re)lit le dossier de serveur de l'onglet `i`.
+459: App::fn on_remote_listed(&mut self, tab: u64, generation: u64, result: Result<(String, Vec<Entry>), String>, opts: ListOpts, took_ms: f32, cx: &mut Cx
+482: App::fn remember_server(&mut self, server: &str) — Garde un serveur dans la barre latérale, pour y revenir d'un clic.
+490: App::pub fn forget_server(&mut self, server: &str)
+500: App::pub fn remote_open(&mut self, row: usize, new_tab: bool) — Ouvre un élément d'un serveur : on entre dans un dossier (ou un lien) ;
+525: App::pub fn remote_open_anyway(&mut self, server: String, remote: String, folder: PathBuf, file: PathBuf) — La réponse « Ouvrir » à la question sur un fichier qui lance du code.
+533: App::pub fn remote_download(&mut self, server: String, items: Vec<(String, bool)>, to: PathBuf, open: Option<PathBuf>) — Télécharge des éléments du serveur (chemin, dossier ?) dans un dossier de ce PC.
+575: App::pub fn remote_upload(&mut self, files: Vec<PathBuf>) — Envoie des fichiers et des dossiers de ce PC dans le dossier de serveur de l'onglet actif.
+591: App::fn remote_upload_checked(&mut self, id: u64, server: String, dir: String, files: Vec<PathBuf>, there: Result<Vec<Entry>, String>) — Le dossier du serveur est lu : on envoie, ou on demande d'abord quoi faire des noms déjà là.
+611: App::pub fn remote_upload_go(&mut self, server: String, dir: String, files: Vec<PathBuf>, there: Vec<Entry>, clash: Clash) — Envoie, en suivant la réponse donnée pour les noms déjà sur le serveur.
+663: App::pub fn remote_delete(&mut self, server: String, dir: String, names: Vec<(String, bool)>) — Supprime des éléments du serveur (nom, dossier ?) : appelé une fois la confirmation donnée.
+676: App::pub fn remote_rename(&mut self, old: &str, new: &str) — Renomme un élément du dossier de serveur de l'onglet `tab`.
+695: App::pub fn remote_new_folder(&mut self) — Crée un dossier sur le serveur, puis ouvre son renommage.
+713: App::fn remote_done(&mut self, id: u64, result: Result<Done, String>, left: Left, cx: &mut Cx) — A download has ended.
+737: App::fn remote_changed(&mut self, id: u64, result: Result<(), String>, change: Changed, cx: &mut Cx) — Something was sent, renamed, made or removed on a server.
+765: App::fn remote_selection(&self) -> Vec<(String, bool)> — Les éléments sélectionnés du dossier de serveur : (nom, dossier ?).
+771: App::fn remote_download_selection(&mut self, choose: bool, cx: &mut Cx) — Télécharge la sélection : dans le dossier Téléchargements, ou dans un dossier à choisir.
+794: App::pub fn remote_ask_delete(&mut self) — Demande confirmation avant de supprimer la sélection : sur un serveur, rien ne va à la corbeille.
+806: App::pub fn remote_paste(&mut self) — Envoie sur le serveur les fichiers copiés dans le presse-papiers.
+814: App::fn remote_command(&mut self, id: u32, row: Option<usize>, cx: &mut Cx)
+848: App::pub fn remote_row_menu(&mut self, row: usize, at: (i32, i32), cx: &mut Cx) — Menu d'un élément d'un dossier de serveur.
+876: App::pub fn remote_background_menu(&mut self, at: (i32, i32), cx: &mut Cx) — Menu du fond d'un dossier de serveur.
+904: App::pub fn remote_drop(&mut self, files: Option<&[PathBuf]>) -> bool — Un glisser-déposer au-dessus de la fenêtre.
+915: App::pub fn ask_server(&mut self) — Clic dans la barre latérale ou le menu : la boîte « Se connecter à un serveur ».
+922: App::pub fn remote_nav_menu(&mut self, server: String, at: (i32, i32), cx: &mut Cx) — Zone de la fenêtre touchée par un clic droit sur un serveur de la barre latérale : son menu.
 
 ## apps/fex/src/app/search.rs
-41: pub const LIMIT: usize = 10_000; — Nombre de résultats montrés dans la liste (le total, lui, est toujours compté).
-43: const WATCH_EVERY: Duration = Duration::from_millis(1500); — Intervalle entre deux lectures du journal des modifications.
-45: const SYNC_BATCH: usize = 256; — Dossiers remis à jour par passe (le verrou d'écriture sur l'index reste bref).
-47: const IDLE: Duration = Duration::from_secs(90); — Sans recherche pendant ce temps, l'index quitte la mémoire.
-49: const SAVE_EVERY: Duration = Duration::from_secs(900); — Intervalle minimal entre deux enregistrements de l'index quand il change.
-51: pub struct SearchIndex
-68: SearchIndex::pub fn is_ready(&self) -> bool
-73: SearchIndex::pub fn sleeping(&self) -> bool — L'index a quitté la mémoire faute d'usage (il revient à la première recherche).
-78: SearchIndex::pub fn touch(&self) — On cherche, ou on s'apprête à chercher : l'index doit être en mémoire, et y rester.
-86: SearchIndex::pub fn shutdown(&self) — Arrête le fil de service et attend qu'il ait enregistré l'index (fermeture de l'application).
-93: SearchIndex::fn stopping(&self) -> bool
-101: fn roots() -> Vec<PathBuf> — Les disques à indexer : les disques fixes (pas les clés USB, les lecteurs réseau ni les CD).
-123: fn extra_roots() -> Vec<PathBuf> — Disques que le journal ne suit pas : clés USB et cartes (DRIVE_REMOVABLE = 2), lecteurs réseau (DRIVE_REMOTE = 4).
-144: fn root_key(p: &Path) -> String
-148: fn ms_env(name: &str, default: Duration) -> Duration
-153: type Extras = std::collections::HashMap<String, (u32, Option<Instant>)>; — Les disques sans journal que l'index contient déjà (ceux de la dernière fois) : (numéro de la racine, dernière lecture).
-155: fn adopt_extras(s: &SearchIndex, plan: &Plan) -> Extras
-162: fn follow_extras(s: &SearchIndex, extras: &mut Extras, every: Duration) -> bool — Met l'index d'accord avec les disques sans journal présents.
-195: fn volume_of(root: &Path) -> PathBuf — Racine du volume d'un dossier indexé : « C:\ » pour « C:\Users\… ».
-202: pub fn start(sender: Sender, dir: PathBuf) -> Arc<SearchIndex> — Démarre le service de l'index.
-220: fn publish(s: &SearchIndex, ix: Index, sender: Sender)
-231: fn save(s: &SearchIndex, file: &Path, roots: &[PathBuf], positions: &[Option<usn::Position>])
-243: fn catch_up(s: &SearchIndex, volume: &Path, from: usn::Position) -> std::io::Result<Option<(usn::Position, bool)>> — Reporte dans l'index ce que le journal du volume signale depuis `from`.
-297: struct Plan — Ce qu'il faut pour ouvrir et suivre l'index.
-308: fn open(s: &SearchIndex, plan: &Plan, sender: Sender) -> Option<(Vec<Option<usn::Position>>, bool)> — Met l'index en mémoire : celui de la dernière fois, rattrapé par le journal, sinon un parcours complet.
-352: fn service(s: &SearchIndex, sender: Sender, dir: &Path)
-442: pub struct Request
-455: pub struct Results
-466: fn find(ix: &Index, req: &Request, limit: usize) -> Found — Les numéros des éléments trouvés dans l'index (déjà prêt), `limit` au plus, et leur nombre total.
-481: pub fn search(ix: &Index, req: &Request) -> (Vec<Item>, usize) — Cherche dans l'index (déjà prêt) et fabrique les lignes à afficher.
-519: pub fn folder_sizes(shared: &SearchIndex, dir: &Path, wake_up: bool) -> Option<Vec<(String, u64)>> — La taille de chaque sous-dossier de `dir`, d'après l'index : (nom, octets).
-535: fn wake(shared: &SearchIndex, cancel: &AtomicBool) — L'index dormait peut-être : on le réveille et on l'attend (une demi-seconde, en général).
-546: pub fn export(shared: &SearchIndex, req: &Request, file: &Path) -> io::Result<usize> — Écrit tous les résultats d'une recherche (pas seulement ceux que la liste affiche) dans un fichier CSV, avec les colonnes d'Everyt
-568: pub fn spawn(shared: Arc<SearchIndex>, sender: Sender, req: Request) — Lance une recherche sur un autre fil ;
+43: pub const LIMIT: usize = 10_000; — Nombre de résultats montrés dans la liste (le total, lui, est toujours compté).
+45: const WATCH_EVERY: Duration = Duration::from_millis(1500); — Intervalle entre deux lectures du journal des modifications.
+47: const SYNC_BATCH: usize = 256; — Dossiers remis à jour par passe (le verrou d'écriture sur l'index reste bref).
+49: const IDLE: Duration = Duration::from_secs(90); — Sans recherche pendant ce temps, l'index quitte la mémoire.
+51: const SAVE_EVERY: Duration = Duration::from_secs(900); — Intervalle minimal entre deux enregistrements de l'index quand il change.
+53: pub struct SearchIndex
+70: SearchIndex::fn new() -> SearchIndex
+84: SearchIndex::pub fn is_ready(&self) -> bool
+89: SearchIndex::pub fn sleeping(&self) -> bool — L'index a quitté la mémoire faute d'usage (il revient à la première recherche).
+94: SearchIndex::pub fn touch(&self) — On cherche, ou on s'apprête à chercher : l'index doit être en mémoire, et y rester.
+102: SearchIndex::pub fn shutdown(&self) — Arrête le fil de service et attend qu'il ait enregistré l'index (fermeture de l'application).
+109: SearchIndex::fn stopping(&self) -> bool
+117: fn roots() -> Vec<PathBuf> — Les disques à indexer : les disques fixes (pas les clés USB, les lecteurs réseau ni les CD).
+139: fn extra_roots() -> Vec<PathBuf> — Disques qui vont et viennent : clés USB et cartes (DRIVE_REMOVABLE = 2), lecteurs réseau (DRIVE_REMOTE = 4).
+160: fn root_key(p: &Path) -> String
+164: fn ms_env(name: &str, default: Duration) -> Duration
+169: type Extras = HashMap<String, (u32, Option<Instant>)>; — Les disques sans journal que l'index contient déjà (ceux de la dernière fois) : (numéro de la racine, dernière lecture).
+172: fn adopt_extras(s: &SearchIndex, plan: &Plan, read_at: impl Fn(&str) -> Option<Instant>) -> Extras — `read_at`: when each drive was last read, for what the index in memory holds of it (None: not known).
+180: fn follow_extras(s: &SearchIndex, extras: &mut Extras, roots: Vec<PathBuf>, every: Duration) -> bool — Met l'index d'accord avec les disques sans journal présents (`roots`).
+213: fn volume_of(root: &Path) -> PathBuf — Racine du volume d'un dossier indexé : « C:\ » pour « C:\Users\… ».
+220: pub fn start(sender: Sender, dir: PathBuf) -> Arc<SearchIndex> — Démarre le service de l'index.
+237: fn publish(s: &SearchIndex, ix: Index, ready: &dyn Fn())
+245: fn save(s: &SearchIndex, file: &Path, roots: &[PathBuf], positions: &[Option<usn::Position>]) -> bool — Writes the index to its file;
+257: fn catch_up(s: &SearchIndex, volume: &Path, from: usn::Position) -> std::io::Result<Option<(usn::Position, bool)>> — Reporte dans l'index ce que le journal du volume signale depuis `from`.
+314: struct Disks — The drives the service looks after, and how often (the tests give folders and short times).
+328: Disks::fn of_this_pc() -> Disks
+342: Disks::fn unfollowed(&self, plan: &Plan) -> Vec<PathBuf> — Every drive without a journal that answers now.
+348: struct Plan — Ce qu'il faut pour ouvrir et suivre l'index.
+361: Plan::fn new(dir: &Path, disks: &Disks) -> Plan
+375: struct Opened — The index just put in memory.
+386: fn open(s: &SearchIndex, plan: &Plan, ready: &dyn Fn()) -> Option<Opened> — Met l'index en mémoire : celui de la dernière fois, rattrapé par le journal, sinon un parcours complet.
+431: fn service(s: &SearchIndex, ready: &dyn Fn(), dir: &Path, disks: &Disks)
+522: pub struct Request
+537: pub struct Results
+549: fn query_of(req: &Request) -> Query
+555: fn find(ix: &Index, req: &Request, limit: usize) -> Found — Les numéros des éléments trouvés dans l'index (déjà prêt), `limit` au plus, et leur nombre total.
+570: pub fn search(ix: &Index, req: &Request) -> (Vec<Item>, usize) — Cherche dans l'index (déjà prêt) et fabrique les lignes à afficher.
+608: pub fn folder_sizes(shared: &SearchIndex, dir: &Path, wake_up: bool) -> Option<Vec<(String, u64)>> — La taille de chaque sous-dossier de `dir`, d'après l'index : (nom, octets).
+624: fn wake(shared: &SearchIndex, cancel: &AtomicBool) — L'index dormait peut-être : on le réveille et on l'attend (une demi-seconde, en général).
+635: pub fn export(shared: &SearchIndex, req: &Request, file: &Path) -> io::Result<usize> — Écrit tous les résultats d'une recherche (pas seulement ceux que la liste affiche) dans un fichier CSV, avec les colonnes d'Everyt
+657: pub fn spawn(shared: Arc<SearchIndex>, sender: Sender, req: Request) — Lance une recherche sur un autre fil ;
 
 ## apps/fex/src/app/settings.rs
 19: pub struct Category — Une catégorie de la barre latérale : un groupe de dossiers choisi par l'utilisateur (« Travail », « Jeux »…).
@@ -458,12 +511,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 118: pub fn system_dark() -> bool — Sombre ou non sans réglage propre : le choix de Plume Suite (Apparence), sinon de Plume Web, sinon de Windows.
 122: fn local_app_data() -> PathBuf
 126: fn read_json(path: &std::path::Path) -> Option<Value>
-133: fn read_own(path: &std::path::Path) -> Option<Value> — Our own settings file: one that does not read is kept aside (`settings.json.bad`) before the defaults replace it at the next save 
+133: fn read_own(path: &std::path::Path) -> Option<Value> — Our own settings file: one that does not read is kept aside (`settings.json.bad`) before the defaults replace it at the next save
 148: Settings::pub fn load() -> Settings — Réglages par défaut, puis ceux de Plume et de l'Explorateur, puis le fichier de Plume FEx.
 266: Settings::fn apply_look(&mut self, v: &Value) — Langue, thème et accent : mêmes clés dans les réglages de Plume et dans ceux de Plume FEx.
 280: Settings::fn file(&self) -> PathBuf
 284: Settings::pub fn language(&self) -> Lang
-290: Settings::pub fn accent_color(&self) -> Color — L'accent : celui choisi dans ses réglages, sinon dans Plume Suite (Apparence), sinon l'orange de son icône (plus soutenu sur fond 
+290: Settings::pub fn accent_color(&self) -> Color — L'accent : celui choisi dans ses réglages, sinon dans Plume Suite (Apparence), sinon l'orange de son icône (plus soutenu sur fond
 296: Settings::pub fn dark(&self) -> bool — Son propre thème, sinon celui de Plume Suite, de Plume Web ou de Windows (`plume_ui::look`).
 305: Settings::pub fn save(&self) — Écrit le fichier (par un fichier temporaire : jamais de réglages à moitié écrits).
 
@@ -537,22 +590,27 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/fex/src/app/thumbs.rs
 28: pub const GPAD: f32 = 10.0; — Marge à gauche de la grille.
 30: const KEEP_BYTES: usize = 128 << 20; — Place des miniatures gardées en mémoire (octets de pixels).
-35: pub struct Tile — Une taille de la vue en icônes : la case, le carré de la miniature, l'icône quand il n'y en a pas, et la taille demandée au shell 
+35: pub struct Tile — Une taille de la vue en icônes : la case, le carré de la miniature, l'icône quand il n'y en a pas, et la taille demandée au shell
 45: pub const SIZES: [Tile; 4] = [ — Les tailles, de la plus grande à la plus petite (l'ordre de l'Explorateur).
 53: pub struct Pix(pub(super) Vec<u8>, pub(super) u32, pub(super) u32); — Pixels BGRA prémultipliés, largeur, hauteur.
 56: type Want = (PathBuf, i32); — Une miniature : le fichier, et la taille demandée (chaque taille de la vue a la sienne).
-59: pub struct Thumbs
-70: fn key_of(p: &std::path::Path, ask: i32) -> u64
-78: pub fn thumbnail(path: &std::path::Path, ask: i32) -> Option<Pix> — La miniature d'un fichier, par le shell (sur le fil des miniatures, COM en appartement).
-125: App::pub fn tile(&self) -> Tile — La taille de la vue en icônes.
-130: App::pub fn grid_cols(&self) -> usize — Colonnes de la grille (1 en vue Détails).
-136: App::pub fn thumbs_ready(&self) -> usize — Miniatures prêtes (essais).
-141: App::pub fn line_h(&self) -> f32 — Hauteur d'une ligne de la liste ou de la grille.
-146: App::pub fn tile_rect(&self, row: usize) -> Rect — Case de l'élément `row`, en coordonnées de la fenêtre (défilement compris).
-153: App::pub fn tile_at(&self, x: f32, y_content: f32) -> Option<usize> — L'élément sous ce point de la grille.
-164: App::pub fn lasso_tiles(&mut self) — Le rectangle de sélection, en vue en icônes : les cases qu'il touche.
-191: App::fn ask_thumb(&mut self, want: Want) — Demande une miniature au fil des miniatures (créé au premier besoin).
-235: App::pub fn paint_tiles(&mut self, c: &mut Canvas, t: &Theme) — Dessine la grille (la vue Détails dessine ses lignes dans `paint_list`).
+59: type Stamp = (u64, u64); — The date (in seconds: the index knows no better) and the size of a file: once they change, so may its thumbnail.
+61: fn stamp_of(mtime: u64, size: u64) -> Stamp
+65: struct Kept
+73: pub struct Thumbs
+90: Thumbs::fn missing(&self, want: &Want, stamp: Stamp) -> bool — Must the thumbnail of this file be asked for? Yes if it never was, or if the file has changed since.
+95: Thumbs::fn store(&mut self, want: Want, stamp: Stamp, pix: Option<Arc<Pix>>) — A thumbnail arrives, for a file that may already have one from before it changed.
+121: fn key_of(p: &std::path::Path, ask: i32) -> u64
+129: pub fn thumbnail(path: &std::path::Path, ask: i32) -> Option<Pix> — La miniature d'un fichier, par le shell (sur le fil des miniatures, COM en appartement).
+176: App::pub fn tile(&self) -> Tile — La taille de la vue en icônes.
+181: App::pub fn grid_cols(&self) -> usize — Colonnes de la grille (1 en vue Détails).
+187: App::pub fn thumbs_ready(&self) -> usize — Miniatures prêtes (essais).
+192: App::pub fn line_h(&self) -> f32 — Hauteur d'une ligne de la liste ou de la grille.
+197: App::pub fn tile_rect(&self, row: usize) -> Rect — Case de l'élément `row`, en coordonnées de la fenêtre (défilement compris).
+204: App::pub fn tile_at(&self, x: f32, y_content: f32) -> Option<usize> — L'élément sous ce point de la grille.
+215: App::pub fn lasso_tiles(&mut self) — Le rectangle de sélection, en vue en icônes : les cases qu'il touche.
+242: App::fn ask_thumb(&mut self, want: Want, stamp: Stamp) — Demande une miniature au fil des miniatures (créé au premier besoin).
+274: App::pub fn paint_tiles(&mut self, c: &mut Canvas, t: &Theme) — Dessine la grille (la vue Détails dessine ses lignes dans `paint_list`).
 
 ## apps/fex/src/app/transfer.rs
 26: pub enum Target — Ce qui recevrait les fichiers lâchés.
@@ -573,10 +631,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 10: pub enum Undo — Ce qu'il faut pour défaire une opération.
 32: const KEEP: usize = 50; — Pas plus de cinquante opérations en mémoire.
 35: App::pub fn remember(&mut self, u: Undo)
-51: App::pub fn toast_undo(&mut self, text: String) — Un message sur la dernière opération, avec « Annuler ».
-57: App::pub fn undo_last(&mut self) — Défait la dernière opération.
-97: pub fn filetime_now() -> u64 — Maintenant, en FILETIME (centaines de nanosecondes depuis 1601, UTC), comme les fichiers « $I… » de la Corbeille.
-104: pub fn paste_record(moved: bool, planned: Vec<(PathBuf, PathBuf)>) -> Option<Undo> — What Ctrl+Z will undo after a paste of `planned` (from, to): called once the paste has run.
+52: App::pub fn remember_binned(&mut self, paths: Vec<PathBuf>, since: u64) — After "delete" on `paths`: what went to the Recycle Bin can come back with Ctrl+Z.
+61: App::pub fn toast_undo(&mut self, text: String) — Un message sur la dernière opération, avec « Annuler ».
+67: App::pub fn undo_last(&mut self) — Défait la dernière opération.
+107: pub fn filetime_now() -> u64 — Maintenant, en FILETIME (centaines de nanosecondes depuis 1601, UTC), comme les fichiers « $I… » de la Corbeille.
+114: pub fn paste_record(moved: bool, planned: Vec<(PathBuf, PathBuf)>) -> Option<Undo> — What Ctrl+Z will undo after a paste of `planned` (from, to): called once the paste has run.
+121: pub fn rename_record(path: &Path, new: &str, taken: bool) -> Option<Undo> — What Ctrl+Z will undo after `path` was renamed to `new`.
+127: pub fn name_taken(path: &Path, new: &str) -> bool — Does another item than `path` itself have the name `new`? (a change of case finds the item itself)
 
 ## apps/fex/src/app/view.rs
 22: pub fn display_name(it: &Item, hide_ext: bool) -> &str — Nom affiché d'un élément : sans extension si Windows est réglé pour les masquer.
@@ -628,66 +689,69 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 207: fn tar_on(archive: &Path, action: &str) -> Result<(Command, Input<'static>), Failure> — `tar.exe` sur cette archive, et ce qu'il lira : une archive au nom qu'il lirait mal lui est donnée ouverte.
 220: fn tar_message(stderr: &str) -> String — Dernière ligne utile de ce que tar.exe a répondu (« Unrecognized archive format »…).
 225: fn tar_extract(archive: &Path, dest: &Path, cap: &Cap) -> Result<(), Failure>
-240: pub struct Room — La place libre du disque d'un dossier, et ce qu'une extraction a le droit d'y écrire.
-246: Room::fn usable(self) -> u64 — Ce qui reste libre en tout cas : un quart de la place, 100 Mo au plus (les autres programmes écrivent aussi).
-252: fn room_for(dir: &Path) -> Room — La place libre pour l'utilisateur sur le disque de `dir` (ou de son dossier parent s'il n'existe pas encore).
-263: struct Cap<'a> — La borne d'une extraction : l'annonce de l'archive (avec un peu de jeu) et la place utilisable.
-270: Cap::fn limit(&self) -> u64
-279: Cap::fn over(&self, written: u64) -> Failure — Pourquoi on s'arrête après avoir écrit `written` octets.
-290: fn dir_size(p: &Path) -> u64 — Octets des fichiers d'un dossier, sous-dossiers compris (les liens ne sont pas suivis).
-319: fn run_watched(cmd: &mut Command, input: Input, dest: &Path, cap: &Cap) -> Result<Said, Failure> — Lance un outil d'extraction comme `run`, en surveillant ce qu'il écrit dans `dest` : au-delà de la borne, il est arrêté.
-329: struct Capped<'a, R> — Un lecteur qui refuse d'aller au-delà de `left` octets en tout (pour les extractions faites ici même).
-337: Capped::fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>
-353: struct Counted<'a, R> — Un lecteur qui compte ce qui passe, et s'arrête quand on le demande (ce qu'on met dans une archive).
-359: Counted::fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>
-370: fn listing_total(text: &str) -> Option<u64> — Ce que `tar -tvf` dit qu'il écrira : la somme des tailles de sa liste.
-385: fn announced(archive: &Path, password: Option<&str>, work: &Work) -> Option<u64> — Ce que l'archive annonce qu'elle écrira, d'après son sommaire (ZIP, 7z) ou la liste de tar.exe.
-409: fn zip_time(t: SystemTime) -> Option<zip::DateTime> — Date d'un fichier → date d'une entrée ZIP (heure locale, de 1980 à 2107).
-421: fn file_time(d: zip::DateTime) -> Option<SystemTime> — Date d'une entrée ZIP → date à donner au fichier extrait.
-443: enum Kind
-450: fn kind(archive: &Path) -> Kind
-464: struct Names — Où va chaque élément d'une archive lue ici : toujours dans le dossier d'extraction, sous un nom que Windows accepte.
-471: Names::fn place(&mut self, name: &str, dir: bool) -> Option<PathBuf> — Le chemin d'un élément, depuis le dossier d'extraction ;
-502: fn zip_name(raw: &[u8]) -> String — Le nom d'une entrée de ZIP : en UTF-8, ou sinon dans la page de codes DOS du PC, celle des ZIP faits par Windows.
-514: fn or_tar(tried: Result<(), Failure>, archive: &Path, dest: &Path, cap: &Cap) -> Result<(), Failure> — Une archive sans mot de passe lue ici, qui n'a pas pu l'être jusqu'au bout : `tar.exe` essaie à son tour (il connaît plus de métho
-527: fn extract_zip(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — ZIP : sans chiffrement ni nom hors de l'ASCII, bsdtar s'en charge (il connaît plus de méthodes de compression) ;
-553: fn unzip(zip: &mut ZipArchive<BufReader<File>>, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — Écrit dans `dest` chaque entrée d'un ZIP.
-604: fn extract_7z(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — 7z : sans chiffrement ni nom hors de l'ASCII, bsdtar s'en charge ;
-627: fn un7z(archive: &Path, dest: &Path, pw: sevenz_rust2::Password, cap: &Cap) -> Result<(), Failure> — Écrit dans `dest` chaque entrée d'un 7z.
-645: fn seven_failure(e: sevenz_rust2::Error) -> Failure — Ce que devient une erreur de la bibliothèque 7z pendant l'extraction d'une archive protégée.
-657: fn extract_rar(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — RAR : bsdtar lit ceux qui ne sont pas protégés ;
-685: fn says_locked(msg: &str) -> bool — Ce que tar.exe a répondu dit-il que l'archive est protégée par un mot de passe ?
-692: fn locked_by_tar(f: Failure) -> Failure — Un échec de tar.exe qui vient d'une protection qu'il ne sait pas ouvrir devient `Locked` (un texte traduit, plutôt que sa phrase e
-700: fn empty_dir(dest: &Path) -> io::Result<()> — Vide un dossier d'extraction neuf (ce qu'une tentative manquée y a laissé), avant une autre tentative.
-708: fn extract_any(archive: &Path, dest: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<(), Failure>
-738: struct Draft(PathBuf); — Le dossier provisoire d'une extraction, dans le dossier où elle ira ;
-741: const DRAFT: &str = ".plume-extract-"; — Début du nom d'un dossier provisoire ;
-744: Draft::fn new(dir: &Path) -> io::Result<Draft>
-753: Draft::fn drop(&mut self)
-765: pub fn abandoned(dir: &Path) -> Vec<PathBuf> — Les dossiers provisoires de `dir` laissés par un Plume FEx qui n'est plus là (panne, courant coupé).
-776: pub fn extract_new(archive: &Path, dest: &Path, password: Option<&str>, work: &Work) -> Result<(), Failure> — Extrait `archive` dans un dossier neuf, `dest`, qui ne doit pas exister et n'apparaît qu'une fois complet.
-781: fn extract_new_in(archive: &Path, dest: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<(), Failure> — `extract_new` avec une place libre donnée (les essais en donnent une toute petite).
-788: fn drafted(archive: &Path, dir: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<Draft, Failure> — Extrait `archive` dans un dossier provisoire de `dir`.
-799: fn taken(from: &std::fs::DirEntry, target: &Path) -> io::Result<Taken> — Un élément à mettre là où ce nom est déjà pris ? (deux vrais dossiers ne se gênent pas : leurs contenus se mêlent) Un lien ou une 
-808: enum Taken
-818: fn clashes(from: &Path, to: &Path, rel: &str, out: &mut Vec<(String, bool)>) -> io::Result<()> — Les chemins (depuis `to`) déjà pris de ce qui est dans `from` ;
-835: fn merge(from: &Path, to: &Path, clash: Clash, asked: &[PathBuf]) -> Result<(), Failure> — Range le contenu de `from` dans `to`, en suivant la réponse donnée pour les noms déjà pris.
-866: pub fn extract_here(archive: &Path, dir: &Path, password: Option<&str>, work: &Work, ask: impl FnOnce(Vec<String>) -> Option<Clash>) -> Result<(), Fai — Extrait `archive` directement dans le dossier `dir`.
-870: fn extract_here_in(
-895: pub fn size_of(p: &Path) -> u64 — Octets d'un fichier, ou de tout ce que contient un dossier.
-904: fn made(out: &Path, dir: &Path, names: &[String], work: &Work, make: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> — Fait une archive sous un nom provisoire, et ne lui donne le sien (libre) qu'une fois complète.
-915: pub fn compress(out: &Path, dir: &Path, names: &[String], work: &Work) -> Result<(), Failure> — Compresse les éléments `names` du dossier `dir` dans le ZIP `out`, sans mot de passe.
-920: fn about(path: &Path, e: io::Error) -> Failure — Une erreur sur un fichier : elle dit lequel.
-927: fn zip_error(e: ZipError) -> Failure
-935: fn children(path: &Path) -> Result<Vec<std::fs::DirEntry>, Failure> — Les éléments d'un dossier, dans l'ordre de leurs noms.
-943: fn folder_link(meta: &std::fs::Metadata) -> bool — Un lien (ou une jonction) qui mène à un dossier : il devient un dossier vide, on ne le suit pas (il pourrait mener n'importe où, v
-949: fn zip_add(zip: &mut ZipWriter<BufWriter<File>>, path: &Path, rel: &str, password: Option<&str>, work: &Work) -> Result<(), Failure> — Ajoute un fichier ou un dossier (avec tout ce qu'il contient) à un ZIP.
-974: fn zip_make(out: &Path, dir: &Path, names: &[String], password: Option<&str>, work: &Work) -> Result<(), Failure>
-982: fn seven_error(e: sevenz_rust2::Error) -> Failure
-990: fn seven_add<W: Write + io::Seek>(sz: &mut sevenz_rust2::ArchiveWriter<W>, path: &Path, rel: &str, work: &Work) -> Result<(), Failure> — Ajoute un fichier ou un dossier (avec tout ce qu'il contient) à un 7z chiffré.
-1007: fn seven_locked(out: &Path, dir: &Path, names: &[String], password: &str, work: &Work) -> Result<(), Failure> — 7z chiffré en AES-256, compressé en LZMA2 ;
-1018: fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str, work: &Work) -> Result<(), Failure>
-1042: pub fn compress_locked(out: &Path, dir: &Path, names: &[String], password: &str, format: Format, work: &Work) -> Result<(), Failure> — Compresse les éléments `names` du dossier `dir` dans `out`, protégé par `password`.
+254: fn refused_names(stderr: &str) -> Vec<(Option<&str>, &str)> — What tar.exe complains about, line by line, with the name of the item when it could not create it (« p/link: Can't create '...' »)
+264: fn listed_links(list: &str) -> Vec<String> — The symbolic links in the list of `tar -tvf`: « lrwxrwxrwx  0 user group  0 Dec 07 10:00 p/link -> a.txt ».
+284: pub struct Room — La place libre du disque d'un dossier, et ce qu'une extraction a le droit d'y écrire.
+290: Room::fn usable(self) -> u64 — Ce qui reste libre en tout cas : un quart de la place, 100 Mo au plus (les autres programmes écrivent aussi).
+296: fn room_for(dir: &Path) -> Room — La place libre pour l'utilisateur sur le disque de `dir` (ou de son dossier parent s'il n'existe pas encore).
+307: struct Cap<'a> — La borne d'une extraction : l'annonce de l'archive (avec un peu de jeu) et la place utilisable.
+314: Cap::fn limit(&self) -> u64
+323: Cap::fn over(&self, written: u64) -> Failure — Pourquoi on s'arrête après avoir écrit `written` octets.
+334: fn dir_size(p: &Path) -> u64 — Octets des fichiers d'un dossier, sous-dossiers compris (les liens ne sont pas suivis).
+363: fn run_watched(cmd: &mut Command, input: Input, dest: &Path, cap: &Cap) -> Result<Said, Failure> — Lance un outil d'extraction comme `run`, en surveillant ce qu'il écrit dans `dest` : au-delà de la borne, il est arrêté.
+373: struct Capped<'a, R> — Un lecteur qui refuse d'aller au-delà de `left` octets en tout (pour les extractions faites ici même).
+381: Capped::fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>
+397: struct Counted<'a, R> — Un lecteur qui compte ce qui passe, et s'arrête quand on le demande (ce qu'on met dans une archive).
+403: Counted::fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>
+415: fn size_word(words: &[&str]) -> Option<usize> — Le mot d'une ligne de `tar -tvf` qui donne la taille.
+421: fn listing_total(text: &str) -> Option<u64> — Ce que `tar -tvf` dit qu'il écrira : la somme des tailles de sa liste.
+432: fn announced(archive: &Path, password: Option<&str>, work: &Work) -> Option<u64> — Ce que l'archive annonce qu'elle écrira, d'après son sommaire (ZIP, 7z) ou la liste de tar.exe.
+456: fn zip_time(t: SystemTime) -> Option<zip::DateTime> — Date d'un fichier → date d'une entrée ZIP (heure locale, de 1980 à 2107).
+468: fn file_time(d: zip::DateTime) -> Option<SystemTime> — Date d'une entrée ZIP → date à donner au fichier extrait.
+490: enum Kind
+497: fn kind(archive: &Path) -> Kind
+511: struct Names — Où va chaque élément d'une archive lue ici : toujours dans le dossier d'extraction, sous un nom que Windows accepte.
+518: Names::fn place(&mut self, name: &str, dir: bool) -> Option<PathBuf> — Le chemin d'un élément, depuis le dossier d'extraction ;
+549: fn zip_name(raw: &[u8]) -> String — Le nom d'une entrée de ZIP : en UTF-8, ou sinon dans la page de codes DOS du PC, celle des ZIP faits par Windows.
+561: fn or_tar(tried: Result<(), Failure>, archive: &Path, dest: &Path, cap: &Cap) -> Result<(), Failure> — Une archive sans mot de passe lue ici, qui n'a pas pu l'être jusqu'au bout : `tar.exe` essaie à son tour (il connaît plus de métho
+574: fn extract_zip(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — ZIP : sans chiffrement ni nom hors de l'ASCII, bsdtar s'en charge (il connaît plus de méthodes de compression) ;
+600: fn unzip(zip: &mut ZipArchive<BufReader<File>>, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — Écrit dans `dest` chaque entrée d'un ZIP.
+651: fn extract_7z(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — 7z : sans chiffrement ni nom hors de l'ASCII, bsdtar s'en charge ;
+674: fn un7z(archive: &Path, dest: &Path, pw: sevenz_rust2::Password, cap: &Cap) -> Result<(), Failure> — Écrit dans `dest` chaque entrée d'un 7z.
+692: fn seven_failure(e: sevenz_rust2::Error) -> Failure — Ce que devient une erreur de la bibliothèque 7z pendant l'extraction d'une archive protégée.
+704: fn extract_rar(archive: &Path, dest: &Path, password: Option<&str>, cap: &Cap) -> Result<(), Failure> — RAR : bsdtar lit ceux qui ne sont pas protégés ;
+732: fn says_locked(msg: &str) -> bool — Ce que tar.exe a répondu dit-il que l'archive est protégée par un mot de passe ?
+739: fn locked_by_tar(f: Failure) -> Failure — Un échec de tar.exe qui vient d'une protection qu'il ne sait pas ouvrir devient `Locked` (un texte traduit, plutôt que sa phrase e
+747: fn empty_dir(dest: &Path) -> io::Result<()> — Vide un dossier d'extraction neuf (ce qu'une tentative manquée y a laissé), avant une autre tentative.
+755: fn extract_any(archive: &Path, dest: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<(), Failure>
+785: struct Draft(PathBuf); — Le dossier provisoire d'une extraction, dans le dossier où elle ira ;
+788: const DRAFT: &str = ".plume-extract-"; — Début du nom d'un dossier provisoire ;
+791: Draft::fn new(dir: &Path) -> io::Result<Draft>
+800: Draft::fn drop(&mut self)
+812: pub fn abandoned(dir: &Path) -> Vec<PathBuf> — Les dossiers provisoires de `dir` laissés par un Plume FEx qui n'est plus là (panne, courant coupé).
+823: pub fn extract_new(archive: &Path, dest: &Path, password: Option<&str>, work: &Work) -> Result<(), Failure> — Extrait `archive` dans un dossier neuf, `dest`, qui ne doit pas exister et n'apparaît qu'une fois complet.
+828: fn extract_new_in(archive: &Path, dest: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<(), Failure> — `extract_new` avec une place libre donnée (les essais en donnent une toute petite).
+835: fn drafted(archive: &Path, dir: &Path, password: Option<&str>, room: Room, work: &Work) -> Result<Draft, Failure> — Extrait `archive` dans un dossier provisoire de `dir`.
+846: fn taken(from: &std::fs::DirEntry, target: &Path) -> io::Result<Taken> — Un élément à mettre là où ce nom est déjà pris ? (deux vrais dossiers ne se gênent pas : leurs contenus se mêlent) Un lien ou une
+855: enum Taken
+865: fn clashes(from: &Path, to: &Path, rel: &str, out: &mut Vec<(String, bool)>) -> io::Result<()> — Les chemins (depuis `to`) déjà pris de ce qui est dans `from` ;
+882: fn merge(from: &Path, to: &Path, clash: Clash, asked: &[PathBuf]) -> Result<(), Failure> — Range le contenu de `from` dans `to`, en suivant la réponse donnée pour les noms déjà pris.
+913: pub fn extract_here(archive: &Path, dir: &Path, password: Option<&str>, work: &Work, ask: impl FnOnce(Vec<String>) -> Option<Clash>) -> Result<(), Fai — Extrait `archive` directement dans le dossier `dir`.
+917: fn extract_here_in(
+942: pub fn size_of(p: &Path) -> u64 — Octets d'un fichier, ou de tout ce que contient un dossier.
+951: fn made(out: &Path, dir: &Path, names: &[String], work: &Work, make: impl FnOnce(&Path) -> Result<(), Failure>) -> Result<(), Failure> — Fait une archive sous un nom provisoire, et ne lui donne le sien (libre) qu'une fois complète.
+962: pub fn compress(out: &Path, dir: &Path, names: &[String], work: &Work) -> Result<(), Failure> — Compresse les éléments `names` du dossier `dir` dans le ZIP `out`, sans mot de passe.
+967: fn about(path: &Path, e: io::Error) -> Failure — Une erreur sur un fichier : elle dit lequel.
+974: fn zip_error(e: ZipError) -> Failure
+982: fn children(path: &Path) -> Result<Vec<std::fs::DirEntry>, Failure> — Les éléments d'un dossier, dans l'ordre de leurs noms.
+990: fn folder_link(meta: &std::fs::Metadata) -> bool — Un lien (ou une jonction) qui mène à un dossier : il devient un dossier vide, on ne le suit pas (il pourrait mener n'importe où, v
+996: fn zip_add(zip: &mut ZipWriter<BufWriter<File>>, path: &Path, rel: &str, password: Option<&str>, work: &Work) -> Result<(), Failure> — Ajoute un fichier ou un dossier (avec tout ce qu'il contient) à un ZIP.
+1021: fn zip_make(out: &Path, dir: &Path, names: &[String], password: Option<&str>, work: &Work) -> Result<(), Failure>
+1029: fn seven_error(e: sevenz_rust2::Error) -> Failure
+1037: fn seven_add<W: Write + io::Seek>(sz: &mut sevenz_rust2::ArchiveWriter<W>, path: &Path, rel: &str, work: &Work) -> Result<(), Failure> — Ajoute un fichier ou un dossier (avec tout ce qu'il contient) à un 7z chiffré.
+1054: fn seven_locked(out: &Path, dir: &Path, names: &[String], password: &str, work: &Work) -> Result<(), Failure> — 7z chiffré en AES-256, compressé en LZMA2 ;
+1065: fn rar_locked(out: &Path, dir: &Path, names: &[String], password: &str, work: &Work) -> Result<(), Failure>
+1089: pub fn compress_locked(out: &Path, dir: &Path, names: &[String], password: &str, format: Format, work: &Work) -> Result<(), Failure> — Compresse les éléments `names` du dossier `dir` dans `out`, protégé par `password`.
 
 ## apps/fex/src/shell/backups.rs
 10: pub fn for_path(path: &Path) -> Option<PathBuf> — Plume Backup, if it has something to say about `path`.
@@ -702,6 +766,21 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 37: pub fn read(owner: HWND) -> Option<Vec<u8>> — The picture of the clipboard: a PNG as it is, or a BMP file made of the pixels Windows keeps.
 58: fn bmp(dib: &[u8]) -> Option<Vec<u8>> — A BMP file from the pixels of the clipboard (a DIB: the same without its file header).
 88: pub fn save(wic: &IWICImagingFactory, picture: &[u8], to: &Path) -> std::io::Result<()> — Writes the picture as a new PNG file.
+
+## apps/fex/src/shell/copies.rs
+15: const KEPT: u64 = 7 * 24 * 3600 * 10_000_000; — How long a copy nobody changed stays: seven days, in FILETIME units.
+16: const REPARSE: u32 = 0x400;
+18: pub const LIST_FILE: &str = "copies.json"; — The list, in the data folder of FEx.
+21: static LIST: Mutex<()> = Mutex::new(()); — The list is read, changed and written by one thread at a time.
+24: struct Copy
+32: pub fn root() -> PathBuf — Where all the copies are.
+38: pub fn folder(server: &str, dir: &str) -> PathBuf — Where the copies of the folder `dir` of a server go: two folders that hold a file of the same name do not share it.
+44: fn read(list: &Path) -> Vec<Copy>
+53: fn write(list: &Path, copies: &[Copy]) — (a list that cannot be written only makes FEx more careful: copies it does not know are kept)
+63: fn untouched(c: &Copy) -> bool — Is this file still as it arrived?
+70: pub fn place(list: &Path, part: &Path, wanted: &Path, now: u64) -> io::Result<PathBuf> — Puts the file `part`, which has just arrived, at `wanted`, in place of the copy of last time;
+101: fn inside(path: &Path, root: &Path) -> bool — Is `path` really in the folder `root`, with no link on the way?
+111: pub fn clean(list: &Path, root: &Path, now: u64) — Removes from `root` the copies that arrived more than seven days ago and that nobody changed.
 
 ## apps/fex/src/shell/dnd.rs
 25: pub fn drag(win: &Window, paths: &[PathBuf]) — Fait glisser des fichiers d'un même dossier.
@@ -794,7 +873,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 46: const CMIC_MASK_PTINVOKE: u32 = 0x2000_0000;
 47: const GCS_VERBA: u32 = 0;
 49: fn wz(s: &str) -> Vec<u16>
-55: pub fn set_dark_menus(dark: bool) — Menus de Windows en sombre ou en clair, comme la fenêtre (fonctions non documentées d'uxtheme, absentes des très vieux Windows 10 
+55: pub fn set_dark_menus(dark: bool) — Menus de Windows en sombre ou en clair, comme la fenêtre (fonctions non documentées d'uxtheme, absentes des très vieux Windows 10
 87: fn plain(label: &str) -> String — Texte d'une entrée sans le « & » du raccourci clavier ni ce qui suit la tabulation.
 93: unsafe fn entries(h: HMENU, prefix: &str, out: &mut Vec<(u32, String)>, depth: u32) — Toutes les entrées d'un menu et de ses sous-menus : (numéro, texte « Menu > Sous-menu > Entrée »).
 121: unsafe fn track(win: &Window, h: HMENU, at: (i32, i32), flags: u32) -> u32 — Affiche le menu et renvoie le numéro de l'entrée choisie (0 : aucune).
@@ -819,17 +898,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 465: pub fn shell_menu_labels(win: &Window, paths: &[PathBuf]) -> Vec<String> — Les textes du menu contextuel du shell pour `paths`, sans l'afficher (essais).
 
 ## apps/fex/src/shell/mod.rs
-34: pub fn running(pid: u32) -> bool — Un programme de ce numéro tourne-t-il ? Dans le doute, oui.
-52: pub fn wide(p: &Path) -> Vec<u16> — Chaîne UTF-16 terminée par zéro, pour un chemin.
-58: pub fn from_wide(buf: &[u16]) -> String — Chaîne d'un tampon UTF-16 terminé par zéro.
-64: pub fn open(owner: HWND, path: &Path) -> bool — Ouvre un fichier avec son application par défaut (comme un double-clic dans l'Explorateur).
-75: const RUNS_CODE: [&str; 40] = [ — Types que Windows ne range pas forcément parmi les dangereux mais qui lancent du code à l'ouverture : documents Office à macros, c
-120: pub fn windows_says_dangerous(ext: &str) -> bool — L'avis de Windows sur une extension (« .exe ») : `AssocIsDangerous`, la liste qu'il consulte lui-même avant de lancer un fichier v
-127: pub fn runs_code(name: &str, windows_says: impl Fn(&str) -> bool) -> bool — Ouvrir ce fichier peut-il lancer du code (programme, script, raccourci, installeur, document à macros) ? `windows_says` : l'avis d
-139: pub fn open_text(owner: HWND, text: &str) -> bool — Ouvre une adresse web ou tout ce que Windows sait lancer d'après son nom (« https://… », « mailto:… »).
-146: pub fn open_terminal(owner: HWND, dir: &Path) -> bool — Ouvre un terminal dans un dossier : Windows Terminal s'il est installé, PowerShell sinon.
-162: pub fn terminal_command(dir: &Path) -> (String, PathBuf) — Arguments de `wt.exe` et dossier de travail pour ouvrir un terminal dans `dir`.
-167: pub fn link_target(lnk: &Path) -> Option<PathBuf> — Cible d'un raccourci `.lnk` (None si ce n'en est pas un, ou s'il ne pointe pas vers un fichier).
+36: pub fn running(pid: u32) -> bool — Un programme de ce numéro tourne-t-il ? Dans le doute, oui.
+54: pub fn wide(p: &Path) -> Vec<u16> — Chaîne UTF-16 terminée par zéro, pour un chemin.
+60: pub fn from_wide(buf: &[u16]) -> String — Chaîne d'un tampon UTF-16 terminé par zéro.
+66: pub fn open(owner: HWND, path: &Path) -> bool — Ouvre un fichier avec son application par défaut (comme un double-clic dans l'Explorateur).
+83: const RUNS_CODE: [&str; 40] = [ — Types que Windows ne range pas forcément parmi les dangereux mais qui lancent du code à l'ouverture : documents Office à macros, c
+128: pub fn windows_says_dangerous(ext: &str) -> bool — L'avis de Windows sur une extension (« .exe ») : `AssocIsDangerous`, la liste qu'il consulte lui-même avant de lancer un fichier v
+135: pub fn runs_code(name: &str, windows_says: impl Fn(&str) -> bool) -> bool — Ouvrir ce fichier peut-il lancer du code (programme, script, raccourci, installeur, document à macros) ? `windows_says` : l'avis d
+147: pub fn open_text(owner: HWND, text: &str) -> bool — Ouvre une adresse web ou tout ce que Windows sait lancer d'après son nom (« https://… », « mailto:… »).
+154: pub fn open_terminal(owner: HWND, dir: &Path) -> bool — Ouvre un terminal dans un dossier : Windows Terminal s'il est installé, PowerShell sinon.
+170: pub fn terminal_command(dir: &Path) -> (String, PathBuf) — Arguments de `wt.exe` et dossier de travail pour ouvrir un terminal dans `dir`.
+175: pub fn link_target(lnk: &Path) -> Option<PathBuf> — Cible d'un raccourci `.lnk` (None si ce n'en est pas un, ou s'il ne pointe pas vers un fichier).
 
 ## apps/fex/src/shell/ops.rs
 21: const CF_UNICODETEXT: u32 = 13;
@@ -857,12 +936,14 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/fex/src/shell/places.rs
 17: pub struct Place
 25: pub struct Drive
-37: fn known(id: &GUID) -> Option<PathBuf>
-46: fn place(path: PathBuf) -> Place
-53: pub fn place_of(path: &Path) -> Option<Place> — Un dossier quelconque comme lieu de la barre latérale (dossier épinglé).
-58: pub fn last_name(p: &Path) -> String — Dernier élément d'un chemin, ou le chemin entier pour une racine.
-63: pub fn personal() -> Vec<Place> — Les dossiers personnels, dans l'ordre de l'Explorateur.
-74: pub fn drives() -> Vec<Drive> — Les lecteurs prêts à l'emploi (un lecteur sans disque est ignoré).
+40: Drive::pub fn set_space(&mut self, (total, free): (u64, u64)) -> bool — Takes the space just read.
+49: fn known(id: &GUID) -> Option<PathBuf>
+58: fn place(path: PathBuf) -> Place
+65: pub fn place_of(path: &Path) -> Option<Place> — Un dossier quelconque comme lieu de la barre latérale (dossier épinglé).
+70: pub fn last_name(p: &Path) -> String — Dernier élément d'un chemin, ou le chemin entier pour une racine.
+75: pub fn personal() -> Vec<Place> — Les dossiers personnels, dans l'ordre de l'Explorateur.
+85: pub fn space(root: &Path) -> Option<(u64, u64)> — The size and the free space of a drive (None: no disk in it).
+94: pub fn drives() -> Vec<Drive> — Les lecteurs prêts à l'emploi (un lecteur sans disque est ignoré).
 
 ## apps/fex/src/shell/sftp.rs
 47: pub const ASKPASS_ENV: &str = "PLUME_FEX_ASKPASS"; — Variable d'environnement qui fait de Plume FEx le programme d'aide de `ssh` : le nom du tuyau où poser la question.
@@ -893,59 +974,85 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 197: fn lines(from: impl Read + Send + 'static) -> mpsc::Receiver<String> — Les lignes d'une sortie du programme, lues sur un fil à part.
 219: fn tidy(message: &str) -> String — Le message d'erreur de `sftp.exe`, sans ce qui n'apprend rien à l'utilisateur.
 224: pub struct Session
-239: Session::pub fn open(server: &Server, ask: Ask) -> Result<Session, String> — Se connecte.
-261: Session::pub fn open_direct(server_program: &str) -> Result<Session, String> — Parle directement à un programme serveur de ce PC, sans réseau ni mot de passe : pour les essais.
-267: Session::fn start(mut cmd: Command, asker: Option<Asker>) -> Result<Session, String>
-279: Session::pub fn alive(&mut self) -> bool — Le programme tourne-t-il encore ?
-284: Session::fn last_words(&mut self) -> String — Ce que le programme a dit avant de s'arrêter : la raison d'une connexion manquée ou perdue.
-298: Session::fn run(&mut self, command: &str, patience: Duration) -> Result<(Vec<String>, Vec<String>), String> — Envoie une commande ;
-346: Session::fn act(&mut self, command: &str, patience: Duration) -> Result<(), String> — Une commande qui ne doit rien dire sur la sortie d'erreur.
-354: Session::pub fn list(&mut self, dir: &str) -> Result<Vec<Entry>, String> — Le contenu d'un dossier du serveur.
-366: Session::pub fn mkdir(&mut self, path: &str) -> Result<(), String>
-370: Session::pub fn rename(&mut self, from: &str, to: &str) -> Result<(), String>
-375: Session::pub fn remove(&mut self, path: &str, dir: bool) -> Result<(), String> — Supprime un fichier, ou un dossier avec tout ce qu'il contient.
-379: Session::fn remove_at(&mut self, path: &str, dir: bool, depth: u32) -> Result<(), String>
-396: Session::pub fn get(&mut self, from: &str, to: &Path, dir: bool) -> Result<(), String> — Télécharge un fichier sous le nom `to`, ou un dossier (avec son contenu) sous le nom `to`.
-402: Session::pub fn put(&mut self, from: &Path, to: &str, dir: bool) -> Result<(), String> — Envoie un fichier sous le chemin `to`, ou un dossier (avec son contenu) dans le dossier `to`, qui existe.
-409: pub const BAD_NAME: &str — Message quand un nom ne peut pas être écrit dans une commande.
-412: Session::fn drop(&mut self)
-429: struct Asker — Le tuyau nommé où le programme d'aide dépose les questions de `ssh`, et le fil qui y répond.
-436: Asker::fn start(mut ask: Ask) -> Option<Asker>
-485: fn open_pipe(name: &str) -> Option<File> — Ouvre notre côté du tuyau.
-511: unsafe fn owner_only() -> Option<(Vec<u64>, Vec<u64>, Box<SECURITY_DESCRIPTOR>)> — Une sécurité qui ne donne accès qu'à l'utilisateur de ce programme : (son identité, la liste d'accès, le descripteur qui les désig
-544: fn served_by_us(pipe: &str, file: &File) -> bool — Le programme qui tient le tuyau est-il bien Plume FEx, celui qui l'a créé (son numéro est dans le nom du tuyau) ?
-557: Asker::fn drop(&mut self)
-571: fn connect(pipe: &str) -> Option<File> — Se branche sur le tuyau des questions.
-583: pub fn askpass(pipe: &str) -> i32 — Le rôle de Plume FEx quand `ssh` le lance pour poser une question (mot de passe, phrase d'une clé) : il la porte à la fenêtre par 
+241: Session::pub fn open(server: &Server, ask: Ask) -> Result<Session, String> — Se connecte.
+263: Session::pub fn open_direct(server_program: &str) -> Result<Session, String> — Parle directement à un programme serveur de ce PC, sans réseau ni mot de passe : pour les essais.
+269: Session::fn start(mut cmd: Command, asker: Option<Asker>) -> Result<Session, String>
+281: Session::pub fn kill(&mut self)
+287: Session::pub fn alive(&mut self) -> bool — Le programme tourne-t-il encore ?
+292: Session::fn last_words(&mut self) -> String — Ce que le programme a dit avant de s'arrêter : la raison d'une connexion manquée ou perdue.
+306: Session::fn run(&mut self, command: &str, patience: Duration) -> Result<(Vec<String>, Vec<String>), String> — Envoie une commande ;
+355: Session::fn act(&mut self, command: &str, patience: Duration) -> Result<(), String> — Une commande qui ne doit rien dire sur la sortie d'erreur.
+363: Session::pub fn list(&mut self, dir: &str) -> Result<Vec<Entry>, String> — Le contenu d'un dossier du serveur.
+375: Session::pub fn mkdir(&mut self, path: &str) -> Result<(), String>
+379: Session::pub fn rename(&mut self, from: &str, to: &str) -> Result<(), String>
+384: Session::pub fn rename_new(&mut self, from: &str, to: &str) -> Result<(), String> — The same, but a name already used is refused, where `rename` would write over the file that has it.
+389: Session::pub fn remove(&mut self, path: &str, dir: bool) -> Result<(), String> — Supprime un fichier, ou un dossier avec tout ce qu'il contient.
+393: Session::fn remove_at(&mut self, path: &str, dir: bool, depth: u32) -> Result<(), String>
+409: Session::pub fn get(&mut self, from: &str, to: &Path) -> Result<(), String> — Télécharge un fichier sous le nom `to`, qui ne doit pas exister : sftp.exe l'écraserait.
+416: Session::pub fn get_all(&mut self, from: &str, to: &Path) -> Result<Vec<String>, String> — Downloads a folder and all it holds under the name `to` (inside it, if it exists).
+422: Session::pub fn put(&mut self, from: &Path, to: &str, dir: bool) -> Result<(), String> — Envoie un fichier sous le chemin `to`, ou un dossier (avec son contenu) dans le dossier `to`, qui existe.
+429: pub const BAD_NAME: &str — Message quand un nom ne peut pas être écrit dans une commande.
+432: Session::fn drop(&mut self)
+449: struct Asker — Le tuyau nommé où le programme d'aide dépose les questions de `ssh`, et le fil qui y répond.
+456: Asker::fn start(mut ask: Ask) -> Option<Asker>
+505: fn open_pipe(name: &str) -> Option<File> — Ouvre notre côté du tuyau.
+531: unsafe fn owner_only() -> Option<(Vec<u64>, Vec<u64>, Box<SECURITY_DESCRIPTOR>)> — Une sécurité qui ne donne accès qu'à l'utilisateur de ce programme : (son identité, la liste d'accès, le descripteur qui les désig
+564: fn served_by_us(pipe: &str, file: &File) -> bool — Le programme qui tient le tuyau est-il bien Plume FEx, celui qui l'a créé (son numéro est dans le nom du tuyau) ?
+577: Asker::fn drop(&mut self)
+591: fn connect(pipe: &str) -> Option<File> — Se branche sur le tuyau des questions.
+603: pub fn askpass(pipe: &str) -> i32 — Le rôle de Plume FEx quand `ssh` le lance pour poser une question (mot de passe, phrase d'une clé) : il la porte à la fenêtre par
+
+## apps/fex/src/shell/tree.rs
+17: const DEEPEST: u32 = 64; — Folders inside one another, at most.
+20: struct Plan
+28: struct File
+36: struct Names(HashSet<String>); — The names given so far in one folder of this PC.
+40: Names::fn place(&mut self, name: &str, dir: bool) -> String — The name `name` gets here: one that Windows accepts, and that no other item of the folder has.
+47: pub fn fatal(s: &mut Session, why: &str) -> bool — Does this error end the whole transfer? (the connection, a cancelled transfer, a full disk;
+52: fn local_trouble(why: &str) -> bool — What `sftp.exe` says when this PC cannot take what arrives (112: Windows' own word for a full disk).
+57: fn survey(s: &mut Session, remote: &str, local: PathBuf, depth: u32, plan: &mut Plan, work: &Work) -> Result<(), String> — Reads the folder `remote` and all it holds, and decides where each item goes under `local`.
+85: pub fn get(s: &mut Session, remote: &str, to: &Path, work: &Work) -> Result<(), String> — Downloads the folder `remote` as `to`, which does not exist yet.
 
 ## apps/fex/src/shell/undo.rs
-20: fn item(p: &Path) -> windows::core::Result<IShellItem>
-26: fn run(owner: HWND, fill: impl FnOnce(&IFileOperation) -> windows::core::Result<()>) -> bool — Une opération du shell : `fill` y ajoute ses éléments.
-30: fn run_with(owner: HWND, flags: FILEOPERATION_FLAGS, fill: impl FnOnce(&IFileOperation) -> windows::core::Result<()>) -> bool
-45: pub fn recycle(owner: HWND, paths: &[PathBuf]) -> bool — Envoie des éléments à la Corbeille.
-56: pub fn quietly_to_bin(paths: &[PathBuf]) — Envoie des fichiers à la Corbeille sans rien demander ni montrer, depuis un fil de travail.
-88: pub fn delete(owner: HWND, paths: &[PathBuf], permanent: bool) -> bool — Supprime des éléments de plusieurs dossiers (ce que le menu du shell ne sait pas faire en une fois) : vers la Corbeille, ou pour d
-103: pub fn move_items(owner: HWND, moves: &[(PathBuf, PathBuf, String)]) -> bool — Déplace des éléments : (élément, dossier d'arrivée, nom à l'arrivée).
-114: pub fn read_info(bytes: &[u8]) -> Option<(PathBuf, u64)> — Le chemin d'origine noté dans un fichier « $I… » de la Corbeille, et l'heure de la suppression.
-132: fn bins(drive: &Path) -> Vec<PathBuf> — Les dossiers de Corbeille lisibles d'un disque : celui de l'utilisateur (« X:\$Recycle.Bin\<SID> »).
-141: pub fn restore(originals: &[PathBuf], since: u64) -> Vec<PathBuf> — Remet en place des éléments envoyés à la Corbeille (le plus récent, pour chaque chemin), seulement s'ils y sont arrivés à `since` 
+24: fn item(p: &Path) -> windows::core::Result<IShellItem>
+30: fn run(owner: HWND, fill: impl FnOnce(&IFileOperation) -> windows::core::Result<()>) -> bool — Une opération du shell : `fill` y ajoute ses éléments.
+34: fn run_with(owner: HWND, flags: FILEOPERATION_FLAGS, fill: impl FnOnce(&IFileOperation) -> windows::core::Result<()>) -> bool
+49: pub fn recycle(owner: HWND, paths: &[PathBuf]) -> bool — Envoie des éléments à la Corbeille.
+60: pub fn quietly_to_bin(paths: &[PathBuf]) — Envoie des fichiers à la Corbeille sans rien demander ni montrer, depuis un fil de travail.
+92: pub fn delete(owner: HWND, paths: &[PathBuf], permanent: bool) -> bool — Supprime des éléments de plusieurs dossiers (ce que le menu du shell ne sait pas faire en une fois) : vers la Corbeille, ou pour d
+107: pub fn move_items(owner: HWND, moves: &[(PathBuf, PathBuf, String)]) -> bool — Déplace des éléments : (élément, dossier d'arrivée, nom à l'arrivée).
+118: pub fn read_info(bytes: &[u8]) -> Option<(PathBuf, u64)> — Le chemin d'origine noté dans un fichier « $I… » de la Corbeille, et l'heure de la suppression.
+136: fn bins(drive: &Path) -> Vec<PathBuf> — Les dossiers de Corbeille lisibles d'un disque : celui de l'utilisateur (« X:\$Recycle.Bin\<SID> »).
+144: pub fn binned(originals: &[PathBuf], since: u64) -> Vec<PathBuf> — Those of `originals` that arrived in the Recycle Bin at `since` (FILETIME) or after.
+169: pub fn restore(originals: &[PathBuf], since: u64) -> Vec<PathBuf> — Remet en place des éléments envoyés à la Corbeille (le plus récent, pour chaque chemin), seulement s'ils y sont arrivés à `since`
 
 ## apps/fex/src/shell/work.rs
-8: pub struct Work — `total` at 0: size not known (a folder of a server).
-17: Work::pub fn stopping(&self) -> bool
-21: Work::pub fn add(&self, bytes: u64)
-27: pub struct Going(pub std::sync::Arc<Work>); — What the thread of a job holds: the job runs until this is dropped.
-31: Going::fn deref(&self) -> &Work
-37: Going::fn drop(&mut self)
+11: pub struct Work — `total` at 0: size not known (a folder of a server).
+24: pub struct Left — Items a job could not bring (a link, a file the server refuses to give), while the rest arrived.
+31: Work::pub fn stopping(&self) -> bool
+35: Work::pub fn add(&self, bytes: u64)
+40: Work::pub fn leave_out(&self, name: &str) — One more item left out.
+49: Work::pub fn left_out(&self) -> Left
+55: pub struct Going(pub std::sync::Arc<Work>); — What the thread of a job holds: the job runs until this is dropped.
+59: Going::pub fn start(&self) — The turn of this job has come.
+66: Going::fn deref(&self) -> &Work
+72: Going::fn drop(&mut self)
 
 ## apps/fex/src/test_hook.rs
-21: pub fn start(win: Window)
-46: fn run(sender: &Sender, line: &str) -> String — Exécute une commande sur le fil de l'interface et attend sa réponse.
-62: fn mods(cmd: &Value) -> Mods
-68: fn point(app: &App, cmd: &Value) -> Option<Pt> — Le point visé : `id` (« Back », « Nav(2) », « Row(5) »…) ou `x`, `y`.
-91: fn loc_text(loc: &Location) -> String
-100: fn state(app: &App) -> Value
-227: fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value
+25: static READING: AtomicUsize = AtomicUsize::new(0); — What the slow folders of the tests have seen: reads under way and at most at once;
+26: static MOST_READING: AtomicUsize = AtomicUsize::new(0);
+27: static PREVIEWS: AtomicUsize = AtomicUsize::new(0);
+31: pub fn slow(p: &Path) — PLUME_FEX_TEST_SLOW names a text file of lines « milliseconds|path »: the disk takes that long to answer about this path and what
+37: fn slowness(p: &Path) -> Option<Duration>
+44: pub fn slow_list(p: &Path) — The same for the read of a folder, counted when it is slow.
+52: pub fn slow_preview(p: &Path)
+57: pub fn start(win: Window)
+82: fn run(sender: &Sender, line: &str) -> String — Exécute une commande sur le fil de l'interface et attend sa réponse.
+98: fn mods(cmd: &Value) -> Mods
+104: fn point(app: &App, cmd: &Value) -> Option<Pt> — Le point visé : `id` (« Back », « Nav(2) », « Row(5) »…) ou `x`, `y`.
+127: fn loc_text(loc: &Location) -> String
+136: fn state(app: &App) -> Value
+268: fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value
 
 ## apps/fex/tests/ui/bench_disk.py
 12: def mem(pid):
@@ -957,6 +1064,14 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 25: def picture(rel, hue):
 44: def make_demo():
 72: def wait_search(x, text):
+
+## apps/fex/tests/ui/fake_sftp.py
+23: def take(n):
+30: def text(b):
+34: def attrs(path):
+39: def clean(raw):
+48: def answer(code, body):
+52: def status(code):
 
 ## apps/fex/tests/ui/fake_ssh.py
 17: def _xt(a):
@@ -1073,7 +1188,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/fex/tests/ui/test_preview.py
 9: def png(path, w, h):
-32: def pick(name):
+39: def pick(name):
 
 ## apps/fex/tests/ui/test_rename_many.py
 17: def wait_for(names, what):
@@ -1086,11 +1201,33 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 24: def search(text):
 31: def choose(label):
 
+## apps/fex/tests/ui/test_search_follow.py
+21: def search(text):
+28: def choose(label):
+35: def write(name, text="x"):
+
+## apps/fex/tests/ui/test_search_same_names.py
+19: def rows():
+24: def row(folder, name):
+28: def results(n):
+32: def names(folder):
+36: def labels(folder, name):
+
 ## apps/fex/tests/ui/test_sftp.py
 32: def seen(path):
 49: def ready(pred=lambda s: True, what="ready"):
 53: def menu(target, choose, **kw):
 59: def row(name):
+
+## apps/fex/tests/ui/test_sftp_care.py
+39: def start(server, fresh=True):
+46: def ready(pred=lambda s: True, what="ready", timeout=40):
+50: def go(url):
+55: def row(name):
+59: def menu(name, choose):
+64: def read(*rel):
+69: def opened_now(n):
+79: def rename(old, new):
 
 ## apps/fex/tests/ui/test_sftp_drag.py
 33: def seen(path):
@@ -1118,6 +1255,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 59: def menu(label, id, **kw):
 65: def right(id, choose=None, **kw):
 281: def filt(label):
+
+## apps/fex/tests/ui/test_slow_folders.py
+15: def slow(*pairs):
+21: def timed(what):
+29: def address(text):
+35: def right_click_bar():
 
 ## apps/fex/tests/ui/test_tabs.py
 13: def order():

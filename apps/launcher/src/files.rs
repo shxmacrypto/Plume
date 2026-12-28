@@ -8,7 +8,7 @@
 use crate::apps::known_folder;
 use fex_core::{
     index::{F_DELETED, F_DIR, F_HIDDEN, F_LINK, F_SYSTEM, Index, NO_PARENT},
-    listing::{ATTR_DIRECTORY, ATTR_HIDDEN, ATTR_REPARSE, ATTR_SYSTEM, read_dir},
+    listing::{ATTR_HIDDEN, ATTR_SYSTEM, Entry, read_dir},
     query::{Clock, Order, Query},
 };
 use std::{
@@ -129,6 +129,15 @@ fn skip_dir(name: &str, rust_project: bool) -> bool {
         || (rust_project && name.eq_ignore_ascii_case("target"))
 }
 
+/// A folder whose own list of contents is not on the disk: opening it would ask a server for it.
+const ATTR_RECALL_ON_OPEN: u32 = 0x0004_0000;
+
+/// Is what this folder holds read too? Not through a link or a junction ("My Music" in Documents: its files would come
+/// twice, or in a loop); a folder that OneDrive keeps in step carries a mark of the same family and is a folder.
+fn entered(e: &Entry) -> bool {
+    e.is_dir() && !e.is_link() && e.attrs & ATTR_RECALL_ON_OPEN == 0
+}
+
 /// Reads the folders `roots` into an index (breadth first: a folder is always before what it contains).
 pub fn build(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Index {
     let mut ix = Index::default();
@@ -138,27 +147,22 @@ pub fn build(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Index {
         let id = ix.push(name.trim_end_matches('\\'), NO_PARENT, 0, 0, F_DIR);
         queue.push_back((id, r.clone(), 0u32));
     }
-    let mut kids: Vec<(String, u32, u64, u64)> = vec![];
+    let mut kids: Vec<Entry> = vec![];
     while let Some((id, path, depth)) = queue.pop_front() {
         if cancelled() || ix.len() >= MAX_ENTRIES {
             break;
         }
         kids.clear();
-        let _ = read_dir(&path, None, &mut |e| kids.push((String::from_utf16_lossy(e.name), e.attrs, e.size, e.mtime)));
-        let rust_project = kids.iter().any(|k| k.0.eq_ignore_ascii_case("Cargo.toml"));
-        for (name, attrs, size, mtime) in kids.drain(..) {
-            if attrs & (ATTR_HIDDEN | ATTR_SYSTEM) != 0 {
+        let _ = read_dir(&path, None, &mut |e| kids.push(e.into()));
+        let rust_project = kids.iter().any(|k| k.name.eq_ignore_ascii_case("Cargo.toml"));
+        for e in kids.drain(..) {
+            if e.attrs & (ATTR_HIDDEN | ATTR_SYSTEM) != 0 || e.is_dir() && skip_dir(&e.name, rust_project) {
                 continue;
             }
-            let dir = attrs & ATTR_DIRECTORY != 0;
-            if dir && skip_dir(&name, rust_project) {
-                continue;
-            }
-            let link = attrs & ATTR_REPARSE != 0;
-            let flags = if dir { F_DIR } else { 0 } | if link { F_LINK } else { 0 };
-            let child = ix.push(&name, id, size, mtime, flags);
-            if dir && !link && depth < 24 {
-                queue.push_back((child, path.join(&name), depth + 1));
+            let flags = if e.is_dir() { F_DIR } else { 0 } | if e.is_link() { F_LINK } else { 0 };
+            let child = ix.push(&e.name, id, e.size, e.mtime, flags);
+            if entered(&e) && depth < 24 {
+                queue.push_back((child, path.join(&e.name), depth + 1));
             }
         }
     }
@@ -358,6 +362,32 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         assert!(!file.exists() && !files.building.load(Ordering::Relaxed) && files.count.load(Ordering::Relaxed) == 0);
         files.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder that OneDrive keeps in step is read; a link or a junction is not, nor a folder whose list is on a server.
+    #[test]
+    fn folders_of_a_cloud_are_read_and_links_are_not() {
+        let folder = |attrs: u32, reparse_tag: u32| Entry { attrs: attrs | 0x10, reparse_tag, ..Entry::default() };
+        assert!(entered(&folder(0, 0)));
+        assert!(entered(&folder(0x421, 0x9000_e01a)) && entered(&folder(0x420, 0x9000_001a)));
+        assert!(!entered(&folder(0x400, 0xA000_0003)) && !entered(&folder(0x400, 0xA000_000C)));
+        assert!(!entered(&folder(0x4_0420, 0x9000_e01a)));
+        assert!(!entered(&Entry { attrs: 0x20, ..Entry::default() }), "a file");
+        // a junction to the folder it is in: named, not entered
+        let dir = std::env::temp_dir().join(format!("plume-launcher-loop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("inside")).unwrap();
+        std::fs::write(dir.join("inside").join("budget.txt"), b"x").unwrap();
+        let link = dir.join("budget again");
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &dir]).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let ix = build(std::slice::from_ref(&dir), &|| false);
+        let mut names: Vec<String> = search_index(&ix, "budget", 10).into_iter().map(|h| h.name).collect();
+        names.sort();
+        assert_eq!(names, ["budget again", "budget.txt"]);
+        // (the junction alone, not what it leads to)
+        std::fs::remove_dir(&link).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

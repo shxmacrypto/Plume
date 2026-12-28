@@ -3,8 +3,11 @@
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, POINT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
+        Foundation::{FILETIME, HWND, LPARAM, POINT, SYSTEMTIME, WPARAM},
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TIME_ZONE_INFORMATION},
+        },
         UI::{
             Shell::{NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
             WindowsAndMessaging::*,
@@ -112,6 +115,64 @@ pub fn show_quiet(hwnd: HWND) {
 
 pub fn visible(hwnd: HWND) -> bool {
     unsafe { IsWindowVisible(hwnd).as_bool() }
+}
+
+// ── the window in front ──
+// Tests: PLUME_VIEWER_FAKE_FRONT names a file that stands for it (test builds only): the number of the window in front,
+// then the numbers of the other windows that are open.
+
+#[cfg(feature = "test-hook")]
+fn fake_front() -> Option<(std::path::PathBuf, Vec<isize>)> {
+    let f = std::path::PathBuf::from(std::env::var_os("PLUME_VIEWER_FAKE_FRONT")?);
+    let list = std::fs::read_to_string(&f).unwrap_or_default().split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    Some((f, list))
+}
+
+/// The window in front, by its number (0: none).
+pub fn front() -> isize {
+    #[cfg(feature = "test-hook")]
+    if let Some((_, list)) = fake_front() {
+        return list.first().copied().unwrap_or(0);
+    }
+    unsafe { GetForegroundWindow().0 as isize }
+}
+
+/// Is this window still there?
+pub fn open(window: isize) -> bool {
+    #[cfg(feature = "test-hook")]
+    if let Some((_, list)) = fake_front() {
+        return list.contains(&window);
+    }
+    unsafe { IsWindow(Some(HWND(window as _))).as_bool() }
+}
+
+/// Puts another program's window in front again.
+pub fn give_front(window: isize) {
+    #[cfg(feature = "test-hook")]
+    if let Some((f, list)) = fake_front() {
+        let all: Vec<_> = std::iter::once(window).chain(list.into_iter().filter(|w| *w != window)).map(|w| w.to_string()).collect();
+        let _ = std::fs::write(f, all.join(" "));
+        return;
+    }
+    unsafe {
+        let _ = SetForegroundWindow(HWND(window as _));
+    }
+}
+
+/// The day of this PC's calendar `unix` falls on, as a number (`zone`: another place than here).
+pub fn local_day(unix: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> u64 {
+    // (the calendar of Windows counts tenths of a microsecond from 1601)
+    const SECOND: u64 = 10_000_000;
+    let at = unix.saturating_add(11_644_473_600).saturating_mul(SECOND);
+    let utc = FILETIME { dwLowDateTime: at as u32, dwHighDateTime: (at >> 32) as u32 };
+    let (mut st, mut here, mut ft) = (SYSTEMTIME::default(), SYSTEMTIME::default(), FILETIME::default());
+    let known = unsafe {
+        FileTimeToSystemTime(&utc, &mut st).is_ok()
+            && SystemTimeToTzSpecificLocalTime(zone.map(|z| z as *const _), &st, &mut here).is_ok()
+            && SystemTimeToFileTime(&here, &mut ft).is_ok()
+    };
+    let t = if known { (ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64 } else { at };
+    t / (86_400 * SECOND)
 }
 
 /// The Run key (tests use another one).

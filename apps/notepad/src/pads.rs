@@ -676,6 +676,19 @@ pub fn delete_pad(sh: &Rc<RefCell<Shared>>, id: u64) {
     }
     flush(sh);
     refresh_tray(sh);
+    // the last one, with the main window closed: nothing is left on the screen, not even the icon, so the program ends (as
+    // the closing of the window does without pads: its texts are kept first)
+    let (main, quitting) = {
+        let s = sh.borrow();
+        (s.main, s.quitting)
+    };
+    if let Some(m) = main
+        && !quitting
+        && !sys::visible(m.hwnd)
+        && !wanted(&sh.borrow())
+    {
+        m.close();
+    }
 }
 
 pub fn show_all(sh: &Rc<RefCell<Shared>>, activate: bool) {
@@ -766,11 +779,16 @@ pub fn retheme(sh: &Rc<RefCell<Shared>>) {
     }
 }
 
-/// The icon near the clock: there while there are pads, or while they open at sign-in.
+/// Whether the icon near the clock is there: while there are pads, or while they open at sign-in.
+fn wanted(sh: &Shared) -> bool {
+    !sh.pads.list.is_empty() || crate::registry::run_on(&crate::model::user_root())
+}
+
+/// The icon near the clock, put there or taken away as `wanted` says.
 pub fn refresh_tray(sh: &Rc<RefCell<Shared>>) {
     let (main, want, n) = {
         let s = sh.borrow();
-        (s.main, !s.pads.list.is_empty() || crate::registry::run_on(&crate::model::user_root()), s.pads.list.len())
+        (s.main, wanted(&s), s.pads.list.len())
     };
     let Some(m) = main else { return };
     if want {
@@ -811,7 +829,9 @@ pub fn tray_command(sh: &Rc<RefCell<Shared>>, cmd: u32) {
         2 => show_all(sh, activate),
         3 => hide_all(sh),
         4 => {
-            if let Some(m) = sh.borrow().main {
+            // (not borrowed while Windows shows it: the window answers at once, and uses what is shared)
+            let main = sh.borrow().main;
+            if let Some(m) = main {
                 sys::show(m.hwnd, true, activate);
             }
         }

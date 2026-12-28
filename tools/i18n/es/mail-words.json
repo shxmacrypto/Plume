@@ -96,5 +96,7 @@
  "94": "Seguir abierto al cerrar la ventana",
  "95": "Plume Mail se queda junto al reloj y sigue recibiendo correo.",
  "96": "Abrir Plume Mail",
- "97": "Salir"
+ "97": "Salir",
+ "98": "El servidor de esta cuenta no tiene una carpeta de enviados.",
+ "99": "Mensaje no enviado"
 }

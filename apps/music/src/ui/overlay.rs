@@ -6,7 +6,11 @@
 use super::{App, with_app};
 use crate::{art, i18n::tr};
 use plume_ui::{Color, Cx, Sender};
-use std::{cell::Cell, collections::HashMap, time::Instant};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
@@ -26,13 +30,14 @@ use windows::{
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
             Gdi::{
                 AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
-                DeleteObject, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, SelectObject,
+                DeleteObject, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+                MonitorFromWindow, SelectObject,
             },
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::GetDpiForWindow,
-            Input::KeyboardAndMouse::{MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey},
+            Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey},
             WindowsAndMessaging::{
                 CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, GetClientRect, GetWindowLongPtrW,
                 GetWindowLongW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
@@ -121,6 +126,72 @@ pub struct Overlay {
     cover: Option<(String, Option<ID2D1Bitmap>)>,
     /// The window is shown by Windows.
     shown: bool,
+    /// Windows gave Ctrl+Shift+L to this window (false: another program has it. None: a test, never asked), and when it was
+    /// last asked for.
+    pub keys: Option<bool>,
+    asked: Instant,
+    /// What the picture was drawn from (None: draw it again).
+    drawn: Option<Image>,
+    /// For the tests: images drawn, and how many times to fail (making the surface, ending an image).
+    #[cfg(feature = "test-hook")]
+    pub images: u32,
+    #[cfg(feature = "test-hook")]
+    pub fail: (u32, u32),
+}
+
+/// Everything an image of the words is drawn from: the same again, and there is nothing to draw (a song paused, or
+/// between two lines).
+#[derive(PartialEq)]
+struct Image {
+    theme: &'static str,
+    alpha: f32,
+    sung: Sung,
+    pos: f32,
+    color: Color,
+    bg: f32,
+    size_k: f32,
+    fresh: f32,
+    glass: Option<Glassy>,
+    dpi: f32,
+}
+
+/// While another program has Ctrl+Shift+L, it is asked for again this often (that program may be closed).
+const KEYS_AGAIN: Duration = Duration::from_secs(5);
+
+/// Asks Windows for a shortcut of the whole computer. False: another program has it.
+fn take(hwnd: Option<HWND>, mods: HOT_KEY_MODIFIERS, key: u32) -> bool {
+    unsafe { RegisterHotKey(hwnd, HOTKEY, mods | MOD_NOREPEAT, key) }.is_ok()
+}
+
+/// Ctrl+Shift+L, for this window. None: a test (it would take the keys of the whole computer).
+fn take_keys(hwnd: HWND) -> Option<bool> {
+    std::env::var_os("PLUME_MUSIC_TEST_PORT").is_none().then(|| take(Some(hwnd), MOD_CONTROL | MOD_SHIFT, 'L' as u32))
+}
+
+/// What the settings say of the shortcut.
+pub fn keys_line(keys: Option<bool>) -> &'static str {
+    if keys == Some(false) {
+        tr("Another program uses Ctrl+Shift+L: use this switch, or close that program.")
+    } else {
+        tr("Ctrl+Shift+L shows or hides them, from any game.")
+    }
+}
+
+/// The work area of a screen.
+fn work_area(m: HMONITOR) -> Option<RECT> {
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(m, &mut mi) }.as_bool().then_some(mi.rcWork)
+}
+
+/// Enough of the window (left, top, width, height) is on this screen to be seen and caught.
+fn in_sight([x, y, w, h]: [i32; 4], work: &RECT) -> bool {
+    (x + w).min(work.right) - x.max(work.left) >= 80 && (y + h).min(work.bottom) - y.max(work.top) >= 40
+}
+
+/// The window would be seen there now (the screen it was left on may be gone).
+fn on_a_screen(r: [i32; 4]) -> bool {
+    let rc = RECT { left: r[0], top: r[1], right: r[0] + r[2], bottom: r[1] + r[3] };
+    work_area(unsafe { MonitorFromRect(&rc, MONITOR_DEFAULTTONULL) }).is_some_and(|w| in_sight(r, &w))
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -258,9 +329,6 @@ impl Overlay {
             .ok()?;
             let data = Box::into_raw(Box::new(WinData { sender, editing: Cell::new(false), done: Cell::new(RECT::default()) }));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, data as isize);
-            if std::env::var_os("PLUME_MUSIC_TEST_PORT").is_none() {
-                let _ = RegisterHotKey(Some(hwnd), HOTKEY, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'L' as u32);
-            }
             Some(Overlay {
                 hwnd,
                 data,
@@ -275,12 +343,27 @@ impl Overlay {
                 pos: 0.0,
                 cover: None,
                 shown: false,
+                keys: take_keys(hwnd),
+                asked: Instant::now(),
+                drawn: None,
+                #[cfg(feature = "test-hook")]
+                images: 0,
+                #[cfg(feature = "test-hook")]
+                fail: (0, 0),
             })
         }
     }
 
     fn data(&self) -> &WinData {
         unsafe { &*self.data }
+    }
+
+    /// The picture of this source changed: read again.
+    pub fn forget_cover(&mut self, src: &str) {
+        if self.cover.as_ref().is_some_and(|c| c.0 == src) {
+            self.cover = None;
+            self.drawn = None;
+        }
     }
 
     fn dpi(&self) -> f32 {
@@ -305,6 +388,8 @@ impl Overlay {
     /// Clicks go through it, or it catches the mouse to be moved.
     fn set_editing(&mut self, on: bool) {
         self.editing = on;
+        // (its frame and its "Done" come or go, even when the words stay as they are)
+        self.drawn = None;
         self.data().editing.set(on);
         unsafe {
             let ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE);
@@ -365,6 +450,7 @@ impl Overlay {
         }
         self.surf = None;
         self.cover = None;
+        self.drawn = None;
         unsafe {
             let dc = CreateCompatibleDC(None);
             let bi = BITMAPINFO {
@@ -398,8 +484,20 @@ impl Overlay {
                 let brush = rt.CreateSolidColorBrush(&col(Color::hex(0)), None)?;
                 Ok((rt, brush))
             });
-            let surf = Surface { w, h, dc, bmp, old, bits: bits as *mut u8, rt: made.as_ref().ok()?.0.clone(), brush: made.ok()?.1 };
-            self.surf = Some(surf);
+            #[cfg(feature = "test-hook")]
+            let made = if self.fail.0 > 0 {
+                self.fail.0 -= 1;
+                Err(windows::Win32::Foundation::E_FAIL.into())
+            } else {
+                made
+            };
+            let Ok((rt, brush)) = made else {
+                SelectObject(dc, old);
+                let _ = DeleteObject(bmp.into());
+                let _ = DeleteDC(dc);
+                return None;
+            };
+            self.surf = Some(Surface { w, h, dc, bmp, old, bits: bits as *mut u8, rt, brush });
         }
         self.surf.as_ref()
     }
@@ -446,6 +544,7 @@ impl Drop for Overlay {
 }
 
 /// What is sung, for one image.
+#[derive(PartialEq)]
 struct Sung {
     title: String,
     artist: String,
@@ -568,6 +667,17 @@ impl App {
         self.overlay_ready();
     }
 
+    /// Every tick: the shortcut another program had is taken as soon as it is free.
+    pub(super) fn overlay_keys_tick(&mut self, cx: &mut Cx) {
+        if let Some(o) = self.overlay.as_mut().filter(|o| o.keys == Some(false) && o.asked.elapsed() > KEYS_AGAIN) {
+            o.asked = Instant::now();
+            if take_keys(o.hwnd) == Some(true) {
+                o.keys = Some(true);
+                cx.repaint();
+            }
+        }
+    }
+
     fn overlay_theme(&self) -> (&'static str, f32, f32) {
         THEMES.iter().copied().find(|t| t.0 == self.set.overlay_theme).unwrap_or(THEMES[0])
     }
@@ -576,11 +686,8 @@ impl App {
     fn overlay_default_rect(&self, dpi: f32) -> [i32; 4] {
         let (name, w, h) = self.overlay_theme();
         let k = dpi / 96.0;
-        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let work = unsafe {
-            let m = MonitorFromWindow(self.win.hwnd, MONITOR_DEFAULTTONEAREST);
-            if GetMonitorInfoW(m, &mut mi).as_bool() { mi.rcWork } else { RECT { left: 0, top: 0, right: 1920, bottom: 1040 } }
-        };
+        let work = work_area(unsafe { MonitorFromWindow(self.win.hwnd, MONITOR_DEFAULTTONEAREST) });
+        let work = work.unwrap_or(RECT { left: 0, top: 0, right: 1920, bottom: 1040 });
         let (w, h) = ((w * k) as i32, (h * k) as i32);
         let (sw, sh) = (work.right - work.left, work.bottom - work.top);
         let (x, y) = match name {
@@ -591,11 +698,11 @@ impl App {
         [x, y, w.min(sw), h.min(sh)]
     }
 
-    /// Puts the window where this theme was left.
+    /// Puts the window where this theme was left (its first place when that screen is not there).
     fn overlay_place(&mut self) {
         let Some(o) = &self.overlay else { return };
         let dpi = o.dpi();
-        let r = self.set.overlay_rects.get(&self.set.overlay_theme).copied().unwrap_or_else(|| self.overlay_default_rect(dpi));
+        let r = self.set.overlay_rects.get(&self.set.overlay_theme).copied().filter(|r| on_a_screen(*r)).unwrap_or_else(|| self.overlay_default_rect(dpi));
         if let Some(o) = &self.overlay {
             o.place(r);
         }
@@ -636,7 +743,7 @@ impl App {
         if !self.overlay_ready() {
             return;
         }
-        if on && !self.overlay.as_ref().is_some_and(|o| o.on) {
+        if on && !self.overlay.as_ref().is_some_and(|o| o.on && on_a_screen(o.rect())) {
             self.overlay_place();
             if let Some(o) = &mut self.overlay {
                 o.on = true;
@@ -660,7 +767,10 @@ impl App {
             return;
         }
         let r = o.rect();
-        self.set.overlay_rects.insert(self.set.overlay_theme.clone(), r);
+        // (not moved by the person but put elsewhere because its screen is away: the place they gave it stays)
+        if save || o.editing || !self.set.overlay_rects.contains_key(&self.set.overlay_theme) {
+            self.set.overlay_rects.insert(self.set.overlay_theme.clone(), r);
+        }
         if save {
             self.set.save();
         }
@@ -718,7 +828,7 @@ impl App {
             words: false,
             note: String::new(),
         };
-        let lyr = t.as_ref().and_then(|t| lyrics.as_ref().filter(|(k, _)| *k == t.key)).and_then(|(_, a)| a.lyrics.clone());
+        let lyr = t.as_ref().and_then(|t| lyrics.as_ref().filter(|(k, _)| *k == t.key)).and_then(|(_, a)| a.lyrics.as_ref());
         match lyr {
             Some(l) if l.synced && !l.lines.is_empty() => {
                 let pos = heard + 0.25;
@@ -732,7 +842,7 @@ impl App {
                     // (none yet while the line is announced, a little before its first word)
                     s.fill = l.word_at(i, heard).or(Some((0, 0.0)));
                 }
-                s.lines = l.lines.into_iter().map(|(_, t)| t).collect();
+                s.lines = l.lines.iter().map(|(_, t)| t.clone()).collect();
                 s.words = true;
             }
             Some(l) if !l.lines.is_empty() => s.note = tr("These lyrics are not timed.").into(),
@@ -772,10 +882,11 @@ impl App {
         o.alpha = if want { (o.alpha + speed).min(1.0) } else { (o.alpha - speed * 1.4).max(0.0) };
         if o.alpha <= 0.0 {
             o.show(false);
+            o.drawn = None;
             self.overlay = Some(o);
             return;
         }
-        let sung = self.sung(o.editing);
+        let mut sung = self.sung(o.editing);
         if sung.at != o.line {
             o.line = sung.at;
             o.line_at = Instant::now();
@@ -785,6 +896,9 @@ impl App {
             o.pos = target;
         } else {
             o.pos += (target - o.pos) * (1.0 - (-dt / 0.16).exp());
+            if (o.pos - target).abs() < 0.004 {
+                o.pos = target;
+            }
         }
         let color = self.overlay_color();
         let theme = self.overlay_theme().0;
@@ -801,13 +915,17 @@ impl App {
         }
         // the card's cover, on this surface
         if theme == "card" && o.cover.as_ref().map(|c| &c.0) != sung.cover.as_ref() {
-            let bmp = sung.cover.as_ref().and_then(|src| {
+            let had = o.cover.is_some();
+            // (not on the disk yet: looked for again at the next image)
+            o.cover = sung.cover.as_ref().and_then(|src| {
                 let path = art::cached(src)?;
-                let pic = art::decode_file(&wic, &path, 96)?;
                 let s = o.surf.as_ref()?;
-                unsafe { s.rt.CreateBitmapFromWicBitmap(&pic, None).ok() }
+                let bmp = art::decode_file(&wic, &path, 96).and_then(|pic| unsafe { s.rt.CreateBitmapFromWicBitmap(&pic, None).ok() });
+                Some((src.clone(), bmp))
             });
-            o.cover = sung.cover.clone().map(|s| (s, bmp));
+            if had || o.cover.is_some() {
+                o.drawn = None;
+            }
         }
         let fresh = ease(o.line_at.elapsed().as_secs_f32() / if self.reduced() { 0.001 } else { 0.3 });
         // the glass: how long the line has been sung, the time that moves its light, and the cover's colors in it
@@ -817,6 +935,19 @@ impl App {
             t: if still { 0.0 } else { self.t0.elapsed().as_secs_f32() },
             colors: self.cover_colors(),
         };
+        // the same image again: nothing to draw (the karaoke alone shows how far the line is; being placed, always drawn)
+        if theme != "karaoke" {
+            (sung.progress, sung.fill) = (0.0, None);
+        }
+        let glass_now = (theme == "glass").then(|| glass.clone());
+        // (one or two lines do not move between theirs)
+        let pos = if matches!(theme, "column" | "card" | "glass") { o.pos } else { 0.0 };
+        let image = Image { theme, alpha: o.alpha, sung, pos, color, bg, size_k, fresh, glass: glass_now, dpi };
+        if !o.editing && o.drawn.as_ref() == Some(&image) {
+            self.overlay = Some(o);
+            return;
+        }
+        let sung = &image.sung;
         // the text formats this image needs, made first (they are kept)
         let mut fmts: HashMap<&'static str, IDWriteTextFormat> = HashMap::new();
         let base = |n: f32| n * size_k;
@@ -835,9 +966,9 @@ impl App {
             }
         }
         let editing = o.editing;
-        let pos = o.pos;
         let cover_bmp = o.cover.as_ref().and_then(|c| c.1.clone());
         let mut done = RECT::default();
+        let ended;
         {
             let s = o.surf.as_ref().unwrap();
             let k = dpi / 96.0;
@@ -854,15 +985,15 @@ impl App {
                 let at = sung.at.map_or(-1, |i| i as isize);
                 match theme {
                     "card" => {
-                        paint_card(&pen, &fmts, w, h, &sung, pos, color, bg, cover_bmp.as_ref(), size_k);
+                        paint_card(&pen, &fmts, w, h, sung, pos, color, bg, cover_bmp.as_ref(), size_k);
                     }
-                    "glass" => paint_glass(&pen, &fmts, w, h, &sung, pos, color, bg, &glass, k),
+                    "glass" => paint_glass(&pen, &fmts, w, h, sung, pos, color, bg, &glass, k),
                     "column" => {
                         if bg > 0.0 {
                             pen.fill(rf(0.0, 0.0, w, h), 18.0, Color::hex(0).fade(bg * 0.6));
                         }
                         if sung.words {
-                            paint_list(&pen, &fmts, rf(14.0, 10.0, w - 28.0, h - 20.0), &sung, pos, color);
+                            paint_list(&pen, &fmts, rf(14.0, 10.0, w - 28.0, h - 20.0), sung, pos, color);
                         }
                     }
                     _ if !sung.words => {}
@@ -979,9 +1110,27 @@ impl App {
                 if editing {
                     done = paint_edit(&pen, &fmts, w, h, font, &gfx, k);
                 }
-                let _ = s.rt.EndDraw(None, None);
+                ended = s.rt.EndDraw(None, None);
             }
         }
+        #[cfg(feature = "test-hook")]
+        let ended = if o.fail.1 > 0 {
+            o.fail.1 -= 1;
+            Err(windows::core::Error::from(windows::Win32::Foundation::D2DERR_RECREATE_TARGET))
+        } else {
+            ended
+        };
+        // the graphics driver started again: the surface and its cover are made anew at the next image
+        if ended.is_err() {
+            (o.surf, o.cover, o.drawn) = (None, None, None);
+            self.overlay = Some(o);
+            return;
+        }
+        #[cfg(feature = "test-hook")]
+        {
+            o.images += 1;
+        }
+        o.drawn = Some(image);
         o.data().done.set(done);
         o.show(true);
         o.present(o.alpha);
@@ -1140,6 +1289,7 @@ fn paint_card(
 }
 
 /// What moves in the glass card.
+#[derive(Clone, PartialEq)]
 struct Glassy {
     /// Seconds since the line sung changed.
     line_t: f32,
@@ -1365,4 +1515,40 @@ fn paint_edit(pen: &Pen, _fmts: &HashMap<&str, IDWriteTextFormat>, w: f32, h: f3
         }
     }
     RECT { left: (b.left * k) as i32, top: (b.top * k) as i32, right: ((b.right) * k) as i32, bottom: (b.bottom * k) as i32 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shortcut another program has is said to be so, and is taken once it is free. (Ctrl+Alt+Shift+Win+F24: no keyboard
+    /// has it, no program uses it.)
+    #[test]
+    fn a_shortcut_of_another_program_is_not_ours() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        let all = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN;
+        let ask = move || take(None, all, VK_F24.0 as u32);
+        assert!(ask());
+        assert!(!std::thread::spawn(ask).join().unwrap(), "held by another");
+        unsafe { UnregisterHotKey(None, HOTKEY) }.unwrap();
+        assert!(std::thread::spawn(ask).join().unwrap(), "free again");
+        assert_ne!(keys_line(Some(false)), keys_line(Some(true)));
+        assert_eq!(keys_line(None), keys_line(Some(true)));
+    }
+
+    /// A place kept is used again only where the window would be seen and caught.
+    #[test]
+    fn a_place_kept_is_used_only_on_a_screen() {
+        let first = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let left = RECT { left: -2560, top: -200, right: 0, bottom: 1200 };
+        let words = [500, 800, 900, 170];
+        assert!(in_sight(words, &first) && !in_sight(words, &left));
+        // on the second screen, at negative coordinates
+        let there = [-2000, -150, 900, 170];
+        assert!(in_sight(there, &left) && !in_sight(there, &first));
+        // partly off the edge on purpose
+        assert!(in_sight([1700, 990, 900, 170], &first));
+        // a corner left
+        assert!(!in_sight([1900, 800, 900, 170], &first) && !in_sight([500, 1020, 900, 170], &first));
+    }
 }

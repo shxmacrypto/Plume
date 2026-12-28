@@ -17,19 +17,19 @@ Unit tests write only under `%TEMP%` (`plume-next\music\…`, folders named `plu
 
 | Subject | Files (tests) |
 |---|---|
-| The person's files | `tags.rs` 4 (every format: fields, cover, sound unchanged, other tags kept, held or read-only files left alone; samples made by FFmpeg in `src/testdata/`), `files.rs` 3, `watch.rs` 3, `m3u.rs` 3, `header.rs` 1, `ui/wait.rs` 2, `ui/tags.rs` 1 |
-| Audio, EQ, visualizer, outputs | `audio.rs` 7 (2 ignored: resampling speed, decoding while downloading needs a sample file), `eq.rs` 6 (flat is identity, curve through sliders, never clips, headroom, glide), `viz.rs` 6, `devices.rs` 5 (1), `wasapi.rs` none |
-| YouTube Music, yt-dlp, tools | `yt.rs` 22 (5: folder build from the release, clip survey, live search, clip audit, real yt-dlp): direct addresses, listings, matching, versions, official clips only, verified channels, clip memo and sync, FFmpeg pin check, yt-dlp kept only when its release lists it (local server). `net.rs` 2, `zip.rs` 1, `mp4.rs` 3 |
+| The person's files | `tags.rs` 4 (every format: fields, cover, sound unchanged, other tags kept, held or read-only files left alone; samples made by FFmpeg in `src/testdata/`), `files.rs` 4 (a change cut in the middle), `watch.rs` 3, `ui/folders.rs` 2 (what the watch tells), `there.rs` 2 (a share that is away), `m3u.rs` 3, `header.rs` 5 (broken tables, descriptions and codebooks refused, unusual files let through), `ui/wait.rs` 2, `ui/tags.rs` 1 |
+| Audio, EQ, visualizer, outputs | `audio.rs` 12 (3 ignored: resampling speed, decoding while downloading needs a sample file, `the_output_rests` needs a sound card and the `test-hook` feature, silent), `eq.rs` 7 (flat is identity, curve through sliders, never clips, headroom, glide), `viz.rs` 8, `devices.rs` 5 (1), `wasapi.rs` none |
+| YouTube Music, yt-dlp, tools | `yt.rs` 24 (5: folder build from the release, clip survey, live search, clip audit, real yt-dlp): direct addresses, listings, matching, versions, official clips only, verified channels, clip memo and sync, FFmpeg pin check, yt-dlp kept only when its release lists it (local server). `net.rs` 2, `zip.rs` 1, `mp4.rs` 3 |
 | YouTube asked directly, loudness | `direct.rs` 9 (1: real YouTube), `yt.rs` `direct_tests` 5 (local server: refused then another visitor at the same byte, refused everywhere, cut line, stopped, manners), `loud.rs` 4 (1: files; EBU reference tones) |
-| Cache, library, settings, order | `cache.rs` 3, `library.rs` 12 (a watched folder that changes, broken file set aside, held file never written, comment id validation, swaps), `settings.rs` 5, `order.rs` 5 |
-| Lyrics | `lyrics.rs` 9 (1), `lyrics/names.rs` 4, `lyrics/tags.rs` 3, `lyrics/heard.rs` 2, `lyrics/timing.rs` 2, `lyrics/youtube.rs` 2, `lyrics/sound.rs` 3, `lyrics/eval.rs` 1 (ignored, `PLUME_KARAOKE_EVAL`), `align.rs` 4 (1) |
+| Cache, library, settings, order | `cache.rs` 3, `library.rs` 20 (files moved with the app open or closed, capitals, a folder removed, files only online, songs kept by the queue, broken file set aside, held file never written, comment id validation, swaps), `settings.rs` 8, `order.rs` 5 |
+| Lyrics | `lyrics.rs` 11 (1), `lyrics/names.rs` 4, `lyrics/tags.rs` 3, `lyrics/heard.rs` 2, `lyrics/timing.rs` 2, `lyrics/youtube.rs` 2, `lyrics/sound.rs` 3, `lyrics/eval.rs` 1 (ignored, `PLUME_KARAOKE_EVAL`), `align.rs` 4 (1) |
 | Translation, romanization | `translate.rs` 10, `romanize.rs` 6 |
-| Recommendations, history | `taste.rs` 6, `homemix.rs` 5, `history.rs` 6, `recap.rs` 6, `community.rs` 4, `artist.rs` 6 |
-| Imports | `import.rs` 6 (1), `webpage.rs` 3 (1) |
-| Art, clips | `art.rs` 10 (what FFmpeg may open for a motion cover…), `clip.rs` 2 |
-| Jam | `jam/mod.rs` 3 (links refused), `jam/proto.rs` 5, `jam/sync.rs` 10, `jam/clock.rs` 2, `jam/link.rs` 3, `jam/bridge.rs` 3, `jam/discord.rs` 6 (1) |
+| Recommendations, history | `taste.rs` 7, `homemix.rs` 5, `history.rs` 9, `recap.rs` 6, `community.rs` 4, `ui/community.rs` 2, `ui/foryou.rs` 2 (how often the library is gone through), `artist.rs` 6 |
+| Imports | `import.rs` 7 (1), `webpage.rs` 3 (1) |
+| Art, clips | `art.rs` 14 (what FFmpeg may open for a motion cover, pictures that changed, a cover asked for again later…), `clip.rs` 2 |
+| Jam | `jam/mod.rs` 5 (links refused, one name in one Jam), `jam/proto.rs` 5, `jam/sync.rs` 10, `jam/clock.rs` 2, `jam/link.rs` 3, `jam/bridge.rs` 4, `jam/discord.rs` 6 (1), `ui/jam.rs` 1 |
 | Phone link | `link/proof.rs` 4 (values computed with WebCrypto), `link/gate.rs` 5, `link/seal.rs` 4, `link/serve.rs` 7, `link/store.rs` 3, `ui/phone.rs` 2, `ui/phone_tray.rs` 1 |
-| UI helpers | `ui/anim.rs` 7, `ui/liquid.rs` 5, `ui/stage.rs` 5, `ui/lyrics.rs` 2, `ui/queue.rs` 1, `ui/settings_view.rs` 1, `taskbar.rs` 3, `i18n.rs` 1, `nocase.rs` 1 |
+| UI helpers | `ui/anim.rs` 7, `ui/liquid.rs` 5, `ui/stage.rs` 5, `ui/lyrics.rs` 2, `ui/queue.rs` 1, `ui/settings_view.rs` 1, `ui/player.rs` 1 (last time's queue), `ui/keep.rs` 1, `ui/overlay.rs` 1 (a place no longer on a screen), `smtc.rs` 1 (a window never shown, media controls never enabled), `taskbar.rs` 3, `i18n.rs` 3, `nocase.rs` 1 |
 
 ## The test socket (window-level tests)
 
@@ -43,7 +43,7 @@ Not established: the scripts that drive this socket (end-to-end checks) are not 
 - `jam.test.mjs`: the Jam protocol against `wrangler dev` started and stopped by `dev.mjs` (127.0.0.1, by PID).
 - `link.test.mjs`: link rooms (two local Workers on 8771 and 8772).
 - `live.mjs <url>`: after a deploy, two people for a few seconds.
-- The README counts 160 checks for `npm test` (not re-counted here). `JAM_*_MS`, `JAM_TEST`, `LINK_*` variables shorten times only on the `wrangler dev` command line.
+- The README counts 161 checks for `npm test` (`jam.test.mjs`, counted on 2026-12-26). `JAM_*_MS`, `JAM_TEST`, `LINK_*` variables shorten times only on the `wrangler dev` command line.
 
 ## Not covered
 

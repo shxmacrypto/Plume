@@ -198,7 +198,7 @@ pub struct Opts {
 impl Default for Opts {
     fn default() -> Self {
         Opts {
-            discord_mb: 10,
+            discord_mb: 20,
             audio_fmt: "mp3".into(),
             gif_fps: 15,
             gif_width: 480,
@@ -240,12 +240,17 @@ pub fn parse_time(s: &str) -> Option<f64> {
     }
     for (i, p) in parts.iter().enumerate() {
         let v: f64 = p.trim().parse().ok()?;
-        if v < 0.0 || (i > 0 && v >= 60.0) {
+        if !v.is_finite() || v < 0.0 || (i > 0 && v >= 60.0) {
             return None;
         }
         total = total * 60.0 + v;
     }
     Some(total)
+}
+
+/// What a time field asks for: 0 when it is empty, None when its text is not a time.
+pub fn typed_time(s: &str) -> Option<f64> {
+    if s.trim().is_empty() { Some(0.0) } else { parse_time(s) }
 }
 
 /// Seconds → "1:05", "1:02:03", with tenths when asked ("1:05.5").
@@ -297,6 +302,10 @@ mod tests {
         assert_eq!(parse_time("1:75"), None);
         assert_eq!(parse_time("abc"), None);
         assert_eq!(parse_time(""), None);
+        assert_eq!((typed_time(""), typed_time("  "), typed_time("1:15")), (Some(0.0), Some(0.0), Some(75.0)));
+        for bad in ["1:75", "1h30", "2m", "1 min", "inf", "nan", "1:", "-3"] {
+            assert_eq!(typed_time(bad), None, "{bad}");
+        }
         assert_eq!(clock(75.0, false), "1:15");
         assert_eq!(clock(3723.5, true), "1:02:03.5");
         assert_eq!(clock(7.0, true), "0:07");

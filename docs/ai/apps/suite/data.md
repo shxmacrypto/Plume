@@ -31,7 +31,7 @@ Read this when you need where the hub keeps something, its format, who writes it
 - Each app's folder (`FEx`, `Music`, `PDF`…; Plume Web's files sit in the root). Read by Move (scan), Today
   (`today.json` of `PUBLISHERS`), Startup page (`settings.json` of Launcher, Clipboard, Passwords, Snap, Replay for shortcuts), card
   menu (opens the folder).
-- `.restoring\` during a restore; `<Dir> (before restore YYYY-MM-DD HH-MM-SS)\` kept copies.
+- `.restoring\` during a restore (one left by a power cut goes when Plume Suite opens); `<Dir> (before restore YYYY-MM-DD HH-MM-SS)\` kept copies.
 - `tools\` (FFmpeg, yt-dlp, `<tool>.lock`): not written by the hub itself.
 
 ## Registry (HKCU)

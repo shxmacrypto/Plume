@@ -5,7 +5,7 @@ use super::paint::{mode_text, schedule_text};
 use crate::{
     engine::{Fail, Held, Mode, Plan, Schedule, Snapshot},
     i18n::{self, fill, tr},
-    settings::{PlanState, fail_from},
+    settings::{PlanState, fail_from, past},
     today,
 };
 
@@ -57,10 +57,12 @@ impl State {
             Some(l) if !l.report.errors.is_empty() => return State::Skipped(l.report.errors.len() as u64),
             Some(_) => {}
         }
-        if st.last_ok == 0 {
+        // (made while the clock was ahead: a schedule does it again at the first moment)
+        let last_ok = if plan.schedule == Schedule::Manual { st.last_ok } else { past(st.last_ok, now) };
+        if last_ok == 0 {
             return State::Never;
         }
-        let days = now.saturating_sub(st.last_ok) / 86_400;
+        let days = now.saturating_sub(last_ok) / 86_400;
         if plan.schedule != Schedule::Manual && days >= OLD_DAYS { State::Old(days) } else { State::Fresh }
     }
 
@@ -188,8 +190,7 @@ pub fn next_text(plan: &Plan, st: &PlanState, here: Option<bool>, now: u64) -> S
 
 /// "Today 18:00", "Tomorrow 12:00".
 fn moment(t: u64, now: u64) -> String {
-    let tomorrow = crate::sys::day_start(now) + 86_400;
-    if t >= tomorrow && t < tomorrow + 86_400 {
+    if t >= crate::sys::clock_at(now, 1, 0) && t < crate::sys::clock_at(now, 2, 0) {
         let l = crate::sys::local(t);
         return fill(tr("Tomorrow {}"), &[&format!("{:02}:{:02}", l.hour, l.minute)]);
     }
@@ -277,7 +278,7 @@ mod tests {
     #[test]
     fn the_four_facts() {
         i18n::set("en");
-        let now = sys::day_start(1_800_000_000) + 15 * 3600;
+        let now = sys::clock_at(1_800_000_000, 0, 15);
         let p = Plan { schedule: Schedule::Daily, hour: 12, sources: vec![PathBuf::from(r"C:\x")], ..Default::default() };
         let info = Info { held: Held { versions: 5, files: 40, bytes: 3 << 30 }, space: Some((1 << 30, 100 << 30)), ..Default::default() };
         let f = Facts::of(&p, &ran(now - 3600, true, "", 0), Some(true), Some(&info), now);

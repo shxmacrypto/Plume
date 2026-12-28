@@ -1,12 +1,12 @@
 //! Painting: the title bar, the lock screen, the sidebar, the list, the details, the form, dialogs and messages.
 
 use super::{
-    App, F, Hit, LIST_W, Modal, ROW_H, Screen, View,
+    App, Bar, F, Hit, LIST_W, Modal, ROW_H, Screen, View,
     draw::{self, ic},
     form_fields, kind_name, strength_name,
 };
 use crate::{
-    generator,
+    field, generator,
     i18n::{fill, tf, tr},
     totp::{self, Totp},
     vault::{Entry, Kind},
@@ -153,12 +153,12 @@ impl App {
     }
 
     /// The scroll bar of a list or a page.
-    pub fn bar(&mut self, c: &mut Canvas, area: Rect, content: f32, top: f32, list: bool) {
-        let hit = Hit::Bar(list);
+    pub fn bar(&mut self, c: &mut Canvas, area: Rect, content: f32, top: f32, bar: Bar) {
+        let hit = Hit::Bar(bar);
         let mut st = self.st(&hit);
-        st.down |= self.drag_bar.is_some_and(|d| d.0 == list);
+        st.down |= self.drag_bar.is_some_and(|d| d.0 == bar);
         if let Some(r) = c.scroll_bar(area, content, top, st, &hit) {
-            self.bar_k = content / area.h.max(1.0);
+            self.bar_k[bar as usize] = content / area.h.max(1.0);
             self.hits.add(r, hit);
         }
     }
@@ -169,7 +169,7 @@ impl App {
         self.sight = None;
         self.page_h = y + self.page_scroll - area.y;
         self.page_scroll = self.page_scroll.min((self.page_h - area.h).max(0.0));
-        self.bar(c, area, self.page_h, self.page_scroll, false);
+        self.bar(c, area, self.page_h, self.page_scroll, Bar::Page);
     }
 
     /// A text field: its frame, its text (or dots, or the hint) when the native field is not over it. `name`: what a
@@ -282,6 +282,8 @@ impl App {
         self.paint_modal(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit();
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     /// The single native text field of the window goes over the field being edited.
@@ -301,6 +303,9 @@ impl App {
                     };
                     let v = Zeroizing(self.value(f));
                     self.win.edit_show(r, &v.0, &style);
+                    field::watch(self.win.hwnd, self.secret(f));
+                    // (the field of the other kind, just closed)
+                    field::empty(self.win.hwnd, false);
                     self.win.edit_focus();
                     self.edit_shown = Some(f);
                 } else {
@@ -445,7 +450,7 @@ impl App {
         let hit = Hit::Nav(v);
         let badge = count.filter(|n| *n > 0).map(|n| n.to_string()).unwrap_or_default();
         c.nav(r, icon, label, &badge, self.st(&hit).on(on), &hit);
-        self.hits.add(r, hit);
+        self.hit(r, hit);
     }
 
     fn paint_sidebar(&mut self, c: &mut Canvas, h: f32, active: bool) {
@@ -482,14 +487,27 @@ impl App {
         if folders.is_empty() {
             c.text(tr("No folders yet"), rect(24.0, y, SIDEBAR_W - 48.0, 24.0), Font::Small, t.t3, Align::Left);
         }
-        for f in folders {
-            if y + parts::NAV_H > bottom {
-                break;
-            }
-            let n = self.count(&View::Folder(f.clone()));
-            self.nav_row(c, y, &icons::FOLDER, &f, Some(n), View::Folder(f.clone()));
-            y += STEP;
+        // (3: room for the ring of the keyboard around the first and the last)
+        let area = rect(0.0, y - 3.0, SIDEBAR_W, bottom - y + 3.0);
+        let content = folders.len() as f32 * STEP - (STEP - parts::NAV_H) + 6.0;
+        if std::mem::take(&mut self.folder_seek)
+            && let Some(k) = folders.iter().position(|f| matches!(&self.view, View::Folder(v) if v == f))
+        {
+            let top = k as f32 * STEP;
+            self.folder_scroll = self.folder_scroll.min(top).max(top + parts::NAV_H + 6.0 - area.h);
         }
+        self.folder_max = (content - area.h).max(0.0);
+        self.folder_scroll = self.folder_scroll.clamp(0.0, self.folder_max);
+        self.sight = Some(area);
+        c.clip(area);
+        // (all of them: Tab and screen readers go to the ones out of sight too)
+        for (k, f) in folders.iter().enumerate() {
+            let n = self.count(&View::Folder(f.clone()));
+            self.nav_row(c, y + k as f32 * STEP - self.folder_scroll, &icons::FOLDER, f, Some(n), View::Folder(f.clone()));
+        }
+        c.unclip();
+        self.sight = None;
+        self.bar(c, area, content, self.folder_scroll, Bar::Folders);
         let mut y = h - 3.0 * STEP - 12.0;
         c.hline(24.0, y - 8.0, SIDEBAR_W - 48.0, t.sep);
         for (icon, label, v) in
@@ -612,7 +630,7 @@ impl App {
         }
         c.unclip();
         self.sight = None;
-        self.bar(c, area, content, self.list_scroll, true);
+        self.bar(c, area, content, self.list_scroll, Bar::List);
     }
 
     fn paint_detail_pane(&mut self, c: &mut Canvas, r: Rect) {
@@ -843,7 +861,7 @@ impl App {
             1 => (&ic::REPEAT, t.red, tf("Also used for 1 other item", "Aussi utilisé pour 1 autre élément").to_string()),
             n => (&ic::REPEAT, t.red, fill(tf("Also used for {n} other items", "Aussi utilisé pour {n} autres éléments"), &[&n.to_string()])),
         };
-        let two = if e.totp.is_empty() {
+        let two = if !e.has_code() {
             (&ic::CLOCK, t.t3, tf("No 2FA key", "Pas de clé 2FA").to_string())
         } else {
             (&icons::CHECK, t.green, tf("With a 2FA code", "Avec un code 2FA").to_string())

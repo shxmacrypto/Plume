@@ -14,12 +14,13 @@ Files: `src/history.rs` (`History`, file format), `src/recap.rs` (`compute`, cal
 ## `history.tsv` (`History`)
 
 - Path `<data_dir>\history.tsv`. One line per song heard: `at \t heard \t key \t title \t artist \n` (`at` = UTC unix seconds, `heard` = seconds).
-- Fields cleaned: tabs and control chars → space, cut at `FIELD` = 200 chars, trimmed. Empty key: not written.
+- Fields cleaned: tabs and control chars → space, trimmed; title and artist cut at `FIELD` = 200 chars, the key kept whole (it holds a path). Versions before 2.3.1 cut the key too: `complete` makes it whole at load when one song only of the library begins with it. Empty key: not written.
+- `rekey(old → new)`: songs whose files were moved; the file is written again once per batch.
 - Parsing (`parse`): `at ≥ 1_000_000_000`, `heard ≤ 86_400`, key not empty; anything else is skipped. The last line without `\n` (cut by a crash) is skipped; `append` adds a `\n` first if the file does not end with one.
 - In memory: `plays: Vec<Play { at, heard, song }>` (oldest first) and `songs: Vec<Song>` deduplicated by key (latest non-empty title/artist wins).
 - Size: `KEEP` = 100_000 songs. When the file exceeds `MAX_BYTES` = 16 MiB or plays exceed `KEEP × 1.1`, it is trimmed to the last `KEEP` and rewritten through `history.tmp` + rename.
 - Unreadable file (held by another program after 4 tries × 150 ms): `frozen` = true; the session only appends, never rewrites from memory (which would drop older songs).
-- `erase()`: clears memory and deletes the file. UI: "Erase" needs a second click within 6 s (`erase_armed`), then says "Listening history erased".
+- `erase()`: deletes the file (empties it when it cannot be deleted; a few tries), then clears memory. False when both are refused: nothing is forgotten, and the page says so. UI: "Erase" needs a second click within 6 s (`erase_armed`), then says "Listening history erased".
 - `local_offset(at)`: seconds to add to UTC for the PC's local time at that moment (`SystemTimeToTzSpecificLocalTime`), cached per hour in a thread-local map (cleared past 50_000 entries).
 
 ## Recap numbers (`recap::compute(h, from, to, off, genre)`)

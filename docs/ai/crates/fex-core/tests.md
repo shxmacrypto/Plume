@@ -19,6 +19,8 @@ Run: `cargo test -p fex-core` (set the PATH of the repository first, see `AGENTS
 | | `drives_come_and_go` | `add_root`, `walk`, `dirs_under`, `drop_root` |
 | | `sync_follows_the_disk` | create, modify, delete, new tree, rename of a folder; result equals a fresh build |
 | | `saves_and_loads` | round trip; truncated, foreign and corrupted files refused without panic |
+| | `what_a_cloud_keeps_is_read_and_links_are_not` | `flags_of` on the attributes and tags of OneDrive; a real junction in the walk, replaced by a folder and back in the updates |
+| | `the_same_id_on_two_drives_names_two_folders` | folder ids per root through a sync, a save, a load, `drop_root`; an index of the version before is refused |
 | | `folder_sizes_add_up_every_level` | sizes over 4 GiB, deleted items ignored |
 | | `drive_root_paths` | `C:` root paths, big sizes, second-precision dates |
 | `src/query.rs` | `inside_files` | `content:` with UTF-8 and UTF-16 files, `case:`, ordering with other tests |
@@ -29,6 +31,8 @@ Run: `cargo test -p fex-core` (set the PATH of the repository first, see `AGENTS
 | | `kinds_attributes_and_shapes` | type prefixes, `attrib:`, `size:`, `len:`, child filters, `root:`, `depth:` |
 | | `duplicates` | the four duplicate filters |
 | | `sizes_and_dates` | size words and ranges, every date form against a fixed `Clock` (2026-11-10 12:00 UTC, local UTC−5) |
+| | `a_day_has_its_own_offset` | bounds of a summer day asked in winter and the reverse, days of 23 h and 25 h |
+| | `filters_apart_from_the_typed_text`, `contents_and_filters` | `Query::and`: filters joined to a regular expression, a text inside files, a quote left open; `reads_content` |
 | | `paths_and_scope` | path tests, `parent:`, search inside a folder |
 | | `orders` | `Order::Size`, `Modified`, `Name`, `Path` both ways |
 | | `calendar`, `globs`, `token_rules` | helpers |

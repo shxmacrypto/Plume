@@ -41,7 +41,7 @@ Nothing secret. `Settings::load_in(dir)`: a missing file gives the defaults; a f
 | `lock_on_windows_lock` | bool | true | | lock on `WTS_SESSION_LOCK` |
 | `clear_clipboard_s` | u32 | 30 | UI: `CLEAR` = 15, 30, 60, 120; code uses `max(5)` | clipboard clear delay |
 | `autotype` | bool | true | | register the global shortcut |
-| `hotkey` | usize | 0 | index in `HOTKEYS` | Ctrl+Alt+A, Ctrl+Shift+L, Ctrl+Alt+P; one that writes a letter on the keyboard in use (AltGr) gives way to another (`settings::free_hotkey`, `App.hotkey_used`), and the settings page says so |
+| `hotkey` | usize | 0 | index in `HOTKEYS` | Ctrl+Alt+A, Ctrl+Shift+L, Ctrl+Alt+P, Ctrl+Alt+G (never reordered); one that writes a letter on the keyboard in use (AltGr) gives way to another (`settings::free_hotkey`, `App.hotkey_used`), and the settings page says so |
 | `autotype_enter` | bool | false | | Enter after the password |
 | `keep_running` | bool | true | | close hides the window, tray icon stays |
 | `generator` | object | see [generator](internals-generator.md) | | `GenOptions` |

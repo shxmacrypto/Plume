@@ -4,7 +4,7 @@
 use super::{App, Bar, Dups, Hit, blocked_text, paint::ic};
 use crate::{
     clean::{Blocked, Kind, human},
-    i18n::{ago, count, fill, tf, tr},
+    i18n::{ago, count, fill, filled, named, tf, tr},
 };
 use plume_ui::{
     Align, Btn, Canvas, Color, Font, Rect, Tone, icons,
@@ -150,14 +150,15 @@ impl App {
             let part = |v: u64| v as f32 / total as f32;
             self.space_bar(c, bar, 1.0 - part(free), part(sel), &"gain");
             let line = if sel == 0 {
-                fill(tr("{free} free of {total}"), &[&human(free), &human(total)])
+                filled("{free} free of {total}", &[&human(free), &human(total)])
             } else if self.to_bin() {
-                fill(
+                named(
+                    "{free} {after}",
                     tf("{free} free now, {after} once the Recycle Bin is emptied", "{free} libres maintenant, {after} une fois la Corbeille vidée"),
                     &[&human(free), &human(free + sel)],
                 )
             } else {
-                fill(tf("{free} free now, {after} after", "{free} libres maintenant, {after} après"), &[&human(free), &human(free + sel)])
+                named("{free} {after}", tf("{free} free now, {after} after", "{free} libres maintenant, {after} après"), &[&human(free), &human(free + sel)])
             };
             c.text(&line, rect(x + 18.0, y + 74.0, w - 36.0, 20.0), Font::Small, p.t2, Align::Left);
         }
@@ -298,7 +299,7 @@ impl App {
             c.text(&size, rect(right - RIGHT, cy - 20.0, RIGHT, 22.0), Font::Title, if usable { p.t1 } else { p.t2 }, Align::Right);
             match &s.blocked {
                 Some(b) => line(c, cy + 2.0, &blocked_text(b), parts::readable(p.warn, p.skin.card.over(p.bg))),
-                None if s.kind.review() => line(c, cy + 2.0, &fill(tr("{a} of {b} ticked"), &[&count(picked.len() as u64), &count(s.count)]), p.t3),
+                None if s.kind.review() => line(c, cy + 2.0, &filled("{a} of {b} ticked", &[&count(picked.len() as u64), &count(s.count)]), p.t3),
                 None => line(c, cy + 2.0, &crate::i18n::items(s.count), p.t3),
             }
         }
@@ -318,7 +319,7 @@ impl App {
         let w = (page.w - 2.0 * PAGE_PAD).min(1100.0);
         let bx = self.button_left_of(c, x + w, TITLE_H, 32.0, &Btn::new(tr("Done")).primary(), false, Hit::ReviewDone);
         let picked: Vec<&crate::clean::Item> = s.items.iter().filter(|x| x.selected).collect();
-        let sub = fill(tr("{a} of {b} ticked, {size}"), &[&count(picked.len() as u64), &count(s.count), &human(picked.iter().map(|x| x.size).sum())]);
+        let sub = filled("{a} of {b} ticked, {size}", &[&count(picked.len() as u64), &count(s.count), &human(picked.iter().map(|x| x.size).sum())]);
         let y = c.page_title(x, TITLE_H, bx - x - 16.0, tr(s.kind.title()), &sub);
         let mut buttons = vec![(tr("Tick all"), Hit::ReviewAll(true)), (tr("Untick all"), Hit::ReviewAll(false))];
         if s.kind == Kind::Duplicates {

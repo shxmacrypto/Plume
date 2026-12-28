@@ -38,8 +38,8 @@ use windows::{
             HiDpi::GetDpiForWindow,
             Shell::{
                 CFSTR_PREFERREDDROPEFFECT, CLSID_DragDropHelper, Common::ITEMIDLIST, DSH_ALLOWDROPDESCRIPTIONTEXT, IDragSourceHelper2, ILCreateFromPathW,
-                ILFree, IShellItemImageFactory, SEE_MASK_NOASYNC, SHCreateDataObject, SHCreateItemFromParsingName, SHDRAGIMAGE, SHDoDragDrop,
-                SHELLEXECUTEINFOW, SHOpenFolderAndSelectItems, SIIGBF_INCACHEONLY, SIIGBF_THUMBNAILONLY, ShellExecuteExW,
+                ILFree, IShellItemImageFactory, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHCreateDataObject, SHCreateItemFromParsingName, SHDRAGIMAGE,
+                SHDoDragDrop, SHELLEXECUTEINFOW, SHOpenFolderAndSelectItems, SIIGBF_INCACHEONLY, SIIGBF_THUMBNAILONLY, ShellExecuteExW,
             },
             WindowsAndMessaging::SW_SHOWNORMAL,
         },
@@ -253,6 +253,7 @@ fn away(core: &Core, failed: &'static str, ask: impl FnOnce() -> bool + Send + '
             window.send(move |h, cx| {
                 if let Some(a) = with_app(h) {
                     a.core.complain(failed);
+                    a.aloud();
                     a.hear(Msg::Wake, cx);
                 }
             });
@@ -264,7 +265,7 @@ fn away(core: &Core, failed: &'static str, ask: impl FnOnce() -> bool + Send + '
 }
 
 /// The file of a clip; when it is gone, that is said.
-fn file(core: &mut Core, id: u64) -> Option<PathBuf> {
+pub fn file(core: &mut Core, id: u64) -> Option<PathBuf> {
     let f = there(core, &[id]).pop();
     if f.is_none() {
         missing(core, 1);
@@ -293,6 +294,35 @@ pub fn reveal(core: &mut Core, id: u64) {
             ILFree(Some(item));
             ok
         }
+    });
+}
+
+/// Opens the folder of the clips, made first when it is not there yet. The disk it is on may no longer answer: the window
+/// does not wait for it.
+pub fn open_folder(core: &Core) {
+    let d = core.set.save_dir();
+    let test = pretend("folder", std::slice::from_ref(&d));
+    away(core, tr("The folder of the clips cannot be opened."), move || {
+        // (tests: a disk that takes its time)
+        #[cfg(feature = "test-hook")]
+        if let Some(s) = std::env::var("PLUME_REPLAY_SLOW").ok().and_then(|s| s.parse().ok()) {
+            std::thread::sleep(Duration::from_secs(s));
+        }
+        let _ = std::fs::create_dir_all(&d);
+        if test {
+            return d.is_dir();
+        }
+        let d = HSTRING::from(d.as_path());
+        let mut i = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            // (this thread ends right after; what goes wrong is said by the app)
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("open"),
+            lpFile: PCWSTR(d.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        unsafe { ShellExecuteExW(&mut i) }.is_ok()
     });
 }
 

@@ -6,10 +6,10 @@
 use crate::backend::{Hive, Shared, Val, guids};
 use std::{
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -17,8 +17,8 @@ use windows::{
         System::{
             LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW},
             Performance::{
-                PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterValue,
-                PdhOpenQueryW, QueryPerformanceCounter, QueryPerformanceFrequency,
+                PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+                PdhGetFormattedCounterValue, PdhOpenQueryW, QueryPerformanceCounter, QueryPerformanceFrequency,
             },
             SystemInformation::{GetSystemDirectoryW, GlobalMemoryStatusEx, MEMORYSTATUSEX},
             Threading::{CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS, WaitForSingleObject},
@@ -95,11 +95,32 @@ impl History {
         Self::push(&mut self.gpu_w, t.power_w);
         Self::push(&mut self.gpu_fan, t.fan_pct.or(t.fan_rpm));
     }
+    /// The curves of the graphics card start again.
+    fn forget_card(&mut self) {
+        for v in [&mut self.gpu_pct, &mut self.gpu_mhz, &mut self.gpu_temp, &mut self.gpu_w, &mut self.gpu_fan] {
+            v.clear();
+        }
+    }
 }
 
 impl Live {
     pub fn mem_pct(&self) -> f32 {
         if self.mem_total == 0 { 0.0 } else { self.mem_used as f32 * 100.0 / self.mem_total as f32 }
+    }
+
+    /// The card whose readings are taken from now on. The curves of another one do not go on with its values.
+    fn read_card(&mut self, card: String) {
+        if card != self.card {
+            self.hist.forget_card();
+            self.card = card;
+        }
+    }
+
+    /// Read again after a while when nobody looked: the curves start again (their values are one second apart), and the
+    /// next number is one at which the window reads everything (see `App::on_live`: every 3rd and 5th).
+    fn resume(&mut self) {
+        self.hist = History::default();
+        self.samples = self.samples.next_multiple_of(15);
     }
 }
 
@@ -267,6 +288,15 @@ struct Pdh {
     load: PDH_HCOUNTER,
 }
 
+impl Drop for Pdh {
+    /// Closes the query and its counters.
+    fn drop(&mut self) {
+        unsafe {
+            PdhCloseQuery(self.q);
+        }
+    }
+}
+
 impl Pdh {
     fn open() -> Option<Pdh> {
         unsafe {
@@ -274,15 +304,16 @@ impl Pdh {
             if PdhOpenQueryW(PCWSTR::null(), 0, &mut q) != 0 {
                 return None;
             }
-            let (mut freq, mut perf, mut load) = (PDH_HCOUNTER::default(), PDH_HCOUNTER::default(), PDH_HCOUNTER::default());
-            if PdhAddEnglishCounterW(q, w!(r"\Processor Information(_Total)\Processor Frequency"), 0, &mut freq) != 0
-                || PdhAddEnglishCounterW(q, w!(r"\Processor Information(_Total)\% Processor Performance"), 0, &mut perf) != 0
+            // (closed from here on, whatever happens)
+            let mut p = Pdh { q, freq: PDH_HCOUNTER::default(), perf: PDH_HCOUNTER::default(), load: PDH_HCOUNTER::default() };
+            if PdhAddEnglishCounterW(q, w!(r"\Processor Information(_Total)\Processor Frequency"), 0, &mut p.freq) != 0
+                || PdhAddEnglishCounterW(q, w!(r"\Processor Information(_Total)\% Processor Performance"), 0, &mut p.perf) != 0
             {
                 return None;
             }
-            let _ = PdhAddEnglishCounterW(q, w!(r"\Processor(_Total)\% Processor Time"), 0, &mut load);
+            let _ = PdhAddEnglishCounterW(q, w!(r"\Processor(_Total)\% Processor Time"), 0, &mut p.load);
             let _ = PdhCollectQueryData(q);
-            Some(Pdh { q, freq, perf, load })
+            Some(p)
         }
     }
     fn value(c: PDH_HCOUNTER) -> Option<f64> {
@@ -336,12 +367,46 @@ pub fn limits(be: &Shared, plan: &str) -> Limits {
 pub struct Control {
     pub stop: AtomicBool,
     /// The graphics card whose readings are taken (its id; empty: none).
-    pub card: std::sync::Mutex<String>,
+    pub card: Mutex<String>,
+    /// Somebody looks at the numbers (see [`Control::watch`]).
+    watched: Mutex<bool>,
+    turned: Condvar,
 }
 
-/// Reads the numbers once a second on its own thread and hands them to `deliver`.
-pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control> {
-    let ctl = Arc::new(Control { stop: AtomicBool::new(false), card: std::sync::Mutex::new(String::new()) });
+/// Between two readings; and between two turns when nobody looks.
+const TURN: Duration = Duration::from_secs(1);
+const IDLE_TURN: Duration = Duration::from_secs(5);
+
+impl Control {
+    fn new() -> Control {
+        Control { stop: AtomicBool::new(false), card: Mutex::default(), watched: Mutex::new(true), turned: Condvar::new() }
+    }
+
+    /// Whether somebody looks at the numbers: when nobody does, nothing is read. Read again at once when somebody does.
+    pub fn watch(&self, on: bool) {
+        *self.watched.lock().unwrap_or_else(|e| e.into_inner()) = on;
+        self.turned.notify_all();
+    }
+
+    fn watched(&self) -> bool {
+        *self.watched.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Until the next turn.
+    fn pause(&self) {
+        if self.watched() {
+            std::thread::sleep(TURN);
+        } else {
+            let w = self.watched.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = self.turned.wait_timeout_while(w, IDLE_TURN, |on| !*on);
+        }
+    }
+}
+
+/// Reads the numbers once a second on its own thread and hands them to `deliver`. While nobody looks, `deliver` only gets
+/// None, every five seconds.
+pub fn start(be: Shared, deliver: impl Fn(Option<Live>) + Send + 'static) -> Arc<Control> {
+    let ctl = Arc::new(Control::new());
     let c = ctl.clone();
     std::thread::spawn(move || {
         unsafe {
@@ -352,7 +417,24 @@ pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control
         let mut live = Live { cpu_name: cpu_name(), ..Default::default() };
         let names = gpu_names();
         let mut tick = 0u64;
+        // (since when nobody looks)
+        let mut away: Option<Instant> = None;
         while !c.stop.load(Ordering::Relaxed) {
+            if !c.watched() {
+                away.get_or_insert_with(Instant::now);
+                deliver(None);
+                c.pause();
+                continue;
+            }
+            if away.take().is_some_and(|t| t.elapsed() > 3 * TURN) {
+                live.resume();
+                tick = 0;
+                // (the processor's load and clock are averages since the last reading: not over that whole time)
+                if let Some(p) = &pdh {
+                    p.read();
+                    std::thread::sleep(TURN / 4);
+                }
+            }
             if let Some(p) = &pdh {
                 let (base, now) = p.read();
                 live.base_mhz = base.or(live.base_mhz);
@@ -362,7 +444,7 @@ pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control
                 }
                 live.cpu_pct = p.load();
             }
-            live.card = c.card.lock().map(|g| g.clone()).unwrap_or_default();
+            live.read_card(c.card.lock().map(|g| g.clone()).unwrap_or_default());
             live.tel = if live.card.is_empty() { None } else { be.gpu_telemetry(&live.card) };
             live.timer = timer_resolution();
             (live.mem_used, live.mem_total) = memory();
@@ -386,8 +468,8 @@ pub fn start(be: Shared, deliver: impl Fn(Live) + Send + 'static) -> Arc<Control
             }
             live.samples += 1;
             tick += 1;
-            deliver(live.clone());
-            std::thread::sleep(Duration::from_millis(1000));
+            deliver(Some(live.clone()));
+            c.pause();
         }
     });
     ctl
@@ -408,5 +490,53 @@ mod tests {
         let w = measure_wake(20).expect("a high-resolution timer");
         assert_eq!(w.n, 20);
         assert!(w.median_us <= w.p99_us && w.p99_us <= w.max_us);
+    }
+
+    /// Another graphics card is chosen: its curves hold its own readings only, the others go on.
+    #[test]
+    fn the_curves_of_a_card_are_its_own() {
+        let mut l = Live { mem_total: 100, ..Default::default() };
+        let mut read = |card: &str, mhz: f64| {
+            l.read_card(card.into());
+            let tel = crate::gpu::Telemetry { core_mhz: Some(mhz), usage_pct: Some(mhz / 100.0), ..Default::default() };
+            (l.tel, l.cpu_pct) = (Some(tel), Some(5.0));
+            let now = l.clone();
+            l.hist.add(&now);
+            l.hist.clone()
+        };
+        read("a", 2700.0);
+        assert_eq!(read("a", 2710.0).gpu_mhz, [2700.0, 2710.0]);
+        read("b", 300.0);
+        let h = read("b", 310.0);
+        assert_eq!((h.gpu_mhz, h.gpu_pct), (vec![300.0, 310.0], vec![3.0, 3.1]));
+        assert_eq!([h.gpu_temp.len(), h.gpu_w.len(), h.gpu_fan.len()], [2; 3]);
+        assert_eq!([h.cpu_pct.len(), h.cpu_mhz.len(), h.mem_pct.len()], [4; 3]);
+    }
+
+    /// Nobody looks (the window is minimized): the card is left alone, but the turns go on. Then everything at once.
+    #[test]
+    fn nothing_is_read_while_nobody_looks() {
+        use crate::backend::fake::{Fake, State, fake_gpu};
+        let fake = Arc::new(Fake::memory(State { gpus: vec![fake_gpu("nvidia").unwrap()], ..State::default() }));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctl = start(fake.clone(), move |l| {
+            let _ = tx.send(l);
+        });
+        *ctl.card.lock().unwrap() = "nvidia-1-rtx4070".into();
+        let next = |secs| rx.recv_timeout(Duration::from_secs(secs)).expect("a turn");
+        assert!((0..20).any(|_| next(60).is_some_and(|l| l.tel.is_some())), "the card is read");
+        ctl.watch(false);
+        // (a reading may be on its way)
+        assert!((0..5).any(|_| next(20).is_none()), "still read");
+        let (n, from) = (fake.readings.load(Ordering::Relaxed), Instant::now());
+        assert!(next(20).is_none(), "the guard is still looked at");
+        assert!(from.elapsed() > Duration::from_secs(4));
+        assert_eq!(fake.readings.load(Ordering::Relaxed), n);
+        let from = Instant::now();
+        ctl.watch(true);
+        let l = next(20).expect("a reading");
+        assert!(from.elapsed() < Duration::from_secs(4), "at once, not at the next idle turn");
+        assert!(l.tel.is_some() && l.hist.gpu_mhz.len() == 1 && l.samples % 3 == 1 && l.samples % 5 == 1);
+        ctl.stop.store(true, Ordering::Relaxed);
     }
 }

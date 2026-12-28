@@ -1,43 +1,57 @@
-// page.js keeps only its own site's settings out of Plume's page configuration (audit finding 8).
+// page_cfg.js, the script every document starts with, gives a page the settings of its own site only (same cases as guard.rs).
 // node --test tests/page_cfg.test.js
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const src = fs.readFileSync(path.join(__dirname, '../src/page.js'), 'utf8');
-const body = src.slice(src.indexOf('function digest(c) {'), src.indexOf('  let CFG = {};'));
-const make = (hostname, hostport) =>
-  new Function('location', `const host = location.hostname.replace(/^www\\./, '');
-    const ccHost = () => location.host.replace(/^www\\./, '').toLowerCase();
-    ${body}; return digest;`)({ hostname, host: hostport || hostname });
-
+const read = (f) => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
+// what guard::page_cfg_code writes at each mark (its own test checks that it does)
+const cases = (l) => l.map((h) => `case ${JSON.stringify(h)}:`).join('');
+const code = read('page_cfg.js');
+const fill = (m) => Object.entries(m).reduce((t, [k, v]) => { assert.ok(t.includes(`/*${k}*/`), k); return t.replace(`/*${k}*/`, () => v); }, code.slice(code.indexOf("'use strict'")));
 const FULL = {
-  ab: true, allow: ['secret-allow.example', 'news.example'], dark: ['news.example'], light: [], darkAll: false,
-  cc: { 'news.example': 'body{x}', 'bank.example': 'secret' }, ccjs: ['news.example', 'secret-js.example'],
-  noAuto: ['*', '-news.example'], peekSites: ['secret-peek.example'], tint: true, pf: 'off', peek: 'shift',
+  AB: 'true', DARKALL: 'false', AUTOALL: 'true', ALLOW: cases(['secret-allow.example', 'news.example']), DARK: cases(['news.example']), AUTO: cases(['news.example']),
+  PEEK: cases(['secret-peek.example']), CCJS: cases(['news.example', 'secret-js.example']), REST: 'tint:true,pf:"off",peek:"shift",',
+  CSS: [['news.example', 'body{x}'], ['zoo.news.example', 'zoo'], ['bank.example', 'secret'], ['local.example:8443', 'port']].map(([h, c]) => `case ${JSON.stringify(h)}:css=${JSON.stringify(c)};break;`).join(''),
+};
+const run = (host, marks = FULL) => {
+  const window = { __plume: { n: 0, apply() { this.n++; } } };
+  new Function('window', 'location', fill(marks))(window, { host, hostname: host.replace(/:\d+$/, '') });
+  assert.equal(window.__plume.n, 1);
+  return window.__plumeCfg;
 };
 
 test('a page gets only its own settings', () => {
-  const mine = make('www.news.example')(FULL);
-  assert.equal(mine.ab, false);
-  assert.equal(mine.dark, true);
-  assert.equal(mine.css, 'body{x}');
-  assert.equal(mine.ccjs, true);
-  assert.equal(mine.auto, false);
-  const other = make('shop.example', 'shop.example:8443')(FULL);
-  assert.deepEqual([other.ab, other.dark, other.css, other.auto, other.peekSite], [true, false, '', true, false]);
-  const text = JSON.stringify([mine, other]);
-  for (const s of ['secret-allow.example', 'bank.example', 'secret-js.example', 'secret-peek.example', 'allow', 'peekSites']) {
-    assert.ok(!text.includes(s), s + ' leaked');
-  }
-  assert.equal(make('m.news.example')(FULL).css, 'body{x}', 'custom CSS applies to subdomains, as before');
-  // what Plume sends to an open page (already reduced) is kept as is
-  assert.deepEqual(make('x.example')({ v: 2, ab: false }), { v: 2, ab: false });
+  const mine = run('www.news.example');
+  assert.deepEqual(mine, { v: 2, ab: false, dark: true, auto: false, css: 'body{x}', ccjs: true, peekSite: false, tint: true, pf: 'off', peek: 'shift' });
+  const other = run('shop.example:8443');
+  assert.deepEqual([other.ab, other.dark, other.css, other.auto, other.peekSite, other.ccjs], [true, false, '', true, false, false]);
+  assert.ok(!/secret|example/.test(JSON.stringify([mine, other])));
+  assert.equal(run('secret-peek.example').peekSite, true);
+  assert.equal(run('').ab, true, 'an empty document');
 });
 
-test('page.js deletes the global before any page script can read it', () => {
+test('custom CSS: a sub-domain has its own, else the one of the nearest domain above', () => {
+  assert.equal(run('m.news.example').css, 'body{x}');
+  assert.equal(run('zoo.news.example').css, 'zoo');
+  assert.equal(run('a.zoo.news.example').css, 'zoo');
+  assert.equal(run('zoo.news.example').ccjs, true);
+  assert.equal(run('fakenews.example').css, '');
+  assert.equal(run('local.example:8443').css, 'port');
+});
+
+test('no list at all', () => {
+  const none = Object.assign(Object.fromEntries(Object.keys(FULL).map((k) => [k, ''])), { AB: 'false', DARKALL: 'true', AUTOALL: 'false' });
+  assert.deepEqual(run('news.example', none), { v: 2, ab: false, dark: true, auto: false, css: '', ccjs: false, peekSite: false });
+});
+
+test('it works with the language alone, and page.js removes the global before any page script', () => {
+  // no method called on a text or a list, no global object but these two
+  const c = code.slice(code.indexOf("'use strict'")).replace(/\/\/.*|\/\*.*?\*\//g, '');
+  assert.deepEqual([...c.matchAll(/\.(\w+)/g)].map((m) => m[1]).filter((k) => !['length', 'hostname', 'host', '__plumeCfg', '__plume', 'apply'].includes(k)), []);
+  assert.ok(!/\bnew\b|\bof\b|\.\.\.|\bthrow\b/.test(c));
+  const src = read('page.js');
   assert.match(src, /takeCfg\(\);\s*\n\s*const cfg = \(\) => CFG;/);
   assert.match(src, /delete window\.__plumeCfg/);
-  assert.ok(!/window\.__plumeCfg \|\| \{\}/.test(src), 'no reader of the global left');
 });

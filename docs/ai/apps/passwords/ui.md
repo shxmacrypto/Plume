@@ -20,7 +20,7 @@ Centred card (max 420 px): logo, "Create your vault" / "Unlock your vault", expl
 
 ## Main screen (`paint_main`)
 
-- Sidebar (`paint_sidebar`): All items, Favorites, Logins, 2FA codes, Secure notes, Cards with counts; "FOLDERS" with a "+" (`Hit::AddFolder`) and each folder (right click: remove dialog); then Bin (with its count), Generator, Security report, Settings.
+- Sidebar (`paint_sidebar`): All items, Favorites, Logins, 2FA codes, Secure notes, Cards with counts; "FOLDERS" with a "+" (`Hit::AddFolder`) and each folder (right click: remove dialog); Bin (with its count) after Cards when it holds something; Generator, Security report, Settings at the bottom. The folders scroll between the title and the bottom rows when they do not fit (`folder_scroll`, `folder_max`; `Bar::Folders`); all are drawn, cut to that area, so that Tab and screen readers reach them; the one just opened is brought in sight (`folder_seek`).
 - Bin page: each item with when it was deleted and until when it stays, "Put back", "Delete for good", and "Empty the bin".
 - List (`paint_list`): search field, accent "+" (`Hit::New`, opens the kind menu under it); the pick card when the shortcut was pressed; rows with a round colour badge (`draw::badge_color` from the title, 8 colours; letter for logins, icon otherwise), title, subline (user name, host, kind name, or masked card), the live 2FA code, a yellow star for favorites. Empty texts: "Nothing here yet.", "Nothing matches your search."
 - Details (`paint_detail_pane`/`paint_detail`): empty vault "Your vault is empty" + "New login"; nothing selected "Nothing selected". Header: badge, title, kind, folder and tags, star, "Edit", trash. Card of rows (`detail_rows`) each with "Copy" (its tooltip gives the keys), an eye for a secret, a link for the website, the 2FA code with its countdown, notes; then the login's security (`paint_health`) and the "Auto-type" card with its target line (logins with a password); "Edited {date}". Secrets are drawn in `c.secret`: never given to screen readers.
@@ -39,14 +39,14 @@ Bottom message, wraps to two lines when long, gone after 5 s.
 
 ## The single edit control (`place_edit`)
 
-The window has one native edit control (plume-ui). The field in `App.edit_for` gets it, placed over the field's inner rect, with `EditStyle { password: masked, multiline: Notes }`. Other fields are painted as text, dots (`DOTS`) or hint. When nothing is edited the control's text is set to `""` and hidden. A field scrolled out of sight puts the control outside the window. `App.field_bg` is the colour behind it (page, lock card or dialog). Changing reveal calls `edit_mask`. Setting `edit_shown = None` forces the control to be re-created with fresh text.
+The window has one native edit control (plume-ui). The field in `App.edit_for` gets it, placed over the field's inner rect, with `EditStyle { password: masked, multiline: Notes }`. Other fields are painted as text, dots (`DOTS`) or hint. When nothing is edited the control's text is set to `""` and hidden. `field::watch` tells it whether it holds a secret (its copies then go through `App::copy`), and `field::empty` empties the other native control (Notes has one of several lines). A field scrolled out of sight puts the control outside the window. `App.field_bg` is the colour behind it (page, lock card or dialog). Changing reveal calls `edit_mask`. Setting `edit_shown = None` forces the control to be re-created with fresh text.
 
 ## Mouse
 
 - Actions fire on button up over the same hit as the press (`pressed`).
 - Pressing outside fields on `Main` (no dialog) closes the open field.
 - Slider drag (`drag`) moves continuously, saves settings on release.
-- Wheel: 60 px per notch; the list scrolls when the pointer is left of `SIDEBAR_W + LIST_W` on list views; otherwise the page scrolls.
+- Wheel: 60 px per notch; over the sidebar, the folders when they do not all fit; else the list scrolls when the pointer is left of `SIDEBAR_W + LIST_W` on list views; otherwise the page scrolls.
 - Right click on a folder: remove-folder dialog.
 - Cursor: hand over hits except fields and caption buttons.
 

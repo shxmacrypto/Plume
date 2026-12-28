@@ -20,6 +20,9 @@ use std::{
 pub const MAX_GLYPHS: u32 = 16_384;
 /// The pixels of one band of an export (at least one row): a few times 16 bytes each while it is drawn.
 const BAND_PX: usize = 4 << 20;
+/// The drawn texts kept (bytes, 16 a pixel): enough for all the texts of a large export, which asks for them at every
+/// band.
+const TEXT_BYTES: usize = 512 << 20;
 
 /// Draws text as coverage: `width` (pixels) is where lines wrap; the letters are `t.size * scale` pixels.
 pub trait TextRaster {
@@ -90,10 +93,54 @@ impl TextRaster for NoText {
 
 type Mips = (Weak<Img>, Vec<Arc<Img>>);
 
+/// The texts drawn, kept for the next picture of the window or the next band of an export. A text drawn large weighs
+/// a thousand times one drawn small, so they are limited by what they weigh, not by their number.
+struct Texts {
+    /// By [`text_key`]: when it was last asked for, and the raster.
+    drawn: HashMap<u64, (u64, Arc<Local>)>,
+    asked: u64,
+    /// `asked` when the picture being drawn was begun.
+    picture: u64,
+    /// The most kept, in bytes.
+    max: usize,
+}
+
+impl Texts {
+    fn get(&mut self, key: u64) -> Option<Arc<Local>> {
+        self.asked += 1;
+        let (at, l) = self.drawn.get_mut(&key)?;
+        *at = self.asked;
+        Some(l.clone())
+    }
+    fn bytes(&self) -> usize {
+        self.drawn.values().map(|(_, l)| l.px.len() * size_of::<P4>()).sum()
+    }
+    /// Another picture (or band) is begun.
+    fn begin(&mut self) {
+        self.picture = self.asked;
+    }
+    /// Lets go of the texts asked for the longest ago until one of `more` bytes fits (it is kept whatever its size).
+    /// Two large texts of one picture both stay, up to three times the limit: else each would drive the other out,
+    /// and both be drawn again at every move of the view.
+    fn room(&mut self, more: usize) {
+        let mut bytes = self.bytes();
+        while bytes + more > self.max
+            && let Some((&key, &(at, _))) = self.drawn.iter().min_by_key(|(_, (at, _))| *at)
+            && (at <= self.picture || bytes + more > 3 * self.max)
+        {
+            bytes -= self.drawn.remove(&key).map_or(0, |(_, l)| l.px.len() * size_of::<P4>());
+        }
+    }
+    fn keep(&mut self, key: u64, l: Arc<Local>) {
+        self.asked += 1;
+        self.drawn.insert(key, (self.asked, l));
+    }
+}
+
 pub struct Renderer {
     pub text: Box<dyn TextRaster>,
     mips: RefCell<HashMap<usize, Mips>>,
-    texts: RefCell<HashMap<u64, Arc<Local>>>,
+    texts: RefCell<Texts>,
 }
 
 fn text_key(t: &TextL, w: f32, s: f32) -> u64 {
@@ -106,7 +153,13 @@ fn text_key(t: &TextL, w: f32, s: f32) -> u64 {
 
 impl Renderer {
     pub fn new(text: Box<dyn TextRaster>) -> Renderer {
-        Renderer { text, mips: RefCell::new(HashMap::new()), texts: RefCell::new(HashMap::new()) }
+        Renderer { text, mips: RefCell::new(HashMap::new()), texts: RefCell::new(Texts { drawn: HashMap::new(), asked: 0, picture: 0, max: TEXT_BYTES }) }
+    }
+
+    /// Another document, or none: what was kept to draw the last one goes.
+    pub fn forget(&self) {
+        self.mips.borrow_mut().clear();
+        self.texts.borrow_mut().drawn.clear();
     }
 
     /// Smaller copies of a picture (each half the last), made when first needed.
@@ -118,6 +171,8 @@ impl Renderer {
         let mut mips = self.mips.borrow_mut();
         let fresh = mips.get(&key).is_none_or(|(w, _)| !w.upgrade().is_some_and(|a| Arc::ptr_eq(&a, img)));
         if fresh {
+            // pictures no longer used are let go
+            mips.retain(|_, (w, _)| w.strong_count() > 0);
             mips.insert(key, (Arc::downgrade(img), vec![]));
         }
         let levels = &mut mips.get_mut(&key).unwrap().1;
@@ -125,19 +180,32 @@ impl Renderer {
             let next = levels.last().map_or_else(|| img.half(), |l| l.half());
             levels.push(Arc::new(next));
         }
-        // pictures no longer used are let go
-        if mips.len() > 64 {
-            mips.retain(|_, (w, _)| w.strong_count() > 0);
-        }
         mips.get(&key).unwrap().1[k - 1].clone()
     }
 
-    /// A picture was painted on in place (same allocation): its smaller copies are brought up to date over the
-    /// changed area (x0, y0, x1, y1 in its pixels).
-    pub fn refresh(&self, img: &Arc<Img>, area: (u32, u32, u32, u32)) {
+    /// Takes the smaller copies of a picture about to be painted on, to be given back to [`Renderer::painted`]. It is
+    /// changed in place only if nothing here points to it any more: `Arc::make_mut` would move it.
+    pub fn lend(&self, img: &Arc<Img>) -> Vec<Arc<Img>> {
         let key = Arc::as_ptr(img) as usize;
+        let kept = self.mips.borrow_mut().remove(&key);
+        kept.filter(|(w, _)| w.upgrade().is_some_and(|a| Arc::ptr_eq(&a, img))).map_or(vec![], |(_, levels)| levels)
+    }
+
+    /// A picture was painted on: its smaller copies (of the picture before, from [`Renderer::lend`]) are brought up
+    /// to date over the changed area (x0, y0, x1, y1 in its pixels).
+    pub fn painted(&self, img: &Arc<Img>, mut levels: Vec<Arc<Img>>, area: Option<(u32, u32, u32, u32)>) {
+        if levels.is_empty() {
+            return;
+        }
+        if let Some(area) = area {
+            Self::refresh(img, &mut levels, area);
+        }
         let mut mips = self.mips.borrow_mut();
-        let Some((_, levels)) = mips.get_mut(&key) else { return };
+        mips.retain(|_, (w, _)| w.strong_count() > 0);
+        mips.insert(Arc::as_ptr(img) as usize, (Arc::downgrade(img), levels));
+    }
+
+    fn refresh(img: &Arc<Img>, levels: &mut [Arc<Img>], area: (u32, u32, u32, u32)) {
         let (mut x0, mut y0, mut x1, mut y1) = area;
         let mut prev: Arc<Img> = img.clone();
         for lvl in levels.iter_mut() {
@@ -163,14 +231,24 @@ impl Renderer {
     }
 
     fn text_local(&self, t: &TextL, w: f32, s: f32) -> Option<Arc<Local>> {
-        let key = text_key(t, w, s);
-        if let Some(l) = self.texts.borrow().get(&key) {
-            return Some(l.clone());
+        let mut s = s;
+        let mut key = text_key(t, w, s);
+        if let Some(l) = self.texts.borrow_mut().get(key) {
+            return Some(l);
         }
         // a text bigger than one bitmap of letters is drawn smaller and stretched: whole, a little softer (any size
         // that fits is drawn as it is)
-        let longest = (w.max(self.text.measure(t, w)) + 2.0 * t.reach()) * s + 8.0;
-        let mut k = (MAX_GLYPHS as f32 * 0.9 / longest).min(1.0);
+        let longest = w.max(self.text.measure(t, w)) + 2.0 * t.reach();
+        let most = (MAX_GLYPHS as f32 * 0.9 - 8.0) / longest;
+        if s > most {
+            // (whatever the zoom past that, one and the same raster)
+            s = most;
+            key = text_key(t, w, s);
+            if let Some(l) = self.texts.borrow_mut().get(key) {
+                return Some(l);
+            }
+        }
+        let mut k = 1.0;
         let mut tries = 0;
         let (g, s) = loop {
             let sk = s * k;
@@ -184,13 +262,10 @@ impl Renderer {
                 None => return None,
             }
         };
+        self.texts.borrow_mut().room(g.w as usize * g.h as usize * size_of::<P4>());
         let px = textfx::compose(t, &g, s);
         let local = Arc::new(Local { w: g.w, h: g.h, px, ou: -(g.pad as f32) / s, ov: -(g.pad as f32) / s, ppu: s });
-        let mut texts = self.texts.borrow_mut();
-        if texts.len() > 200 {
-            texts.clear();
-        }
-        texts.insert(key, local.clone());
+        self.texts.borrow_mut().keep(key, local.clone());
         Some(local)
     }
 
@@ -201,6 +276,7 @@ impl Renderer {
 
     /// The document at `scale` (output pixels per document pixel), the part `region` of the output.
     pub fn render(&self, doc: &Doc, scale: f32, region: IRect) -> Buf {
+        self.texts.borrow_mut().begin();
         let mut out = Buf::new(region);
         for l in &doc.layers {
             self.layer(l, scale, &mut out);
@@ -287,7 +363,7 @@ impl Renderer {
             let k = l.adj.sharpen * 1.8;
             for (p, q) in buf.px.iter_mut().zip(&soft) {
                 for c in 0..3 {
-                    p[c] = (p[c] + (p[c] - q[c]) * k).clamp(0.0, p[3]);
+                    p[c] = (p[c] + (p[c] - q[c]) * k).clamp(0.0, p[3].max(0.0));
                 }
             }
         }
@@ -371,7 +447,8 @@ impl Renderer {
                             }
                             // the colour at the edge goes up to the edge, and the edge is as wide as a pixel drawn: a
                             // photo drawn larger than it is has no see-through border
-                            let (iu, iv) = (u.clamp(0.5 / kx, lw - 0.5 / kx), v.clamp(0.5 / ky, lh - 0.5 / ky));
+                            // (a picture 1 pixel wide has both ends in its middle, and rounding may cross them: no `clamp`)
+                            let (iu, iv) = (u.min(lw - 0.5 / kx).max(0.5 / kx), v.min(lh - 0.5 / ky).max(0.5 / ky));
                             let cover = (u.min(lw - u) * s + 0.5).clamp(0.0, 1.0) * (v.min(lh - v) * s + 0.5).clamp(0.0, 1.0);
                             *o = lvl.sample(iu * kx, iv * ky).map(|c| c * cover);
                         }
@@ -638,5 +715,181 @@ mod tests {
                 assert!(a.iter().zip(b).all(|(p, q)| (p - q).abs() < 1e-4), "{x},{y}");
             }
         }
+    }
+
+    /// Blurred and sharpened at once: what the blur leaves around a shape is never below nothing (Create stopped).
+    #[test]
+    fn a_layer_can_be_blurred_and_sharpened() {
+        let mut round = rect_layer(2, 20.0, 15.0, 60.0, 40.0, Rgba::hex(0xdb2b9a));
+        if let Kind::Shape(s) = &mut round.kind {
+            s.kind = ShapeKind::Ellipse;
+        }
+        let photo = image_layer(3, Img::filled(30, 20, [90, 140, 200, 255]), 20.0, 15.0, 60.0, 40.0);
+        for mut l in [rect_layer(1, 5.0, 5.0, 90.0, 60.0, Rgba::hex(0x3377aa)), round, photo] {
+            for (blur, sharpen) in [(0.01, 1.0), (0.05, 0.4), (0.3, 1.0)] {
+                l.adj = Adjust { blur, sharpen, ..Adjust::default() };
+                for s in [0.3, 1.0, 2.0] {
+                    let b = r().layer_alone(&l, s, IRect::new(-20, -20, (140.0 * s) as i32 + 20, (110.0 * s) as i32 + 20));
+                    assert!(b.px.iter().flatten().all(|v| *v >= 0.0), "{} blur {blur} sharpen {sharpen} at {s}", l.id);
+                }
+            }
+        }
+    }
+
+    /// A picture drawn from a copy 1 pixel wide or high, whatever the size of its box (Create stopped for one size in
+    /// twelve).
+    #[test]
+    fn a_picture_one_pixel_wide_is_drawn_at_any_size() {
+        let red = [200, 40, 10, 255];
+        let draw = |img: Img, w: f32, h: f32, s: f32| {
+            let l = image_layer(1, img, 0.0, 0.0, w, h);
+            let (x, y) = ((w * s / 2.0) as i32, (h * s / 2.0) as i32);
+            r().layer_alone(&l, s, IRect::new(x, y, 1, 1)).px[0]
+        };
+        let sizes = [61.0, 109.0, 121.0, 218.0].into_iter().chain((0..1000).map(|i| 2.0 + i as f32 * 1.998));
+        for side in sizes {
+            for p in [draw(Img::filled(1, 40, red), side, 40.0, 1.0), draw(Img::filled(40, 1, red), 40.0, side, 1.0)] {
+                assert!((p[0] - 200.0 / 255.0).abs() < 0.01 && p[3] > 0.99, "{side}: {p:?}");
+            }
+        }
+        // the thumbnail of a group: a small logo in a design 4000 pixels wide
+        let logo = image_layer(1, Img::filled(121, 121, red), 1900.0, 1900.0, 121.0, 121.0);
+        let g = Layer::new(2, "g", Xf::new(0.0, 0.0, 0.0, 0.0), Kind::Group(vec![logo]));
+        let b = r().layer_alone(&g, 34.0 / 4000.0, IRect::new(0, 0, 34, 34));
+        assert!(b.px.iter().any(|p| p[3] > 0.3));
+    }
+
+    /// Letters that are a full box, any size a bitmap can hold (counts how often they were drawn).
+    struct Boxes(std::rc::Rc<std::cell::Cell<usize>>);
+    impl TextRaster for Boxes {
+        fn glyphs(&self, t: &TextL, width: f32, scale: f32, pad: u32) -> Option<Glyphs> {
+            let (w, h) = (width.ceil() as u32 + 2 * pad, (self.measure(t, width) * scale).ceil() as u32 + 2 * pad);
+            self.0.set(self.0.get() + 1);
+            (w <= MAX_GLYPHS && h <= MAX_GLYPHS).then(|| Glyphs { w, h, a: vec![1.0; w as usize * h as usize], pad })
+        }
+        fn measure(&self, t: &TextL, _w: f32) -> f32 {
+            t.size
+        }
+    }
+
+    /// Zooming into a text used to keep one picture of it per step, whatever its size: the memory ran out.
+    #[test]
+    fn the_texts_kept_have_a_weight_limit() {
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let r = Renderer::new(Box::new(Boxes(drawn.clone())));
+        r.texts.borrow_mut().max = 1 << 20;
+        let t = TextL { text: "Hi".into(), size: 20.0, ..TextL::default() };
+        for i in 0..25 {
+            let s = 1.06f32.powi(i);
+            r.texts.borrow_mut().begin();
+            let l = r.text_local(&t, 60.0, s).unwrap();
+            assert_eq!(l.ppu, s);
+            assert!(r.texts.borrow().bytes() <= 1 << 20);
+            // the last one is there for the next picture, or the next band of an export
+            assert!(Arc::ptr_eq(&l, &r.text_local(&t, 60.0, s).unwrap()));
+        }
+        assert_eq!(drawn.get(), 25);
+        // the ones asked for last are the ones kept: two texts of one picture, band after band
+        let (a, b) = (r.text_local(&t, 61.0, 2.0).unwrap(), r.text_local(&t, 62.0, 2.0).unwrap());
+        for i in 0..40 {
+            r.texts.borrow_mut().begin();
+            r.text_local(&t, 70.0 + i as f32, 2.0).unwrap();
+            assert!(Arc::ptr_eq(&a, &r.text_local(&t, 61.0, 2.0).unwrap()) && Arc::ptr_eq(&b, &r.text_local(&t, 62.0, 2.0).unwrap()));
+        }
+        // one heavier than the limit is kept alone
+        r.texts.borrow_mut().begin();
+        let big = r.text_local(&t, 1000.0, 5.0).unwrap();
+        assert!(big.px.len() * 16 > 1 << 20 && Arc::ptr_eq(&big, &r.text_local(&t, 1000.0, 5.0).unwrap()));
+        assert_eq!(r.texts.borrow().drawn.len(), 1);
+        // past the largest bitmap of letters, one and the same whatever the zoom
+        let thin = TextL { size: 1.0, ..t };
+        let far = r.text_local(&thin, 1000.0, 20.0).unwrap();
+        assert!(far.ppu < 15.0 && far.w <= MAX_GLYPHS);
+        for s in [21.0, 23.7, 40.0] {
+            assert!(Arc::ptr_eq(&far, &r.text_local(&thin, 1000.0, s).unwrap()), "{s}");
+        }
+        r.forget();
+        assert_eq!(r.texts.borrow().bytes(), 0);
+    }
+
+    /// Two large texts in view weigh more than the limit together: moving the view draws neither again.
+    #[test]
+    fn the_texts_of_one_picture_stay_together() {
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let r = Renderer::new(Box::new(Boxes(drawn.clone())));
+        r.texts.borrow_mut().max = 1 << 20;
+        let doc = |n: u64| {
+            let mut d = Doc::new(400, 400);
+            for i in 0..n {
+                let t = TextL { text: format!("Hi {i}"), size: 100.0, ..TextL::default() };
+                d.layers.push(Layer::new(i + 1, "t", Xf::new(200.0, 60.0 + 10.0 * i as f32, 400.0, 100.0), Kind::Text(t)));
+            }
+            d
+        };
+        let two = doc(2);
+        for i in 0..8 {
+            r.render(&two, 1.0, IRect::new(i, 0, 300, 200));
+        }
+        assert_eq!(drawn.get(), 2);
+        assert!(r.texts.borrow().bytes() > 1 << 20);
+        // another zoom: those of the picture before go
+        r.render(&two, 1.1, IRect::new(0, 0, 300, 200));
+        assert_eq!((drawn.get(), r.texts.borrow().drawn.len()), (4, 2));
+        // however many there are, never more than three times the limit
+        r.render(&doc(12), 1.0, IRect::new(0, 0, 300, 300));
+        assert!(r.texts.borrow().bytes() <= 3 << 20);
+    }
+
+    /// Painting on a large photo shown small: its smaller copies follow the brush in place (they used to be made
+    /// again from the whole photo at every picture drawn, and sixty sets were kept).
+    #[test]
+    fn a_stroke_keeps_one_set_of_smaller_copies_up_to_date() {
+        use crate::engine::paint::{Brush, Stroke, Target};
+        // (an odd size: its last column and row are in no smaller copy)
+        let mut img = Img::new(203, 141);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            *v = (i * 37 % 251) as u8;
+        }
+        let base = Arc::new(img);
+        let r = r();
+        let first = r.level(&base, 3);
+        let mut st = Stroke::new(
+            Brush::Paint(Rgba([250, 10, 60, 200])),
+            14.0,
+            0.5,
+            0.8,
+            Target::Image(base.clone()),
+            crate::engine::doc::Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 },
+            None,
+        );
+        let mut at = std::collections::HashSet::new();
+        for i in 0..100 {
+            let Target::Image(cur) = &st.out else { panic!() };
+            let levels = r.lend(cur);
+            st.to(-5.0 + i as f32 * 2.2, 5.0 + (i as f32 * 0.35).sin() * 60.0 + i as f32);
+            let area = st.dirty.take();
+            let Target::Image(out) = &st.out else { panic!() };
+            r.painted(out, levels, area);
+            at.insert(Arc::as_ptr(out) as usize);
+            r.level(out, 3);
+            assert_eq!(r.mips.borrow().len(), 1);
+        }
+        assert!(at.len() <= 2, "painted in place: {} places", at.len());
+        let Target::Image(out) = &st.out else { panic!() };
+        assert!(!Arc::ptr_eq(out, &base) && **out != *base);
+        let mut want = (**out).clone();
+        for k in 1..=3 {
+            want = want.half();
+            assert!(*r.level(out, k) == want, "level {k}");
+        }
+        // undone: the picture before has copies of its own again
+        assert!(*r.level(&base, 3) == *first && *first == base.half().half().half());
+        // a picture nobody holds any more takes its copies along
+        drop(st);
+        let other = Arc::new(Img::filled(64, 64, [1, 2, 3, 255]));
+        r.level(&other, 1);
+        assert_eq!(r.mips.borrow().len(), 2);
+        r.forget();
+        assert!(r.mips.borrow().is_empty());
     }
 }

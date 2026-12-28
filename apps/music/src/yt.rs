@@ -722,22 +722,29 @@ pub fn best_of(want: &Track, results: Vec<Track>, explicit: Option<bool>) -> Opt
 /// Songs first; then the music videos (some songs are only there, like Drake's "Hotline Bling"). `explicit`: the
 /// version wanted when both exist (None: the one the service had, or YouTube Music's first).
 pub fn find_match(want: &Track, explicit: Option<bool>) -> Option<Track> {
+    ask_match(want, explicit).ok().flatten()
+}
+
+/// The same, and whether YouTube Music really was asked: an error is not "nothing close".
+pub fn ask_match(want: &Track, explicit: Option<bool>) -> Result<Option<Track>, String> {
+    ask_match_with(want, explicit, &search, &search_videos)
+}
+
+type Search<'a> = &'a dyn Fn(&str) -> Result<Vec<Track>, String>;
+
+fn ask_match_with(want: &Track, explicit: Option<bool>, search: Search, search_videos: Search) -> Result<Option<Track>, String> {
     let q = format!("{} {}", want.artist.split(',').next().unwrap_or(""), bare_title(&want.title));
-    if let Some((s, t)) = search(q.trim()).ok().and_then(|r| best_of(want, r, explicit))
-        && s >= 0.55
-    {
-        return Some(t);
+    let songs = search(q.trim()).map(|r| best_of(want, r, explicit).filter(|(s, _)| *s >= 0.55));
+    if let Ok(Some((_, t))) = songs {
+        return Ok(Some(t));
     }
-    let (s, mut t) = search_videos(q.trim()).ok().and_then(|r| best_of(want, r, None))?;
-    if s < 0.6 {
-        return None;
-    }
+    let Some((_, mut t)) = best_of(want, search_videos(q.trim())?, None).filter(|(s, _)| *s >= 0.6) else { return songs.map(|_| None) };
     // a video: the names of the song, and a square cover (the service's, or Apple's)
     t.title = want.title.clone();
     t.artist = want.artist.clone();
     t.album = want.album.clone();
     t.cover = want.cover.clone().or_else(|| itunes_cover(want)).or(t.cover);
-    Some(t)
+    Ok(Some(t))
 }
 
 // ───────────────────────── explicit and clean versions ─────────────────────────
@@ -2440,7 +2447,7 @@ pub fn download(t: &Track, folder: &Path, mp3: bool, cover: Option<Vec<u8>>) -> 
     let src_ext = src.extension().and_then(|e| e.to_str()).unwrap_or("m4a").to_string();
     let ext = if mp3 { "mp3".to_string() } else { src_ext.clone() };
     // written under a name nobody takes for music, then renamed: a cut leaves no half song in the folder
-    let part = crate::files::part_of(&folder.join(format!("{base}.{ext}")));
+    let part = download_part(folder, &base, &ext, &t.key);
     let made = make_download(&src, &src_ext, &part, mp3).and_then(|()| {
         if let Err(e) = write_tags(&part, t, cover) {
             eprintln!("tags: {e}");
@@ -2451,6 +2458,11 @@ pub fn download(t: &Track, folder: &Path, mp3: bool, cover: Option<Vec<u8>>) -> 
         let _ = std::fs::remove_file(&part);
     }
     made
+}
+
+/// The working copy of a download: of this song alone (two songs of the same name can be written at the same time).
+fn download_part(folder: &Path, base: &str, ext: &str, key: &str) -> PathBuf {
+    crate::files::part_of(&folder.join(format!("{base}.{:08x}.{ext}", fnv(key) as u32)))
 }
 
 /// The sound `src` as the file `part`: an MP3, a plain M4A, or a copy.
@@ -2577,6 +2589,45 @@ fn list_entries(v: &Value, soundcloud: bool) -> (String, Vec<Track>) {
 
 #[cfg(test)]
 mod tests {
+    /// YouTube Music that does not answer has not said that the song is not there.
+    #[test]
+    fn a_failed_search_is_not_an_answer() {
+        let song = |title: &str, key: &str| Track {
+            key: key.into(),
+            title: title.into(),
+            artist: "Mira Holt".into(),
+            dur: 200.0,
+            cover: Some("c".into()),
+            ..Default::default()
+        };
+        let want = song("Slow Harbour", "");
+        let good = |_: &str| Ok(vec![song("Slow Harbour", "yt:aaaaaaaaaaa")]);
+        let none = |_: &str| Ok(vec![Track { title: "Else".into(), artist: "Other".into(), dur: 50.0, ..Default::default() }]);
+        let no = |_: &str| Err("HTTP 429".to_string());
+        let ask = |s: super::Search, v: super::Search| super::ask_match_with(&want, None, s, v).map(|t| t.map(|t| t.key));
+        let found = Ok(Some("yt:aaaaaaaaaaa".to_string()));
+        assert_eq!(ask(&good, &no), found);
+        assert_eq!(ask(&none, &good), found);
+        assert_eq!(ask(&no, &good), found);
+        assert_eq!(ask(&none, &none), Ok(None));
+        for (s, v) in [(&no as super::Search, &none as super::Search), (&none, &no), (&no, &no)] {
+            assert!(ask(s, v).is_err());
+        }
+    }
+
+    /// The explicit and the clean version of a song have one name, and can be written at the same time.
+    #[test]
+    fn two_downloads_of_one_name_have_their_own_working_files() {
+        let part = |key: &str| super::download_part(std::path::Path::new(r"C:\Music"), "Mira Holt - Slow Harbour", "mp3", key);
+        assert_ne!(part("yt:aaaaaaaaaaa"), part("yt:bbbbbbbbbbb"));
+        assert_ne!(
+            super::download_part(std::path::Path::new(r"C:\Music"), &"long ".repeat(29), "mp3", "yt:a"),
+            super::download_part(std::path::Path::new(r"C:\Music"), &"long ".repeat(29), "mp3", "yt:b")
+        );
+        assert_eq!(part("yt:aaaaaaaaaaa"), part("yt:aaaaaaaaaaa"), "written over at the next try");
+        assert!(part("yt:aaaaaaaaaaa").to_string_lossy().ends_with(crate::files::PART));
+    }
+
     #[test]
     fn direct_addresses() {
         let now = 1_000_000;

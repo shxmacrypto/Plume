@@ -45,9 +45,10 @@ Files: `src/lyrics.rs` (`Lyrics`, `parse`, `find`, `Record`, `choose`, `hide`, `
 
 ## Per-song record (`<data_dir>\lyrics\<fnv64(key) hex>.json`)
 
-`Record { key, pick: "" | "chosen" | "none", text, source, found_as, instrumental, shift, tries, next }`. Written through `.tmp` + rename. The stored `key` must equal the song's key (hash collision guard).
+`Record { key, pick: "" | "chosen" | "none", text, source, found_as, instrumental, shift, tries, next, renamed }`. Written through `.tmp` + rename. The stored `key` must equal the song's key (hash collision guard).
 
 - After a search that found something: timed lyrics are final (`next = u64::MAX`); untimed ones are searched again later.
+- `renamed`: the person changed the title or artist since that search (`lyrics::renamed`). Searched for at the next play; whatever is found then replaces the text, nothing found clears it, offline it stays shown. A search begun before the change is not kept.
 - Retry delays (`wait(tries)`): after a search that found nothing, 1 day after the first miss, 7 days after the second, then 28 days; untimed lyrics found are searched again after `wait(tries + 1)`.
 - Offline (`Why::Offline`): nothing written, asked again at next play. Lyrics stored by versions before 1.3 (`old_file`: `<fnv(artist\u{1}title)>.lrc`) are used as an offline fallback.
 - `store`: a search result never overwrites a pick made during the search, and keeps a shift set meanwhile.

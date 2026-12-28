@@ -230,7 +230,51 @@ fn tar_extract(archive: &Path, dest: &Path, cap: &Cap) -> Result<(), Failure> {
         cmd.current_dir(dest);
     }
     let said = run_watched(&mut cmd, input, dest, cap)?;
-    if said.code == 0 { Ok(()) } else { Err(Failure::Message(tar_message(&said.err))) }
+    if said.code == 0 {
+        return Ok(());
+    }
+    let refused = refused_names(&said.err);
+    if refused.is_empty() || refused.iter().any(|(name, _)| name.is_none()) {
+        return Err(Failure::Message(tar_message(&said.err)));
+    }
+    // Windows creates links only for an administrator, or in developer mode. An archive with some is worth its files.
+    let (mut cmd, input) = tar_on(archive, "-tvf")?;
+    let links = run(&mut cmd, input, true, cap.work, || Ok(())).map(|list| listed_links(&list.out))?;
+    match refused.iter().find(|(name, _)| !name.is_some_and(|n| links.iter().any(|l| l == n))) {
+        Some((_, line)) => Err(Failure::Message(tar_message(line))),
+        None => {
+            refused.iter().filter_map(|(name, _)| *name).for_each(|n| cap.work.leave_out(n));
+            Ok(())
+        }
+    }
+}
+
+/// What tar.exe complains about, line by line, with the name of the item when it could not create it (« p/link: Can't
+/// create '...' »). A name outside ASCII comes back damaged from tar.exe: it is not recognised, and stays an error.
+fn refused_names(stderr: &str) -> Vec<(Option<&str>, &str)> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.contains("Error exit delayed"))
+        .map(|l| (l.split_once(": Can't create ").map(|(n, _)| n).filter(|n| n.is_ascii() && !n.contains('?')), l))
+        .collect()
+}
+
+/// The symbolic links in the list of `tar -tvf`: « lrwxrwxrwx  0 user group  0 Dec 07 10:00 p/link -> a.txt ».
+fn listed_links(list: &str) -> Vec<String> {
+    list.lines()
+        .filter(|l| l.starts_with('l'))
+        .filter_map(|l| {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            let size = size_word(&words)?;
+            // the name comes after the size, the month, the day and the hour or year, one space after the last
+            let mut rest = l;
+            for w in &words[..size + 4] {
+                rest = rest.trim_start().strip_prefix(w)?;
+            }
+            Some(rest.strip_prefix(' ')?.split_once(" -> ")?.0.to_string())
+        })
+        .collect()
 }
 
 // ───────────────────────── place ─────────────────────────
@@ -366,16 +410,19 @@ impl<R: Read> Read for Counted<'_, R> {
     }
 }
 
+/// Le mot d'une ligne de `tar -tvf` qui donne la taille. « -rw-r--r--  0 user group  1234 Dec 07 10:00 nom » : elle
+/// précède le mois (un nom d'utilisateur peut contenir des espaces, le nom du fichier aussi).
+fn size_word(words: &[&str]) -> Option<usize> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    (2..words.len().saturating_sub(1)).find(|&i| MONTHS.contains(&words[i + 1]) && words[i].parse::<u64>().is_ok())
+}
+
 /// Ce que `tar -tvf` dit qu'il écrira : la somme des tailles de sa liste. `None` si une ligne ne se comprend pas.
 fn listing_total(text: &str) -> Option<u64> {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mut total = 0u64;
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        // « -rw-r--r--  0 user group  1234 Dec 07 10:00 nom » : la taille précède le mois (un nom d'utilisateur
-        // peut contenir des espaces, le nom du fichier aussi)
         let words: Vec<&str> = line.split_whitespace().collect();
-        let m = words.iter().enumerate().skip(3).position(|(i, w)| MONTHS.contains(w) && words.get(i - 1).is_some_and(|s| s.parse::<u64>().is_ok()))?;
-        let size: u64 = words.get(m + 3 - 1)?.parse().ok()?;
+        let size: u64 = words[size_word(&words)?].parse().ok()?;
         total = total.saturating_add(size);
     }
     Some(total)
@@ -1531,6 +1578,64 @@ mod tests {
             let _ = std::fs::remove_dir_all(dir.join("here"));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Windows lets few people create symbolic links: an archive that holds some gives its files all the same, and says
+    /// what it left out. Only that is forgiven: a hard link refused, or an archive cut short, is still an error.
+    #[test]
+    fn a_link_that_cannot_be_made_does_not_lose_the_files() {
+        let dir = scratch("links");
+        let mut t = Vec::new();
+        tar_entry(&mut t, "p/a.txt", b'0', "", b"a");
+        tar_entry(&mut t, "p/my link", b'2', "a.txt", b"");
+        tar_entry(&mut t, "p/z.txt", b'0', "", b"z");
+        let end = [0u8; 1024];
+        let good = dir.join("good.tar");
+        std::fs::write(&good, [&t[..], &end].concat()).unwrap();
+        let zip_file = dir.join("good.zip");
+        let mut zip = ZipWriter::new(BufWriter::new(File::create(&zip_file).unwrap()));
+        let options = SimpleFileOptions::default();
+        zip.start_file("p/a.txt", options).unwrap();
+        zip.write_all(b"a").unwrap();
+        zip.add_symlink("p/my link", "a.txt", options).unwrap();
+        zip.start_file("p/z.txt", options).unwrap();
+        zip.write_all(b"z").unwrap();
+        zip.finish().unwrap().flush().unwrap();
+        let mut can_link = false;
+        for archive in [&good, &zip_file] {
+            let (out, work) = (dir.join("out"), Work::default());
+            extract_new(archive, &out, None, &work).unwrap();
+            let read = |n: &str| std::fs::read_to_string(out.join("p").join(n)).unwrap();
+            assert_eq!((read("a.txt"), read("z.txt")), ("a".into(), "z".into()));
+            // (in developer mode, or as an administrator, the link is made)
+            can_link = std::fs::symlink_metadata(out.join("p").join("my link")).is_ok();
+            let left = work.left_out();
+            assert_eq!((left.count, left.names.first().map(String::as_str)), if can_link { (0, None) } else { (1, Some("p/my link")) });
+            std::fs::remove_dir_all(&out).unwrap();
+        }
+        let bad = dir.join("bad.tar");
+        let mut hard = t.clone();
+        tar_entry(&mut hard, "p/hard", b'1', "p/nowhere.txt", b"");
+        let mut cut = t.clone();
+        tar_entry(&mut cut, "p/long.txt", b'0', "", &[b'x'; 5000]);
+        cut.truncate(cut.len() - 3000);
+        for (what, bytes) in [("a hard link", [&hard[..], &end].concat()), ("cut short", cut)] {
+            std::fs::write(&bad, bytes).unwrap();
+            assert!(extract_new(&bad, &dir.join("out"), None, &Work::default()).is_err(), "{what} (links can be made: {can_link})");
+            assert!(!dir.join("out").exists(), "{what}: something was left");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_tar_refused() {
+        let said = "p/my link: Can't create '\\\\?\\C:\\o\\p\\my link': Invalid argument\r\ntar.exe: Error exit delayed from previous errors\r\n";
+        assert_eq!(refused_names(said).iter().map(|(n, _)| *n).collect::<Vec<_>>(), [Some("p/my link")]);
+        for other in ["p/caf\u{fffd}: Can't create 'x': Invalid argument", "p/a: Hard-link target 'b' does not exist.", "tar.exe: Truncated input file"] {
+            assert_eq!(refused_names(other), [(None, other)]);
+        }
+        let text = "-rw-r--r--  0 a b    0           1 Dec 31  1969 p/a.txt\r\nlrw-r--r--  0 a b    0           0 Dec 31 10:00 p/my link -> a.txt\r\nhrw-r--r--  0 0      0           0 Dec 31  1969 p/hard link to p/a.txt\r\n";
+        assert_eq!(listed_links(text), ["p/my link"]);
     }
 
     /// Damaged archives (cut short, bytes changed) are read by this program itself for ZIP and 7z (their table of

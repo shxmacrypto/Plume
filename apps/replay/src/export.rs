@@ -221,6 +221,8 @@ fn run(job: &Job, link: &Link) -> Res<PathBuf> {
     }
     let mut source = File::open(&job.file).map_err(|_| Fail::Read)?;
     let movie = Movie::read(&mut source).ok_or(Fail::Read)?;
+    // Resolve "to the end" from the opened file before converting seconds to track ticks.
+    let job = &Job { until: job.until.min(movie.facts().secs), ..job.clone() };
     let (tmp, out) = new_file(&job.to)?;
     let r = make(job, &movie, &mut source, out, &tmp, link).and_then(|f| {
         f.sync_all().map_err(|_| Fail::Write)?;
@@ -905,7 +907,7 @@ fn ladder(w: u32, h: u32, fps: f64, bits: f64) -> Option<Step> {
     const SLOW: [(u32, f64, f64); 3] = [(1080, 30.0, 5.0), (720, 30.0, 1.8), (540, 30.0, 0.8)];
     let steps = if fps > 35.0 { &FAST[..] } else { &SLOW[..] };
     steps.iter().find_map(|(tall, most, need)| {
-        let (w, h) = convert::size_for(w, h, *tall);
+        let (w, h) = convert::size_for(w, h, 1.0, *tall);
         let full = (tall * tall) as f64 * 16.0 / 9.0;
         (bits >= need * 1e6 * (w * h) as f64 / full).then_some((w, h, *most))
     })
@@ -1537,7 +1539,7 @@ fn encoded(
         right: kind.seen.left + (want.crop.right as f64 * sx).round() as i32,
         bottom: kind.seen.top + (want.crop.bottom as f64 * sy).round() as i32,
     };
-    let v = Video { w: want.w, h: want.h, fps: show.fps, bits: want.bits };
+    let v = Video { w: want.w, h: want.h, fps: show.fps, bits: want.bits, wide: 1.0 };
     // (made before the encoder: it goes after it)
     let mut press = Press::new(card, &manager, &v, kind, crop).map_err(refused("pictures"))?;
     let baked: Baked = Arc::default();
@@ -1848,7 +1850,7 @@ pub fn bench(a: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mp4read::sample::{Dice, clip, spoil};
+    use crate::mp4read::sample::{Dice, clip, pieces, spoil};
     use std::io::Cursor;
 
     fn movie(d: &[u8]) -> Movie {
@@ -2026,6 +2028,31 @@ mod tests {
             }
             let _ = Show::of(&m, from, from + 1.0, 60.0);
         }
+    }
+
+    #[test]
+    fn to_the_end_whatever_is_known_of_the_length() {
+        let dir = std::env::temp_dir().join(format!("plume-replay-test-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, d) in [clip(6, 60, |_| 200), pieces()].iter().enumerate() {
+            let file = dir.join(format!("{n}.mp4"));
+            std::fs::write(&file, d).unwrap();
+            let whole = movie(d).facts();
+            for make in [Make::Part, Make::Under(d.len() as u64 * 2)] {
+                let go = |from: f64, until: f64| {
+                    let job = Job { file: file.clone(), from, until, make, to: dir.join("new.mp4"), title: String::new() };
+                    std::fs::read(run(&job, &Link::default()).unwrap()).unwrap()
+                };
+                // (the list does not know the length of a clip that it could not open yet)
+                let all = go(0.0, f64::INFINITY);
+                assert_eq!(movie(&all).facts().secs, whole.secs, "{n} {make:?}");
+                assert_eq!(movie(&all).picture.count(), movie(d).picture.count());
+                assert!(all == go(0.0, whole.secs) && all == go(0.0, 1e300));
+                assert_eq!(movie(&go(1.0, f64::INFINITY)).facts().secs, movie(&go(1.0, whole.secs)).facts().secs);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

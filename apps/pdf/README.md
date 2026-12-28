@@ -1,5 +1,7 @@
 # Plume PDF
 
+> **No longer updated.** Version 2.0.1, in Plume Suite 2.3.1, is the last one. The app keeps working and can still be installed from Plume Suite (*Apps*, *No longer updated*).
+
 A fast PDF reader and editor for Windows, part of Plume Suite. App key `pdf`, crate `plume-pdf`.
 
 ## What it does

@@ -137,6 +137,9 @@ pub struct App {
     pub menu: Option<Menu>,
     /// The shortcut being typed.
     pub typing_key: Option<usize>,
+    /// The shortcuts were asked to Windows: not while new ones are typed (the tests look at it).
+    #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
+    pub keys_on: bool,
     pub key_ok: [bool; 7],
     pub print_ok: bool,
     pub autostart: bool,
@@ -149,6 +152,8 @@ pub struct App {
     sending: Option<Sending>,
     /// The window was put away for a capture: it comes back after it.
     away: bool,
+    /// The same, for the length of a recording.
+    away_for_video: bool,
     pub thumbs: HashSet<u64>,
     quitting: Rc<Cell<bool>>,
 }
@@ -190,6 +195,7 @@ impl App {
             toast: None,
             menu: None,
             typing_key: None,
+            keys_on: false,
             key_ok: [true; 7],
             print_ok: true,
             autostart: sys::autostart(),
@@ -200,6 +206,7 @@ impl App {
             counting: None,
             sending: None,
             away: false,
+            away_for_video: false,
             thumbs: HashSet::new(),
             quitting,
         }
@@ -243,6 +250,7 @@ impl App {
     // ---- the shortcuts ----
 
     pub fn register_keys(&mut self) {
+        self.keys_on = true;
         if keys::off_for_test() {
             return;
         }
@@ -254,11 +262,20 @@ impl App {
         self.print_ok = !self.set.print_screen || Hotkey { vk: keys::PRINT, ..Default::default() }.register(self.win.hwnd, keys::PRINT_ID);
     }
 
-    fn silence_keys(&self) {
+    fn silence_keys(&mut self) {
+        self.keys_on = false;
         for i in 0..Key::ALL.len() as i32 {
             keys::unregister(self.win.hwnd, i + 1);
         }
         keys::unregister(self.win.hwnd, keys::PRINT_ID);
+    }
+
+    /// The person went elsewhere while new keys were awaited: the shortcuts answer again.
+    pub fn stop_typing(&mut self) {
+        if self.typing_key.take().is_some() {
+            self.register_keys();
+            self.win.repaint();
+        }
     }
 
     pub fn hotkey(&mut self, id: i32, since: Instant, cx: &mut Cx) {
@@ -321,7 +338,11 @@ impl App {
         if let Some(p) = page {
             self.go(p, cx);
         }
-        cx.after(|w| sys::show(w.hwnd, true));
+        (self.away, self.away_for_video) = (false, false);
+        cx.after(|w| {
+            sys::cloak(w.hwnd, false);
+            sys::show(w.hwnd, true);
+        });
         cx.repaint();
     }
 
@@ -330,7 +351,7 @@ impl App {
             self.page = p;
             self.scroll = 0.0;
             self.sel = None;
-            self.typing_key = None;
+            self.stop_typing();
             self.close_search(cx);
         }
         self.menu = None;
@@ -479,26 +500,39 @@ impl App {
         cx.repaint();
     }
 
+    /// Print Screen was let go of: Windows never tells a window that it was pressed. For the shortcut being typed, with
+    /// Ctrl, Alt or the Windows key: alone, the key has its own switch.
+    pub fn print_typed(&mut self, h: Hotkey, cx: &mut Cx) {
+        if self.typing_key.is_some() && (h.ctrl || h.alt || h.win) {
+            self.typed(Hotkey { vk: keys::PRINT, ..h }, cx);
+        }
+    }
+
+    /// New keys for the shortcut being typed.
+    fn typed(&mut self, h: Hotkey, cx: &mut Cx) {
+        if !h.valid() {
+            return;
+        }
+        let Some(i) = self.typing_key.take() else { return };
+        // (the same keys twice: the last one wins)
+        let code = h.code();
+        for k in Key::ALL {
+            if self.set.key(k) == code {
+                self.set.set_key(k, String::new());
+            }
+        }
+        self.set.set_key(Key::ALL[i.min(6)], code);
+        self.keys_changed();
+        cx.repaint();
+    }
+
     fn key(&mut self, vk: u16, m: Mods, cx: &mut Cx) {
-        if let Some(i) = self.typing_key {
+        if self.typing_key.is_some() {
             cx.handled();
             if vk == 0x1B {
-                self.typing_key = None;
-                self.register_keys();
+                self.stop_typing();
             } else if !matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5) {
-                let h = Hotkey { ctrl: m.ctrl, shift: m.shift, alt: m.alt, win: sys::win_down(), vk };
-                if h.valid() {
-                    self.typing_key = None;
-                    // (the same keys twice: the last one wins)
-                    let code = h.code();
-                    for k in Key::ALL {
-                        if self.set.key(k) == code {
-                            self.set.set_key(k, String::new());
-                        }
-                    }
-                    self.set.set_key(Key::ALL[i.min(6)], code);
-                    self.keys_changed();
-                }
+                self.typed(Hotkey { ctrl: m.ctrl, shift: m.shift, alt: m.alt, win: sys::win_down(), vk }, cx);
             }
             cx.repaint();
             return;
@@ -708,7 +742,12 @@ impl App {
                 }
                 cx.repaint();
             }
-            Event::Active(_) => cx.repaint(),
+            Event::Active(on) => {
+                if !on {
+                    self.stop_typing();
+                }
+                cx.repaint();
+            }
             _ => {}
         }
     }

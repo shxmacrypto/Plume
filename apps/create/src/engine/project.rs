@@ -4,14 +4,14 @@
 use super::{
     doc::{Adjust, Doc, Kind, Layer, ShapeL, TextL},
     img::{Gray, Img},
-    png,
+    ops, png,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{collections::HashMap, io::Write, path::Path, sync::Arc};
 
 pub const EXT: &str = "plumecreate";
-/// The largest canvas side a project may ask for.
+/// The largest canvas side.
 pub const MAX_CANVAS: u32 = 16_000;
 
 /// The export size of a `dw` × `dh` document from a width `v` (a height when `by_height`): in its proportions and at
@@ -23,6 +23,15 @@ pub fn export_size(dw: u32, dh: u32, v: u32, by_height: bool) -> (u32, u32) {
     let a = v.clamp(1, most);
     let b = (a as f64 * other / side).round().clamp(1.0, MAX_CANVAS as f64) as u32;
     if by_height { (b, a) } else { (a, b) }
+}
+
+/// What a project needed to open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mended {
+    /// The empty numbers of an older project that took their default ([`mend`]).
+    pub numbers: usize,
+    /// Its canvas was larger than [`MAX_CANVAS`] and was brought down to it.
+    pub smaller: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -142,9 +151,9 @@ pub fn from_str(s: &str) -> Result<Doc, String> {
     read(s).map(|(doc, _)| doc)
 }
 
-/// The document of a project, and how many empty numbers of an older project took their default ([`mend`]).
-pub fn read(s: &str) -> Result<(Doc, usize), String> {
-    let (f, mended) = match serde_json::from_str::<File>(s) {
+/// The document of a project, and what it needed to open.
+pub fn read(s: &str) -> Result<(Doc, Mended), String> {
+    let (f, numbers) = match serde_json::from_str::<File>(s) {
         Ok(f) => (f, 0),
         Err(e) => {
             let mut v: Value = serde_json::from_str(s).map_err(|_| e.to_string())?;
@@ -180,14 +189,17 @@ pub fn read(s: &str) -> Result<(Doc, usize), String> {
     if doc.w == 0 || doc.h == 0 {
         return Err("empty canvas".into());
     }
-    // the largest canvas Create makes (its size fields stop at 16 000)
-    if doc.w > MAX_CANVAS || doc.h > MAX_CANVAS {
-        return Err("canvas too big".into());
+    // never drawn larger than Create makes them; a crop frame of before 2.3.1 could go past that: the canvas is brought
+    // down, the layers stay centred and whole
+    let smaller = doc.w > MAX_CANVAS || doc.h > MAX_CANVAS;
+    if smaller {
+        let (w, h) = (doc.w.min(MAX_CANVAS), doc.h.min(MAX_CANVAS));
+        ops::resize_canvas(&mut doc, w, h);
     }
     // ids stay unique whatever the file says
     let max = doc.all().iter().map(|l| l.id).max().unwrap_or(0);
     doc.next_id = doc.next_id.max(max + 1);
-    Ok((doc, mended))
+    Ok((doc, Mended { numbers, smaller }))
 }
 
 /// A new empty file beside `path`, for writing it whole before it takes `path`'s place: "~name.ext.<pid>-<n>.plume-tmp",
@@ -205,17 +217,25 @@ pub fn temp_beside(path: &Path) -> std::io::Result<std::path::PathBuf> {
     Err(std::io::Error::other("no free name"))
 }
 
+/// Writes a whole file and has it on the disk, not only in Windows' memory, when it returns: a file renamed over
+/// another before that can be found empty after a power cut.
+pub fn write_through(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut f = std::fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
 /// Writes through a temporary file: a failure leaves the old project as it was, and nothing behind.
 pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
     let tmp = temp_beside(path).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, to_string(doc)).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| {
+    write_through(&tmp, to_string(doc).as_bytes()).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
     })
 }
 
-/// The document, and how many empty numbers of an older project took their default.
-pub fn load(path: &Path) -> Result<(Doc, usize), String> {
+/// The document of a project file, and what it needed to open.
+pub fn load(path: &Path) -> Result<(Doc, Mended), String> {
     read(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
 }
 
@@ -323,7 +343,7 @@ mod tests {
         group[1]["kind"]["Shape"]["stroke_w"] = n.clone();
         group[1]["kind"]["Shape"]["fill"]["Linear"][2] = n.clone();
         let (back, mended) = read(&f.to_string()).expect("an old project with empty numbers opens");
-        assert_eq!(mended, 11);
+        assert_eq!(mended, Mended { numbers: 11, smaller: false });
         let photo = &back.layers[0];
         assert_eq!((photo.opacity, photo.adj.gamma, photo.xf.rot), (1.0, 1.0, 0.0));
         assert_eq!((photo.adj.exposure, photo.blend, photo.xf.cx, photo.xf.w), (0.3, Blend::Screen, 50.0, 60.0));
@@ -371,16 +391,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// R1: a project asking for a canvas far bigger than Create can make is refused, not drawn.
+    /// A canvas bigger than Create makes is never drawn at that size, but the project opens (a crop frame could go past
+    /// the largest one before 2.3.1): brought down, all its layers there and centred as they were.
     #[test]
-    fn giant_canvas_is_refused() {
-        let s = to_string(&Doc::new(300, 200));
-        let mut f: serde_json::Value = serde_json::from_str(&s).unwrap();
-        f["doc"]["w"] = 100_000.into();
-        f["doc"]["h"] = 100_000.into();
-        assert!(from_str(&f.to_string()).is_err());
+    fn giant_canvas_is_brought_down() {
+        let mut d = Doc::new(20_000, 9_000);
+        let id = d.id();
+        let px = Arc::new(Img::filled(6, 4, [1, 2, 3, 255]));
+        d.layers.push(Layer::new(id, "photo", Xf::new(10_000.0, 4_500.0, 600.0, 400.0), Kind::Image(ImageL { px, key: 0 })));
+        let id = d.id();
+        d.layers.push(Layer::new(id, "far", Xf::new(100.0, 4_500.0, 20.0, 20.0), Kind::Shape(ShapeL::default())));
+        let (back, m) = read(&to_string(&d)).unwrap();
+        assert_eq!((back.w, back.h, m), (MAX_CANVAS, 9_000, Mended { numbers: 0, smaller: true }));
+        assert_eq!((back.layers[0].xf.cx, back.layers[0].xf.cy, back.layers[1].xf.cx), (8_000.0, 4_500.0, -1_900.0));
+        assert_eq!(back.layers[0].image().unwrap().get(0, 0), [1, 2, 3, 255]);
+        let mut f: serde_json::Value = serde_json::from_str(&to_string(&Doc::new(300, 200))).unwrap();
+        for (w, h) in [(100_000, 100_000), (u32::MAX, 1)] {
+            f["doc"]["w"] = w.into();
+            f["doc"]["h"] = h.into();
+            let (d, m) = read(&f.to_string()).unwrap();
+            assert_eq!((d.w, d.h, m.smaller), (MAX_CANVAS, h.min(MAX_CANVAS), true));
+        }
         f["doc"]["w"] = 16_000.into();
         f["doc"]["h"] = 9_000.into();
-        assert!(from_str(&f.to_string()).is_ok());
+        assert_eq!(read(&f.to_string()).unwrap().1, Mended::default());
+    }
+
+    /// The new file is on the disk before it takes the place of the old one (no power cut in a test: read in the code).
+    #[test]
+    fn a_project_is_flushed_before_it_replaces_the_old_one() {
+        let body = |src: &'static str, name: &str| {
+            let b = &src[src.find(name).unwrap()..];
+            &b[..b.find("\n}").unwrap()]
+        };
+        let src = include_str!("project.rs");
+        let through = body(src, "pub fn write_through");
+        assert!(through.find("write_all").unwrap() < through.find(".sync_all()").unwrap());
+        for b in [body(src, "pub fn save("), body(include_str!("../recovery.rs"), "fn write(")] {
+            assert!(b.find("write_through(").unwrap() < b.find("rename(").unwrap() && !b.contains("fs::write("));
+        }
     }
 }

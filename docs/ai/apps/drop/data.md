@@ -3,7 +3,7 @@ Read this when you need a file, setting or stored field of Plume Drop: path, for
 
 ## Folder
 
-`settings::data_dir()` = `PLUME_DROP_DIR`, else `%LOCALAPPDATA%\Plume\Drop` (temp folder if `LOCALAPPDATA` is unset). All JSON files are written by `settings::write_json`: pretty JSON to `<name>.tmp`, flushed to the disk (`sync_all`), then renamed over the file (after a crash or power cut: the old file or the whole new one). `read_json` returns the default on any error.
+`settings::data_dir()` = `PLUME_DROP_DIR`, else `%LOCALAPPDATA%\Plume\Drop` (temp folder if `LOCALAPPDATA` is unset). All JSON files are written by `settings::write_json`: pretty JSON to `<name>.tmp`, flushed to the disk (`sync_all`), then renamed over the file (after a crash or power cut: the old file or the whole new one). `load_json` reads them: no file = the default (a first start); a file that cannot be understood is moved aside (`settings.json.bad`, `.bad2`…) and the default takes its place; a file another program holds is asked again for about 1 s, then the default serves for this launch only and nothing is written over the file (`Settings::hold`, `Inner::known_hold`, `App::history_hold`).
 
 | File | Content | Written | Read |
 |---|---|---|---|
@@ -37,7 +37,7 @@ The code is stored in clear text in the user's profile (it must be shown in the 
 
 | Field | Meaning |
 |---|---|
-| `id` | the server's id (incoming transfer, text, or offer id); the server counts from 1 at each launch, so the lines read from the file get numbers from `OLD_IDS` (2^40) on |
+| `id` | the server's id (incoming transfer, text, or offer id); the server counts from the clock in ms at each launch (a phone's page left open lives longer than a launch and knows an offer by its id alone), always above the numbers given to the lines read from the file, which start at `OLD_IDS` (2^40) |
 | `dir` | `In` (phone → PC) or `Out` |
 | `kind` | `File`, `Text`, `Link` |
 | `name` | file name, or the text itself |
@@ -49,11 +49,11 @@ The code is stored in clear text in the user's profile (it must be shown in the 
 | `at` | Unix seconds |
 | `saves` | how many complete saves by phones (default 0 for old files) |
 
-Newest first; `save_history` keeps the first `HISTORY_MAX` = 300 rows that are not `Running`. `load_history`: `Running` → `Failed` (the app stopped during the transfer), `Shared` → `Done` (offers end with the app). Texts received are kept in clear in `history.json` (the Today line never includes them).
+Newest first; `save_history` keeps the first `HISTORY_MAX` = 300 rows that are not `Running`. At the window's close a line still `Running` is saved as `Failed`. `load_history`: `Running` → `Failed` (from older versions), `Shared` → `Done` (offers end with the app). Texts received are kept in clear in `history.json` (the Today line never includes them).
 
 ## Received files
 
-In `folder`: the final file plus its `:Zone.Identifier` stream (`ZoneId=3`). During a transfer: `.plumedrop-<id>-<8 chars>.part` (hidden-looking name, kept at most 15 min for a phone that left, removed on failure and when the window closes, cleaned at start after 24 h if left by a crash). See [internals-transfers.md](internals-transfers.md).
+In `folder`: the final file plus its `:Zone.Identifier` stream (`ZoneId=3`). During a transfer: `.plumedrop-<id>-<8 chars>.part` (hidden-looking name, kept at most 15 min for a phone that left, removed on failure and when the window closes, even in the middle of a file; cleaned at start after 24 h if left by a crash). See [internals-transfers.md](internals-transfers.md).
 
 ## Memory only
 

@@ -4,12 +4,13 @@
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use windows::{
     Win32::{
+        Devices::Display::*,
         Foundation::HMODULE,
         Graphics::{
             Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN},
             Direct3D11::*,
             Dxgi::*,
-            Gdi::HMONITOR,
+            Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW},
         },
         Media::MediaFoundation::MF_E_UNEXPECTED,
     },
@@ -71,9 +72,8 @@ pub fn light(output: &IDXGIOutput) -> Option<f32> {
     (d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020).then(|| white(&d.DeviceName).unwrap_or(2.5))
 }
 
-/// What the person chose in Windows for the brightness of ordinary windows on a screen (`name`: "\\.\DISPLAY1").
-fn white(name: &[u16; 32]) -> Option<f32> {
-    use windows::Win32::Devices::Display::*;
+/// One screen as Windows drives it (`name`: "\\.\DISPLAY1"): its way out of the card, and the sizes of both ends.
+fn path_of(name: &[u16; 32]) -> Option<(DISPLAYCONFIG_PATH_INFO, Vec<DISPLAYCONFIG_MODE_INFO>)> {
     let (mut n, mut m) = (0, 0);
     unsafe {
         GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut n, &mut m).ok().ok()?;
@@ -88,21 +88,56 @@ fn white(name: &[u16; 32]) -> Option<f32> {
                 adapterId: p.sourceInfo.adapterId,
                 id: p.sourceInfo.id,
             };
-            if DisplayConfigGetDeviceInfo(&mut s.header) != 0 || s.viewGdiDeviceName != *name {
-                continue;
+            if DisplayConfigGetDeviceInfo(&mut s.header) == 0 && s.viewGdiDeviceName == *name {
+                modes.truncate(m as usize);
+                return Some((*p, modes));
             }
-            let mut w = DISPLAYCONFIG_SDR_WHITE_LEVEL::default();
-            w.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
-                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL,
-                size: size_of_val(&w) as u32,
-                adapterId: p.targetInfo.adapterId,
-                id: p.targetInfo.id,
-            };
-            // (1000 is 80 nits)
-            return (DisplayConfigGetDeviceInfo(&mut w.header) == 0 && w.SDRWhiteLevel > 0).then_some(w.SDRWhiteLevel as f32 / 1000.0);
         }
     }
     None
+}
+
+/// What the person chose in Windows for the brightness of ordinary windows on a screen.
+fn white(name: &[u16; 32]) -> Option<f32> {
+    let (p, _) = path_of(name)?;
+    let mut w = DISPLAYCONFIG_SDR_WHITE_LEVEL::default();
+    w.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+        r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL,
+        size: size_of_val(&w) as u32,
+        adapterId: p.targetInfo.adapterId,
+        id: p.targetInfo.id,
+    };
+    // (1000 is 80 nits)
+    (unsafe { DisplayConfigGetDeviceInfo(&mut w.header) } == 0 && w.SDRWhiteLevel > 0).then_some(w.SDRWhiteLevel as f32 / 1000.0)
+}
+
+/// How much wider than drawn a screen shows everything (1: as it is). A game played in 1440 × 1080 on a screen of
+/// 1920 × 1080 is widened by the card on its way out, after every picture that can be captured.
+pub fn wider(monitor: HMONITOR) -> f64 {
+    let mut i = MONITORINFOEXW { monitorInfo: MONITORINFO { cbSize: size_of::<MONITORINFOEXW>() as u32, ..Default::default() }, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(monitor, &mut i as *mut _ as *mut MONITORINFO) }.as_bool() {
+        return 1.0;
+    }
+    let Some((p, modes)) = path_of(&i.szDevice) else { return 1.0 };
+    // SAFETY: the kind of each mode says which of its shapes is there
+    let drawn = modes.iter().find(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE && (m.adapterId, m.id) == (p.sourceInfo.adapterId, p.sourceInfo.id));
+    let shown = modes.iter().find(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_TARGET && (m.adapterId, m.id) == (p.targetInfo.adapterId, p.targetInfo.id));
+    let (Some(d), Some(s)) = (drawn, shown) else { return 1.0 };
+    let (d, s) = unsafe { (d.Anonymous.sourceMode, s.Anonymous.targetMode.targetVideoSignalInfo.activeSize) };
+    let turned = [DISPLAYCONFIG_ROTATION_ROTATE90, DISPLAYCONFIG_ROTATION_ROTATE270].contains(&p.targetInfo.rotation);
+    let s = if turned { (s.cy, s.cx) } else { (s.cx, s.cy) };
+    stretch((d.width, d.height), s, [DISPLAYCONFIG_SCALING_CENTERED, DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX].contains(&p.targetInfo.scaling))
+}
+
+/// A desktop of `drawn` points on a screen that receives `shown`. `bars`: the card puts black around instead. (Intel's
+/// driver says "as it is" when it stretches: two different shapes tell enough.)
+fn stretch(drawn: (u32, u32), shown: (u32, u32), bars: bool) -> f64 {
+    if bars || [drawn.0, drawn.1, shown.0, shown.1].contains(&0) {
+        return 1.0;
+    }
+    let k = (shown.0 as f64 * drawn.1 as f64) / (shown.1 as f64 * drawn.0 as f64);
+    // (1366 × 768 is not quite 16:9; beyond four times, a driver says anything)
+    if (k - 1.0).abs() < 0.015 || !(0.25..=4.0).contains(&k) { 1.0 } else { k }
 }
 
 impl Card {
@@ -193,5 +228,34 @@ impl Card {
                 let _ = d.SetGPUThreadPriority(5);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod shape {
+    use super::stretch;
+
+    /// Only asks Windows about the main screen of this PC: `cargo test -p plume-replay -- --ignored the_screen_here --nocapture`.
+    #[test]
+    #[ignore = "says what this PC's own screen does"]
+    fn the_screen_here() {
+        let k = super::wider(windows::Win32::Graphics::Gdi::HMONITOR(crate::engine::main_screen() as _));
+        println!("the main screen shows everything {k:.3} times wider");
+        assert!((0.25..=4.0).contains(&k));
+    }
+
+    #[test]
+    fn a_desktop_that_the_card_widens() {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.001;
+        assert!(near(stretch((1440, 1080), (1920, 1080), false), 4.0 / 3.0));
+        assert!(near(stretch((1280, 1080), (1920, 1080), false), 1.5));
+        assert!(near(stretch((1024, 768), (1920, 1080), false), 4.0 / 3.0));
+        assert!(near(stretch((1920, 1080), (1920, 1200), false), 0.9), "or makes taller");
+        assert_eq!(stretch((1440, 1080), (1920, 1080), true), 1.0, "black on both sides: the shape is kept");
+        assert_eq!(stretch((1920, 1080), (1920, 1080), false), 1.0);
+        assert_eq!(stretch((2560, 1440), (1920, 1080), false), 1.0, "larger, but the same shape");
+        assert_eq!(stretch((1366, 768), (1920, 1080), false), 1.0);
+        assert_eq!(stretch((0, 0), (1920, 1080), false), 1.0);
+        assert_eq!(stretch((100, 1000), (5000, 100), false), 1.0, "nonsense");
     }
 }

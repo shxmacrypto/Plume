@@ -695,5 +695,12 @@
  "697": "Não foi possível ler neste PC",
  "698": "O que fazer",
  "699": "Fonte: {}",
- "700": "O Plume Boost não tem contador de FPS. Alguns carregam código dentro do jogo, e sistemas anti-cheat podem sinalizar isso; outros, como o PresentMon, só leem o que o Windows mede. O monitor não injeta nada: é uma janela própria. Para ver seus FPS, use o contador do próprio jogo, ou o widget Desempenho da Game Bar (Win+G)."
+ "700": "O Plume Boost não tem contador de FPS. Alguns carregam código dentro do jogo, e sistemas anti-cheat podem sinalizar isso; outros, como o PresentMon, só leem o que o Windows mede. O monitor não injeta nada: é uma janela própria. Para ver seus FPS, use o contador do próprio jogo, ou o widget Desempenho da Game Bar (Win+G).",
+ "701": "Nada foi restaurado. Não é mais possível ler este instantâneo.",
+ "702": "O Windows manteve o ponto de restauração das últimas 24 horas em vez de criar outro.",
+ "703": "Instalando o Plume Backup…",
+ "704": "Restaurando…",
+ "705": "O Plume Boost não conseguiu salvar a lista de desfazer, então nada foi alterado.",
+ "706": "{} Uma parte já estava feita e não pôde ser revertida: desfaça em Alterações.",
+ "707": "Sem picos de indexação de disco e processador depois que você adiciona muitos arquivos; mensurável no Gerenciador de Tarefas como SearchIndexer.exe."
 }

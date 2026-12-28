@@ -36,9 +36,10 @@ Sent after nearly every change. Fields:
 | Function | Arg | Defined in | Sent by |
 |---|---|---|---|
 | `L` | `{hist}` (first 400 history entries) | app.js | `push_lists` |
+| `HFOUND` | `{q, hist}`: at most 400 pages of the whole history whose title or address holds `q` | app.js (ignored when `q` is no longer what is asked) | `hist-find` |
 | `D` | download list | app.js | `push_downloads` |
 | `X` | `{list, rec, on, upd}` extensions, recommended, state of their updates | settings.js | `push_exts` |
-| `P` | `[{i, o, u, t}]` vault items without passwords | settings.js | `push_vault` |
+| `P` | `[{i, o, u, s, t}]` vault items without passwords (`s`: `http` or `https`) | settings.js | `push_vault` (all windows), `vault-list` (the asking one) |
 | `R` | `(i, password)` | settings.js | `vault-reveal` |
 | `vaultRes` | `{ok, err, hello}` | app.js | vault create/unlock, Hello |
 | `toast` | `(key, values)` | app.js | `App::toast` and others |
@@ -50,7 +51,7 @@ Sent after nearly every change. Fields:
 | `pwImported` | n | app.js | CSV import |
 | `MEDIA` | `{state: need/installing/info/error, info, url, msg, tool}` | app.js | media |
 | `UPDS` | update state (see [internals-install-default-updates.md](internals-install-default-updates.md)) | app.js | `Ev::Upd` |
-| `focusBar(force)`, `openPanel(m, sub)`, `openUnlock()`, `pageClicked()`, `openPage(name)`, `openPalette()`, `openTabSearch()` | | app.js, feat_core.js, feat_nav.js, feat_tabs.js | commands |
+| `focusBar(force)`, `openPanel(m, sub)`, `openUnlock(save)`, `pageClicked()`, `openPage(name)`, `openPalette()`, `openTabSearch()` | | app.js, feat_core.js, feat_nav.js, feat_tabs.js | commands |
 | `tabOver(x, y)`, `tabDropped(id, x, y)`, `renameGroup(g)` | | app.js | tab drag |
 | `devOpen(bool)`, `devReset()`, `DT.res(r, json)`, `DT.ev(name, json)` | | devtools.js | DevTools |
 | `RAM` | `{tabs: {id: [bytes, shared]}, procs}` | feat_perf.js | `on_procs` |

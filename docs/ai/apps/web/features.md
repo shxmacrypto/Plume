@@ -16,7 +16,7 @@ Defaults depend on the mode chosen at first start: Ultra-light or Full (`dm` in 
 | 8 search engines + "Plume" (DuckDuckGo in Plume colours) + custom engine; "Add this site's search"; right-click "Search for …" | `src/search.rs`, `ui/feat_search.js` | Google by default |
 | Back/forward, reload/stop, zoom 25–500 % remembered for each site, print, translate (Google Translate) | `on_ui` | |
 | Bookmarks (star with a bubble to name it, Ctrl+D), favorites bar, start-page tiles added, renamed, moved, removed in place with Undo, folders (one level: open all, rename, take out, remove with Undo), HTML file in and out, per-space bookmarks | `toggle_star`, `src/marks.rs`, `ui/feat_home.js` | `bmbar` off |
-| History (3000 entries, search, remove, clear), start-page "frequent" (one per site, can be hidden) | `record_history`, `renderHist`, `homeFreqList` | Only committed http(s) non-private pages |
+| History (3000 entries, all searched, remove, clear), start-page "frequent" (one per site, can be hidden) | `record_history`, `renderHist`, `homeFreqList` | Only committed http(s) non-private pages, those a page opens without a new document included |
 | Session restore (tabs asleep), other windows with their spaces and groups | `main` | `restore` on |
 | After a crash: tabs back or offered, page and engine started again | `src/recover.rs`, `src/engine.rs` | |
 | Internal pages `plume://settings` `passwords` `history` `downloads` `tasks` `stats` `archive` `sessions` `sites` `reading-list`, optionally as tabs | `ui/feat_core.js` `openPage`, `pageTabs` | Panels over the page by default |

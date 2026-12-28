@@ -9,12 +9,12 @@ Read this when you need a path, a setting with its default, or what is written i
 | File | Content |
 |---|---|
 | `settings.json` | `Settings`; the only file that "Move to another PC" carries |
-| `history.json` | `{v, items}`: newest first, at most 3000 lines (`History`) |
-| `captures\` | captures kept without being saved; trimmed to `limit_mb`, oldest first |
+| `history.json` | `{v, next, items}`: newest first, at most 3000 lines (`History`; past that, the oldest line goes, with its file when it is one of `captures\`). `next`: the number of the next capture, never given twice (absent before Snap 2.0.1: the largest + 1) |
+| `captures\` | captures kept without being saved, and those the chosen folder refused; trimmed to `limit_mb`, oldest first |
 | `thumbs\<id>.png` | thumbnail, longest side 480 |
 | `recording\rec-*.part.mp4` | the video being recorded, in pieces |
 
-Saved pictures and videos: `Pictures\Plume Snap` (`Settings::save_dir`), names `Plume Snap 2026-12-22 14.03.22.png`, ` (2)` when taken. Files of the person's folder are never touched by the limit; deleting sends them to the Recycle Bin.
+Saved pictures and videos: `Pictures\Plume Snap` (`Settings::save_dir`), names `Plume Snap 2026-12-22 14.03.22.png`, ` (2)` when taken. A rescued recording that Windows cannot read has 0 for its size and length. Files of the person's folder are never touched by the limit; deleting sends them to the Recycle Bin.
 
 A history item: file, kind, size, window title and program, date, length, `saved`, and when shared `link`, `link_end` (seconds since 1970) and `link_key` (sealed with DPAPI).
 

@@ -8,6 +8,7 @@ use fex_core::{
 };
 use std::{
     cell::Cell,
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
     time::Instant,
@@ -120,10 +121,9 @@ fn expand_env(t: &str) -> String {
     out
 }
 
-/// Comprend une adresse tapée par l'utilisateur : guillemets, `%VARIABLES%`, `~`, chemins relatifs au dossier
-/// ouvert (`base`), barres obliques, « .. ». Le chemin renvoyé est absolu et normalisé ; il n'existe pas forcément.
 /// Ce qu'un chemin de la ligne de commande demande d'ouvrir : un dossier tel quel, ou pour un fichier son dossier,
-/// avec le fichier sélectionné (« Afficher dans le dossier » d'un navigateur, d'un téléchargement).
+/// avec le fichier sélectionné (« Afficher dans le dossier » d'un navigateur, d'un téléchargement). Asks the disk: a
+/// network path that does not answer makes it wait.
 pub fn open_target(path: &Path) -> Option<(PathBuf, Option<String>)> {
     if path.is_dir() {
         return Some((path.to_path_buf(), None));
@@ -135,6 +135,16 @@ pub fn open_target(path: &Path) -> Option<(PathBuf, Option<String>)> {
     Some((dir, path.file_name().map(|n| n.to_string_lossy().into_owned())))
 }
 
+/// Where to go when `dir` is gone: the first parent that is still there, or This PC. The drive (or the network share) is
+/// asked first: if it does not answer, its folders would make us wait one after the other for nothing.
+pub fn first_parent(dir: &Path, is_dir: impl Fn(&Path) -> bool) -> Location {
+    let there = dir.ancestors().last().is_some_and(&is_dir);
+    let parent = there.then(|| dir.ancestors().skip(1).find(|p| is_dir(p))).flatten();
+    parent.map_or(Location::ThisPc, |p| Location::Path(p.to_path_buf()))
+}
+
+/// Comprend une adresse tapée par l'utilisateur : guillemets, `%VARIABLES%`, `~`, chemins relatifs au dossier
+/// ouvert (`base`), barres obliques, « .. ». Le chemin renvoyé est absolu et normalisé ; il n'existe pas forcément.
 pub fn parse_address(text: &str, base: Option<&Path>) -> Option<PathBuf> {
     parse_path(text, base, true)
 }
@@ -275,6 +285,8 @@ pub struct Hist {
     pub loc: Location,
     pub scroll: f32,
     pub focus: Option<String>,
+    /// In search results, the full path of the focused row (names repeat from one folder to the next).
+    pub focus_path: Option<PathBuf>,
 }
 
 /// Ce qu'il faut retrouver une fois le dossier relu.
@@ -285,6 +297,33 @@ pub struct Restore {
     pub scroll: Option<f32>,
     /// Ouvrir le renommage sur l'élément `focus` (nouveau dossier).
     pub rename: bool,
+    /// Search results: the selection and the focus are found again by full path. `select` and `focus` do not say
+    /// which row is meant there, two folders may hold the same name.
+    pub paths: Vec<PathBuf>,
+    pub focus_path: Option<PathBuf>,
+}
+
+/// The background reads of a folder, one at a time: on a folder slow to read they would pile up, each one making the
+/// answer of the one before out of date.
+#[derive(Debug, Default)]
+pub struct Quiet {
+    running: bool,
+    again: bool,
+}
+
+impl Quiet {
+    /// May a read start? If one is under way, no; `follow`: then another one comes after it, because something has just
+    /// changed that it may have missed.
+    pub fn start(&mut self, follow: bool) -> bool {
+        self.again = self.running && (self.again || follow);
+        !std::mem::replace(&mut self.running, true)
+    }
+
+    /// The read is over, or its answer no longer counts. True: another one must follow.
+    pub fn end(&mut self) -> bool {
+        self.running = false;
+        std::mem::take(&mut self.again)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -330,11 +369,19 @@ pub struct Tab {
     /// Empreinte du contenu affiché, et moment de la dernière vérification.
     pub sig: u64,
     pub checked: Instant,
+    pub quiet: Quiet,
+    /// Counts the places asked for in this tab: an address that took long to find opens only if nothing else was asked
+    /// for meanwhile.
+    pub went: u64,
     /// Recherche : nombre total de résultats (la liste n'en montre que les premiers), et tri des résultats.
     pub total: usize,
     pub search_sort: (SortKey, bool),
     /// Version de l'index quand les résultats affichés ont été calculés.
     pub index_version: u64,
+    /// The search under way was started again by itself, because files changed on the disk.
+    pub rerun: bool,
+    /// The results come from the contents of files.
+    pub in_contents: bool,
     /// La plus grande taille du dossier (barres de la colonne Taille), calculée quand il faut.
     biggest: Cell<Option<u64>>,
 }
@@ -368,9 +415,13 @@ impl Tab {
             took_ms: 0.0,
             sig: 0,
             checked: Instant::now(),
+            quiet: Quiet::default(),
+            went: 0,
             total: 0,
             search_sort: (SortKey::Name, true),
             index_version: 0,
+            rerun: false,
+            in_contents: false,
             biggest: Cell::new(None),
         }
     }
@@ -582,12 +633,36 @@ impl Tab {
 
     /// Ce qu'il faudra retrouver après une relecture du même dossier.
     pub fn snapshot(&self) -> Restore {
-        Restore {
-            select: self.selected_names(),
-            focus: self.focus.filter(|&r| r < self.rows()).map(|r| self.item(r).name.clone()),
-            scroll: Some(self.target),
-            rename: false,
+        let focus = self.focus.filter(|&r| r < self.rows());
+        let mut snap =
+            Restore { select: self.selected_names(), focus: focus.map(|r| self.item(r).name.clone()), scroll: Some(self.target), ..Default::default() };
+        if matches!(self.loc, Location::Search { .. }) {
+            snap.paths = self.selected_paths();
+            snap.focus_path = focus.and_then(|r| self.path_of(r));
         }
+        snap
+    }
+
+    /// Search results: takes away the files that are gone, the rest stays as it is (selection, scroll).
+    pub fn remove_gone(&mut self, gone: &HashSet<PathBuf>) {
+        let snap = self.snapshot();
+        let before = self.items.len();
+        self.items.retain(|it| it.folder.as_ref().is_none_or(|f| !gone.contains(&f.join(&it.name))));
+        self.total = self.total.saturating_sub(before - self.items.len());
+        self.reselect(&snap);
+        self.recount();
+    }
+
+    /// Search results have been computed again: the rows of `restore` are selected again, by path. A file that is no
+    /// longer among the results leaves the selection; another one of the same name never takes its place.
+    pub fn reselect(&mut self, restore: &Restore) {
+        let wanted: HashSet<&Path> = restore.paths.iter().map(PathBuf::as_path).collect();
+        for r in 0..self.rows() {
+            let sel = !wanted.is_empty() && self.path_of(r).is_some_and(|p| wanted.contains(p.as_path()));
+            self.item_mut(r).sel = sel;
+        }
+        self.focus = restore.focus_path.as_ref().and_then(|p| (0..self.rows()).find(|&r| self.path_of(r).as_ref() == Some(p)));
+        self.anchor = self.focus;
     }
 }
 
@@ -666,6 +741,83 @@ mod tests {
         assert!(t.selection_all_folders(), "the folder C:\\A\\x taken for the file C:\\B\\x");
         t.select_all();
         assert!(!t.selection_all_folders());
+    }
+
+    fn found(name: &str, folder: &str) -> Item {
+        let mut it = item(name, false, 5);
+        it.folder = Some(PathBuf::from(folder).into());
+        it
+    }
+
+    /// Search results are computed again whenever files change on the disk: a file of the same name in another folder
+    /// must not join the selection (the next Delete would take it too).
+    #[test]
+    fn search_results_are_selected_again_by_path() {
+        let mut t = Tab::new(1, Location::Search { query: "a".into(), from: None });
+        t.items = vec![found("a.txt", r"C:\One"), found("a.txt", r"C:\Two"), found("b.txt", r"C:\Two")];
+        t.select_only(1);
+        let snap = t.snapshot();
+        // the new results come in another order, nothing selected
+        t.items = vec![found("a.txt", r"C:\One"), found("b.txt", r"C:\Two"), found("a.txt", r"C:\Three"), found("a.txt", r"C:\Two")];
+        t.reselect(&snap);
+        t.recount();
+        assert_eq!(t.selected_paths(), vec![PathBuf::from(r"C:\Two\a.txt")]);
+        assert_eq!((t.focus, t.anchor, t.sel_count), (Some(3), Some(3), 1));
+        // the file is gone: nothing is selected in its place
+        t.items = vec![found("a.txt", r"C:\One"), found("a.txt", r"C:\Three")];
+        t.reselect(&snap);
+        t.recount();
+        assert_eq!((t.focus, t.sel_count), (None, 0));
+        // names alone do not say which rows are meant
+        t.reselect(&Restore { select: vec!["a.txt".into()], focus: Some("a.txt".into()), ..Default::default() });
+        t.recount();
+        assert_eq!((t.focus, t.sel_count), (None, 0));
+    }
+
+    #[test]
+    fn files_gone_leave_the_results() {
+        let mut t = Tab::new(1, Location::Search { query: "content:a".into(), from: None });
+        t.items = vec![found("a.txt", r"C:\One"), found("a.txt", r"C:\Two"), found("b.txt", r"C:\Two")];
+        t.total = 12_000;
+        t.select_range(1, 2, false);
+        t.focus = Some(2);
+        t.remove_gone(&HashSet::from([PathBuf::from(r"C:\One\a.txt"), PathBuf::from(r"C:\Elsewhere\b.txt")]));
+        assert_eq!((t.rows(), t.total, t.focus, t.sel_count), (2, 11_999, Some(1), 2));
+        assert_eq!(t.selected_paths(), [PathBuf::from(r"C:\Two\a.txt"), PathBuf::from(r"C:\Two\b.txt")]);
+    }
+
+    #[test]
+    fn background_reads_come_one_at_a_time() {
+        let mut q = Quiet::default();
+        assert!(q.start(false));
+        // the timer asks again: nothing starts, and nothing has to follow
+        assert!(!q.start(false) && !q.start(false));
+        assert!(!q.end());
+        // a file was deleted while the folder was being read: one more read, only one
+        assert!(q.start(true));
+        assert!(!q.start(true) && !q.start(true) && !q.start(false));
+        assert!(q.end());
+        assert!(q.start(false));
+        assert!(!q.end());
+    }
+
+    #[test]
+    fn the_first_parent_that_is_there() {
+        let asked = std::cell::RefCell::new(vec![]);
+        let go = |dir: &str, there: &[&str]| {
+            asked.borrow_mut().clear();
+            first_parent(Path::new(dir), |p| {
+                asked.borrow_mut().push(p.display().to_string());
+                there.contains(&p.to_str().unwrap())
+            })
+        };
+        let path = |p: &str| Location::Path(PathBuf::from(p));
+        assert_eq!(go(r"C:\a\b\c", &[r"C:\", r"C:\a"]), path(r"C:\a"));
+        assert_eq!(go(r"C:\a", &[r"C:\"]), path(r"C:\"));
+        // a server that is switched off is asked once
+        assert_eq!(go(r"\\nas\share\a\b\c", &[]), Location::ThisPc);
+        assert_eq!(*asked.borrow(), [r"\\nas\share\"]);
+        assert_eq!(go(r"E:\", &[]), Location::ThisPc);
     }
 
     #[test]

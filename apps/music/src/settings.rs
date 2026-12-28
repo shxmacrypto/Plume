@@ -1,6 +1,6 @@
 //! Plume Music's settings, in %LOCALAPPDATA%\Plume\Music\settings.json.
 
-use crate::library::{data_dir, music_folder};
+use crate::library::{Track, data_dir, music_folder};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -50,6 +50,8 @@ pub struct Settings {
     /// Lowers the preamp by as much as the curve rises (the equalizer never clips).
     pub eq_auto: bool,
     pub volume: f32,
+    /// The volume the speaker button gives back (what was heard before the silence).
+    pub volume_before: f32,
     /// When the queue ends, keep playing similar songs (YouTube Music radio).
     pub autoplay: bool,
     pub explicit: bool,
@@ -150,6 +152,7 @@ impl Default for Settings {
             preset: "Flat".into(),
             eq_auto: true,
             volume: 0.8,
+            volume_before: 0.8,
             output: String::new(),
             autoplay: true,
             explicit: true,
@@ -253,6 +256,27 @@ impl Settings {
         crate::eq::Params { on: self.eq_on, gains: self.eq, preamp: self.preamp, auto: self.eq_auto }
     }
 
+    /// The volume, moved by the person.
+    pub fn move_volume(&mut self, to: f32) {
+        let to = to.clamp(0.0, 1.0);
+        self.volume = if to < HEARD { 0.0 } else { to };
+    }
+
+    /// Before the volume is moved (a slider dragged: when the drag begins, it goes through every value): the speaker
+    /// button gives this one back if it ends in silence.
+    pub fn keep_volume(&mut self) {
+        if self.volume >= HEARD {
+            self.volume_before = self.volume;
+        }
+    }
+
+    /// The speaker button: silence, or the sound as it was before (also when the silence is from last time).
+    pub fn toggle_mute(&mut self) {
+        let before = if self.volume_before >= HEARD { self.volume_before } else { Settings::default().volume };
+        self.keep_volume();
+        self.move_volume(if self.volume >= HEARD { 0.0 } else { before });
+    }
+
     /// The version to prefer: Some(true) explicit, Some(false) clean (also when explicit songs are not allowed).
     pub fn want_explicit(&self) -> Option<bool> {
         if !self.explicit {
@@ -265,6 +289,18 @@ impl Settings {
         }
     }
 
+    /// The song may be proposed ("Allow explicit songs").
+    pub fn allows(&self, t: &Track) -> bool {
+        self.explicit || !t.explicit
+    }
+
+    /// Songs found (a search, a radio): the wanted version of each when both are there, none that is not allowed.
+    pub fn versions(&self, list: Vec<Track>) -> Vec<Track> {
+        let mut list = crate::yt::prefer(list, self.want_explicit());
+        list.retain(|t| self.allows(t));
+        list
+    }
+
     /// The height of the music videos (auto: by the window's height).
     pub fn clip_height(&self, window_h: f32) -> u32 {
         match self.clip_quality.parse::<u32>() {
@@ -273,6 +309,9 @@ impl Settings {
         }
     }
 }
+
+/// Under this volume nothing is heard: the same as 0.
+const HEARD: f32 = 0.005;
 
 /// Liquid glass in effect: the person's own choice once they set Music's switch (`chosen`); before that, Plume
 /// Suite's Glass switch (`suite`). A file from before this rule that says "on" was the person's doing (the switch was
@@ -343,6 +382,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Closed while muted, or the volume moved down to 0: the speaker button always brings the sound back.
+    #[test]
+    fn the_speaker_button_gives_the_sound_back() {
+        let again = |s: &Settings| serde_json::from_str::<Settings>(&serde_json::to_string(s).unwrap()).unwrap();
+        let mut s = Settings { volume: 0.6, ..Default::default() };
+        s.toggle_mute();
+        assert_eq!(s.volume, 0.0);
+        let mut s = again(&s);
+        s.toggle_mute();
+        assert_eq!(s.volume, 0.6);
+        // a file from before, closed while muted
+        let mut old: Settings = serde_json::from_str(r#"{"volume":0.0}"#).unwrap();
+        old.toggle_mute();
+        assert_eq!(old.volume, 0.8);
+        // the slider dragged to 0: back where the drag began
+        let mut s = Settings { volume: 0.3, ..Default::default() };
+        s.keep_volume();
+        for v in [0.2, 0.01, 0.0] {
+            s.move_volume(v);
+        }
+        s.toggle_mute();
+        assert_eq!(s.volume, 0.3);
+        // the wheel, down to 0
+        for _ in 0..9 {
+            s.keep_volume();
+            s.move_volume(s.volume - 0.05);
+        }
+        assert_eq!(s.volume, 0.0);
+        s.toggle_mute();
+        assert!(s.volume > 0.0);
+        s.move_volume(1.4);
+        assert_eq!(s.volume, 1.0);
+    }
+
     #[test]
     fn liquid_glass_follows_the_suite_until_the_person_chooses() {
         // never touched: Plume Suite's Glass switch decides
@@ -384,6 +457,25 @@ mod tests {
         follows.choose_glass(true);
         let v: serde_json::Value = serde_json::to_value(&follows).unwrap();
         assert_eq!((v["glass"].as_bool(), v["glass_chosen"].as_bool()), (Some(true), Some(true)));
+    }
+
+    /// What a radio gives, with "Allow explicit songs" on and off.
+    #[test]
+    fn songs_found_follow_the_explicit_choice() {
+        let song = |id: &str, title: &str, explicit| Track {
+            key: format!("yt:{id}"),
+            title: title.into(),
+            artist: "The Tin Boats".into(),
+            dur: 200.0,
+            explicit,
+            ..Default::default()
+        };
+        let list = vec![song("a", "Paper Kettle", true), song("b", "Slow Harbour", false), song("c", "Paper Kettle", false), song("d", "Night Bus", true)];
+        let keys = |s: &Settings| s.versions(list.clone()).into_iter().map(|t| t.key).collect::<Vec<_>>();
+        let mut s = Settings::default();
+        assert_eq!(keys(&s), ["yt:a", "yt:b", "yt:c", "yt:d"]);
+        s.explicit = false;
+        assert_eq!(keys(&s), ["yt:c", "yt:b"]);
     }
 
     #[test]

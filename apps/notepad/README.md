@@ -1,5 +1,7 @@
 # Plume Notepad
 
+> **No longer updated.** Version 2.0.1, in Plume Suite 2.3.1, is the last one. The app keeps working and can still be installed from Plume Suite (*Apps*, *No longer updated*).
+
 A fast plain-text editor for Windows that can take the place of Windows Notepad, with sticky pads that stay over
 every window. Part of Plume Suite. Native (Direct2D + DirectWrite through `plume-ui`), nothing goes online.
 
@@ -24,7 +26,8 @@ every window. Part of Plume Suite. Native (Direct2D + DirectWrite through `plume
   undo / redo by words, clipboard, Tab / Shift+Tab on several lines, Alt+Up / Alt+Down move lines, input methods (the composition window
   follows the caret), scroll bars. Only the rows on screen are laid out: a 33 MB, 300 000-line log opens in about
   0.1 s and scrolls and types in a few milliseconds.
-- Nothing is lost: the text of tabs that are not saved is written to `tabs\<id>.txt` at most 1.5 s after a change,
+- Nothing is lost: the text of tabs that are not saved is written to `tabs\<id>.txt` at most 1.5 s after a change (less
+  often, at most 30 s, for a text of many megabytes that takes the disk long to write),
   and the open tabs come back at the next start (closing the window never asks). Closing a single tab with
   changes asks "Save changes?". If the disk is full and a text cannot be kept, Plume Notepad says so and does not close
   before asking. A second Plume Notepad (one as administrator, one not) has its own folder, and what it leaves comes
@@ -51,7 +54,9 @@ Settings › Windows Notepad:
   the key also holds filters for the Store Notepad (subkeys with `FilterFullPath`): the ones for notepad.exe get
   the same value. Started by Windows in an ordinary process, the copy hands over to the person's own Plume Notepad
   (so an update is used at once); elevated, or for an account without Plume Notepad, it is the editor itself and
-  starts nothing from a folder the person can change. A replacement written by 1.9.0 and before (pointing at the
+  starts nothing from a folder the person can change. Opened with a file, what Windows started lives until the tab of that
+  file (or the window) is closed, so a program that waits for Notepad (git for a commit message, `start /wait`) reads the
+  file once it is edited. A replacement written by 1.9.0 and before (pointing at the
   person's own folder) is shown in the settings: turning the switch on moves it to the protected folder. Turning it off removes only Plume Notepad's values, and the key only if nothing else is left in it.
 - **Default app for text files**: registers a ProgID (`PlumeNotepad.txt`, with "Print" and "Print to" verbs),
   "Open with" entries for .txt .log .ini .md .csv .json .xml .cfg .conf .nfo and the app's capabilities (HKCU), then
@@ -74,7 +79,7 @@ is on) closing the main window only hides it.
 | `plume-notepad.exe [file…]` | the window; a running Plume Notepad opens the files in tabs (WM_COPYDATA, mark `PlumeNotepadWindow`) |
 | `--pad` | a new sticky pad |
 | `--background` | the pads and the icon near the clock only (the Run value) |
-| `--ifeo <notepad.exe> [args]` | started by Windows in place of notepad.exe |
+| `--ifeo <notepad.exe> [args]` | started by Windows in place of notepad.exe; with a file, ends when the file is closed |
 | `/p <file>` | prints the file on the default printer, no window (exit code 0 if printed; else a message says why) |
 | `/pt <file> <printer> [driver] [port]` | prints the file on the printer named |
 | `--set-default on\|off` | (administrator) the notepad.exe redirection on or off; exit code 0 if done |
@@ -97,7 +102,8 @@ Data: `%LOCALAPPDATA%\Plume\Notepad` (settings.json, session.json, tabs\, pads.j
 - Environment: `PLUME_NOTEPAD_DIR` (data folder), `PLUME_NOTEPAD_TEST_PORT`, `PLUME_NOTEPAD_NOACTIVATE`
   (windows never take the focus), `PLUME_NOTEPAD_HOTKEY=0` (no Ctrl+Alt+N), `PLUME_NOTEPAD_TEST_HKLM` and
   `PLUME_NOTEPAD_TEST_HKCU` (test registry roots under HKCU), `PLUME_NOTEPAD_TEST_PROGRAMFILES` (the folder used in
-  place of Program Files; without it a test build makes no protected copy) and `PLUME_NOTEPAD_TEST_USERAPP` (the
+  place of Program Files; without it a test build makes no protected copy), `PLUME_NOTEPAD_TEST_SLOW_DISK` (ms the look at
+  the files of the tabs takes, test build) and `PLUME_NOTEPAD_TEST_USERAPP` (the
   person's program the copy hands over to), `PLUME_NOTEPAD_PRINT_FILE` and
   `PLUME_NOTEPAD_TEST_PRINTER` (test build), `PLUME_SUITE_THEME`, `PLUME_SUITE_LANG`, `PLUME_TEST_SAVE` /
   `PLUME_TEST_FILES` (the file dialogs, from plume-ui).

@@ -20,7 +20,7 @@ Read this when you need the start-up order, the threads and what each owns, or h
 
 ## Start-up
 
-1. Arguments joined into one line. Unless `PLUME_CLEAN_TEST_PORT` is set, an open window marked `PlumeCleanWindow` receives the line (`send_text`) and this process exits; the open window comes to front and goes to Cleanup if the line contains `--cleanup`.
+1. Arguments joined into one line. Unless `PLUME_CLEAN_TEST_PORT` is set, an open window marked `PlumeCleanWindow` receives the line (`launch::start`) and this process exits; the open window comes to front and goes to Cleanup if the line contains `--cleanup`.
 2. Per-monitor DPI v2, `OleInitialize`, COM STA, `Gfx`, theme from settings, window (`PLUME_CLEAN_NOACTIVATE` = no focus).
 3. `App::new`: settings, language, palette (`LIME` 0x84cc16 accent unless Suite's Appearance chose another), `Places::current()` (sandbox if `PLUME_CLEAN_SANDBOX`), `drives::list()`, `clean::elevated()`. Starts on the Drives page.
 4. `--cleanup` → `go(View::Cleanup)` (which measures).

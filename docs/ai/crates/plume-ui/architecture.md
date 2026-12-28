@@ -14,9 +14,9 @@ Source: `src/window.rs` (all items below unless named otherwise).
    - builds the private `State` (handler from `make(win)`, a `Canvas` at `GetDpiForWindow * zoom()`), stores it in `GWLP_USERDATA`, increments the thread-local window count `WINDOWS`;
    - `set_dark(o.dark)` (DWM `DWMWA_USE_IMMERSIVE_DARK_MODE`);
    - sizes the window: `Options::size` in DIP times `scale_of`; if larger than the work area minus 32 px it is shrunk (at least 200 x 150 px) and centred; `SWP_FRAMECHANGED` makes Windows recompute the frame now that the state exists;
-   - restores `Options::placement` only if `w >= 300 && h >= 200` (`SetWindowPlacement` with `SW_HIDE`, Windows brings an off-screen rect back); maximised only when `activate` is true;
+   - restores `Options::placement` only if `w >= 300 && h >= 200` (`SetWindowPlacement` with `SW_HIDE`, Windows brings an off-screen rect back). Called twice: on a screen of another scale, the first call makes the window follow that scale, which changes the size asked for. Maximised only when `activate` is true;
    - `ShowWindow(SW_SHOWNORMAL)` or `SW_SHOWNOACTIVATE` when `Options::activate` is false (tests), then `UpdateWindow`. `create_hidden` leaves this step out and marks the window `asleep`.
-4. Optional: `win.mark("<App>Window")` so a second launch finds it (`find`), test hook start.
+4. `win.mark("<App>Window")` so a second launch finds it (`launch::start`, called at the top of `main`), test hook start.
 5. `window::run()`: `GetMessageW` / `TranslateMessage` / `DispatchMessageW` until the quit message posted by `PostQuitMessage`.
 
 `make` receives the `Window` handle before the first message; the handler must not call `Window::with` from inside `make`.
@@ -27,7 +27,7 @@ Everything of the kit lives on the UI thread: `Gfx` and `Canvas` are `Rc`/COM si
 
 ## The private State
 
-`State` holds: `handler: RefCell<Box<dyn Handler>>`, `canvas: RefCell<Canvas>`, `min` (DIP), mouse tracking flags `tracking` and `tracking_nc`, `active`, `high` (first half of a UTF-16 surrogate pair from `WM_CHAR`), `mute_syschar`, two lazily created EDIT controls `edit` and `edit_multi` (`OnceCell<Option<Edit>>`), `multi` (which one is in use), `font` (GDI name, from `Gfx::edit_font`), `hook`, `waiting` (queue of tasks), `ring` (the control the keyboard is on), `asleep` (hidden for long: no surface, nothing drawn until it is shown).
+`State` holds: `handler: RefCell<Box<dyn Handler>>`, `canvas: RefCell<Canvas>`, `min` (DIP), mouse tracking flags `tracking` and `tracking_nc`, `active`, `high` (first half of a UTF-16 surrogate pair from `WM_CHAR`), `mute_syschar`, two lazily created EDIT controls `edit` and `edit_multi` (`OnceCell<Option<Edit>>`), `multi` (which one is in use), `font` (GDI name, from `Gfx::edit_font`), `hook`, `waiting` (queue of tasks), `ring` (the control the keyboard is on), `asleep` (hidden for long: no surface, nothing drawn until it is shown), `left` (the left button went down here and has not come up), `shrunk` (minimised), `closing` (`Event::Close` was sent).
 
 The `RefCell` on the handler is the re-entrancy guard: `dispatch` does `try_borrow_mut`; if the app is already inside an event (a modal loop it opened), the new event is **dropped** (`dispatch` returns false). Hit tests (`WM_NCHITTEST`) and cursor queries use `try_borrow` and fall back to `Area::Client` / `Cursor::Arrow`.
 
@@ -35,21 +35,22 @@ The `RefCell` on the handler is the re-entrancy guard: `dispatch` does `try_borr
 
 | Windows message | Event or effect |
 |---|---|
-| `WM_MOUSEMOVE` | `MouseMove { p, mods }`; starts `TrackMouseEvent(TME_LEAVE)` once |
+| `WM_MOUSEMOVE` | `MouseMove { p, mods }`; starts `TrackMouseEvent(TME_LEAVE)` once. With `left` set and no left button in the message: `Handler::drag_lost` first |
+| `WM_CAPTURECHANGED` to another window, `left` set | `Handler::drag_lost`, once; after the event if the app is inside one |
 | `WM_MOUSELEAVE` / `WM_NCMOUSELEAVE` | `MouseLeave` |
 | `WM_[LRMX]BUTTONDOWN`, `..DBLCLK` | `MouseDown { p, button, clicks: 1 or 2, mods }`; focus taken back from the EDIT; left button captures the mouse; X buttons return 1 |
 | `WM_[LRMX]BUTTONUP` | `MouseUp`; left releases capture |
 | `WM_MOUSEWHEEL` / `WM_MOUSEHWHEEL` | `Wheel { p, dx, dy, mods }` in notches (`delta / WHEEL_DELTA`), positive = up or right; `p` converted from screen coords |
 | `WM_KEYDOWN` / `WM_SYSKEYDOWN` | `Key { vk, mods, repeat }` (`repeat` = bit 30); if the app calls `cx.handled()` the message is not passed to `DefWindowProcW`, and after a handled `WM_SYSKEYDOWN` the next `WM_SYSCHAR` is swallowed (no beep) |
 | `WM_CHAR` | `Char(ch)`; surrogate pairs joined; control characters never sent |
-| `WM_ACTIVATE` | `Active(bool)` + repaint |
+| `WM_ACTIVATE` | `Active(bool)` + repaint. Active again: the text field that had the keyboard when the window was left has it once more (`Edit::away`), then `Handler::field_back`; Windows alone would give it to the window |
 | `WM_SIZE` | `Canvas::resize`, `Resized`, then an immediate `paint` (not when minimised nor `asleep`) so a live resize has no empty bands |
 | `WM_SHOWWINDOW` (wp != 0) of an `asleep` window | awake again, and `paint` before it is on the screen: it never appears empty |
 | `WM_DPICHANGED` | `Canvas::set_dpi_f(new dpi * zoom())`, window moved to the suggested rect, `Scale` |
 | `WM_SETTINGCHANGE` | `SystemTheme` (any setting change, not only the theme) |
 | `WM_TIMER` | `Timer(id)`; Windows gives it only when nothing else waits, an image included (`traps.md`) |
 | `WM_DEVICECHANGE` with `0x8000` / `0x8004` | `Devices` |
-| `WM_COPYDATA` with `dwData == COPY_TEXT` (`0x504C_464D`), at most 1 MiB | `Opened(String)` (UTF-8, lossy). It can come in the middle of an image or of a dialog: then it joins the tasks that wait (`State::waiting`) and runs right after |
+| `WM_COPYDATA` with `dwData == COPY_TEXT` (`0x504C_464D`), at most 1 MiB | `Opened(String)` (UTF-8, lossy). Refused (0) while a `WM_CLOSE` waits in the queue, and from `Event::Close` on: the sender asks again. It can come in the middle of an image or of a dialog: then it joins the tasks that wait (`State::waiting`) and runs right after |
 | `WM_COMMAND` / `EN_CHANGE` from the EDIT, unless `Edit::quiet` | `EditChanged(text)` |
 | `WM_APP_EDIT_KEY` (`WM_APP + 2`) | `EditKey { vk, mods }` |
 | `WM_APP_EDIT_BLUR` (`WM_APP + 3`) | `EditBlur`, only if the EDIT is visible and lost focus |
@@ -61,7 +62,7 @@ The `RefCell` on the handler is the re-entrancy guard: `dispatch` does `try_borr
 
 ## Frameless frame
 
-- `WM_NCCALCSIZE` (wp != 0): `DefWindowProcW` computes the frame, then the top is put back: the client area covers the old title bar; left, right and bottom borders stay Windows' (shadow, resize, Windows 11 corners). Maximised, the top is pushed down by `SM_CYSIZEFRAME + SM_CXPADDEDBORDER` (the window overflows the screen by that much).
+- `WM_NCCALCSIZE` (wp != 0): `DefWindowProcW` computes the frame, then the top is put back: the client area covers the old title bar; left, right and bottom borders stay Windows' (shadow, resize, Windows 11 corners). Maximised, the top is pushed down by `SM_CYSIZEFRAME + SM_CXPADDEDBORDER` (the window overflows the screen by that much), and 2 pixels stay free on each edge where a taskbar hides by itself (`hidden_bars`, `zoomed`), or the pointer could not call it. Not for a window without `WS_THICKFRAME` (full screen).
 - `WM_NCHITTEST`: if Windows says `HTCLIENT`, the app's `Handler::area(p)` decides: `Area::Caption` gives `HTCAPTION` (drag, double-click maximise, snap), `Area::MaxButton` gives `HTMAXBUTTON` (Windows 11 snap layouts on hover), anything else `HTCLIENT`. When not maximised, the top 5 DIP resize (`HTTOP`, corners within 10 DIP), except over `Control` and `MaxButton`.
 - Over the max button the mouse arrives as non-client messages: `WM_NCMOUSEMOVE`, `WM_NCLBUTTONDOWN`/`DBLCLK`, `WM_NCLBUTTONUP` with `HTMAXBUTTON` are turned into `MouseMove`/`MouseDown`/`MouseUp` (with capture) so the app draws and handles its own button. `WM_NCACTIVATE` is answered with `lParam = -1` (no old title bar repainted). `WM_ERASEBKGND` returns 1.
 - `WM_GETMINMAXINFO`: minimum track size = `Options::min` x scale, capped to the work area (`min_px`).
@@ -87,7 +88,18 @@ Each `dispatch` builds a fresh `Cx` and, after the handler returns, `finish` app
 
 ## Single instance and "open in the running app"
 
-`Window::mark(id)` sets a window property `id`. `find(id)` enumerates top-level windows for that property and accepts only a window of class `PlumeWindow` whose process image is in the **same folder** as the current exe (`ours`, `same_folder`: case-insensitive, canonicalised; a `*.old` exe left by an update still counts). `Window::send_text(text)` calls `AllowSetForegroundWindow(pid)` then `SendMessageTimeoutW(WM_COPYDATA, SMTO_ABORTIFHUNG, 5000 ms)`; true only if the receiver returned 1. The receiver gets `Event::Opened(text)` and usually calls `bring_to_front`.
+Start of a program: `launch::start(id, text)` (`src/launch.rs`), before anything is read or opened. It takes a mutex of the session (`Local\<id>Starting-<hash of the folder and of the account>`), kept by the main thread until the program ends, then looks for the window of another copy.
+
+| Found | Answer |
+|---|---|
+| no window, the mutex is free | `Start::Open`: open the window, then `mark` it |
+| a window that takes the text (or `text` is `None`: nothing to hand) | `Start::Given`: end |
+| another copy has the mutex, no window yet; or a window that is closing | asked again every 50 ms, for 10 s at most, until one of the two above is true. Still no window after that: `Start::Open` |
+| a window that never takes it (stuck for 10 s, or run as administrator) | `Start::Silent`: an app that keeps its data in memory ends, another one may open |
+
+Several starts at the same moment therefore make one window, which receives the text of the others. A copy about to start another in its place takes its name off first (`Window::unmark`), so that the new one waits for its end.
+
+`Window::mark(id)` sets a window property `id`. `find(id)` enumerates top-level windows for that property and accepts only a window of class `PlumeWindow` whose process image is in the **same folder** as the current exe (`ours`, `same_folder`: case-insensitive, canonicalised; a `*.old` exe left by an update still counts). `Window::send_text(text)` calls `AllowSetForegroundWindow(pid)` then `SendMessageTimeoutW(WM_COPYDATA, SMTO_ABORTIFHUNG, 5000 ms)`; true only if the receiver took it (it returned 1, or it is still busy with it: `PlumeTook`). The receiver gets `Event::Opened(text)` and usually calls `bring_to_front`.
 
 ## Shutdown
 

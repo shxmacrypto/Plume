@@ -13,6 +13,12 @@ Read this before changing anything that lists or removes files.
 - **A large file rewritten since the scan stays** (`unchanged`: size and modified time).
 - **A temporary file touched in the last 24 hours stays**, and one written in since the measure too (`temp_measure`).
 - **What is sent from the map goes to the Recycle Bin or stays** (`to_bin`): never deleted for good.
+- **The Recycle Bin is emptied before anything is sent there** (`to_clean` puts it first).
+- **A browser that runs keeps its cache**: read at the measure (`blocked`) and again at the cleanup (`clean`).
+- **A node number belongs to one scan**: `start_scan` closes the menu and the question about a file of the previous tree; `ask_bin` and `Tree::forget` ignore a number past the end.
+- **The place of a suggestion changes at each measure** (what holds nothing goes to the end): the list being reviewed is followed by its kind (`place_after`).
+- **With a question open, only Enter and Esc act** (`App::key`).
+- **Texts with several holes are filled by name** (`i18n::filled`, `named`): a translation may move them.
 - **Empty folders are re-read** before removal and removed bottom-up with `remove_dir`, which refuses anything non-empty.
 - **The sandbox never reaches outside itself** and never uses the real Recycle Bin.
 - **TEMP is trusted only if it looks like a temp folder** and neither it nor its canonical path is or holds a guarded folder.

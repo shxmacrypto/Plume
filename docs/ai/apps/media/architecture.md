@@ -22,9 +22,9 @@ Paths start at `apps/media/src/`.
 ## Start-up (`main`)
 
 1. `plume_defaults::switch(&MEDIA)`; `--register-open-with` / `--unregister-open-with`.
-2. `file` = first existing file argument. Single instance via `window::find(MARK)` (skipped in tests).
+2. `file` = first existing file argument. Single instance via `launch::start` (skipped in tests).
 3. DPI per-monitor v2, `OleInitialize`, `CoInitializeEx(APARTMENTTHREADED)`.
-4. A photo starts decoding on a thread (`image::decode(path, early_size())`, COM multithreaded) while the window is made.
+4. A photo starts decoding on a thread (`image::read(path, early_size())`, COM multithreaded) while the window is made.
 5. `Settings::load`, `i18n::set`, `Gfx::new`, window "Plume Media" 1240 × 800, min 720 × 480, background near-black when a file is given (`0x08090a`), else by theme.
 6. `App::new`: loads `library.tsv` and `store.json`, checks "Open with", builds the list.
 7. `win.mark(MARK)`, `ui::pins::accept_drops`, then either `open_file(file, early)` or `rescan()`; timer `TICK` every 200 ms; test hook; `window::run`.
@@ -35,7 +35,7 @@ Paths start at `apps/media/src/`.
 |---|---|---|
 | Early decode | thread in `main` | joined on a thread, `post` → `decoded_arrived` |
 | Picture decode (screen / full) | `App::decodes`: 3 workers, newest first, requests passed by taken back (`App::decode`), deduplicated by (path, full) | `decoded_arrived` |
-| Library scan, pin scan | one thread each, stoppable (`Progress::stop`) | result replaces `lib` / `extra` if still current |
+| Library scan, pin scan | one thread each, stoppable (`Progress::stop`) | result joined with what was done meanwhile (`App::merged`), then replaces `lib` / `extra` if still current |
 | Thumbnails, info, cache size, audio track list | `App::pool` (`ui/pool.rs` `Pool`, 2..6 workers, COM MTA, newest first) | `post` |
 | Rotation in file | thread per request, serialized by a static mutex | `App::rotated` |
 | Seek bar preview | one long-lived thread (`preview_thread`), newest request only | `post` |
@@ -50,9 +50,11 @@ Paths start at `apps/media/src/`.
 
 ## Painting
 
-`paint_all` (`ui/library_view.rs`): when a file is open the viewer is painted with a dark palette whatever the theme; otherwise sidebar + page (settings, folders, or grid) + caption buttons. Then drag ghost, menu, rotation question, toast, rename field. Bitmaps cache trimmed after each frame. `Handler::paint` sets `cx.animate` while scrolling is easing, a GIF has frames, or a video plays / loads.
+`paint_all` (`ui/library_view.rs`): when a file is open the viewer is painted with a dark palette whatever the theme; otherwise sidebar + page (settings, folders, or grid) + caption buttons. Then drag ghost, menu, rotation question, toast, rename field. Bitmaps cache trimmed after each frame. `Handler::paint` sets `cx.animate` while scrolling is easing, a GIF has frames, or a video plays / loads (not at its end, nor when it cannot play).
 
-Timer `TICK` (200 ms): hides the toast after 4.5 s, advances the slideshow, repaints while a file is open or a scan runs, stops itself when nothing needs it.
+Timer `TICK` (200 ms): hides the toast after 4.5 s, advances the slideshow (not before the end of a film), repaints while a scan runs or a photo loads, when a film in pause has a new frame, and when the bars or the controls must come or go (`App::timed`: what the last image showed); a photo at rest is not drawn again. It stops itself when nothing needs it. While a film or a GIF plays an image always waits and Windows hands out no timer: the window hook (`ui/pins.rs` `accept_drops`) lets one pass before each image.
+
+A photo is placed by the image that shows it: `App::follow_stage` compares the stage and the scale with those of the last image (`App::staged`) and fits the photo again, or keeps the edges of one zoomed by hand on the stage. Nothing else is needed when the window changes size.
 
 ## Shutdown (`Event::Close`)
 

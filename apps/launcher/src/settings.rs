@@ -1,7 +1,7 @@
 //! Plume Launcher's settings, in %LOCALAPPDATA%\Plume\Launcher\settings.json (PLUME_LAUNCHER_DIR in tests).
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The launcher's data folder: settings, history, the file index.
 pub fn data_dir() -> PathBuf {
@@ -37,6 +37,9 @@ pub struct Settings {
     pub theme: String,
     /// "system" (Plume's or Windows' language) or a code of `plume_ui::lang::ALL` ("en", "fr", "es"…).
     pub lang: String,
+    /// The file on disk could be neither read nor moved aside: it is not written over.
+    #[serde(skip)]
+    pub hold: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +56,7 @@ impl Default for Settings {
             engine: "google".into(),
             theme: "system".into(),
             lang: "system".into(),
+            hold: false,
         }
     }
 }
@@ -63,15 +67,29 @@ impl Settings {
     }
     /// The saved settings, and whether there were any (false: first start).
     pub fn load() -> (Settings, bool) {
-        match std::fs::read(Self::file()) {
-            Ok(b) => (serde_json::from_slice(&b).unwrap_or_default(), true),
-            Err(_) => (Settings::default(), false),
+        Self::load_from(&Self::file())
+    }
+    fn load_from(path: &Path) -> (Settings, bool) {
+        match read_saved(path) {
+            Saved::Nothing => (Settings::default(), false),
+            Saved::Whole(s) => (s, true),
+            Saved::Lost { hold } => {
+                let s = Settings { hold, ..Settings::default() };
+                // (at once: without a file, the next start would be taken for the first one)
+                s.save_to(path);
+                (s, true)
+            }
         }
     }
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
-        if let Ok(b) = serde_json::to_vec_pretty(self) {
-            write_atomic(&Self::file(), &b);
+        self.save_to(&Self::file());
+    }
+    fn save_to(&self, path: &Path) {
+        if !self.hold
+            && let Ok(b) = serde_json::to_vec_pretty(self)
+        {
+            write_atomic(path, &b);
         }
     }
     /// The web address that searches `q` with the chosen engine.
@@ -88,9 +106,52 @@ pub fn search_url(i: usize, q: &str) -> String {
     format!("{}{}", ENGINES[i.min(ENGINES.len() - 1)].2, encode(q))
 }
 
+/// What a file of the launcher holds.
+pub enum Saved<T> {
+    /// There is no such file: nothing was saved yet.
+    Nothing,
+    Whole(T),
+    /// There is one, and it could not be read or understood: it was moved aside (`settings.json.bad`, `.bad2`…), or, when
+    /// that is refused or another program only holds it, it is still there and must not be written over (`hold`).
+    Lost {
+        hold: bool,
+    },
+}
+
+/// Reads a JSON file. One that another program holds (an antivirus, a sync program: the session has just begun) is waited
+/// for a moment.
+pub fn read_saved<T: serde::de::DeserializeOwned>(path: &Path) -> Saved<T> {
+    let mut tries = 0;
+    let read = loop {
+        match std::fs::read(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Saved::Nothing,
+            Err(_) if tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+            r => break r,
+        }
+    };
+    // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION: nothing is wrong with it, the next start will read it where it is
+    let held = read.as_ref().is_err_and(|e| matches!(e.raw_os_error(), Some(32 | 33)));
+    match read.ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        Some(v) => Saved::Whole(v),
+        None => Saved::Lost { hold: held || !set_aside(path) },
+    }
+}
+
+/// Moves a file that could not be understood out of the way. False: it stays there.
+fn set_aside(path: &Path) -> bool {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
+    (1..100)
+        .map(|n| path.with_file_name(if n == 1 { format!("{name}.bad") } else { format!("{name}.bad{n}") }))
+        .find(|p| !p.exists())
+        .is_some_and(|p| std::fs::rename(path, p).is_ok())
+}
+
 /// Writes `path` through `<name>.tmp`, flushed to the disk before it takes the file's place: after a crash or a
 /// power cut, the old file or the whole new one.
-pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) {
+pub fn write_atomic(path: &Path, bytes: &[u8]) {
     let tmp = path.with_extension("tmp");
     let written = std::fs::File::create(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, bytes).and_then(|_| f.sync_all()));
     if written.is_ok() {
@@ -143,6 +204,64 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("a.json")).unwrap(), b"[1]");
         assert!(!dir.join("a.tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("plume-launcher-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// No file: the first start. A damaged one: not the first start, today nor the next time, and it is kept aside.
+    #[test]
+    fn a_damaged_file_is_kept_aside() {
+        let d = folder("bad");
+        let path = d.join("settings.json");
+        assert_eq!(Settings::load_from(&path), (Settings::default(), false));
+        assert!(!path.exists());
+        let bad = br#"{"files": false, "engi"#;
+        std::fs::write(&path, bad).unwrap();
+        assert_eq!(Settings::load_from(&path), (Settings::default(), true));
+        assert_eq!(std::fs::read(d.join("settings.json.bad")).unwrap(), bad);
+        assert_eq!(Settings::load_from(&path), (Settings::default(), true), "the next start is not a first start");
+        let mine = Settings { files: false, ..Settings::default() };
+        mine.save_to(&path);
+        assert_eq!(Settings::load_from(&path), (mine, true));
+        assert!(!d.join("settings.json.bad2").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A file that another program holds, longer than it is waited for: it is there, and nothing is written over it.
+    #[test]
+    fn a_held_file_is_not_written_over() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = folder("held");
+        let path = d.join("settings.json");
+        let mine = Settings { files: false, ..Settings::default() };
+        mine.save_to(&path);
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let (s, existed) = Settings::load_from(&path);
+        assert!(existed && s.hold);
+        assert!(matches!(read_saved::<Settings>(&path), Saved::Lost { hold: true }));
+        drop(held);
+        s.save_to(&path);
+        assert_eq!(Settings::load_from(&path), (mine.clone(), true));
+        // held by a program that would let it be moved (FILE_SHARE_DELETE): it is a good file, it stays where it is
+        let held = std::fs::OpenOptions::new().read(true).share_mode(4).open(&path).unwrap();
+        assert!(matches!(read_saved::<Settings>(&path), Saved::Lost { hold: true }));
+        drop(held);
+        assert_eq!(Settings::load_from(&path), (mine.clone(), true));
+        assert!(!d.join("settings.json.bad").exists());
+        // let go in time: read as it is
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(held);
+        });
+        assert_eq!(Settings::load_from(&path), (mine, true));
+        free.join().unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

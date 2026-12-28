@@ -12,16 +12,18 @@ use crate::{
     shell::{
         self,
         archive::size_of,
+        copies,
         menu::Menu,
         ops::{self, Clash},
         sftp::{self, Ask, Entry, Question, Server, Session},
-        work::Work,
+        tree,
+        work::{Going, Left, Work},
     },
     ui::{Cx, Sender},
 };
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -30,8 +32,66 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Un travail confié au fil d'un serveur : il reçoit la session, ou la raison pour laquelle il n'y en a pas.
-type Job = Box<dyn FnOnce(Result<&mut Session, &str>) + Send>;
+/// Un travail confié au fil d'un serveur, quand son tour vient : il demande la session, ou apprend pourquoi il n'y en a pas.
+type Job = Box<dyn FnOnce(&mut Link) + Send>;
+
+/// The connection of a server's thread. It opens for the first job. Cancelling a transfer cuts it (`sftp.exe` has no
+/// other way to give up): it opens again for what waits behind.
+struct Link {
+    open: Box<dyn FnMut() -> Result<Session, String> + Send>,
+    session: Option<Session>,
+    /// Refused, or lost: what waits learns why, and nothing connects again by itself.
+    failed: Option<String>,
+}
+
+impl Link {
+    fn new(open: impl FnMut() -> Result<Session, String> + Send + 'static) -> Link {
+        Link { open: Box::new(open), session: None, failed: None }
+    }
+
+    /// No connection is possible.
+    fn broken(why: &str) -> Link {
+        Link { failed: Some(why.to_string()), ..Link::new(|| Err(sftp::CLOSED.into())) }
+    }
+
+    fn session(&mut self) -> Result<&mut Session, String> {
+        if self.failed.is_none() && self.session.is_none() {
+            match (self.open)() {
+                Ok(s) => self.session = Some(s),
+                Err(why) => self.failed = Some(why),
+            }
+        }
+        match (&self.failed, &mut self.session) {
+            (Some(why), _) => Err(why.clone()),
+            (None, Some(s)) => Ok(s),
+            (None, None) => Err(sftp::CLOSED.into()),
+        }
+    }
+
+    /// The turn of the job `going` has come: the session, unless the job was cancelled while it waited.
+    fn turn(&mut self, going: &Going) -> Result<&mut Session, String> {
+        going.start();
+        if going.stopping() {
+            return Err(sftp::STOPPED.into());
+        }
+        let s = self.session()?;
+        // (cancelled while the password was asked)
+        if going.stopping() { Err(sftp::STOPPED.into()) } else { Ok(s) }
+    }
+
+    /// After a job: may the next one have a connection? The same, or a new one when Cancel cut it.
+    fn settle(&mut self) -> bool {
+        if let Some(s) = &mut self.session
+            && !s.alive()
+        {
+            if !s.stopped {
+                self.failed = Some(sftp::CLOSED.into());
+            }
+            self.session = None;
+        }
+        self.failed.is_none()
+    }
+}
 
 /// Les serveurs auxquels la fenêtre est reliée : pour chacun, le numéro de sa liaison et la file de ses travaux.
 #[derive(Default)]
@@ -55,12 +115,21 @@ mod cmd {
     pub const REFRESH: u32 = 0x710B;
 }
 
-/// Ce qui vient de se terminer sur un serveur, et ce que la fenêtre doit en faire.
+/// Ce qui vient d'arriver d'un serveur.
 enum Done {
-    /// Téléchargé dans ce dossier ; `open` : le fichier à ouvrir ensuite.
-    Downloaded { to: PathBuf, open: Option<PathBuf> },
-    /// Le dossier du serveur a changé : le relire, en retrouvant ces éléments.
-    Changed { server: String, dir: String, select: Vec<String>, rename: bool, message: Option<String> },
+    /// Téléchargé dans ce dossier.
+    Downloaded(PathBuf),
+    /// Un fichier du serveur, dont la copie est arrivée ici : à ouvrir.
+    Opened(PathBuf),
+}
+
+/// Le dossier `dir` du serveur a changé : le relire, en retrouvant ces éléments.
+struct Changed {
+    server: String,
+    dir: String,
+    select: Vec<String>,
+    rename: bool,
+    message: Option<String>,
 }
 
 fn to_app(sender: &Sender, f: impl FnOnce(&mut App, &mut Cx) + Send + 'static) {
@@ -84,7 +153,7 @@ fn open(server: &Server, ask: Ask) -> Result<Session, String> {
 /// Où arrive chaque élément téléchargé (chemin du serveur, dossier ?) dans le dossier `to` de ce PC : toujours un nom
 /// libre (« rapport (2).docx », « photos (2) »), car `sftp.exe` écrase un fichier du même nom sans demander et
 /// mélange un dossier au dossier du même nom. Deux éléments d'un même envoi n'ont jamais le même nom.
-fn download_targets(to: &std::path::Path, items: &[(String, bool)]) -> Vec<PathBuf> {
+fn download_targets(to: &Path, items: &[(String, bool)]) -> Vec<PathBuf> {
     let mut taken: Vec<String> = Vec::new();
     items
         .iter()
@@ -181,11 +250,11 @@ fn watch_local(t: Arc<Work>, arriving: Vec<(PathBuf, PathBuf)>) {
 }
 
 /// Télécharge un élément sous un nom provisoire, le marque venu d'Internet, puis lui donne son nom : un transfert
-/// interrompu ne laisse rien. `replace` : la copie de la fois d'avant (dans le dossier temporaire de FEx) s'efface.
-fn fetch(s: &mut Session, path: &str, part: &std::path::Path, target: &std::path::Path, dir: bool, replace: bool) -> Result<(), String> {
-    let got = s.get(path, part, dir).and_then(|_| {
+/// interrompu ne laisse rien. `place` lui donne ce nom, et rend l'endroit où il est.
+fn fetch<T>(s: &mut Session, path: &str, part: &Path, dir: bool, work: &Work, place: impl FnOnce() -> std::io::Result<T>) -> Result<T, String> {
+    let got = if dir { tree::get(s, path, part, work) } else { s.get(path, part) }.and_then(|_| {
         ops::mark_from_internet(part);
-        if replace { std::fs::rename(part, target) } else { ops::move_new(part, target) }.map_err(|e| e.to_string())
+        place().map_err(|e| e.to_string())
     });
     if got.is_err() {
         let _ = if dir { std::fs::remove_dir_all(part) } else { std::fs::remove_file(part) };
@@ -193,9 +262,45 @@ fn fetch(s: &mut Session, path: &str, part: &std::path::Path, target: &std::path
     got
 }
 
+/// Downloads several items (path, folder?), each through its temporary name. One that cannot come does not stop the others:
+/// it is left out, and said at the end. An error: the connection, a full disk, or nothing arrived.
+fn bring(s: &mut Session, items: &[(String, bool)], arriving: &[(PathBuf, PathBuf)], work: &Work) -> Result<(), String> {
+    let (mut arrived, mut refused) = (0, None);
+    for ((path, dir), (part, target)) in items.iter().zip(arriving) {
+        match fetch(s, path, part, *dir, work, || ops::move_new(part, target)) {
+            Ok(()) => arrived += 1,
+            Err(why) if items.len() == 1 || tree::fatal(s, &why) => return Err(why),
+            Err(why) => {
+                work.leave_out(path.rsplit('/').next().unwrap_or_default());
+                refused.get_or_insert(why);
+            }
+        }
+    }
+    match refused {
+        Some(why) if arrived == 0 => Err(why),
+        _ => Ok(()),
+    }
+}
+
+/// Renames an item of the folder `dir`. A name already used there is refused, with the sentence `taken`: a server has no
+/// Recycle Bin, and the file that has it would be gone. (the window does not show them all: hidden names, new files)
+fn rename_there(s: &mut Session, dir: &str, old: &str, new: &str, taken: &str) -> Result<(), String> {
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    let there = s.list(dir)?;
+    if there.iter().any(|e| e.name == new) {
+        return Err(taken.to_string());
+    }
+    let (from, to) = (sftp::join(dir, old), sftp::join(dir, new));
+    // a change of case only: on a server that ignores case, the new name "exists" already, it is the item itself
+    if same(old, new) {
+        return s.rename(&from, &to);
+    }
+    s.rename_new(&from, &to).map_err(|why| if there.iter().any(|e| same(&e.name, new)) { taken.to_string() } else { why })
+}
+
 /// Envoie un fichier sous un nom provisoire du serveur, puis lui donne son nom : un envoi interrompu ne laisse jamais un
 /// fichier coupé sous le vrai nom, ni à la place de celui qu'il devait remplacer. `taken` : ce nom y est déjà.
-fn deliver(s: &mut Session, file: &std::path::Path, part: &str, to: &str, taken: bool) -> Result<(), String> {
+fn deliver(s: &mut Session, file: &Path, part: &str, to: &str, taken: bool) -> Result<(), String> {
     if let Err(why) = s.put(file, part, false) {
         if s.alive() {
             let _ = s.remove(part, false);
@@ -224,7 +329,7 @@ impl App {
     }
 
     /// Confie un travail au fil du serveur. La connexion se fait à la première demande.
-    fn remote_job(&mut self, server: &str, job: impl FnOnce(Result<&mut Session, &str>) + Send + 'static) {
+    fn remote_job(&mut self, server: &str, job: impl FnOnce(&mut Link) + Send + 'static) {
         let mut job: Job = Box::new(job);
         if let Some((_, link)) = self.remotes.links.get(server) {
             match link.send(job) {
@@ -233,9 +338,9 @@ impl App {
                 Err(mpsc::SendError(back)) => job = back,
             }
         }
-        let Some(target) = Server::parse(server) else { return job(Err(self.s.sftp_bad_address)) };
+        let Some(target) = Server::parse(server) else { return job(&mut Link::broken(self.s.sftp_bad_address)) };
         if sftp::client().is_none() {
-            return job(Err(self.s.sftp_no_client));
+            return job(&mut Link::broken(self.s.sftp_no_client));
         }
         let (tx, rx) = mpsc::channel::<Job>();
         let _ = tx.send(job);
@@ -246,34 +351,37 @@ impl App {
         std::thread::spawn(move || {
             // une question de ssh (mot de passe) : la fenêtre la pose, ce fil attend la réponse
             let (asking, about) = (sender, label.clone());
-            let ask: Ask = Box::new(move |q: Question| {
-                let (reply, answer) = mpsc::channel();
+            let mut session = Link::new(move || {
                 let about = about.clone();
-                to_app(&asking, move |app, _| app.ask_secret(about, q, reply));
-                answer.recv().ok().flatten()
+                let ask: Ask = Box::new(move |q: Question| {
+                    let (reply, answer) = mpsc::channel();
+                    let about = about.clone();
+                    to_app(&asking, move |app, _| app.ask_secret(about, q, reply));
+                    answer.recv().ok().flatten()
+                });
+                open(&target, ask)
             });
-            let failed = match open(&target, ask) {
-                Ok(mut session) => {
-                    // jusqu'à ce que la fenêtre se détache de ce serveur, ou que la connexion tombe
-                    for job in rx.iter() {
-                        job(Ok(&mut session));
-                        if !session.alive() {
-                            break;
-                        }
-                    }
-                    sftp::CLOSED.to_string()
-                }
-                Err(why) => why,
-            };
-            // ce qui attendait encore n'aura pas de session
-            while let Ok(job) = rx.try_recv() {
-                job(Err(&failed));
+            // jusqu'à ce que la fenêtre se détache de ce serveur
+            let mut next = rx.recv().ok();
+            while let Some(job) = next {
+                job(&mut session);
+                next = if session.settle() {
+                    rx.recv().ok()
+                } else {
+                    // refused or lost: what waits learns why, then the window lets go of this thread, which ends once
+                    // nothing can reach it (not after Cancel: the folder read again just after would connect here, and
+                    // that connection would be thrown away with the thread)
+                    rx.try_recv().ok().or_else(|| {
+                        let label = label.clone();
+                        to_app(&sender, move |app, _| {
+                            if app.remotes.links.get(&label).is_some_and(|(n, _)| *n == link) {
+                                app.remotes.links.remove(&label);
+                            }
+                        });
+                        rx.recv().ok()
+                    })
+                };
             }
-            to_app(&sender, move |app, _| {
-                if app.remotes.links.get(&label).is_some_and(|(n, _)| *n == link) {
-                    app.remotes.links.remove(&label);
-                }
-            });
         });
     }
 
@@ -335,9 +443,9 @@ impl App {
         tab.checked = Instant::now();
         tab.load = Load::Loading(Instant::now());
         let (id, generation) = (tab.id, tab.generation);
-        self.remote_job(&server, move |session| {
+        self.remote_job(&server, move |link| {
             let t0 = Instant::now();
-            let result = session.map_err(str::to_string).and_then(|s| {
+            let result = link.session().and_then(|s| {
                 // sans chemin : le dossier où le serveur nous place
                 let dir = if path.is_empty() { s.home.clone() } else { path };
                 s.list(&dir).map(|entries| (dir, entries))
@@ -367,7 +475,7 @@ impl App {
             }
             Err(why) => Err(LoadError::Other(self.sftp_text(&why))),
         };
-        self.on_loaded(Loaded { tab, generation, result, took_ms, silent: false }, cx);
+        self.on_loaded(Loaded { tab, generation, result, took_ms, space: None, silent: false }, cx);
     }
 
     /// Garde un serveur dans la barre latérale, pour y revenir d'un clic.
@@ -401,7 +509,7 @@ impl App {
             let loc = Location::Remote { server, path: target };
             return if new_tab { self.new_tab(loc, false) } else { self.navigate(loc) };
         }
-        let folder = std::env::temp_dir().join("PlumeFEx").join("sftp").join(ops::windows_name(&server));
+        let folder = copies::folder(&server, &dir);
         let file = folder.join(ops::windows_name(&it.name));
         // un fichier qui lance du code (programme, script, raccourci, document à macros) : on demande d'abord
         if shell::runs_code(&ops::windows_name(&it.name), shell::windows_says_dangerous) {
@@ -421,37 +529,43 @@ impl App {
     // ───────────────────────── transferts ─────────────────────────
 
     /// Télécharge des éléments du serveur (chemin, dossier ?) dans un dossier de ce PC.
+    /// `open` : le nom où poser la copie d'un fichier seul, à ouvrir ensuite.
     pub(super) fn remote_download(&mut self, server: String, items: Vec<(String, bool)>, to: PathBuf, open: Option<PathBuf>) {
         let what = match items.as_slice() {
             [(one, _)] => one.rsplit('/').next().unwrap_or_default().to_string(),
             many => self.s.count(many.len() as u64, self.s.item),
         };
-        let (id, going) = self.begin(self.s.fill(self.s.sftp_downloading, &[&what]), true);
+        let (id, going) = self.queue(self.s.fill(self.s.sftp_downloading, &[&what]), true);
         // la taille attendue : celle des fichiers de la liste (un dossier : inconnue, on montre ce qui arrive)
         let tab = self.tab();
         let total: Option<u64> =
             items.iter().map(|(p, dir)| if *dir { None } else { tab.row_of(p.rsplit('/').next().unwrap_or_default()).map(|r| tab.item(r).size) }).sum();
         going.total.store(total.unwrap_or(0), Ordering::Relaxed);
-        // un fichier comme un dossier arrive dans `to` sous un nom libre ; le fichier à ouvrir, lui, remplace la copie
-        // de la fois d'avant dans le dossier temporaire de FEx
-        let targets: Vec<PathBuf> = match &open {
-            Some(_) => items.iter().map(|(p, _)| to.join(ops::windows_name(p.rsplit('/').next().unwrap_or_default()))).collect(),
-            None => download_targets(&to, &items),
+        // un fichier comme un dossier arrive dans `to` sous un nom libre ; où va le fichier à ouvrir se décide quand il
+        // est là (`copies`)
+        let arriving: Vec<(PathBuf, PathBuf)> = match &open {
+            Some(file) => vec![(ops::part_name(file), ops::part_name(file))],
+            None => download_targets(&to, &items).into_iter().map(|t| (ops::part_name(&t), t)).collect(),
         };
-        let parts: Vec<(PathBuf, PathBuf)> = targets.into_iter().map(|t| (ops::part_name(&t), t)).collect();
-        watch_local(going.0.clone(), parts.clone());
-        let sender = self.win.sender();
-        self.remote_job(&server, move |session| {
-            let result = session.map_err(str::to_string).and_then(|s| {
+        watch_local(going.0.clone(), arriving.clone());
+        let (sender, list) = (self.win.sender(), self.set.dir.join(copies::LIST_FILE));
+        self.remote_job(&server, move |link| {
+            let result = link.turn(&going).and_then(|s| {
                 std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
                 let _awake = plume_ui::awake::pc("Plume FEx");
                 s.work = Some(going.0.clone());
-                let done = items.iter().zip(&parts).try_for_each(|((path, dir), (part, target))| fetch(s, path, part, target, *dir, open.is_some()));
+                let done = match (&open, items.first(), arriving.first()) {
+                    (Some(file), Some((path, _)), Some((part, _))) => {
+                        fetch(s, path, part, false, &going, || copies::place(&list, part, file, super::undo::filetime_now())).map(Done::Opened)
+                    }
+                    _ => bring(s, &items, &arriving, &going).map(|_| Done::Downloaded(to)),
+                };
                 s.work = None;
                 done
             });
+            let left = going.left_out();
             drop(going);
-            to_app(&sender, move |app, cx| app.remote_done(id, result, Done::Downloaded { to, open }, cx));
+            to_app(&sender, move |app, cx| app.remote_done(id, result, left, cx));
         });
     }
 
@@ -464,12 +578,12 @@ impl App {
         if files.is_empty() {
             return;
         }
-        let (id, going) = self.begin(String::new(), false);
-        let (sender, at, link) = (self.win.sender(), dir.clone(), server.clone());
-        self.remote_job(&server, move |session| {
-            let there = session.map_err(str::to_string).and_then(|s| s.list(&at));
+        let (id, going) = self.queue(String::new(), false);
+        let (sender, at, there) = (self.win.sender(), dir.clone(), server.clone());
+        self.remote_job(&server, move |link| {
+            let entries = link.turn(&going).and_then(|s| s.list(&at));
             drop(going);
-            to_app(&sender, move |app, _| app.remote_upload_checked(id, link, dir, files, there));
+            to_app(&sender, move |app, _| app.remote_upload_checked(id, there, dir, files, entries));
         });
     }
 
@@ -515,14 +629,18 @@ impl App {
             [one] => one.clone(),
             many => self.s.count(many.len() as u64, self.s.item),
         };
-        let (id, going) = self.begin(self.s.fill(self.s.sftp_uploading, &[&what]), true);
+        let (id, going) = self.queue(self.s.fill(self.s.sftp_uploading, &[&what]), true);
         let message = Some(self.s.fill(self.s.sftp_uploaded, &[&what]));
-        let sizes: Vec<u64> = files.iter().map(|f| size_of(f)).collect();
-        going.total.store(sizes.iter().sum(), Ordering::Relaxed);
         let sender = self.win.sender();
-        let link = server.clone();
-        self.remote_job(&server, move |session| {
-            let result = session.map_err(str::to_string).and_then(|s| {
+        let on = server.clone();
+        self.remote_job(&server, move |link| {
+            let result = link.turn(&going).and_then(|s| {
+                // (measured here: a big folder, or one of a network, takes a while; no percentage shows until then)
+                let sizes: Vec<u64> = files.iter().take_while(|_| !going.stopping()).map(|f| size_of(f)).collect();
+                if going.stopping() {
+                    return Err(sftp::STOPPED.into());
+                }
+                going.total.store(sizes.iter().sum(), Ordering::Relaxed);
                 let _awake = plume_ui::awake::pc("Plume FEx");
                 s.work = Some(going.0.clone());
                 let all = files.iter().zip(&sizes).zip(targets.iter().zip(&parts));
@@ -536,19 +654,21 @@ impl App {
                 done
             });
             drop(going);
-            to_app(&sender, move |app, cx| app.remote_done(id, result, Done::Changed { server: link, dir, select: names, rename: false, message }, cx));
+            let done = Changed { server: on, dir, select: names, rename: false, message };
+            to_app(&sender, move |app, cx| app.remote_changed(id, result, done, cx));
         });
     }
 
     /// Supprime des éléments du serveur (nom, dossier ?) : appelé une fois la confirmation donnée.
     pub(super) fn remote_delete(&mut self, server: String, dir: String, names: Vec<(String, bool)>) {
-        let (id, going) = self.begin(self.s.sftp_deleting.to_string(), false);
+        let (id, going) = self.queue(self.s.sftp_deleting.to_string(), false);
         let sender = self.win.sender();
-        let (at, link) = (dir.clone(), server.clone());
-        self.remote_job(&server, move |session| {
-            let result = session.map_err(str::to_string).and_then(|s| names.iter().try_for_each(|(name, is_dir)| s.remove(&sftp::join(&at, name), *is_dir)));
+        let (at, on) = (dir.clone(), server.clone());
+        self.remote_job(&server, move |link| {
+            let result = link.turn(&going).and_then(|s| names.iter().try_for_each(|(name, is_dir)| s.remove(&sftp::join(&at, name), *is_dir)));
             drop(going);
-            to_app(&sender, move |app, cx| app.remote_done(id, result, Done::Changed { server: link, dir, select: vec![], rename: false, message: None }, cx));
+            let done = Changed { server: on, dir, select: vec![], rename: false, message: None };
+            to_app(&sender, move |app, cx| app.remote_changed(id, result, done, cx));
         });
     }
 
@@ -558,15 +678,16 @@ impl App {
         if new.contains('/') {
             return self.toast(self.s.fill(self.s.invalid_name, &["/"]));
         }
-        let (from, to, sender) = (sftp::join(&dir, old), sftp::join(&dir, new), self.win.sender());
-        let (link, new) = (server.clone(), new.to_string());
-        let (id, going) = self.begin(String::new(), false);
-        self.remote_job(&server, move |session| {
-            let result = session.map_err(str::to_string).and_then(|s| s.rename(&from, &to));
+        let (sender, taken) = (self.win.sender(), self.s.fill(self.s.up_one, &[new, &server]));
+        let (on, old, new) = (server.clone(), old.to_string(), new.to_string());
+        let (id, going) = self.queue(String::new(), false);
+        self.remote_job(&server, move |link| {
+            let result = link.turn(&going).and_then(|s| rename_there(s, &dir, &old, &new, &taken));
             drop(going);
-            to_app(&sender, move |app, cx| {
-                app.remote_done(id, result, Done::Changed { server: link, dir, select: vec![new], rename: false, message: None }, cx)
-            });
+            // (refused: the item keeps its name, and stays the one selected)
+            let select = vec![if result.is_ok() { new } else { old }];
+            let done = Changed { server: on, dir, select, rename: false, message: None };
+            to_app(&sender, move |app, cx| app.remote_changed(id, result, done, cx));
         });
     }
 
@@ -578,41 +699,62 @@ impl App {
         let base = self.s.new_folder;
         let taken = |name: &str| self.tab().items.iter().any(|it| it.name == name);
         let name = (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} ({n})") }).find(|n| !taken(n)).unwrap_or_default();
-        let (path, sender, link) = (sftp::join(&dir, &name), self.win.sender(), server.clone());
-        let (id, going) = self.begin(String::new(), false);
-        self.remote_job(&server, move |session| {
-            let result = session.map_err(str::to_string).and_then(|s| s.mkdir(&path));
+        let (path, sender, on) = (sftp::join(&dir, &name), self.win.sender(), server.clone());
+        let (id, going) = self.queue(String::new(), false);
+        self.remote_job(&server, move |link| {
+            let result = link.turn(&going).and_then(|s| s.mkdir(&path));
             drop(going);
-            to_app(&sender, move |app, cx| {
-                app.remote_done(id, result, Done::Changed { server: link, dir, select: vec![name], rename: true, message: None }, cx)
-            });
+            let done = Changed { server: on, dir, select: vec![name], rename: true, message: None };
+            to_app(&sender, move |app, cx| app.remote_changed(id, result, done, cx));
         });
     }
 
-    fn remote_done(&mut self, id: u64, result: Result<(), String>, done: Done, cx: &mut Cx) {
+    /// A download has ended.
+    fn remote_done(&mut self, id: u64, result: Result<Done, String>, left: Left, cx: &mut Cx) {
         self.end(id);
-        // même après une erreur, le dossier du serveur a pu changer en partie : on le relit
-        if let Done::Changed { server, dir, select, rename, .. } = &done {
-            let shown = Location::Remote { server: server.clone(), path: dir.clone() };
-            for i in (0..self.tabs.len()).filter(|&i| self.tabs[i].loc == shown).collect::<Vec<_>>() {
-                let tab = &mut self.tabs[i];
-                tab.filter.clear();
-                tab.restore =
-                    Some(Restore { select: select.clone(), focus: select.first().cloned(), scroll: Some(tab.target), rename: *rename && result.is_ok() });
-                self.remote_load(i);
-            }
-        }
-        match (result, done) {
-            (Err(why), _) => self.toast(self.sftp_text(&why)),
-            (Ok(()), Done::Downloaded { open: Some(file), .. }) => {
+        match result {
+            Err(why) => self.toast(self.sftp_text(&why)),
+            Ok(Done::Opened(file)) => {
+                // (said each time: what a person saves there would otherwise seem to reach the server)
+                self.toast(self.s.copy_note().to_string());
                 let hwnd = self.win.hwnd;
                 cx.after(move |_| {
                     shell::open(hwnd, &file);
                 });
             }
-            (Ok(()), Done::Downloaded { to, open: None }) => self.toast(self.s.fill(self.s.sftp_downloaded, &[&to.display().to_string()])),
-            (Ok(()), Done::Changed { message: Some(message), .. }) => self.toast(message),
-            (Ok(()), Done::Changed { .. }) => {}
+            Ok(Done::Downloaded(to)) => {
+                let text = self.s.fill(self.s.sftp_downloaded, &[&to.display().to_string()]);
+                self.toast(match self.s.left_out(&left) {
+                    Some(missing) => format!("{text}  ·  {missing}"),
+                    None => text,
+                });
+            }
+        }
+        cx.repaint();
+    }
+
+    /// Something was sent, renamed, made or removed on a server.
+    fn remote_changed(&mut self, id: u64, result: Result<(), String>, change: Changed, cx: &mut Cx) {
+        self.end(id);
+        // même après une erreur, le dossier du serveur a pu changer en partie : on le relit
+        let Changed { server, dir, select, rename, message } = change;
+        let shown = Location::Remote { server, path: dir };
+        for i in (0..self.tabs.len()).filter(|&i| self.tabs[i].loc == shown).collect::<Vec<_>>() {
+            let tab = &mut self.tabs[i];
+            tab.filter.clear();
+            tab.restore = Some(Restore {
+                select: select.clone(),
+                focus: select.first().cloned(),
+                scroll: Some(tab.target),
+                rename: rename && result.is_ok(),
+                ..Default::default()
+            });
+            self.remote_load(i);
+        }
+        match (result, message) {
+            (Err(why), _) => self.toast(self.sftp_text(&why)),
+            (Ok(()), Some(message)) => self.toast(message),
+            (Ok(()), None) => {}
         }
         cx.repaint();
     }
@@ -683,8 +825,9 @@ impl App {
                         self.remote_selection().iter().map(|(name, _)| Location::remote_url(&server, &sftp::join(&dir, name))).collect::<Vec<_>>().join("\r\n");
                     // rien de sélectionné : l'adresse du dossier lui-même
                     let text = if text.is_empty() { Location::remote_url(&server, &dir) } else { text };
-                    ops::copy_text(self.win.hwnd, &text);
-                    self.toast(self.s.copied_path.to_string());
+                    if ops::copy_text(self.win.hwnd, &text) {
+                        self.toast(self.s.copied_path.to_string());
+                    }
                 }
             }
             (cmd::PASTE, _) => self.remote_paste(),
@@ -862,5 +1005,95 @@ mod tests {
         assert_eq!(got, ["report (2).docx", "photos (2)", ".bashrc (2)", "new.txt", "new (2).txt", "a_b"]);
         assert_eq!(std::fs::read(to.join("report.docx")).unwrap(), b"mine");
         let _ = std::fs::remove_dir_all(&to);
+    }
+
+    /// The files of a server folder of this PC, through the server program of Git (None: it is not there).
+    fn bench(tag: &str, files: &[&str]) -> Option<(String, PathBuf, String)> {
+        let server = sftp::tests::test_server()?;
+        let (dir, seen) = sftp::tests::scratch(tag);
+        std::fs::create_dir_all(dir.join("there")).unwrap();
+        for f in files {
+            std::fs::write(dir.join("there").join(f), f).unwrap();
+        }
+        Some((server, dir, format!("{seen}/there")))
+    }
+
+    /// Renaming onto a name already used leaves both files as they are, hidden ones too.
+    #[test]
+    fn a_rename_never_takes_the_place_of_another_file() {
+        let Some((server, dir, there)) = bench("rename", &["a.txt", "b.txt", ".hidden"]) else { return };
+        let mut s = Session::open_direct(&server).unwrap();
+        let text = |n: &str| std::fs::read_to_string(dir.join("there").join(n)).unwrap_or_default();
+        for taken in ["b.txt", ".hidden", "B.TXT"] {
+            assert_eq!(rename_there(&mut s, &there, "a.txt", taken, "taken"), Err("taken".to_string()), "{taken}");
+        }
+        assert_eq!((text("a.txt").as_str(), text("b.txt").as_str(), text(".hidden").as_str()), ("a.txt", "b.txt", ".hidden"));
+        rename_there(&mut s, &there, "a.txt", "c.txt", "taken").unwrap();
+        rename_there(&mut s, &there, "c.txt", "C.txt", "taken").unwrap();
+        let mut names: Vec<String> = s.list(&there).unwrap().into_iter().map(|e| e.name).collect();
+        names.sort();
+        assert_eq!(names, [".hidden", "C.txt", "b.txt"]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One item of several that cannot come: the others arrive, it is named. Alone: it fails, and leaves nothing.
+    #[test]
+    fn one_refused_item_does_not_stop_the_others() {
+        let Some((server, dir, there)) = bench("bring", &["a.txt", "z.txt"]) else { return };
+        let mut s = Session::open_direct(&server).unwrap();
+        let to = dir.join("here");
+        std::fs::create_dir_all(&to).unwrap();
+        let get = |s: &mut Session, names: &[&str], work: &Work| {
+            let items: Vec<(String, bool)> = names.iter().map(|n| (format!("{there}/{n}"), false)).collect();
+            let arriving: Vec<(PathBuf, PathBuf)> = download_targets(&to, &items).into_iter().map(|t| (ops::part_name(&t), t)).collect();
+            bring(s, &items, &arriving, work)
+        };
+        let work = Work::default();
+        get(&mut s, &["a.txt", "gone.txt", "z.txt"], &work).unwrap();
+        assert_eq!((work.left_out().count, work.left_out().names), (1, vec!["gone.txt".to_string()]));
+        assert!(get(&mut s, &["gone.txt"], &work).is_err());
+        assert!(get(&mut s, &["gone.txt", "gone too.txt"], &work).is_err(), "nothing arrived");
+        let mut here: Vec<String> = std::fs::read_dir(&to).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        here.sort();
+        assert_eq!(here, ["a.txt", "z.txt"]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two transfers asked of one server. The one that waits is cancelled: the connection stays. The one under way is: it
+    /// takes the connection with it, and what waits behind gets a new one. Lost by itself, it does not come back.
+    #[test]
+    fn a_cancelled_transfer_costs_nothing_to_the_others() {
+        use std::sync::atomic::AtomicUsize;
+        let Some((server, dir, there)) = bench("queue", &["a.txt"]) else { return };
+        let opened = Arc::new(AtomicUsize::new(0));
+        let count = opened.clone();
+        let mut link = Link::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Session::open_direct(&server)
+        });
+        let going = || Going(Arc::new(Work::default()));
+        assert!(link.turn(&going()).unwrap().list(&there).is_ok() && link.settle());
+        let waiting = going();
+        waiting.stop.store(true, Ordering::Relaxed);
+        assert_eq!(link.turn(&waiting).err().as_deref(), Some(sftp::STOPPED));
+        assert!(link.settle());
+        assert_eq!(opened.load(Ordering::Relaxed), 1);
+        // cancelled in the middle
+        let running = going();
+        let s = link.turn(&running).unwrap();
+        s.work = Some(running.0.clone());
+        running.stop.store(true, Ordering::Relaxed);
+        assert_eq!(s.list(&there), Err(sftp::STOPPED.to_string()));
+        assert!(link.settle() && link.session.is_none(), "the thread stays, for the folder that is read again");
+        assert!(link.turn(&going()).unwrap().list(&there).is_ok() && link.settle());
+        assert_eq!(opened.load(Ordering::Relaxed), 2);
+        // lost
+        link.session().unwrap().kill();
+        assert!(!link.settle());
+        assert_eq!(link.turn(&going()).err().as_deref(), Some(sftp::CLOSED));
+        assert_eq!(opened.load(Ordering::Relaxed), 2, "nothing connects again by itself");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

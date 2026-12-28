@@ -18,6 +18,8 @@ The rules:
   its Cargo.toml) and whose version did not go up is an ERROR naming the app. A version that went down is an error.
   When shared code changed (crates/*, vendor/*, tools/icon_res.rs, the root Cargo.toml or Cargo.lock, assets/), the
   apps that use it and were not bumped are listed as a NOTICE: they simply keep their published program.
+- An app of RETIRED gets no more updates: once its last version is published, its version may not change, and a change
+  in its folder or in shared code is only noted.
 - The store (%USERPROFILE%\\.plume\\released, or PLUME_RELEASED_STORE) keeps the programs of published installers:
   <store>\\<key>\\<version>\\<exe> and <exe>.sha256. build.ps1 packs the stored file when an app's version is there
   (an update then leaves that app alone: same bytes), else builds it. Files go in only from a published installer:
@@ -49,6 +51,8 @@ APPS = {
         "clipboard", "pdf", "calendar", "convert", "notepad", "cut", "create", "boost", "snap",
         "replay"]},
 }
+# the apps that get no more updates, and their last version: every release packs that very program (from the store)
+RETIRED = dict.fromkeys(["pdf", "media", "calendar", "notepad", "task"], "2.0.1")  # since Plume Suite 2.3.1
 VERSION_RE = re.compile(r"^\d{1,5}\.\d{1,5}\.\d{1,5}$")
 
 
@@ -296,13 +300,20 @@ def judge(rows, shared):
             continue
         if old is None:
             continue  # a new app: any version
+        if old == RETIRED.get(key):
+            # its last version is out
+            if new != old:
+                errors.append("%s gets no more updates (RETIRED): its version stays %s, not %s (apps/%s/Cargo.toml)" % (key, old, new, APPS[key][0]))
+            elif r["changed"]:
+                notices.append("%s changed, but it gets no more updates: its published program is packed as it is" % key)
+            continue
         if vtuple(new) < vtuple(old):
             errors.append("%s: its version went down, %s -> %s (apps/%s/Cargo.toml)" % (key, old, new, APPS[key][0]))
         elif r["changed"] and vtuple(new) == vtuple(old):
             errors.append("%s changed since the last release (%s) but its version is still %s: raise it (python tools\\versions.py bump %s patch)"
                           % (key, ", ".join(r["changed"][:4]) + (" ..." if len(r["changed"]) > 4 else ""), new, key))
     for what, _files, users in shared:
-        kept = [k for k in users if rows[k]["published"] and rows[k]["now"] == rows[k]["published"]]
+        kept = [k for k in users if rows[k]["published"] and rows[k]["now"] == rows[k]["published"] != RETIRED.get(k)]
         if kept:
             notices.append("%s changed; these apps use it and keep their published program (not bumped): %s" % (what, ", ".join(kept)))
     return errors, notices

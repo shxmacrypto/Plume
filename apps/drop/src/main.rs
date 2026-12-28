@@ -19,7 +19,11 @@ mod ui;
 mod util;
 mod zip;
 
-use plume_ui::{Color, Gfx, Theme, window};
+use plume_ui::{
+    Color, Gfx, Theme,
+    launch::{self, Start},
+    window,
+};
 use std::rc::Rc;
 use windows::Win32::{
     Foundation::LRESULT,
@@ -45,13 +49,10 @@ fn theme() -> Theme {
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<String> = launch::args();
     let line = raw.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
     // already running: it takes the files and comes forward
-    if std::env::var_os("PLUME_DROP_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        w.send_text(&line);
+    if std::env::var_os("PLUME_DROP_TEST_PORT").is_none() && launch::start(MARK, Some(&line)) != Start::Open {
         return;
     }
     unsafe {

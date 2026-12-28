@@ -52,6 +52,7 @@ function startApp() {
       PLUME_VIEWER_FAKE_INPUT: file("input.txt"),
       PLUME_VIEWER_FAKE_FIREWALL: file("firewall.txt"),
       PLUME_VIEWER_FAKE_CLIPBOARD: file("clipboard.txt"),
+      PLUME_VIEWER_FAKE_FRONT: file("front.txt"),
       PLUME_VIEWER_RUN_KEY: "Software\\PlumeViewerE2E",
       PLUME_VIEWER_NOACTIVATE: "1",
       PLUME_VIEWER_NO_STUN: "1",
@@ -195,6 +196,21 @@ try {
   await p.drag([two(mid[1]), ...Array.from({ length: 8 }, (_, i) => two(mid[1] - 12 * (i + 1)))]);
   l = await typed(1);
   ok("two fingers scroll", l.length > 0 && l.every((x) => x.startsWith("wheel 0 -")), l);
+  // the phone takes the touch away in the middle of a drag (a call): the button comes up where it went down
+  await p.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: mid[0], y: mid[1] }] });
+  for (let i = 1; i < 6; i++) { await p.call("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: mid[0] + 10 * i, y: mid[1] }] }); await sleep(25); }
+  await p.call("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  l = (await typed(4)).filter((x) => x.startsWith("button"));
+  ok("a drag the phone interrupts leaves nothing pressed", l.length === 2 && l[0].replace("down", "up") === l[1], l);
+  await p.tap(...mid);
+  l = (await typed(3)).filter((x) => x.startsWith("button"));
+  ok("and the next tap is one click", l.length === 2 && /^button 0 down/.test(l[0]) && /^button 0 up/.test(l[1]), l);
+  // the Back button of a mouse is for the PC (there is a page before this one in the tab)
+  for (const type of ["mousePressed", "mouseReleased"]) await p.call("Input.dispatchMouseEvent", { type, x: mid[0], y: mid[1], button: "back", buttons: type === "mousePressed" ? 8 : 0, clickCount: 1 });
+  l = (await typed(2)).filter((x) => x.startsWith("button"));
+  await sleep(800);
+  const stays = await p.eval("!!window.__viewer && window.__viewer().linked").catch(() => false);
+  ok("the mouse's Back button goes to the PC, and the page stays", stays && l.length === 2 && /^button 3 down/.test(l[0]) && /^button 3 up/.test(l[1]), [stays, l]);
   await p.on("[data-a=rclick]");
   await p.tap(...mid);
   l = await typed(3);
@@ -284,6 +300,31 @@ try {
   l = await typed(3);
   ok("and controls the PC again", l.some((x) => x.startsWith("button 0 down")), l);
 
+  // ---- a paste the person at the PC is asked about first (4242: the window the phone works in) ----
+  const own = (await pc()).hwnd;
+  const front = () => readFileSync(file("front.txt"), "utf8").split(" ")[0];
+  const paste = async (open) => {
+    writeFileSync(file("front.txt"), `4242 ${own}`);
+    await p.eval("document.getElementById('clip').hidden && document.querySelector('[data-a=clip]').click()");
+    await p.eval("document.getElementById('cliptext').value = 'for the document'");
+    await typed(0);
+    await p.on("[data-c=paste]");
+    const asked = await until(async () => (await pc()).clip_asked);
+    // the question came in front; the window of before is still there, or not
+    writeFileSync(file("front.txt"), open ? `${own} 4242` : String(own));
+    await press("ClipAllow");
+    const said = await until(async () => { const t = await p.eval("document.getElementById('clipsay').textContent"); return !/Waiting/.test(t) && t; }, 5000);
+    return [asked, said, (await typed(open ? 4 : 0)).filter((x) => /ControlLeft|=v/.test(x)).length, readFileSync(file("clipboard.txt"), "utf8")];
+  };
+  let r = await paste(true);
+  ok("a paste allowed by the person goes to the window that was in front", r[0] && /Pasted/.test(r[1]) && r[2] === 4 && r[3] === "for the document" && front() === "4242", [r, front()]);
+  await p.eval("window.__cut()");
+  await until(async () => (await p.view()).linked && (await pc()).live?.linked, 25000);
+  r = await paste(false);
+  ok("its window closed meanwhile: nothing is pressed, and it is not said to be pasted", r[0] && r[1] && !/Pasted/.test(r[1]) && r[2] === 0 && r[3] === "for the document", r);
+  await p.on("[data-c=close]");
+  await typed(0);
+
   // the relay goes away and comes back: the session does not need it, and the PC comes online again with the same ID
   const state = relay.stop(true);
   await sleep(1500);
@@ -304,7 +345,8 @@ try {
   // ---- a wrong code, a refusal ----
   p = await phone();
   await p.go(`http://127.0.0.1:${RELAY}/#${id}.aaaa2222`);
-  const no = await until(async () => { const x = await p.view(); return !x.waiting && x.status && (await p.eval("!document.getElementById('go').disabled")) && x; });
+  // (the button first: a state read before it could still say "Connecting")
+  const no = await until(async () => (await p.eval("!document.getElementById('go').disabled")) && (await p.view()));
   ok("a wrong code is refused, in words", no && /code|password/i.test(no.status) && (await pc()).asks.length === 0, no);
   await p.shot("wrong");
   const s1 = await pc();

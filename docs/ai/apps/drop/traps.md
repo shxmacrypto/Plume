@@ -11,6 +11,8 @@ Read this before changing Plume Drop's server, page or window: what must hold, w
 - **Nothing held whole in memory**: 64 KiB pieces both ways; folders zipped while sent.
 - **Every text from the PC is put in the page with `textContent`** (no HTML injection); the CSP allows no inline script.
 - **Proven connections are never closed to make room** for strangers.
+- **The server's lock is never held during a disk call**: the window takes it every second, and a folder on a network that is gone makes Windows wait for many seconds. `begin` looks at the lists, asks the disk without the lock, then looks again (test `a_disk_that_does_not_answer_holds_neither_the_window_nor_the_other_phones`).
+- **Ids of offers and received files never come twice**, across launches too: they start at the clock in ms (test `two_launches_never_give_the_same_number`). They stay under 2^48 (the key of a picture on the graphics card) and 2^53 (JavaScript).
 - **`rev` grows across launches** (starts at the clock in ms) so a page's old `since` never looks newer.
 
 ## Decisions and reasons
@@ -22,14 +24,14 @@ Read this before changing Plume Drop's server, page or window: what must hold, w
 | Disconnect cancels the key at once, transfers in progress included; let in again, a new key | comments in `Inner::revoke`, `proof`; tests |
 | 300 ms sleep per wrong code + 30 per 10 min lock | slows guessing (comment); the code has 131 bits anyway |
 | Ask limits 16 / 4 per address | anyone with the code could ask with new ids again and again, each ask bringing the window forward (comment on `ASKS_MAX`) |
-| `.part` file opened without delete sharing | another Drop's start-up clean-up can never take a transfer in progress (comment in `receive`) |
+| `.part` file opened without delete sharing | another Drop's start-up clean-up can never take a transfer in progress (comment in `begin`) |
 | `Zone.Identifier` ZoneId=3 on received files | SmartScreen warning for programs, Protected View in Office (comment) |
-| 2 GiB kept free | `FREE_RESERVE`; uploads in progress counted (comment) |
+| 2 GiB kept free | `FREE_RESERVE`; what the uploads in progress still have to bring is counted (`Inner::incoming`), not what is written already |
 | Folder read twice (CRC then send) | the CRC must be in the local header, where every unzipper looks; a changed file fails the download rather than damaging the ZIP (zip module comment) |
 | Stored ZIP, no compression | photos and videos are compressed already (comment) |
 | Phones see the newest 60 offers; 60 files per drop | `OFFERS_MAX`; the window tells what was left out |
 | Answer sent before the body was read: shutdown write, then drain up to 4 MiB for 2 s | closing with unread data resets the connection and the phone could lose the answer (comment in `serve`) |
-| LAN IP from the adapters, no packet sent | `net.rs` comment; the way-out interface found with `GetBestInterface(8.8.8.8)` without contacting it |
+| LAN IP from the adapters, no packet sent | `net.rs` comment; the way-out interface found with `GetBestInterface(8.8.8.8)` without contacting it. A VPN is often the way out, but the phones are not on it: an adapter of type 23 or 53, or a way out without a gateway next to a network that has one, serves only when there is no other (`choose`) |
 
 ## Things that look wrong but are right
 
@@ -43,6 +45,9 @@ Read this before changing Plume Drop's server, page or window: what must hold, w
 
 - Changing `KEY_LEN` makes every saved device invalid (entries with another key length are dropped at start).
 - The device id must stay 16–64 ASCII alphanumerics; the page makes 32 hex chars.
+- Each copy of a socket (`try_clone`) keeps its own time limits on Windows: set them on the one that is read (`serve`).
+- A running transfer is a sign of life: `goes_on` refreshes the device (and `Guarded` the ticket) every 200 ms. The phone's page sleeps when its screen is dark, and says nothing then.
+- The compose field is a window of its own, above all that is drawn: whatever is painted over the page must hide it (`paint_send` does while a device asks, and puts the text back).
 - `Settings::port` is only the first port tried; the real one is `App::port` (the QR code follows it).
 - The LAN address is re-read every 10 s; a link copied before a Wi-Fi change may stop working.
 - The phone page is cached by nobody (`no-store`), but `localStorage` keeps the code and key per origin `http://<ip>:<port>`: a new IP or port means a new scan.

@@ -7,9 +7,12 @@
 //!   {"cmd":"move","x":100,"y":200}               the pointer moves there
 //!   {"cmd":"drag","x":..,"y":..,"x2":..,"y2":..} a drag with the left button ("shift"/"ctrl"/"alt"; "esc": Esc
 //!                                                before letting go; "key": that key before letting go)
+//!   {"cmd":"mouse","x":..,"y":..,"button":"Middle","down":true}   one button going down (or up), wherever the others are
+//!   {"cmd":"lost"}                               the window is told that the button was let go elsewhere
 //!   {"cmd":"key","vk":67,"ctrl":true}            a key
 //!   {"cmd":"wheel","x":..,"y":..,"dy":1}         the wheel
-//!   {"cmd":"type","text":"Hello"}                text typed in the open field, then Enter (multi-line: closes it)
+//!   {"cmd":"type","text":"Hello"}                text typed in the open field, then Enter (multi-line: closes it; "enter":false: left
+//!                                                in the field)
 //!   {"cmd":"open","path":"C:\\…"}                opens a photo or a project, as Explorer would
 //!   {"cmd":"place","path":"C:\\…"}               puts a photo in as a layer
 //!   {"cmd":"template","key":"story-sale"}        starts from a template; {"cmd":"preset","key":"story"}
@@ -138,6 +141,20 @@ fn run(sender: &Sender, line: &str) -> String {
                         app.event(Event::MouseUp { p: z, button: Button::Left, mods }, cx);
                         json!({ "ok": true })
                     }
+                    "mouse" => {
+                        let p = pt(f("x"), f("y"));
+                        let button = match cmd["button"].as_str().unwrap_or("Left") {
+                            "Middle" => Button::Middle,
+                            "Right" => Button::Right,
+                            _ => Button::Left,
+                        };
+                        app.event(if b("down") { Event::MouseDown { p, button, clicks: 1, mods } } else { Event::MouseUp { p, button, mods } }, cx);
+                        json!({ "ok": true })
+                    }
+                    "lost" => {
+                        app.drag_lost(cx);
+                        json!({ "ok": true })
+                    }
                     "key" => {
                         app.event(Event::Key { vk: cmd["vk"].as_u64().unwrap_or(0) as u16, mods, repeat: false }, cx);
                         json!({ "ok": true })
@@ -154,7 +171,9 @@ fn run(sender: &Sender, line: &str) -> String {
                             app.win.edit_set_text(&text);
                             app.event(Event::EditChanged(text), cx);
                             let multi = app.field_is_multiline();
-                            app.event(Event::EditKey { vk: 0x0D, mods: Mods { ctrl: multi, shift: false, alt: false } }, cx);
+                            if cmd["enter"].as_bool() != Some(false) {
+                                app.event(Event::EditKey { vk: 0x0D, mods: Mods { ctrl: multi, shift: false, alt: false } }, cx);
+                            }
                             json!({ "ok": true })
                         }
                     }

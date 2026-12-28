@@ -18,7 +18,7 @@ use crate::{
         sync::{Action, Caps, Event, Report},
     },
     library::Track,
-    yt,
+    there, yt,
 };
 use plume_ui::{
     Align, Btn, Canvas, Color, Cx, Font, Pt, Rect, St, icons,
@@ -59,6 +59,13 @@ struct Saved {
     playing: bool,
 }
 
+impl Saved {
+    /// As it is kept in queue.json (`App::save_queue`).
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "queue": self.queue, "pos": self.qpos, "context": self.context, "from": self.queue_from, "at": self.pos, "unshuffled": self.unshuffled })
+    }
+}
+
 pub struct Live {
     pub s: Session,
     /// None: not in yet (connecting).
@@ -73,6 +80,16 @@ pub struct Live {
     busy: HashSet<String>,
     /// Where our own song was when we started the Jam (and whether it played).
     resume: Option<(f64, bool)>,
+}
+
+impl Live {
+    /// Songs whose files were moved have another key.
+    pub(super) fn rename(&mut self, one: &impl Fn(&mut String)) {
+        self.keys.values_mut().for_each(one);
+        if let Some(s) = &mut self.saved {
+            s.queue.iter_mut().chain(s.unshuffled.iter_mut().flatten()).chain(&mut s.key).for_each(one);
+        }
+    }
 }
 
 /// Why the last Jam did not go, shown in the panel with a way to try again.
@@ -279,10 +296,10 @@ impl App {
             self.unshuffled = s.unshuffled;
             self.context = s.context;
             self.queue_from = s.queue_from;
-            self.lib.tracks.retain(|k, _| !k.starts_with(bridge::ONLY_NAMED));
+            self.lib.tracks.retain(|k, _| !bridge::only_named(k));
             let song = s.key.or_else(|| self.queue.get(self.qpos).cloned()).and_then(|k| self.lib.tracks.get(&k).cloned());
             if let Some(t) = song {
-                let path = t.path.clone().filter(|p| p.is_file()).or_else(|| yt::cached(&t));
+                let path = t.path.clone().filter(|p| there::file(p)).or_else(|| yt::cached(&t));
                 if let Some(path) = path {
                     let id = self.new_id();
                     self.cur = Some((id, t.key.clone()));
@@ -364,10 +381,18 @@ impl App {
         }
     }
 
+    /// A song this PC only knows by its name is not one to keep: it says so (true).
+    pub(super) fn jam_only(&mut self, key: &str, cx: &mut Cx) -> bool {
+        let only = bridge::only_named(key);
+        if only {
+            self.say(tr("No safe match for this song on this PC: you join in at the next one."), cx);
+        }
+        only
+    }
+
     /// The person's own queue, while a Jam plays another (as it is kept in queue.json).
     pub fn jam_saved(&self) -> Option<serde_json::Value> {
-        let s = self.jam.as_ref()?.saved.as_ref()?;
-        Some(serde_json::json!({ "queue": s.queue, "pos": s.qpos, "context": s.context, "from": s.queue_from, "at": s.pos }))
+        Some(self.jam.as_ref()?.saved.as_ref()?.json())
     }
 
     /// The song of the Jam at this place of the queue.
@@ -528,14 +553,12 @@ impl App {
             let key = match j.keys.get(&i.id).filter(|k| self.lib.tracks.contains_key(*k)) {
                 Some(k) => k.clone(),
                 None => {
-                    let t = bridge::track(i, &self.lib.tracks);
-                    let k = t.key.clone();
-                    self.lib.tracks.entry(k.clone()).or_insert(t);
+                    let k = bridge::put(bridge::track(i, &self.lib.tracks), &mut self.lib.tracks);
                     j.keys.insert(i.id.clone(), k.clone());
                     k
                 }
             };
-            if self.lib.tracks.get(&key).is_some_and(|t| t.cover.is_none() && !t.local() && !key.starts_with(bridge::ONLY_NAMED)) {
+            if self.lib.tracks.get(&key).is_some_and(|t| t.cover.is_none() && !t.local() && !bridge::only_named(&key)) {
                 bare.push(key.clone());
             }
             queue.push(key);
@@ -663,14 +686,14 @@ impl App {
             self.on_track_change(&t, cx);
         }
         let ahead = self.jam.as_ref().and_then(|j| j.fetched.get(&item.id).cloned());
-        if let Some((path, growth)) = ahead.or_else(|| t.path.clone().filter(|p| p.is_file()).map(|p| (p, None))) {
+        if let Some((path, growth)) = ahead.or_else(|| t.path.clone().filter(|p| there::file(p)).map(|p| (p, None))) {
             let failed = growth.as_ref().is_some_and(|g| g.failed.load(Ordering::Acquire));
             if !failed {
                 self.jam_loaded(&item.id, &key, path, growth, load, cx);
                 return;
             }
         }
-        let named = key.starts_with(bridge::ONLY_NAMED);
+        let named = bridge::only_named(&key);
         if !named && !yt::can_fetch(&t) {
             if load.is_some() && self.modal.is_none() {
                 self.modal = Some(Modal::Tools);
@@ -1052,4 +1075,29 @@ pub fn state(app: &App) -> serde_json::Value {
         "heard": heard, "drift": match (heard, target) { (Some(h), Some(t)) => Some(h - t), _ => None },
         "copied": app.jam_copied, "queue": app.queue, "qpos": app.qpos, "playing": st.playing, "buffering": st.buffering, "engine_item": j.engine.as_ref().map(|e| e.1.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app closed during a Jam: the person's own queue is kept whole, with the order before Shuffle.
+    #[test]
+    fn the_own_queue_is_kept_whole() {
+        let keys = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let mut s = Saved {
+            queue: keys("c a b"),
+            qpos: 1,
+            unshuffled: Some(keys("a b c")),
+            context: "Mix".into(),
+            queue_from: Some("p1".into()),
+            key: Some("a".into()),
+            pos: 12.5,
+            playing: true,
+        };
+        let whole = serde_json::json!({ "queue": ["c", "a", "b"], "pos": 1, "context": "Mix", "from": "p1", "at": 12.5, "unshuffled": ["a", "b", "c"] });
+        assert_eq!(s.json(), whole);
+        s.unshuffled = None;
+        assert!(s.json()["unshuffled"].is_null());
+    }
 }

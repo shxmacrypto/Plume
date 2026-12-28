@@ -253,5 +253,7 @@
  "251": "Cerrar la ventana lo detiene.",
  "252": "Detener y cerrar",
  "253": "Este archivo solo está en línea. Al abrirlo se descarga.",
- "254": "Versiones anteriores"
+ "254": "Versiones anteriores",
+ "255": "Esta es una copia en este PC. Los cambios no se envían al servidor.",
+ "256": "Se omitió lo siguiente: {}"
 }

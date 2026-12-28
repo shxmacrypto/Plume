@@ -167,7 +167,9 @@ fn state(app: &mut App) -> Value {
         "arrival": app.got.as_ref().map(|g| json!({ "device": g.device, "ids": g.ids })),
         "waiting": app.waiting.len(),
         "awake": plume_ui::awake::held().0,
-        "pictures": app.thumbs.values().filter(|t| t.is_some()).count(),
+        "pictures": app.thumbs.count(),
+        // the text being written, as its field shows it (null: no field on the window)
+        "field": app.win.edit_text(),
         "scroll": app.scroll,
         "log": app.log,
         "hwnd": app.win.hwnd.0 as isize,

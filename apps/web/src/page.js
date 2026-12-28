@@ -7,27 +7,13 @@
   if (window.__plume || location.protocol === 'chrome-extension:') return;
   const post = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch {} };
   const host = location.hostname.replace(/^www\./, '');
-  // Réglages de Plume pour CETTE page : au tout début du document (avant les scripts de la page), Plume pose sa
-  // configuration complète ; on n'en garde que ce qui concerne ce site et on l'efface. Une page ne voit jamais les
-  // listes de sites de la personne (blocage, sombre, CSS, coup d'œil…), même en détournant des fonctions de base.
-  // Plus tard, Plume n'envoie à une page ouverte que sa propre configuration (même forme, v: 2).
-  const ccHost = () => location.host.replace(/^www\./, '').toLowerCase();
-  function digest(c) {
-    if (!c || typeof c !== 'object') return {};
-    if (c.v === 2) return c;
-    const has = (l, h) => Array.isArray(l) && l.indexOf(h) >= 0;
-    const h = ccHost(), under = (d) => h === d || h.endsWith('.' + d);
-    const na = c.noAuto || [];
-    const ck = Object.keys(c.cc || {}).find(under);
-    return { v: 2, ab: !!c.ab && !has(c.allow, host), dark: c.darkAll ? !has(c.light, host) : has(c.dark, host),
-      auto: has(na, host) || (has(na, '*') && !has(na, '-' + host)), css: ck ? String(c.cc[ck]) : '',
-      ccjs: (c.ccjs || []).some(under), peekSite: has(c.peekSites, host), tint: c.tint, pf: c.pf, pfd: c.pfd, pwo: c.pwo,
-      form: c.form, call: c.call, peek: c.peek, gest: c.gest, navSide: c.navSide };
-  }
+  // Réglages de Plume pour CETTE page : au tout début du document (avant les scripts de la page), page_cfg.js pose ceux
+  // qui concernent ce site, et eux seuls ; on les prend et on les efface. Une page ne voit jamais les listes de sites de
+  // la personne (blocage, sombre, CSS, coup d'œil…). Plus tard, Plume envoie à une page ouverte la même forme (v: 2).
   let CFG = {};
   function takeCfg(o) {
-    if (o && typeof o === 'object') CFG = digest(o);
-    else if (window.__plumeCfg) CFG = digest(window.__plumeCfg);
+    const c = o && typeof o === 'object' ? o : window.__plumeCfg;
+    if (c && c.v === 2) CFG = c;
     try { delete window.__plumeCfg; } catch {}
   }
   takeCfg();
@@ -44,6 +30,8 @@
     let css = '';
     if (c.ab) css += ADS + '{display:none!important}';
     const dark = !!c.dark;
+    // the page's own colours are read, not Plume's, and at once (nothing is painted in between)
+    if (dark && styleEl) styleEl.textContent = 'html,body{transition:none!important}';
     if (dark && !nativeDark()) {
       css += 'html{filter:invert(.92) hue-rotate(180deg)!important;background:#fff!important}'
         + 'img,video,picture,canvas,iframe,svg image,[style*="background-image"],embed,object{filter:invert(1) hue-rotate(180deg)!important}';
@@ -94,12 +82,13 @@
   const ask2 = (e) => { if (filled || again >= 3 || !e.isTrusted || !loginField(e.target)) return; again++; asked = true; post({ c: 'pw-get', g: 1 }); };
   document.addEventListener('pointerdown', ask2, true);
   document.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && e.key !== 'Shift') ask2(e); }, true);
+  // ce que le formulaire enverrait : le nom qu'on y voit (vide si la page ne demande que le mot de passe) et le mot de passe
+  const typed = (pw) => { const u = userOf(pw); return (u ? u.value : '') + '\n' + pw.value; };
   function capture(pw) {
     if (!pw || !pw.value) return;
     const pws = [...(pw.form || document).querySelectorAll('input[type=password]')].filter((i) => i.value);
     if (pws.length > 1 && pws.some((i) => i.value !== pws[0].value)) pw = pws[pws.length - 1]; // changement de mot de passe : le nouveau
-    const u = userOf(pw);
-    const key = (u ? u.value : '') + '\n' + pw.value;
+    const u = userOf(pw), key = typed(pw);
     if (key === lastSent) return;
     lastSent = key;
     post({ c: 'pw-save', u: u ? u.value.trim() : '', p: pw.value });
@@ -124,10 +113,11 @@
   function article() {
     const pick = document.querySelector('article, [itemprop=articleBody], main, [role=main]');
     let best = pick, score = pick ? pick.innerText.length : 0;
+    const seen = new Set(); // (nothing is left on the page: the next call weighs the same blocks)
     if (!pick || score < 600) {
       for (const p of document.querySelectorAll('p')) {
-        const el = p.parentElement; if (!el || el.__s) continue;
-        el.__s = 1;
+        const el = p.parentElement; if (!el || seen.has(el)) continue;
+        seen.add(el);
         const s = [...el.children].filter((c) => c.tagName === 'P').reduce((a, c) => a + c.innerText.length, 0);
         if (s > score) { score = s; best = el; }
       }
@@ -182,6 +172,8 @@
   }
   const articleTitle = () => (((document.querySelector('h1') || {}).innerText || document.title || location.hostname) + '').trim().slice(0, 300);
   // #37 Markdown
+  // the text of a link has no bracket of its own, except those of the pictures in it
+  const linkText = (k) => k.replace(/(!\[[^\]]*\]\([^()\s]*\))|[[\]]/g, (m, img) => img || '');
   function toMd(n, img) {
     if (n.nodeType === 3) return n.nodeValue.replace(/\s+/g, ' ');
     if (n.nodeType !== 1 && n.nodeType !== 11) return '';
@@ -196,8 +188,8 @@
       case 'em': case 'i': { const k = kids().trim(); return k ? `*${k}*` : ''; }
       case 'code': return n.closest('pre') ? n.textContent : '`' + n.textContent.replace(/`/g, '\u02cb') + '`';
       case 'pre': return '\n\n```\n' + n.textContent.replace(/\n+$/, '') + '\n```\n\n';
-      case 'a': { const k = kids().trim(), h = n.getAttribute('href'); return h && k ? `[${k.replace(/[[\]]/g, '')}](${h})` : k; }
-      case 'img': { const s = n.getAttribute('src'); return img && s ? `![${(n.getAttribute('alt') || '').replace(/[[\]]/g, '')}](${s})` : ''; }
+      case 'a': { const k = kids().trim(), h = n.getAttribute('href'); return h && k ? `[${linkText(k)}](${h})` : k; }
+      case 'img': { const s = n.getAttribute('src'); return img && s ? `![${(n.getAttribute('alt') || '').replace(/[[\]]/g, '')}](${s.replace(/\(/g, '%28').replace(/\)/g, '%29')})` : ''; }
       case 'ul': case 'ol': { let k = 0; return '\n\n' + [...n.children].filter((c) => c.tagName === 'LI').map((li) => (tag === 'ol' ? `${++k}. ` : '- ') + toMd(li, img).trim().replace(/\n+/g, '\n   ')).join('\n') + '\n\n'; }
       case 'blockquote': return '\n\n' + kids().trim().split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
       case 'table': {
@@ -489,9 +481,12 @@
         dirty = true; post({ c: 'form', on: true });
       };
       const sent = () => { if (dirty) { dirty = false; post({ c: 'form', on: false }); } };
+      // (a page brought back whole by Back: Plume has forgotten it, the next key says it again)
+      const back = (e) => { if (e.persisted) dirty = false; };
       document.addEventListener('input', input, true);
       document.addEventListener('submit', sent, true);
-      return () => { document.removeEventListener('input', input, true); document.removeEventListener('submit', sent, true); sent(); };
+      addEventListener('pageshow', back);
+      return () => { document.removeEventListener('input', input, true); document.removeEventListener('submit', sent, true); removeEventListener('pageshow', back); sent(); };
     });
     // #3 Appel en cours : caméra ou micro ouverts par la page
     feat('call', !!c.call && navigator.mediaDevices && navigator.mediaDevices.getUserMedia, () => {
@@ -601,7 +596,7 @@
   function ccApply() {
     const css = cfg().css || '';
     try {
-      if (!css) { // (css : la feuille de CE site seulement, voir digest)
+      if (!css) { // (css : la feuille de CE site seulement, voir page_cfg.js)
         if (ccSheet) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== ccSheet); ccSheet = null; }
         return;
       }
@@ -652,7 +647,7 @@
         const us = userOf(pw);
         if (us && u) setVal(us, u);
         setVal(pw, p);
-        lastSent = (u || '') + '\n' + p; // ne pas proposer d'enregistrer ce qu'on vient de remplir
+        lastSent = typed(pw); // ne pas proposer d'enregistrer ce qu'on vient de remplir
       },
       // #22 mot de passe généré : tous les champs mot de passe du formulaire (mot de passe + confirmation)
       fillNew(p) {

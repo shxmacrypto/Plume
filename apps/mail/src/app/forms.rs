@@ -19,7 +19,7 @@ use plume_ui::{
     rect,
 };
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -156,8 +156,15 @@ fn address_field(active: usize) -> usize {
     if active == 4 { 4 } else { active.min(1) }
 }
 
-/// What is on the disk of the message being written: its words, its files, "it may have left", its account, its draft.
-pub type Mark = ([String; 5], u64, bool, usize, Option<(String, u32)>);
+/// What is on the disk of the message being written: its words, its files, "it may have left", its account, its draft, the
+/// files it waits for.
+pub type Mark = ([String; 5], u64, bool, usize, Option<(String, u32)>, Option<u64>);
+
+/// Why a file was not attached.
+enum Unread {
+    TooBig,
+    Failed,
+}
 
 /// A number that no other list of attached files has, in this run or a former one.
 pub fn new_rev() -> u64 {
@@ -186,6 +193,9 @@ pub struct ComposeForm {
     pub files: Vec<(String, Vec<u8>)>,
     /// Which files these are: another number each time one is added or taken away ([`new_rev`]).
     pub files_rev: u64,
+    /// Files being read on another thread, to be attached: the number of this reading, and their names. The message neither
+    /// leaves nor becomes a draft without them.
+    pub arriving: Option<(u64, Vec<String>)>,
     pub error: Option<String>,
     /// Le message est en route : la boîte attend la réponse du serveur.
     pub sending: bool,
@@ -312,9 +322,14 @@ impl App {
             let Some(msg) = self.reading.as_ref().and_then(|r| r.message.as_ref()) else { return };
             let me = self.boxes[account].account.email.to_lowercase();
             let sum = &msg.summary;
-            let sender = if sum.from_name.is_empty() { sum.from.clone() } else { format!("{} <{}>", sum.from_name, sum.from) };
+            let sender = message::person(&sum.from_name, &sum.from);
+            // (a recipient without an address, as a list may have, does not take the others away)
             let others = |field: &str| {
-                message::addresses(field).into_iter().filter(|a| a.to_lowercase() != me && !a.eq_ignore_ascii_case(&sum.from)).collect::<Vec<_>>().join(", ")
+                message::addresses_lenient(field)
+                    .into_iter()
+                    .filter(|a| a.to_lowercase() != me && !a.eq_ignore_ascii_case(&sum.from))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             };
             let who = if sum.from_name.is_empty() { sum.from.as_str() } else { sum.from_name.as_str() };
             // une très longue citation ralentirait l'écriture : ses 60 000 premiers caractères
@@ -336,7 +351,8 @@ impl App {
                     // transférer, c'est aussi transmettre ce qui était joint
                     let r = self.reading.as_ref();
                     let raw = r.and_then(|r| self.store.body(&self.boxes.get(r.account)?.account.id, &r.folder, r.uid));
-                    form.files = msg.attachments.iter().filter_map(|a| Some((a.name.clone(), message::attachment(raw.as_deref()?, a.index)?))).collect();
+                    (form.files, form.lost) = files_of(raw.as_deref(), &msg.attachments);
+                    form.error = self.what_is_wrong(&form);
                 }
             }
             // la signature sous la réponse, le message cité en dessous
@@ -421,23 +437,24 @@ impl App {
             return true;
         }
         let dir = self.store.dir.join(KEPT);
+        let free = self.set_aside();
         let keep = match self.sheet.as_ref() {
             Some(Sheet::Compose(f)) if f.sending || f.changed() => Some(f),
             _ => None,
         };
         let Some(f) = keep else {
-            if std::mem::take(&mut self.kept).is_some() || dir.exists() {
+            if std::mem::take(&mut self.kept).is_some() || (free && dir.exists()) {
                 let _ = std::fs::remove_dir_all(&dir);
             }
             self.forget_behind();
             return true;
         };
-        let mark: Mark = (f.fields.clone(), f.files_rev, f.sending || f.doubt, f.account, f.draft.clone());
+        let mark: Mark = (f.fields.clone(), f.files_rev, f.sending || f.doubt, f.account, f.draft.clone(), f.arriving.as_ref().map(|a| a.0));
         if self.kept.as_ref() == Some(&mark) {
             return true;
         }
         let Some(mb) = self.boxes.get(f.account) else { return true };
-        let done = keep_form(&dir, &mb.account.id, f, mark.2);
+        let done = free && keep_form(&dir, &mb.account.id, f, mark.2);
         if done {
             self.warned = false;
             self.kept = Some(mark);
@@ -459,12 +476,14 @@ impl App {
     /// Au lancement : un message gardé la dernière fois revient dans sa boîte.
     pub fn bring_back_unsent(&mut self) {
         let dir = self.store.dir.join(KEPT);
-        let Some((mut form, sending)) = kept_form(&dir, |id| self.boxes.iter().position(|mb| mb.account.id == id)) else { return };
+        let kept = kept_form(&dir, |id| self.boxes.iter().position(|mb| mb.account.id == id));
+        self.unread = kept.is_err();
+        self.set_aside();
+        let Ok(Some((mut form, sending))) = kept else { return };
         form.active = 3;
         form.doubt = sending;
         form.error = self.what_is_wrong(&form);
-        // différent de ce qu'il était « à l'ouverture » : il compte comme écrit
-        form.initial_rev = 0;
+        form.count_as_written();
         let error = form.error.clone();
         self.open_compose(form, Some((0, 0)));
         if error.is_none() {
@@ -474,11 +493,19 @@ impl App {
 
     /// What the person must know of a message that comes back from the disk: it may have left, a file of it is missing.
     pub fn what_is_wrong(&self, f: &ComposeForm) -> Option<String> {
-        let mut text: Vec<String> = f.lost.iter().map(|name| self.s.fill(self.s.attach_failed, &[name])).collect();
+        let mut text = vec![];
         if f.doubt {
-            text.insert(0, self.s.maybe_sent.to_string());
+            text.push(self.s.maybe_sent.to_string());
+        }
+        if !f.lost.is_empty() {
+            text.push(self.not_read(&f.lost));
         }
         (!text.is_empty()).then(|| text.join(" "))
+    }
+
+    /// These files could not be read.
+    fn not_read(&self, names: &[String]) -> String {
+        names.iter().map(|name| self.s.fill(self.s.attach_failed, &[name])).collect::<Vec<_>>().join(" ")
     }
 
     /// Ouvre la page de Microsoft dans le navigateur et attend qu'il revienne (sur un autre fil) ; un second clic
@@ -547,6 +574,13 @@ impl App {
     /// Ferme la boîte ouverte. Un message commencé n'est pas perdu : il part dans les brouillons du serveur, et la
     /// boîte se ferme quand il y est.
     pub fn close_sheet(&mut self) {
+        // files are still being read: this stops waiting for them, and says that they are not there
+        if let Some(Sheet::Compose(f)) = self.sheet.as_mut()
+            && let Some((_, names)) = f.arriving.take()
+        {
+            let text = self.not_read(&names);
+            return self.sheet_error(&text);
+        }
         if let Some(Sheet::Compose(f)) = self.sheet.as_ref()
             && !f.sending
             && !f.discard
@@ -595,8 +629,12 @@ impl App {
         let in_reply_to = references.pop().unwrap_or_default();
         // les pièces jointes du brouillon repartent avec lui
         let raw = self.boxes.get(account).and_then(|mb| self.store.body(&mb.account.id, &folder, uid));
-        let files: Vec<(String, Vec<u8>)> =
-            msg.attachments.iter().filter_map(|a| Some((a.name.clone(), message::attachment(raw.as_deref()?, a.index)?))).collect();
+        let (files, missing) = files_of(raw.as_deref(), &msg.attachments);
+        if !missing.is_empty() {
+            // (kept again, the draft would replace the one on the server, and they would be gone)
+            let text = self.not_read(&missing);
+            return self.toast(text);
+        }
         let fields = [sum.to.clone(), msg.cc.clone(), sum.subject.clone(), msg.text.clone(), msg.bcc.clone()];
         let rev = new_rev();
         let form = ComposeForm {
@@ -640,7 +678,7 @@ impl App {
     /// Garde le message en cours dans les brouillons du serveur. `close` : la boîte se ferme une fois qu'il y est.
     pub fn save_draft(&mut self, close: bool) {
         let Some(Sheet::Compose(f)) = self.sheet.as_ref() else { return };
-        if f.sending || f.saving {
+        if !f.settled() {
             return;
         }
         let Some(mb) = self.boxes.get(f.account) else { return };
@@ -703,7 +741,7 @@ impl App {
             return;
         }
         let text = &f.fields[i];
-        let typed = text.rsplit([',', ';']).next().unwrap_or_default().trim();
+        let typed = text[message::last_person(text)..].trim().trim_start_matches('"');
         if typed.chars().count() < 2 {
             return;
         }
@@ -723,9 +761,8 @@ impl App {
         let Some(Sheet::Compose(f)) = self.sheet.as_mut() else { return };
         let i = address_field(f.active);
         let text = &f.fields[i];
-        let cut = text.rfind([',', ';']).map_or(0, |p| p + 1);
-        let before = text[..cut].trim_end();
-        let who = if c.name.is_empty() { c.email.clone() } else { format!("{} <{}>", c.name, c.email) };
+        let before = text[..message::last_person(text)].trim_end();
+        let who = message::person(&c.name, &c.email);
         f.fields[i] = if before.is_empty() { format!("{who}, ") } else { format!("{before} {who}, ") };
         self.suggest.clear();
         self.open_field(i, None);
@@ -1016,7 +1053,7 @@ impl App {
                     let picked = plume_ui::dialogs::pick_files(hwnd, title);
                     win.with(|h, _| {
                         if let Some(app) = h.as_any().downcast_mut::<App>() {
-                            app.attach(&picked);
+                            app.attach(picked);
                         }
                     });
                     win.repaint();
@@ -1040,28 +1077,49 @@ impl App {
         self.win.repaint();
     }
 
-    /// Joint des fichiers, lus tout de suite : le message part avec ce qu'ils contiennent maintenant.
-    fn attach(&mut self, paths: &[std::path::PathBuf]) {
+    /// Joint des fichiers, lus tout de suite : le message part avec ce qu'ils contiennent maintenant. They are read on another
+    /// thread: one can be on a slow network drive, or only online.
+    fn attach(&mut self, paths: Vec<PathBuf>) {
+        // (the dialog of Windows has taken the keyboard)
+        self.win.edit_focus();
+        // (or it closed after the message had left)
+        let Some(Sheet::Compose(f)) = self.sheet.as_mut().filter(|sheet| matches!(sheet, Sheet::Compose(f) if f.settled())) else { return };
+        if paths.is_empty() {
+            return;
+        }
+        let (number, already, sender) = (new_rev(), f.size(), self.win.sender());
+        f.arriving = Some((number, paths.iter().map(|p| file_name(p)).collect()));
+        std::thread::spawn(move || {
+            let read = read_files(&paths, already);
+            sender.send(move |h, cx| {
+                if let Some(app) = h.as_any().downcast_mut::<App>() {
+                    app.attached(number, read);
+                    cx.repaint();
+                }
+            });
+        });
+        self.win.repaint();
+    }
+
+    /// The files asked for are read, or not.
+    fn attached(&mut self, number: u64, read: Vec<(String, Result<Vec<u8>, Unread>)>) {
         let s = self.s;
-        // (the dialog of Windows closed after the message had left)
-        let Some(Sheet::Compose(f)) = self.sheet.as_mut().filter(|sheet| matches!(sheet, Sheet::Compose(f) if !f.sending && !f.saving)) else { return };
-        for p in paths {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let already: u64 = f.files.iter().map(|(_, d)| d.len() as u64).sum();
-            // la taille d'abord : un fichier énorme ne se lit pas pour rien
-            if std::fs::metadata(p).is_ok_and(|m| m.len() + already > FILES_MOST) {
-                f.error = Some(s.fill(s.attach_big, &[&name]));
-                break;
-            }
-            match std::fs::read(p) {
+        // (nobody waits for them any more: another message, or "Cancel")
+        let Some(Sheet::Compose(f)) =
+            self.sheet.as_mut().filter(|sheet| matches!(sheet, Sheet::Compose(f) if f.arriving.as_ref().is_some_and(|a| a.0 == number)))
+        else {
+            return;
+        };
+        f.arriving = None;
+        for (name, data) in read {
+            match data {
                 Ok(data) => {
                     f.files.push((name, data));
                     (f.files_rev, f.discard) = (new_rev(), false);
                 }
-                Err(_) => f.error = Some(s.fill(s.attach_failed, &[&name])),
+                Err(why) => f.error = Some(s.fill(if matches!(why, Unread::TooBig) { s.attach_big } else { s.attach_failed }, &[&name])),
             }
         }
-        self.win.repaint();
     }
 
     /// Entrée sur le mot de passe suffit quand les serveurs sont déjà là.
@@ -1310,8 +1368,13 @@ impl App {
         let b = match editing.filter(|b| *b < self.boxes.len()) {
             // le compte repart avec ses nouveaux réglages : un nouveau fil, une nouvelle connexion
             Some(b) => {
+                // (set anew, it is no longer one to remove)
+                self.parting.retain(|id| *id != account.id);
                 // l'ancien est lâché avant que le nouveau commence : il n'écrit plus rien
-                self.boxes.remove(b);
+                let former = self.boxes.remove(b).account;
+                if !same_mailbox(&former, &account) {
+                    self.forget_mailbox(&account.id, b);
+                }
                 let fresh = self.start_box(account);
                 let mb = self.boxes.remove(fresh);
                 self.boxes.insert(b, mb);
@@ -1342,7 +1405,7 @@ impl App {
                 }
             }
             Some(Sheet::Compose(f)) => {
-                if f.sending || f.saving {
+                if !f.settled() {
                     return;
                 }
                 let [to, cc, _, _, bcc] = &f.fields;
@@ -1379,26 +1442,7 @@ impl App {
             Some(Sheet::Confirm { .. }) => {
                 let Some(Sheet::Confirm { what, .. }) = self.sheet.take() else { return };
                 match what {
-                    Confirm::RemoveAccount(b) if b < self.boxes.len() => {
-                        let gone = self.boxes[b].account.id.clone();
-                        self.forget_outgoing(&gone);
-                        self.leaves.retain(|l| l.account != gone);
-                        self.boxes.remove(b);
-                        // son fil est lâché : il n'écrira plus rien après le ménage
-                        self.store.remove_account(&gone);
-                        self.pushed.clear();
-                        (self.cur, self.sel, self.reading) = (None, None, None);
-                        self.messages.clear();
-                        self.extras.clear();
-                        self.picked.clear();
-                        self.shown.clear();
-                        if !self.boxes.is_empty() {
-                            let inbox = self.inbox_of(0);
-                            self.open_folder(0, inbox);
-                        }
-                        self.update_title();
-                        self.keep_accounts();
-                    }
+                    Confirm::RemoveAccount(b) => self.remove_account(b),
                     Confirm::DeleteMessages { account, folder, uids } => {
                         if self.cur.as_ref().is_some_and(|(b, f)| *b == account && *f == folder) {
                             self.take_out(uids, None);
@@ -1406,7 +1450,6 @@ impl App {
                     }
                     Confirm::OpenLink(url) => self.open_url(url, cx),
                     Confirm::SaveAttachment(i) => self.save_attachment(i, cx),
-                    Confirm::RemoveAccount(_) => {}
                 }
             }
             None => {}
@@ -1430,9 +1473,13 @@ impl App {
             Err(why) => {
                 f.sending = false;
                 f.doubt |= matches!(why, Trouble::MaybeSent(_));
-                f.error = Some(words::trouble(s, &why, kind));
+                let text = words::trouble(s, &why, kind);
+                f.error = Some(text.clone());
                 let active = f.active;
                 self.open_field(active, None);
+                if let Some(id) = self.boxes.get(account).map(|mb| mb.account.id.clone()) {
+                    self.tell_not_sent(&id, &why, &text);
+                }
             }
         }
     }
@@ -1703,14 +1750,15 @@ impl App {
             let y = if f.files.is_empty() { l.foot.y - 14.0 } else { chips - 8.0 } - 34.0;
             self.sheet_says(c, t, error, rect(x, y, inner, 34.0));
         }
-        let end = self.foot(c, l, &[(Id::SheetCancel, Btn::new(s.cancel), false), (Id::SheetOk, Btn::new(s.send).icon(&icons::SEND).primary(), busy)]);
+        let wait = f.arriving.is_some();
+        let end = self.foot(c, l, &[(Id::SheetCancel, Btn::new(s.cancel), false), (Id::SheetOk, Btn::new(s.send).icon(&icons::SEND).primary(), busy || wait)]);
         // à gauche : joindre des fichiers, garder en brouillon ; leurs mots s'effacent quand la place manque
         let mut fx = x;
-        for (id, label, icon) in [(Id::Attach, s.attach, &icons::CLIP), (Id::SaveDraft, s.save_draft, &icons::FILE)] {
+        for (id, label, icon) in [(Id::Attach, if wait { s.loading } else { s.attach }, &icons::CLIP), (Id::SaveDraft, s.save_draft, &icons::FILE)] {
             let b = if id == Id::Attach { Btn::new(label).icon(icon) } else { Btn::new(label).icon(icon).tone(Tone::Ghost) };
             let w = c.btn_w(&b);
             let (b, w) = if fx + w + 12.0 <= end { (b, w) } else { (Btn::round(icon, label), BTN_H) };
-            self.button(c, rect(fx, l.foot.y, w, l.foot.h), &b, busy, id);
+            self.button(c, rect(fx, l.foot.y, w, l.foot.h), &b, busy || wait, id);
             fx += w + 8.0;
         }
         self.paint_suggestions(c, l, f);
@@ -1737,6 +1785,49 @@ fn foot_of(card: Rect) -> Rect {
     rect(card.x + PAD, card.bottom() - PAD - BTN_H, card.w - 2.0 * PAD, BTN_H)
 }
 
+/// The same mailbox, whatever its other settings: what this PC keeps of it is still right.
+fn same_mailbox(a: &Account, b: &Account) -> bool {
+    a.email.eq_ignore_ascii_case(&b.email) && a.user.eq_ignore_ascii_case(&b.user) && a.imap_host.eq_ignore_ascii_case(&b.imap_host)
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Reads files to attach, each with its name. `already`: the size of those the message has.
+fn read_files(paths: &[PathBuf], already: u64) -> Vec<(String, Result<Vec<u8>, Unread>)> {
+    // (tests: a file that takes its time)
+    #[cfg(feature = "test-hook")]
+    if let Some(ms) = std::env::var("PLUME_MAIL_TEST_SLOW_READ").ok().and_then(|ms| ms.parse().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    let (mut total, mut out) = (already, vec![]);
+    for p in paths {
+        // la taille d'abord : un fichier énorme ne se lit pas pour rien
+        if std::fs::metadata(p).is_ok_and(|m| m.len() + total > FILES_MOST) {
+            out.push((file_name(p), Err(Unread::TooBig)));
+            break;
+        }
+        let data = std::fs::read(p).map_err(|_| Unread::Failed);
+        total += data.as_ref().map_or(0, |d| d.len() as u64);
+        out.push((file_name(p), data));
+    }
+    out
+}
+
+/// The files of a message kept on this PC, and the names of those that cannot be read (all of them, when its text was not
+/// kept: `raw` is None).
+fn files_of(raw: Option<&[u8]>, list: &[message::Attachment]) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+    let (mut files, mut missing) = (vec![], vec![]);
+    for a in list {
+        match raw.and_then(|raw| message::attachment(raw, a.index)) {
+            Some(data) => files.push((a.name.clone(), data)),
+            None => missing.push(a.name.clone()),
+        }
+    }
+    (files, missing)
+}
+
 impl ComposeForm {
     /// Un message vide, écrit par ce compte.
     pub fn empty(account: usize) -> ComposeForm {
@@ -1752,6 +1843,7 @@ impl ComposeForm {
             active: 0,
             files: vec![],
             files_rev: 0,
+            arriving: None,
             error: None,
             sending: false,
             doubt: false,
@@ -1780,7 +1872,23 @@ impl ComposeForm {
 
     /// Il y a du neuf à garder depuis l'ouverture (ou le dernier brouillon gardé).
     pub fn changed(&self) -> bool {
-        self.fields != self.initial || self.files_rev != self.initial_rev
+        self.fields != self.initial || self.files_rev != self.initial_rev || self.arriving.is_some()
+    }
+
+    /// Whatever it was when it was opened, it is worth keeping: the person has already sent it, or left it unfinished.
+    pub fn count_as_written(&mut self) {
+        // (no list of files has this number)
+        self.initial_rev = u64::MAX;
+    }
+
+    /// Nothing is under way with it: it can leave, be kept as a draft, take files.
+    fn settled(&self) -> bool {
+        !self.sending && !self.saving && self.arriving.is_none()
+    }
+
+    /// The size of its files.
+    fn size(&self) -> u64 {
+        self.files.iter().map(|(_, d)| d.len() as u64).sum()
     }
 }
 
@@ -1790,7 +1898,10 @@ pub fn keep_form(dir: &Path, account: &str, f: &ComposeForm, sending: bool) -> b
     let write = || -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         // each list of files has its own names: the former ones stay whole until the message that names them is replaced
-        let names: Vec<String> = (0..f.files.len()).map(|k| format!("{}-{k}.bin", f.files_rev)).collect();
+        // (those still being read are named, without a file: they are missed, and told, if the message comes back from here)
+        let waited = f.arriving.iter().flat_map(|a| &a.1);
+        let files: Vec<&String> = f.files.iter().map(|(name, _)| name).chain(waited).collect();
+        let names: Vec<String> = (0..files.len()).map(|k| format!("{}-{k}.bin", f.files_rev)).collect();
         for ((_, data), name) in f.files.iter().zip(&names) {
             let at = dir.join(name);
             if std::fs::metadata(&at).map(|m| m.len()).ok() != Some(data.len() as u64) {
@@ -1800,7 +1911,7 @@ pub fn keep_form(dir: &Path, account: &str, f: &ComposeForm, sending: bool) -> b
         let v = serde_json::json!({
             "account": account, "fields": f.fields, "sending": sending, "in_reply_to": f.in_reply_to, "references": f.references,
             "draft": f.draft.as_ref().map(|(folder, uid)| serde_json::json!([folder, uid])),
-            "files": f.files.iter().map(|(name, _)| name).collect::<Vec<_>>(), "bins": names,
+            "files": files, "bins": names,
         });
         store::write_sure(&dir.join("message.json"), v.to_string().as_bytes())?;
         let _ = std::fs::remove_file(dir.join(LEFT));
@@ -1821,15 +1932,19 @@ pub fn keep_form(dir: &Path, account: &str, f: &ComposeForm, sending: bool) -> b
 }
 
 /// Relit un message gardé (et s'il était en train de partir). `find` : la place du compte qui l'écrit. None : rien ici,
-/// ou son compte n'est plus là.
-pub fn kept_form(dir: &Path, find: impl Fn(&str) -> Option<usize>) -> Option<(ComposeForm, bool)> {
+/// ou son compte n'est plus là. An error: there is one, and it cannot be read for now.
+pub fn kept_form(dir: &Path, find: impl Fn(&str) -> Option<usize>) -> std::io::Result<Option<(ComposeForm, bool)>> {
+    let (data, left) = match store::read_sure(&dir.join("message.json"))? {
+        Some(data) => (Some(data), false),
+        None => (store::read_sure(&dir.join(LEFT))?, true),
+    };
+    Ok(data.and_then(|data| form_kept(dir, &data, left, find)))
+}
+
+fn form_kept(dir: &Path, data: &[u8], left: bool, find: impl Fn(&str) -> Option<usize>) -> Option<(ComposeForm, bool)> {
     use serde_json::Value;
     let read = |name: &str| store::read_sure(&dir.join(name)).ok().flatten();
-    let (data, left) = match read("message.json") {
-        Some(data) => (data, false),
-        None => (read(LEFT)?, true),
-    };
-    let v = serde_json::from_slice::<Value>(&data).ok()?;
+    let v = serde_json::from_slice::<Value>(data).ok()?;
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let list = |k: &str| v[k].as_array().map(|a| a.iter().map(text).collect::<Vec<_>>()).unwrap_or_default();
     // un message gardé par une version d'avant la copie cachée n'a que quatre champs
@@ -1887,6 +2002,69 @@ fn size_english(bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_that_comes_back_counts_as_written() {
+        // sent as a link had filled it in, without a letter typed
+        let mut form = ComposeForm::empty(0);
+        form.fields[0] = "ann@example.com".into();
+        form.initial = form.fields.clone();
+        assert!(!form.changed());
+        form.count_as_written();
+        assert!(form.changed());
+        // kept as a draft, there is nothing new in it any more
+        (form.initial, form.initial_rev) = (form.fields.clone(), form.files_rev);
+        assert!(!form.changed());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_told() {
+        let raw = b"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\r\ntext\r\n--b\r\nContent-Disposition: attachment; filename=\"a.txt\"\r\n\r\nabc\r\n--b--\r\n";
+        let list = message::parse(raw).attachments;
+        assert_eq!(files_of(Some(raw), &list), (vec![("a.txt".to_string(), b"abc".to_vec())], vec![]));
+        assert_eq!(files_of(None, &list), (vec![], vec!["a.txt".to_string()]));
+        assert_eq!(files_of(None, &[]), (vec![], vec![]));
+    }
+
+    #[test]
+    fn files_are_read_for_a_message() {
+        let dir = std::env::temp_dir().join(format!("plume-mail-attach-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (small, large) = (dir.join("small.txt"), dir.join("large.bin"));
+        std::fs::write(&small, b"abc").unwrap();
+        std::fs::File::create(&large).unwrap().set_len(FILES_MOST).unwrap();
+        let seen = |paths: &[PathBuf], already| {
+            let what = |r: Result<Vec<u8>, Unread>| {
+                r.map_or_else(|why| if matches!(why, Unread::TooBig) { "big" } else { "failed" }.to_string(), |d| d.len().to_string())
+            };
+            read_files(paths, already).into_iter().map(|(name, r)| format!("{name} {}", what(r))).collect::<Vec<_>>()
+        };
+        assert_eq!(seen(&[small.clone(), dir.join("gone.txt"), small.clone()], 0), ["small.txt 3", "gone.txt failed", "small.txt 3"]);
+        // 25 MB in all, with what the message already has; what comes after is not read
+        assert_eq!(seen(&[small.clone(), large, small.clone()], 0), ["small.txt 3", "large.bin big"]);
+        assert_eq!(seen(std::slice::from_ref(&small), FILES_MOST - 2), ["small.txt big"]);
+        // the window closed before they were read: they are named, and missed when the message comes back
+        let mut form = ComposeForm::empty(0);
+        form.files = vec![("a.txt".into(), b"a".to_vec())];
+        form.arriving = Some((1, vec!["slow.txt".into()]));
+        assert!(form.changed() && !form.settled() && keep_form(&dir.join("unsent"), "a1", &form, false));
+        let back = kept_form(&dir.join("unsent"), |_| Some(0)).unwrap().unwrap().0;
+        assert_eq!((back.files, back.lost), (form.files, vec!["slow.txt".to_string()]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn another_mailbox_is_told_from_other_settings() {
+        let a = Account::guess("Sam", "sam@example.com");
+        let same = Account { name: "S.".into(), email: "Sam@example.com".into(), imap_port: 1143, smtp_host: "x".into(), signature: "S".into(), ..a.clone() };
+        assert!(same_mailbox(&a, &same));
+        let others = [
+            Account::guess("Sam", "sam@example.org"),
+            Account { imap_host: "imap.other.com".into(), ..a.clone() },
+            Account { user: "joe".into(), ..a.clone() },
+        ];
+        assert!(others.iter().all(|b| !same_mailbox(&a, b)));
+    }
 
     #[test]
     fn servers_and_sizes() {

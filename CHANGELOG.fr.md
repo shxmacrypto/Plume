@@ -2,6 +2,87 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 2.3.1 - 2026-12-28
+
+**Cette mise à jour corrige plus de 300 problèmes dans les 22 applications.** Nous avons donné la priorité à la protection de vos fichiers, brouillons et réglages. Plume Replay propose aussi un nouveau réglage pour adapter le format des clips à votre écran.
+
+### Cinq applications ne reçoivent plus de mises à jour
+Plume PDF, Plume Media, Plume Calendar, Plume Notepad et Plume Task reçoivent leurs dernières corrections dans cette version. En bas de sa page Applis, Plume Suite les range maintenant dans une partie qui reste fermée tant que vous ne l'ouvrez pas : *Mises à jour arrêtées*.
+- **Si vous en avez une**, elle continue de marcher avec tout ce que vous y avez enregistré. Rien n'est retiré de votre PC, et vous pouvez toujours l'ouvrir, la réparer, emporter ses données sur un autre PC ou la retirer.
+- **Sinon**, vous pouvez encore l'installer depuis cette partie. *Tout installer* laisse ces cinq-là de côté.
+
+### Bon à savoir
+- **Avant de redémarrer les applications pour terminer une mise à jour**, enregistrez les événements, extraits et identifiants en cours de modification dans Plume Calendar, Clipboard et Passwords. Fermer la fenêtre peut laisser le brouillon ouvert en arrière-plan.
+- **Plume FEx et Plume Launcher relisent vos disques en entier une fois** après cette mise à jour, car leur liste de fichiers a une nouvelle forme.
+- **Plume Cut** range les nouveaux projets et exports dans les dossiers Documents et Vidéos que Windows affiche, même si vous les avez déplacés vers OneDrive ou un autre disque. Votre ancien dossier Plume Cut reste, et ses projets sont toujours dans la liste des récents.
+- **Plume Convert** propose 10, 20 ou 50 Mo pour Discord (25 Mo ne correspond plus à aucune limite) et ne lit plus les listes de lecture comme les .m3u8.
+- **Si Plume Notepad remplace le Bloc-notes de Windows**, désactivez puis réactivez une fois cet interrupteur dans ses réglages pour avoir la correction pour git, plus bas.
+- **Plume Calendar** : si des événements déplacés d'un agenda importé s'affichent encore au mauvais jour, importez-le de nouveau. Les abonnements se réparent tout seuls.
+
+### Plume Replay
+- **Des clips dans la forme que vous voyez.** Quand la carte graphique étire un jeu pour remplir un écran large (un jeu en 4:3, par exemple), les nouveaux clips sont étirés aussi. Désactivez *Même forme qu'à l'écran* pour garder la forme du jeu. Les clips existants ne changent pas.
+- La mémoire n'augmente plus pendant que le PC est verrouillé, et une copie « sous 20 Mo » contient toujours le clip entier.
+
+### Plume Suite
+- **Changer de PC et restaurer** : fermer Plume Suite ou perdre le courant au milieu ne laisse plus des données à moitié remplacées. Les messages que Plume Mail n'avait pas encore envoyés et les extensions de Plume Web suivent, les téléphones restent liés à Plume Drop, et le fichier est plus petit.
+- **Revenir à une version précédente** fonctionne de nouveau, qui que ce soit qui ait lancé la mise à jour, et dit quelle application n'a pas pu.
+- **Les mises à jour automatiques** sont retentées un autre jour après un problème passager, et sur une connexion limitée, une question précède le téléchargement des outils d'une nouvelle application.
+- Réparer voit plus de fichiers manquants, et *Démarrage et raccourcis* montre tous les raccourcis utilisés.
+
+### Plume Web
+- **Onglets** : changer d'espace ne vide plus un formulaire et ne coupe plus un appel ni une chanson. Les onglets reviennent après la fermeture d'une fenêtre normale quand une fenêtre InPrivate est ouverte. Les pages dupliquées ou rouvertes restent dans leur conteneur.
+- **Mots de passe** : les boutons Copier copient vraiment, supprimer demande un second clic, deux fenêtres montrent la même liste, et ce qui est enregistré, proposé et effacé suit des règles plus strictes.
+- **La recherche** dans l'historique, la barre d'adresse et la palette regarde dans tout l'historique.
+- **Mémoire** : une journée avec la mémoire des onglets affichée pouvait prendre des centaines de Mo. Corrigé.
+- Le mode sombre laisse tranquilles les sites déjà sombres, et les raccourcis enregistrés marchent toujours, sur un clavier français aussi.
+- *Tout réinitialiser* ne supprime plus vos conteneurs.
+
+### Plume Music
+- **Les titres gardent leurs favoris, leurs écoutes et leurs playlists** quand vous les déplacez ou les renommez, même quand Plume Music est fermée.
+- **Les fichiers abîmés** donnent un message au lieu de fermer l'application, et un titre qui a échoué peut être relancé.
+- **Quand il ne reste aucune sortie audio** (casque débranché), Plume Music le dit et se met en pause. Appuyez sur Lecture quand elle est revenue.
+- La file revient entière sur son titre, le bouton du haut-parleur rend le volume, et un disque réseau éteint ne fige plus la fenêtre.
+- Les titres que OneDrive garde en ligne ne sont plus téléchargés à la simple ouverture de l'application.
+- Les erreurs d'importation et les nombres des messages sont justes dans toutes les langues.
+
+### Plume FEx
+- **Dans les résultats de recherche, la sélection reste sur les fichiers choisis** quand la liste s'actualise, même si plusieurs fichiers portent le même nom. Renommer et Supprimer agissent sur ceux-là.
+- **Serveurs (SFTP)** : renommer vers un nom déjà pris est refusé, un dossier arrive entier même s'il contient un lien ou un fichier illisible, et le travail enregistré dans un fichier ouvert n'est jamais écrasé.
+- Les filtres de date et de taille fonctionnent avec *Chercher dans le contenu*, les nouveaux fichiers de tous les disques et les dossiers gardés par OneDrive sont trouvés, et une adresse qui ne répond pas ne fige plus la fenêtre.
+
+### Plume Mail
+- **Les brouillons** gardent une adresse à moitié écrite et reviennent quand leur fichier n'a pas pu être lu au démarrage.
+- **Supprimer un compte** ne perd plus un message en train de partir.
+- Les images placées dans un message peuvent être enregistrées et transférées. Les lettres d'information gardent leurs liens, et on peut répondre à un nom comme « Dupont, Jean ».
+- Les dossiers des envoyés et de la corbeille sont reconnus dans les 11 langues, et un message refusé est annoncé même quand la fenêtre est cachée.
+
+### Plume Notepad, PDF, Create et Cut
+- **Plume Notepad** : les textes non enregistrés reviennent même si la liste des onglets est perdue deux fois. git et d'autres programmes attendent que vous fermiez l'onglet. Un journal laissé ouvert ne remplit plus la mémoire.
+- **Plume PDF** : fermer avec Alt+F4, depuis la barre des tâches ou en éteignant Windows demande maintenant avant de perdre vos changements. On peut déposer des fichiers sur la fenêtre, deux formulaires fusionnés se remplissent encore, et les mots remplacés disparaissent vraiment du fichier.
+- **Plume Create** : peindre sur une grande photo est environ cinq fois plus rapide et prend bien moins de mémoire. Un recadrage garde toute sa netteté, et une copie de secours existe dans plus de cas.
+- **Plume Cut** : les fichiers qui finissent d'être importés pendant que vous tenez un clip ne se perdent plus, les logos transparents le restent, un son qui commence plus tard reste synchronisé, et un disque réseau éteint ne fige plus l'écran d'accueil.
+
+### Plume Snap et Media
+- **Plume Snap** ne se ferme plus tout seul à la fin d'un enregistrement. Un enregistrement survit à un PC qui se met en veille, à un écran débranché et à un casque connecté, et une capture refusée par votre dossier est gardée dans l'historique.
+- **Plume Media** : les épingles et les dossiers ne se perdent plus quand le fichier de réglages est abîmé, le plein écran couvre tout l'écran, les chemins très longs s'ouvrent, une photo immobile n'occupe plus la carte graphique, et avancer dans une vidéo en pause montre toujours la nouvelle image, même sur un processeur lent.
+
+### Plume Backup, Passwords, Clipboard et Calendar
+- **Plume Backup** : un nouveau plan n'utilise jamais le dossier d'un plan supprimé, les plans survivent à une coupure de courant, un miroir dont le disque est débranché est retenté, et un fichier trop gros pour une clé FAT32 est listé au lieu de tout arrêter.
+- **Plume Passwords** : les fichiers KeePass arrivent entiers, le CSV d'Excel garde ses accents, importer deux fois ne double plus les cartes, et un identifiant en cours d'écriture est toujours là après le verrouillage du coffre.
+- **Plume Clipboard** : la ligne choisie reste le même élément quand une copie arrive, désépingler ne fait plus disparaître un vieil élément, et un texte de plusieurs lignes garde ses lignes.
+- **Plume Calendar** : une seule occurrence d'une invitation se modifie seule, changer une série et son agenda en même temps fonctionne, et les rappels prévus plus de 30 jours avant sonnent.
+
+### Plume Boost, Task et Clean
+- **Plume Boost** : après un blocage ou une coupure de courant, la liste d'annulation et la protection contre les plantages sont toujours là. Un instantané restauré en partie peut être annulé, et les cartes Intel Arc reviennent aux réglages d'origine.
+- **Plume Task** : il prévient avant d'arrêter ce dont Windows a besoin pour rester ouvert, s'ouvre avec de vrais chiffres quand l'actualisation est en pause, et ne dit qu'un programme est arrêté que quand il l'est.
+- **Plume Clean** : quand les fichiers temporaires et la Corbeille sont cochés ensemble, la Corbeille est vidée d'abord, donc ce qui vient d'être nettoyé peut encore être repris. Une nouvelle analyse ne change plus la liste que vous lisez.
+
+### Plume Launcher, Drop, Convert et Viewer
+- **Plume Launcher** : un dossier épinglé d'une clé USB débranchée garde son épingle, les fichiers gardés par OneDrive sont trouvés, et les réglages ne se perdent plus quand leur fichier est illisible.
+- **Plume Drop** : les longs téléchargements ne sont plus coupés après une heure, un disque en veille ne fige plus la fenêtre, et un fichier interrompu par la fermeture ne laisse rien derrière lui.
+- **Plume Convert** : les films et GIF de dimensions impaires peuvent être coupés et tournés, les films courts donnent leurs images, les icônes sont lues dans leur plus grande taille, et les images se font pendant que FFmpeg se télécharge.
+- **Plume Viewer** : un appui est un clic gauche sur un PC dont les boutons de souris sont inversés, et un texte collé va dans la bonne fenêtre.
+
 ## 2.3.0 - 2026-12-25
 
 **Une nouvelle application, Plume Replay : une touche, et vous gardez ce qui vient de se passer dans votre jeu.** Avec elle, Plume Suite compte maintenant 22 applications. Les autres ne changent pas avec cette mise à jour.

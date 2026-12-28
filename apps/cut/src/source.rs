@@ -115,6 +115,7 @@ pub fn look(path: &Path) -> Result<(), String> {
 
 fn transfer(path: &Path) -> Option<Hdr> {
     let out = ffmpeg::command(&tools::ffprobe())
+        .args(ffmpeg::MEDIA)
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer", "-of", "default=nw=1:nk=1"])
         .arg(path)
         .stdout(Stdio::piped())
@@ -197,7 +198,9 @@ fn still(path: &Path, now: (u64, Option<SystemTime>)) -> Result<Option<Still>, S
 
 fn through_ffmpeg(path: &Path, out: &Path) -> Option<()> {
     let ok = ffmpeg::command(&tools::ffmpeg())
-        .args(["-hide_banner", "-v", "error", "-y", "-i"])
+        .args(["-hide_banner", "-v", "error", "-y"])
+        .args(ffmpeg::MEDIA)
+        .arg("-i")
         .arg(path)
         .args(["-frames:v", "1", "-f", "image2", "-update", "1", "-c:v", "png"])
         .arg(out)

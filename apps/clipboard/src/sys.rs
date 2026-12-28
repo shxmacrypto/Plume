@@ -1,16 +1,22 @@
 //! Windows around the app: the icon near the clock (Plume Clipboard keeps running when its window is closed), its
-//! menu, and the start with Windows.
+//! menu, the start with Windows, and what is opened in other programs.
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, POINT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
+        Foundation::{ERROR_CANCELLED, HWND, LPARAM, POINT, WPARAM},
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+            LibraryLoader::GetModuleHandleW,
+        },
         UI::{
-            Shell::{NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
+            Shell::{
+                NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+                Shell_NotifyIconW, ShellExecuteExW,
+            },
             WindowsAndMessaging::*,
         },
     },
-    core::{HSTRING, PCWSTR},
+    core::{HSTRING, PCWSTR, w},
 };
 
 /// The message the icon sends to the window.
@@ -101,6 +107,48 @@ pub fn visible(hwnd: HWND) -> bool {
     unsafe { IsWindowVisible(hwnd).as_bool() }
 }
 
+/// What is opened in another program.
+pub enum Open {
+    /// A web or mail address (`Item::address`: nothing else).
+    Address(String),
+    /// A file, shown selected in its folder.
+    File(std::path::PathBuf),
+}
+
+impl Open {
+    /// False if it could not be opened. On a thread of its own, never in an event of a window: it can take long, and
+    /// Windows handles the messages of the thread meanwhile. Windows shows nothing itself when it fails.
+    pub fn go(&self) -> bool {
+        let to = match self {
+            Open::File(path) => {
+                return path.exists() && {
+                    plume_ui::folder::show(path);
+                    true
+                };
+            }
+            Open::Address(a) => HSTRING::from(a),
+        };
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let mut i = SHELLEXECUTEINFOW {
+                cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+                // (the thread ends right after)
+                fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                lpVerb: w!("open"),
+                lpFile: PCWSTR(to.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            // (closing Windows' list of programs is an answer, not a failure)
+            let ok = ShellExecuteExW(&mut i).map_or_else(|e| e.code() == ERROR_CANCELLED.to_hresult(), |_| true);
+            if com {
+                CoUninitialize();
+            }
+            ok
+        }
+    }
+}
+
 /// The Run key (tests use another one: PLUME_CLIPBOARD_RUN_KEY).
 fn run_key() -> String {
     #[cfg(feature = "test-hook")]
@@ -118,4 +166,15 @@ pub fn autostart() -> bool {
 pub fn set_autostart(on: bool) -> bool {
     let command = std::env::current_exe().ok().filter(|_| on).map(|exe| format!("\"{}\" --background", exe.display()));
     (!on || command.is_some()) && plume_ui::startup::set(&run_key(), RUN_VALUE, command.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_is_gone_is_not_shown() {
+        assert!(!Open::File(std::env::temp_dir().join("no-such-folder-plume").join("a.txt")).go());
+        assert!(!Open::File(Default::default()).go());
+    }
 }

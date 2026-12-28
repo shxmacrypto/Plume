@@ -20,7 +20,9 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
-            Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey},
+            Input::KeyboardAndMouse::{
+                HOT_KEY_MODIFIERS, MAPVK_VK_TO_CHAR, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, MapVirtualKeyW, RegisterHotKey, UnregisterHotKey,
+            },
             Shell::{
                 DefSubclassProc, ILCreateFromPathW, ILFree, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
                 SHOpenFolderAndSelectItems, SetWindowSubclass, Shell_NotifyIconW, ShellExecuteW,
@@ -168,6 +170,7 @@ pub struct Hotkey {
     pub vk: u32,
 }
 
+/// The name of a key in the settings file, the same on every keyboard.
 fn key_name(vk: u32) -> Option<String> {
     Some(match vk {
         0x20 => "Space".into(),
@@ -208,10 +211,36 @@ impl Hotkey {
 
     /// A shortcut needs a modifier (a lone letter would be taken from every app).
     pub fn valid(&self) -> bool {
-        (self.ctrl || self.alt || self.win) && key_name(self.vk).is_some()
+        self.held() && key_name(self.vk).is_some()
     }
 
+    /// Ctrl, Alt or Win is held.
+    pub fn held(&self) -> bool {
+        self.ctrl || self.alt || self.win
+    }
+
+    /// As it is written in the settings file, and read back by `parse`.
     pub fn label(&self) -> String {
+        self.written(key_name(self.vk).unwrap_or_default())
+    }
+
+    /// As it is shown: a key with a sign by the one it has on the keyboard in use (the key of "'" in the United States is
+    /// the one of "²" in France).
+    pub fn shown(&self) -> String {
+        self.shown_on(|vk| unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) })
+    }
+
+    fn shown_on(&self, sign: impl Fn(u32) -> u32) -> String {
+        let name = key_name(self.vk).unwrap_or_default();
+        if !matches!(self.vk, 0xBA..=0xC0 | 0xDE) {
+            return self.written(name);
+        }
+        // (the high bit: a dead key, such as "^")
+        let sign = char::from_u32(sign(self.vk) & 0xFFFF).filter(|c| !c.is_control() && !c.is_whitespace());
+        self.written(sign.map_or(name, String::from))
+    }
+
+    fn written(&self, key: String) -> String {
         let mut s = String::new();
         for (on, name) in [(self.ctrl, "Ctrl"), (self.win, "Win"), (self.alt, "Alt"), (self.shift, "Shift")] {
             if on {
@@ -219,7 +248,7 @@ impl Hotkey {
                 s.push('+');
             }
         }
-        s.push_str(&key_name(self.vk).unwrap_or_default());
+        s.push_str(&key);
         s
     }
 
@@ -298,10 +327,16 @@ unsafe extern "system" fn field_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, 
     }
 }
 
+/// The longest text that can be typed or pasted in the box: what is longer is cut there. (Every name is compared with it
+/// at each letter: a pasted file of one long line would stop the box for seconds.)
+pub const LONGEST: usize = 2000;
+
 /// The box sees the keys of its text field (once shown).
 pub fn watch_field(hwnd: HWND) {
+    const EM_SETLIMITTEXT: u32 = 0x00C5;
     unsafe {
         if let Ok(edit) = GetWindow(hwnd, GW_CHILD) {
+            SendMessageW(edit, EM_SETLIMITTEXT, Some(WPARAM(LONGEST)), None);
             let _ = SetWindowSubclass(edit, Some(field_proc), 77, 0);
         }
     }
@@ -523,5 +558,36 @@ mod tests {
         assert_eq!(Hotkey::parse("Shift+A"), None);
         assert_eq!(Hotkey::parse("Alt+Nope"), None);
         assert_eq!(Hotkey::parse("Hyper+A"), None);
+    }
+
+    /// What the file says of each key does not depend on the keyboard; what is shown does, for the signs only.
+    #[test]
+    fn signs_are_shown_as_on_the_keyboard() {
+        let mut n = 0;
+        for vk in 0..=0xFF {
+            let h = Hotkey { ctrl: true, vk, ..Hotkey::default() };
+            assert!(h.held());
+            if h.valid() {
+                assert_eq!(Hotkey::parse(&h.label()), Some(h), "{}", h.label());
+                n += 1;
+            }
+        }
+        assert_eq!(n, 3 + 36 + 24 + 8);
+        // (a French keyboard)
+        let french = |vk: u32| match vk {
+            0xDE => '²' as u32,
+            0xBB => '=' as u32,
+            0xBA => '$' as u32,
+            0xC0 => 0x8000_0000 | 'Ù' as u32,
+            _ => 'z' as u32,
+        };
+        let on = |vk| Hotkey { alt: true, vk, ..Hotkey::default() };
+        assert_eq!((on(0xDE).shown_on(french).as_str(), on(0xDE).label().as_str()), ("Alt+²", "Alt+'"));
+        assert_eq!((on(0xC0).shown_on(french).as_str(), on(0xBA).shown_on(french).as_str()), ("Alt+Ù", "Alt+$"));
+        assert_eq!((on(0x41).shown_on(french).as_str(), on(0x20).shown_on(french).as_str()), ("Alt+A", "Alt+Space"));
+        assert_eq!(on(0xBC).shown_on(|_| 0), "Alt+,", "a keyboard that does not say");
+        // a key that is no shortcut (an arrow), with Ctrl held or not
+        assert!(!Hotkey { ctrl: true, vk: 0x26, ..Hotkey::default() }.valid());
+        assert!(!Hotkey { shift: true, vk: 0x41, ..Hotkey::default() }.held());
     }
 }

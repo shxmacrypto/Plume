@@ -20,13 +20,15 @@
 //!   {"cmd":"print"} {"cmd":"close_tab","i":0,"force":true}
 //!   {"cmd":"break_protection"}  the tab's protection becomes one that cannot be written again (to see the question)
 //!   {"cmd":"protection","path":"…","pw":"…"}  how a file on disk is protected
+//!   {"cmd":"shot","file":"C:/a.bmp"}  a picture of the window, taken where it is drawn (nothing on the screen is
+//!                                    needed); the file is there once it is whole
 
 use crate::{
     edit,
     settings::Signature,
     ui::{App, Fit, Tool},
 };
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -35,6 +37,24 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+
+thread_local! { static SHOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
 
 pub fn start(win: Window) {
     let Some(port) = std::env::var("PLUME_PDF_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
@@ -272,7 +292,16 @@ fn run(sender: &Sender, line: &str) -> String {
                     app.merge_paths(paths(&cmd["paths"]), cx);
                     json!({ "ok": true, "pages": app.tab().map(|t| t.pages()) })
                 }
-                "save_as" => json!({ "ok": app.save_to(PathBuf::from(cmd["path"].as_str().unwrap_or("")), cx) }),
+                // `tab`: the tab's `id`, as after Windows' dialog, when another file may have been opened meanwhile
+                "save_as" => {
+                    let path = PathBuf::from(cmd["path"].as_str().unwrap_or(""));
+                    let mut ok = false;
+                    match cmd["tab"].as_u64() {
+                        Some(id) => app.with_tab(id, cx, |app, cx| ok = app.save_to(path, cx)),
+                        None => ok = app.save_to(path, cx),
+                    }
+                    json!({ "ok": ok })
+                }
                 "break_protection" => {
                     // a protection Plume PDF cannot write again (no real file gives one: lopdf only opens what it
                     // can write back), to see the question it asks then
@@ -328,7 +357,9 @@ fn run(sender: &Sender, line: &str) -> String {
                             let option = |s: &str| f.options.iter().position(|o| o.1 == s || o.0 == s);
                             let v = match (&cmd["value"], f.kind) {
                                 (Value::Bool(b), _) => edit::FieldValue::Check(*b),
-                                (Value::String(s), edit::FieldKind::Radio) => edit::FieldValue::Radio((s != "Off").then(|| s.as_bytes().to_vec())),
+                                (Value::String(s), edit::FieldKind::Radio | edit::FieldKind::Check) => {
+                                    edit::FieldValue::Radio((s != "Off").then(|| s.as_bytes().to_vec()))
+                                }
                                 (Value::String(s), edit::FieldKind::Combo | edit::FieldKind::List) if option(s).is_some() => {
                                     edit::FieldValue::Choice(option(s).into_iter().collect())
                                 }
@@ -367,6 +398,11 @@ fn run(sender: &Sender, line: &str) -> String {
                     app.switch_to(cmd["i"].as_u64().unwrap_or(0) as usize, cx);
                     json!({ "ok": true })
                 }
+                "shot" => {
+                    SHOT.with(|s| *s.borrow_mut() = Some(PathBuf::from(cmd["file"].as_str().unwrap_or(""))));
+                    cx.repaint();
+                    json!({ "ok": true })
+                }
                 "repaint" => {
                     cx.repaint();
                     json!({ "ok": true })
@@ -394,6 +430,7 @@ fn state(app: &mut App) -> Value {
         .iter()
         .map(|t| {
             json!({
+                "id": t.id,
                 "name": t.name,
                 "path": t.path,
                 "status": format!("{:?}", t.status),

@@ -3,7 +3,7 @@
     python apps/suite/tests/test_update_chain.py <published 1.9.0 PlumeSetup.exe> <PlumeSetup.exe> <newer PlumeSetup.exe> [pictures folder]
 
 The two new installers carry a Plume Suite built with --features test-hook; the newer one is built with
-PLUME_TEST_VERSION=2.0.5, and its plume-suite.exe and plume-convert.exe have one more byte at their end, so that they are
+PLUME_TEST_VERSION set to a later version, and its plume-suite.exe and plume-convert.exe have one more byte at their end, so that they are
 other files. A local server plays GitHub (PLUME_UPDATE_FEED); its apps.json also names an app that no version knows.
 Own LOCALAPPDATA and APPDATA, PLUME_SETUP_SANDBOX, PLUME_SUITE_TEST_KEY: nothing of the real Plume is read or written.
 Only the programs of the sandbox are closed, by PID.
@@ -40,7 +40,9 @@ DEFAULTS = r"Software\PlumeUpdateChainTest"
 ENV = {k: v for k, v in os.environ.items() if not k.upper().startswith("PLUME_")}
 ENV.update(LOCALAPPDATA=LOCAL, APPDATA=ROAMING, TEMP=TMP, TMP=TMP, PLUME_SETUP_SANDBOX="1", PLUME_SUITE_TEST_KEY="1", PLUME_SUITE_NOACTIVATE="1",
            PLUME_SUITE_STALE="1", PLUME_SUITE_DESKTOP=os.path.join(WORK, "desktop"), PLUME_DEFAULTS_ROOT=DEFAULTS, PLUME_SUITE_TEST_PORT=str(HOOK),
-           PLUME_UPDATE_FEED=FEED + "/latest.json")
+           PLUME_UPDATE_FEED=FEED + "/latest.json",
+           # (what the person does meanwhile, a full screen or a locked session, changes nothing here)
+           PLUME_SUITE_FAKE_BUSY=os.path.join(WORK, "busy"), PLUME_SUITE_FAKE_METERED="0")
 fails, passed, asked, published = [], [], [], {}
 k32, psapi = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("psapi")
 k32.OpenProcess.restype = k32.CreateFileW.restype = wt.HANDLE
@@ -195,7 +197,7 @@ def programs():
 def main():
     check("the published 1.9.0 installer, as GitHub serves it", sha(PUBLISHED) == PUBLISHED_SHA)
     _, in_a = listing(A)
-    _, in_b = listing(B)
+    newer, in_b = listing(B)
 
     print("-- 1.9.0 to 2.0.0, by the 1.9.0 Plume Suite, one file held by another program", flush=True)
     check("1.9.0 installs", subprocess.run([PUBLISHED, "--quiet"], env=ENV, timeout=300).returncode == 0)
@@ -258,7 +260,7 @@ def main():
     # the PC went off after Plume Suite and before the apps: the new Plume Suite says it, and ends it
     subprocess.run([A, "--repair", "convert", "drop"], env=ENV, timeout=120)
     with open(RESULT, "w") as f:
-        json.dump({"format": 1, "version": "2.0.5", "finished": False, "time": 5, "plan": ["suite", "notepad", "convert", "drop"], "apps": []}, f)
+        json.dump({"format": 1, "version": newer, "finished": False, "time": 5, "plan": ["suite", "notepad", "convert", "drop"], "apps": []}, f)
     os.rename(NOTEPAD, os.path.join(DIR, "plume-notepad.old"))  # (and between the two steps of an open app)
     shutil.copyfile(os.path.join(DIR, "plume-notepad.old"), os.path.join(DIR, "plume-notepad.new"))
     hub()

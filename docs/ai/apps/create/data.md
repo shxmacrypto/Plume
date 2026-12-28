@@ -9,7 +9,7 @@ Paths start at `apps/create/src/`.
 
 ## Recovery copies (`recovery.rs`)
 
-`Recovery\<time>-<pid>.plumecreate` (an ordinary project) and the same name in `.json` (`Note`: the document's name, the project it belongs to, when). Written every minute on a thread while the document has changes that are not saved (`Keeper::keep`), also when Windows ends the session; deleted once it is saved or left on purpose (`Keeper::forget`). A copy found at the start is offered ("Get your design back?": Open the copy, Later, Delete the copy); those left for later stay as cards on the start page. An opened copy goes back to its project on Save, unless that project was changed after the copy (`Copy::home`): it then asks where to save.
+`Recovery\<time>-<pid>.plumecreate` (an ordinary project) and the same name in `.json` (`Note`: the document's name, the project it belongs to, when). Written every minute on a thread while the document has changes that are not saved (`Keeper::keep`), also when Windows ends the session; deleted once it is saved or left on purpose (`Keeper::forget`). Flushed like a project (`project::write_through`), before the lock that `forget` waits for is taken. A copy found at the start is offered ("Get your design back?": Open the copy, Later, Delete the copy); those left for later stay as cards on the start page. An opened copy goes back to its project on Save, unless that project was changed after the copy (`Copy::home`): it then asks where to save.
 
 ## settings.json (`settings::Settings`, `#[serde(default)]`)
 
@@ -52,13 +52,13 @@ Reading (`project::read`):
 1. Parse as `File`. On failure, parse as a JSON value and run `mend` on `doc`: every `null` where the default is a number takes the default (`Adjust`, `TextL`, `ShapeL` defaults; `xf` takes the canvas centre and canvas size; `opacity` 1; outline width `round(max(size/16,1))`; shadow offset x 0, y `max(round(size/14),2)`, blur `max(round(size/8),2)`; gradient angle 90). If nothing was mended the original error is returned. Reason (comment): projects saved before 1.9.0 could hold `null` from "nan" typed in a field.
 2. `app` must be `"plume-create"` (`version` is not checked).
 3. Every image and mask decoded (`png::decode_rgba` / `decode_gray`); one failure refuses the file ("damaged picture" / "damaged mask"); a missing key refuses ("missing picture" / "missing mask").
-4. Refused: `w` or `h` 0 ("empty canvas"), above `MAX_CANVAS` = 16000 ("canvas too big").
+4. Refused: `w` or `h` 0 ("empty canvas"). Above `MAX_CANVAS` = 16000: brought down to it with `ops::resize_canvas` (layers centred and whole; `Mended::smaller`), the document opens dirty and the new size is said.
 5. `next_id` raised above the largest id found.
-6. Mended count > 0: the document opens dirty with a toast giving the count.
+6. Mended count (`Mended::numbers`) > 0: the document opens dirty with a toast giving the count.
 
 PNG decoder limits (`png::decode`): 8-bit only, no interlace, colour types 0/2/4/6, side ≤ `png::MAX_SIDE` 16384, pixels ≤ 2²⁸, inflate capped at the declared size (`decompress_to_vec_zlib_with_limit`).
 
-Writing (`project::save`): to a new temporary file beside it, "~<file name>.<pid>-<n>.plume-tmp", made with `create_new` (a file already there is never written over) (`project::temp_beside`), then renamed over the target; on any failure the temp file is removed and the old project stays as it was.
+Writing (`project::save`): to a new temporary file beside it, "~<file name>.<pid>-<n>.plume-tmp", made with `create_new` (a file already there is never written over) (`project::temp_beside`), flushed to the disk (`project::write_through`), then renamed over the target; on any failure the temp file is removed and the old project stays as it was.
 
 ## Exports (`wic.rs`)
 

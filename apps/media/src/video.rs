@@ -4,10 +4,13 @@
 //! - single frames by the Source Reader (library thumbnails, the preview above the seek bar);
 //! - the list of audio tracks, read from the file's streams.
 
-use crate::image::Px;
+use crate::{files::long, image::Px};
 use std::{
+    borrow::Cow,
+    cell::Cell,
     path::Path,
     sync::{Arc, Once},
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -81,6 +84,8 @@ pub struct Player {
     last_pts: i64,
     /// A frame arrived since the window last took it.
     pub fresh: bool,
+    /// Another time was asked for, and its picture has not come: when it may be claimed (again), and how many times.
+    owed: Cell<Option<(Instant, u8)>>,
 }
 
 impl Player {
@@ -99,10 +104,14 @@ impl Player {
             engine.SetMuted(muted)?;
             engine.SetVolume(volume.clamp(0.0, 1.0))?;
             engine.SetAutoPlay(false)?;
-            engine.SetSource(&BSTR::from(path.to_string_lossy().as_ref()))?;
             let ex = engine.cast::<IMFMediaEngineEx>().ok();
+            let name = BSTR::from(path.to_string_lossy().as_ref());
+            match (&ex, stream(path)?) {
+                (Some(ex), Some(bytes)) => ex.SetSourceFromByteStream(&bytes, &name)?,
+                _ => engine.SetSource(&name)?,
+            }
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            Ok(Player { engine, ex, target: None, wic, w: 0, h: 0, last_pts: -1, fresh: false })
+            Ok(Player { engine, ex, target: None, wic, w: 0, h: 0, last_pts: -1, fresh: false, owed: Cell::new(None) })
         }
     }
 
@@ -132,6 +141,7 @@ impl Player {
     }
     pub fn seek(&self, t: f64) {
         let t = t.max(0.0);
+        self.owed.set(Some((Instant::now(), 8)));
         unsafe {
             match &self.ex {
                 // while dragging, the nearest key frame comes much faster
@@ -145,6 +155,7 @@ impl Player {
         }
     }
     pub fn seek_fast(&self, t: f64) {
+        self.owed.set(Some((Instant::now(), 8)));
         unsafe {
             match &self.ex {
                 Some(ex) => {
@@ -198,6 +209,9 @@ impl Player {
     pub fn tick(&mut self) -> bool {
         unsafe {
             let Ok(pts) = self.engine.OnVideoStreamTick() else { return false };
+            if pts < 0 {
+                self.claim();
+            }
             if pts == self.last_pts || pts < 0 {
                 return false;
             }
@@ -218,7 +232,24 @@ impl Player {
             }
             self.last_pts = pts;
             self.fresh = true;
+            self.owed.set(None);
             true
+        }
+    }
+
+    /// In pause, the engine sometimes says it is at the time asked for before the picture is decoded (on a slow processor,
+    /// one time out of three), and then never gives it, even asked for the same time again. A step gives that very picture.
+    fn claim(&self) {
+        let Some((when, left)) = self.owed.get().filter(|o| o.1 > 0 && o.0 <= Instant::now()) else { return };
+        unsafe {
+            if let Some(ex) = &self.ex
+                && self.paused()
+                && !self.engine.IsSeeking().as_bool()
+                && self.engine.HasVideo().as_bool()
+            {
+                let _ = ex.FrameStep(true);
+                self.owed.set(Some((when.max(Instant::now()) + Duration::from_millis(250), left - 1)));
+            }
         }
     }
 
@@ -258,6 +289,12 @@ pub struct AudioTrack {
     pub label: String,
 }
 
+/// A file whose path is too long to be given by its name: opened here, and given open. None: its name is enough.
+fn stream(path: &Path) -> windows::core::Result<Option<IMFByteStream>> {
+    let Cow::Owned(raw) = long(path) else { return Ok(None) };
+    unsafe { MFCreateFile(MF_ACCESSMODE_READ, MF_OPENMODE_FAIL_IF_NOT_EXIST, MF_FILEFLAGS_NONE, &HSTRING::from(raw.as_os_str())).map(Some) }
+}
+
 fn source_reader(path: &Path, processing: bool) -> Option<IMFSourceReader> {
     startup();
     unsafe {
@@ -267,7 +304,10 @@ fn source_reader(path: &Path, processing: bool) -> Option<IMFSourceReader> {
         if processing {
             attr.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).ok()?;
         }
-        MFCreateSourceReaderFromURL(&HSTRING::from(path), &attr).ok()
+        match stream(path).ok()? {
+            Some(bytes) => MFCreateSourceReaderFromByteStream(&bytes, &attr).ok(),
+            None => MFCreateSourceReaderFromURL(&HSTRING::from(path), &attr).ok(),
+        }
     }
 }
 

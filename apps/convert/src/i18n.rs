@@ -75,13 +75,6 @@ pub fn tr_known(en: &str) -> Option<&'static str> {
     if !french() {
         return None;
     }
-    if let Some(rest) = en.strip_prefix("Pass ") {
-        return match rest {
-            "1 of 2" => Some("Passe 1 sur 2"),
-            "2 of 2" => Some("Passe 2 sur 2"),
-            _ => None,
-        };
-    }
     french_of(en)
 }
 
@@ -254,7 +247,10 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Plume Convert works on this PC: your files are never uploaded. The only download is FFmpeg, from GitHub." => {
             "Plume Convert travaille sur ce PC : vos fichiers ne sont jamais envoyés. Le seul téléchargement est FFmpeg, depuis GitHub."
         }
+        "This time cannot be read. Write it like 1:15." => "Ce temps est illisible. Écrivez-le comme 1:15.",
         // messages of the worker
+        "Pass 1 of 2" => "Passe 1 sur 2",
+        "Pass 2 of 2" => "Passe 2 sur 2",
         "A little too big: trying again smaller" => "Un peu trop gros : nouvel essai plus léger",
         "Graphics card encoder failed: using the processor" => "L'encodeur de la carte graphique a échoué : le processeur prend le relais",
         "FFmpeg is needed for WebP" => "FFmpeg est nécessaire pour le WebP",
@@ -302,8 +298,10 @@ mod tests {
         let es = tr_known("This needs a video");
         set("de");
         let de = tr_known("FFmpeg stopped with an error");
+        assert_eq!(tr_known("Pass 1 of 2"), Some("Durchgang 1 von 2"));
         set("fr");
         let fr = tr_known("This needs a video");
+        assert_eq!(["Pass 1 of 2", "Pass 2 of 2"].map(tr_known), [Some("Passe 1 sur 2"), Some("Passe 2 sur 2")]);
         set("en");
         let en = tr_known("This needs a video");
         assert_eq!(es, Some("Esto necesita un vídeo"));

@@ -36,7 +36,7 @@ Tests use other roots (`PLUME_DEFAULTS_ROOT`, `PLUME_SUITE_TEST_KEY`, `PLUME_TAS
 
 ## Messages between programs
 
-- **Second launch → open window**: `WM_COPYDATA` with plume-ui's mark (`window::find(MARK)`, `Window::send_text`), received as `Event::Opened(text)`.
+- **Second launch → open window**. `plume_ui::launch::start` holds a named mutex during startup and checks the window mark. It passes text through `WM_COPYDATA` to `Event::Opened(text)`. Pass `None` for a silent background start. Apps that keep data in memory open only on `Start::Open`. See [the window API](../crates/plume-ui/api-window.md) for `Start::Given` and `Start::Silent`. Convert, FEx, Mail, Music, Notepad, Replay and Web use their own startup logic.
   Text = the paths quoted, a word (`open`, `quit`, `panel`, `pad`...), or the arguments one per line (Replay: `--save`, `--quit`...), as each app's `interfaces.md` says. Plume Web has its own version of it in `apps/web/src/defbrowser.rs`.
   Windows drops messages sent up to a program that runs as administrator: `send_text` returns false, and the caller must cope.
 - **Uninstaller → app**: the switch in the table `ONES` of `launcher/src/main.rs` (`--unregister`, `--undo-all`, `--unregister-open-with`), plus `--unregister-defaults`.

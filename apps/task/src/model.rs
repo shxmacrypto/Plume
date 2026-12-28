@@ -125,6 +125,8 @@ pub struct Sys {
     pub own_cpu: f32,
     /// The graphics counters are readable on this PC.
     pub has_gpu: bool,
+    /// They were read this time (not while the window is minimized): `gpu` says something.
+    pub gpu_read: bool,
 }
 
 impl Sys {
@@ -376,7 +378,14 @@ pub fn summary(sys: &Sys, groups: &[Group]) -> Summary {
                 }
                 Res::Cpu => {
                     let g = top(&|g| g.cpu as f64);
-                    let d = g.map(|g| fill(tr("{} uses {} of it. End it if you don't need it now."), &[&g.name, &pct(g.cpu)]));
+                    let d = g.map(|g| {
+                        // (what Windows itself needs is not to be ended)
+                        let needed = g.procs.iter().any(crate::sys::keeps_windows_running);
+                        fill(
+                            tr(if needed { "{} uses {} of the processor." } else { "{} uses {} of it. End it if you don't need it now." }),
+                            &[&g.name, &pct(g.cpu)],
+                        )
+                    });
                     (if hard { tr("The processor is working hard") } else { tr("The processor is busy") }, g, d)
                 }
                 Res::Disk => {
@@ -628,6 +637,12 @@ mod tests {
         let s = summary(&sys, &groups);
         assert_eq!((s.level, s.key.as_deref()), (2, Some("g")));
         assert!(s.title.contains("processor") && s.detail.starts_with("Game uses 70 %"), "{s:?}");
+        assert!(s.detail.contains("End it"), "{s:?}");
+        // the hosts of Windows' services: nobody is told to end them
+        let hosts = group(vec![p(1, 0, "svchost.exe", None, 70.0, 1)], &mut |_| None);
+        let s = summary(&sys, &hosts);
+        assert!(s.detail.ends_with(" uses 70 % of the processor."), "{s:?}");
+        assert!(crate::i18n::has_french("{} uses {} of the processor."));
         // memory almost full beats a busy processor
         sys.cpu = 55.0;
         sys.mem_used = 95;

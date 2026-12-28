@@ -10,7 +10,7 @@ Code: `src/image.rs`. WIC = Windows Imaging Component (`CoCreateInstance(CLSID_W
 
 ## Loading (`image::load`)
 
-`CreateDecoderFromFilename` (GENERIC_READ), frame 0 only (multi-page TIFF or ICO: first frame). What is left of the EXIF orientation comes from `plume_ui::colour::turn` (any format; nothing for HEIC and AVIF, which Windows already turned), turned with `CreateBitmapFlipRotator` (`orientation_transform`: 2 flip H, 3 rotate 180, 4 flip V, 5 rotate 90 + flip H, 6 rotate 90, 7 rotate 270 + flip H, 8 rotate 270). Colours of another space (an embedded profile, or EXIF's Adobe RGB) brought to sRGB by `plume_ui::colour::to_srgb` first. Converted to `GUID_WICPixelFormat32bppBGRA` (straight alpha) into `Pixels { w, h, data }`. Zero size → `"empty picture"`. Metadata is not carried over: written pictures have no EXIF/GPS.
+`CreateDecoderFromFilename` (GENERIC_READ, a long path in its raw form: `long`), one frame (`main_frame`): the first (multi-page TIFF, animated WebP), or for an ICO the largest of its sizes. What is left of the EXIF orientation comes from `plume_ui::colour::turn` (any format; nothing for HEIC and AVIF, which Windows already turned), turned with `CreateBitmapFlipRotator` (`orientation_transform`: 2 flip H, 3 rotate 180, 4 flip V, 5 rotate 90 + flip H, 6 rotate 90, 7 rotate 270 + flip H, 8 rotate 270). Colours of another space (an embedded profile, or EXIF's Adobe RGB) brought to sRGB by `plume_ui::colour::to_srgb` first. Converted to `GUID_WICPixelFormat32bppBGRA` (straight alpha) into `Pixels { w, h, data }`. Zero size → `"empty picture"`. Metadata is not carried over: written pictures have no EXIF/GPS.
 
 ## Resizing
 

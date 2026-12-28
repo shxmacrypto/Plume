@@ -6,7 +6,6 @@
 use super::{
     Code, Epoch,
     link::{self, FromLink, Link},
-    random_hex,
     sync::{Action, Caps, Event, Report, Sync},
 };
 use std::sync::mpsc::{self, Receiver};
@@ -17,6 +16,8 @@ pub struct Session {
     rx: Receiver<FromLink>,
     epoch: Epoch,
     server: String,
+    /// The name of this PC in this Jam (the server knows by it who was removed).
+    dev: String,
 }
 
 impl Session {
@@ -32,7 +33,8 @@ impl Session {
                 wake();
             }
         });
-        Session { sync: Sync::new(code, name, &random_hex(), caps), link: Some(link), rx, epoch, server: server.into() }
+        let dev = super::name_here(code.as_ref());
+        Session { sync: Sync::new(code, name, &dev, caps), link: Some(link), rx, epoch, server: server.into(), dev }
     }
 
     /// This PC's clock, as used in the actions and the reports.
@@ -56,6 +58,7 @@ impl Session {
                     self.sync.on_text(&t, at);
                     if !known && let (Some(c), Some(l)) = (&self.sync.code, &self.link) {
                         l.set_code(c.clone());
+                        super::started(c, &self.dev);
                     }
                 }
                 FromLink::Over(why) => self.sync.on_refused(why),

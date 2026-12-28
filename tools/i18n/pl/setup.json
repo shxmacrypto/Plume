@@ -30,5 +30,8 @@
  "28": "Spróbuj ponownie",
  "29": "Zamknąć te aplikacje, aby je odinstalować?",
  "30": "Teraz otwarte: {apps}.\n\nAplikacja z niezapisaną pracą najpierw zapyta.",
- "31": "Plume Suite jest zainstalowana, ale te aplikacje zachowują dotychczasową wersję: {apps}.\n\n{error}"
+ "31": "Plume Suite jest zainstalowana, ale te aplikacje zachowują dotychczasową wersję: {apps}.\n\n{error}",
+ "32": "Niektóre ustawienia systemu Windows nadal są zmienione",
+ "33": "Plume Boost nie mógł cofnąć wszystkich zmian w systemie Windows. Mogą być potrzebne uprawnienia administratora. Jeśli system poprosi o zgodę, potwierdź.\n\nPo odinstalowaniu programu ustawienia pozostaną bez zmian. Aby je później przywrócić, zainstaluj ponownie Plume Boost.",
+ "34": "Odinstaluj mimo to"
 }

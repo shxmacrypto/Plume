@@ -18,9 +18,9 @@ Layout constants (DIP): width `W` 660; search bar `BAR_H` 60; rows `ROW_H` 48 (w
 | List of actions, or the question before a restart | the kit's menu (`paint_actions`), against the right edge at the height of the row, or at the right click | `Hit::Act(i)`, `Hit::ActClose` |
 | Foot | keys of the selected result, "Indexing files…", or what went wrong (`notice`), gear | `Hit::Actions`, `Hit::Gear` |
 
-Keys: `on_key(vk, mods, end)`. Enter, Esc, Tab, Up, Down come from the field as `EditKey`; the keys Windows' field keeps for itself (right and left arrows, Page Up/Down, Ctrl with a letter, the menu key) through `sys::watch_field`, a subclass of the edit control that asks the box first (`end`: the caret is after the last letter). The keyboard always stays in the field: `access::say` tells screen readers the row or action chosen. Wheel scrolls 96 px per notch. Mouse down on a row opens it immediately (no mouse-up wait).
+Keys: `on_key(vk, mods, end)`. Enter, Esc, Tab, Up, Down come from the field as `EditKey`; the keys Windows' field keeps for itself (right and left arrows, Page Up/Down, Ctrl with a letter, the menu key) through `sys::watch_field`, a subclass of the edit control that asks the box first (`end`: the caret is after the last letter). `watch_field` also limits the text to `sys::LONGEST` = 2000 characters. The keyboard always stays in the field: `access::say` tells screen readers the row or action chosen. Wheel scrolls 96 px per notch. Mouse down on a row opens it immediately (no mouse-up wait).
 
-Icons: `icons::start` worker (COM STA, `IShellItemImageFactory::GetImage` with `SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK`, up to 512 px; an icon with no alpha at all is made opaque, `fix_alpha`). Asked once per (name, pixel size) per session (`asked`); visible rows are urgent, the app list is fetched ahead in the "later" queue. Kept for the whole session (`icons` map, never pruned).
+Icons: `icons::start` worker (COM STA, `IShellItemImageFactory::GetImage` with `SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK`, up to 512 px; an icon with no alpha at all is made opaque, `fix_alpha`). Asked once per (name, pixel size) per session (`asked`); visible rows are urgent, the app list is fetched ahead in the "later" queue. Kept in the `icons` map; past `MOST_ICONS` = 500 besides those of the apps when the box hides, only those of the apps stay and the others are asked again when they show again (`keep_icons`).
 
 ## The settings window (`settings_ui.rs`, `SettingsApp`)
 
@@ -28,7 +28,7 @@ Normal window 640 × 760 (min 520 × 460), the kit's title bar and controls, con
 
 Sections and rows: see [features.md](features.md). Rows: `toggle`, `choices`, `button`, all on the kit; the language list is the kit's menu (arrows, Enter, Esc; closed by a click elsewhere or the wheel).
 
-Shortcut recording (`start_capture`, `capture_key`, `end_capture`): the box's hot key is unregistered while recording; modifier keys alone wait; Esc cancels; the Win state is read with `GetKeyState(VK_LWIN/VK_RWIN)`; without Ctrl/Alt/Win the note "Add Ctrl, Alt or Win to the key" appears. Losing focus or closing the window cancels. On end the hot key is registered again and `hotkey_ok` updated.
+Shortcut recording (`start_capture`, `capture_key`, `end_capture`): the box's hot key is unregistered while recording; modifier keys alone wait; Esc cancels; the Win state is read with `GetKeyState(VK_LWIN/VK_RWIN)`; without Ctrl/Alt/Win the note "Add Ctrl, Alt or Win to the key" appears; with one of them and a key that has no name in `key_name` (an arrow, Home, the numeric pad), "This key cannot be used: try another one.". The button shows the sign of the key on the keyboard in use (`Hotkey::shown`). Losing focus or closing the window cancels. On end the hot key is registered again and `hotkey_ok` updated.
 
 Esc closes the window (or the language list first).
 

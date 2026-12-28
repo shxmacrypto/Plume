@@ -156,9 +156,9 @@ try:
     check("only Plume Viewer is marked broken", [i for i, b in enumerate(s["broken"]) if b] == [3], s["broken"])
     # the cards further down come into view when the list scrolls; each new app has its Install button
     for i in range(3, COUNT):
-        ui.cmd(cmd="reveal", app=i)
         ok = False
         for _ in range(20):
+            ui.cmd(cmd="reveal", app=i)  # (again: the first call only opens the closed section of the retired apps)
             if "Install(%d)" % i in [h["id"] for h in ui.cmd(cmd="hits")]:
                 ok = True
                 break

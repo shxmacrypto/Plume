@@ -347,6 +347,10 @@ impl Work {
     pub fn mark_saved(&mut self) {
         self.kept = self.doc.clone();
     }
+    /// These marks are on the disk: those made since are not.
+    pub fn saved_as(&mut self, d: Doc) {
+        self.kept = d;
+    }
     pub fn unsaved(&self) -> bool {
         self.doc != self.kept
     }

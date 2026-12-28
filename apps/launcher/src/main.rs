@@ -27,7 +27,11 @@ mod test_hook;
 mod typed;
 mod ui;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use std::{cell::Cell, cell::RefCell, rc::Rc};
 use windows::Win32::{
     Foundation::{HWND, LRESULT},
@@ -46,7 +50,7 @@ fn test_port() -> bool {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
+    let args: Vec<String> = launch::args().iter().map(|a| a.to_lowercase()).collect();
     let has = |a: &str| args.iter().any(|x| x == a);
     let background = has("--background");
     let command = if has("--settings") {
@@ -70,10 +74,7 @@ fn main() {
         return;
     }
     // already running: it does what was asked (the box, the settings)
-    if !test_port()
-        && let Some(w) = window::find(MARK)
-    {
-        w.send_text(command);
+    if !test_port() && launch::start(MARK, (!background).then_some(command)) != Start::Open {
         return;
     }
     #[cfg(feature = "test-hook")]
@@ -84,6 +85,7 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = OleInitialize(None);
     }
+    let suite = ui::suite_file();
     let (set, existed) = settings::Settings::load();
     i18n::set(&set.lang);
     // the first start turns on the start with Windows: a launcher that is not running does nothing
@@ -113,13 +115,16 @@ fn main() {
             }
         }),
     );
+    let (history, history_hold) = ui::load_history();
     let shared = Rc::new(ui::Shared {
         set: RefCell::new(set),
-        history: RefCell::new(ui::load_history()),
+        history: RefCell::new(history),
+        history_hold,
         files,
         hotkey_ok: Cell::new(true),
         popup: Cell::new(None),
         settings_win: Cell::new(None),
+        suite: Cell::new(suite),
     });
     let o = window::Options {
         title: "Plume Launcher".into(),
@@ -198,6 +203,11 @@ fn main() {
                         });
                     }
                     WM_RBUTTONUP | WM_CONTEXTMENU => {
+                        w.with(|h, _| {
+                            if let Some(app) = ui::with_app(h) {
+                                app.sh.follow_suite();
+                            }
+                        });
                         let cmd = sys::tray_menu(hwnd, i18n::tr("Open"), i18n::tr("Settings"), i18n::tr("Quit"));
                         w.with(|h, cx| {
                             if let Some(app) = ui::with_app(h) {

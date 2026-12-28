@@ -19,7 +19,7 @@ Only the first argument is checked for the three switches (case-insensitive).
 
 ## Second launch
 
-If a window marked `PlumePdfWindow` exists (and `PLUME_PDF_TEST_PORT` is not set), the new process sends its arguments, each wrapped in `"…"` and joined by spaces, with `Window::send_text`, and exits. The running window gets `Event::Opened(text)`, splits with `split_args`, keeps the paths that are files, comes to front and opens them.
+If a copy is open, starting or closing (`plume_ui::launch::start` with the mark `PlumePdfWindow`, not when `PLUME_PDF_TEST_PORT` is set), the new process hands it its arguments, each wrapped in `"…"` and joined by spaces, and exits. A copy that only finishes printing, its window closed, does not count. The running window gets `Event::Opened(text)`, splits with `split_args`, keeps the paths that are files, comes to front and opens them.
 
 ## Drag and drop
 
@@ -35,6 +35,8 @@ None. The app makes no network request (no HTTP code in `apps/pdf`). The only ou
 |---|---|
 | `PLUME_PDF_DIR` | data folder instead of `%LOCALAPPDATA%\Plume\PDF` |
 | `PLUME_PDF_TEST_PORT` | (test-hook builds) port of the JSON socket on 127.0.0.1; also disables the single-instance hand-off |
+| `PLUME_PDF_TEST_PLACE` | with the test port: the single-instance hand-off works all the same (use a copy of the program in its own folder) |
+| `PLUME_PDF_TEST_PRINT` | (test-hook builds) a print job lasts this many milliseconds, still without printing |
 | `PLUME_PDF_NOACTIVATE` | the window opens without taking focus |
 | `PLUME_PDF_FUZZ`, `PLUME_PDF_FUZZ_SEED` | unit test `damaged_files_never_panic_nor_hang`: number of damaged files (default 300) and seed (default `0x5EED_CAFE_F00D`) |
 | `PLUME_DEFAULTS_ROOT` | (plume-defaults) moves registration keys under another HKCU key, for tests |
@@ -50,7 +52,7 @@ Started only when the feature is on and `PLUME_PDF_TEST_PORT` parses as a port. 
 
 | `cmd` | Fields | Does / answers |
 |---|---|---|
-| `state` | – | `selected_text`, `selected_old`, tabs (`old`: the annotations of the file; `protect`; name, path, status, pages, editable, readonly, dirty, zoom, fit, sx, sy, ver, texts_ready, chars, outline, fields with pending values, annots, file_annots, rotations, first line of each page's text, sel, found, found_i, undo), cur, page, tool, selected, modal, menu items, toast, search, settings, lang, a translated text, signature, edit_for, inflight, render_pending, view, dark, log, hwnd |
+| `state` | – | `selected_text`, `selected_old`, tabs (`id`; `old`: the annotations of the file; `protect`; name, path, status, pages, editable, readonly, dirty, zoom, fit, sx, sy, ver, texts_ready, chars, outline, fields with pending values, annots, file_annots, rotations, first line of each page's text, sel, found, found_i, undo), cur, page, tool, selected, modal, menu items, toast, search, settings, lang, a translated text, signature, edit_for, inflight, render_pending, view, dark, log, hwnd |
 | `hits` | – | every clickable `{id, rect}` (`id` is the `Debug` of `Hit`, e.g. `Btn("open")`, `Thumb(2)`) |
 | `click`, `rclick` | `id` | move + press (+ release) at the centre of that hit |
 | `type` | `text` | sets the edit box text and sends `EditChanged` |
@@ -71,18 +73,19 @@ Started only when the feature is on and `PLUME_PDF_TEST_PORT` parses as a port. 
 | `page_at` | `at` | page and page point under a window point |
 | `set_signature` | `strokes` | saves a signature |
 | `merge` | `paths` | `App::merge_paths` |
-| `save_as` | `path` | `App::save_to` |
+| `save_as` | `path`, optional `tab` (its `id`) | `App::save_to`, in that tab as after Windows' dialog |
 | `extract` | `pages`, `path` | `App::extract_to` |
 | `split` | `ranges`, `dir` | `App::split_to`; answers `files` |
 | `rotate` | `delta` (default 90) | rotates target pages |
 | `delete` | – | deletes target pages |
 | `select` | `pages` | sets the thumbnail selection |
 | `move` | `pages`, `to` | `App::move_pages` |
-| `fill` | `name`, `value` (bool, string, array of option texts; radio: state name or `Off`) | `App::set_field` |
+| `fill` | `name`, `value` (bool, string, array of option texts; radio, or a checkbox told apart: state name or `Off`) | `App::set_field` |
 | `set` | `key`, `value` | sets one settings key through serde, then `settings_changed` |
 | `print` | – | `App::print` (test build: toast "print skipped") |
 | `close_tab` | `i`, `force` | `App::close_tab` |
 | `switch` | `i` | `App::switch_to` |
 | `repaint` | – | repaint |
+| `shot` | `file` | writes a picture (.bmp) of the window taken where it is drawn, at the next image; the file is there once it is whole |
 | `break_protection` | – | sets a default (unwritable) `EncryptionState` on the tab's document, to show the "protection can't be kept" question |
 | `protection` | `path`, `pw` | how a file on disk is protected: version, revision, permission bits |

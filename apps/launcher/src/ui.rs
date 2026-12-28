@@ -3,7 +3,8 @@
 
 use crate::{
     actions::{self, Act},
-    apps, calc,
+    apps::{self, Whereabouts},
+    calc,
     commands::{self, Command},
     files,
     i18n::{fill, french, tr},
@@ -11,7 +12,7 @@ use crate::{
     open_windows::{self, Open},
     pages,
     rank::{self, History, Item, Kind, fold, kind_bonus, marks, score},
-    settings::{Settings, data_dir},
+    settings::{Saved, Settings, data_dir, read_saved},
     settings_ui, sys,
 };
 use plume_ui::{
@@ -28,7 +29,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use windows::{Win32::Graphics::Imaging::GUID_WICPixelFormat32bppPBGRA, core::Interface};
 
@@ -77,15 +78,59 @@ pub const APPS: Icon = Icon {
 pub struct Shared {
     pub set: RefCell<Settings>,
     pub history: RefCell<History>,
+    /// The history on disk could be neither read nor moved aside: it is not written over.
+    pub history_hold: bool,
     pub files: Arc<files::Files>,
     /// The shortcut could be taken (false: another app has it).
     pub hotkey_ok: Cell<bool>,
     pub popup: Cell<Option<Window>>,
     pub settings_win: Cell<Option<Window>>,
+    /// Plume Suite's settings file as it was when its look and its language were read (`suite_file`).
+    pub suite: Cell<SuiteFile>,
+}
+
+/// When Plume Suite's settings file was written, and its length (None: there is none).
+pub type SuiteFile = Option<(SystemTime, u64)>;
+
+/// What `suite_file` says of a file that another program holds: never the same as once it can be read.
+const HELD: SuiteFile = Some((SystemTime::UNIX_EPOCH, 0));
+
+pub fn suite_file() -> SuiteFile {
+    stamp(&plume_ui::look::hub_file())
+}
+
+fn stamp(path: &Path) -> SuiteFile {
+    let m = std::fs::metadata(path).ok()?;
+    if std::fs::File::open(path).is_err() { HELD } else { Some((m.modified().ok()?, m.len())) }
 }
 
 impl Shared {
+    /// Reads again the look, the size and the language chosen in Plume Suite, if they were changed there: the launcher
+    /// runs for weeks, "the next time it opens" is the next time its box comes up. The settings window, if it is open, is
+    /// told; the box takes them when it is shown.
+    pub fn follow_suite(&self) {
+        let now = suite_file();
+        // (held by another program for a moment: the next time)
+        if now == self.suite.get() || now == HELD {
+            return;
+        }
+        self.suite.set(now);
+        plume_ui::look::reload();
+        crate::i18n::set(&self.set.borrow().lang);
+        plume_ui::window::set_zoom(plume_ui::look::scale());
+        if let Some(w) = self.settings_win.get() {
+            w.sender().send(|h, cx| {
+                if let Some(s) = h.as_any().downcast_mut::<settings_ui::SettingsApp>() {
+                    s.new_look(cx);
+                }
+            });
+        }
+    }
+
     pub fn save_history(&self) {
+        if self.history_hold {
+            return;
+        }
         let file = data_dir().join("history.json");
         let _ = std::fs::create_dir_all(data_dir());
         if let Ok(b) = serde_json::to_vec(&*self.history.borrow()) {
@@ -94,8 +139,13 @@ impl Shared {
     }
 }
 
-pub fn load_history() -> History {
-    std::fs::read(data_dir().join("history.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+/// What was picked and pinned, and whether the file must be left alone (`Shared::history_hold`).
+pub fn load_history() -> (History, bool) {
+    match read_saved(&data_dir().join("history.json")) {
+        Saved::Nothing => (History::default(), false),
+        Saved::Whole(h) => (h, false),
+        Saved::Lost { hold } => (History::default(), hold),
+    }
 }
 
 /// The theme chosen in the settings, else in Plume Suite (Appearance), Plume Web or Windows; the accent chosen in
@@ -155,6 +205,18 @@ pub struct Sources<'a> {
     pub open: &'a [Open],
 }
 
+/// A result of the history as it is called now: a page of Windows' settings by its name in the interface's language, not
+/// in the one of the day it was opened.
+fn named_now(mut item: Item, fr: bool) -> Item {
+    if item.kind == Kind::Setting
+        && let Some(p) = pages::of(&item.target)
+    {
+        item.title = p.title(fr).into();
+        item.sub = tr("Windows settings").into();
+    }
+    item
+}
+
 fn app_item(a: &apps::App) -> Item {
     Item { kind: Kind::App, title: a.name.clone(), sub: tr("App").into(), target: a.target.clone(), icon: a.target.clone() }
 }
@@ -164,7 +226,7 @@ fn app_item(a: &apps::App) -> Item {
 pub fn results(q: &str, set: &Settings, from: Sources, hist: &History, fr: bool, now: u64) -> Vec<Item> {
     let q = q.trim();
     if q.is_empty() {
-        return hist.recent(RECENT, now).into_iter().filter(|i| enabled(set, i.kind)).collect();
+        return hist.recent(RECENT, now, |k| enabled(set, k)).into_iter().map(|i| named_now(i, fr)).collect();
     }
     let fq = fold(q);
     let mut out: Vec<(i32, Item)> = vec![];
@@ -241,10 +303,12 @@ pub fn results(q: &str, set: &Settings, from: Sources, hist: &History, fr: bool,
     }
     // results picked before for such a query come at once, even before the file search answers
     for p in hist.picks.values() {
-        if enabled(set, p.item.kind)
-            && let Some(s) = score(&fq, &fold(&p.item.title))
-        {
-            add(&mut out, s, p.item.clone());
+        if !enabled(set, p.item.kind) {
+            continue;
+        }
+        let item = named_now(p.item.clone(), fr);
+        if let Some(s) = score(&fq, &fold(&item.title)) {
+            add(&mut out, s, item);
         }
     }
     out.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -408,6 +472,8 @@ pub struct App {
     icons: HashMap<(String, u32), Option<Rc<Pixels>>>,
     asked: HashSet<(String, u32)>,
     worker: shell_icons::Worker,
+    /// The size of the interface the box is drawn at.
+    zoom: f32,
     pub visible: bool,
     active_seen: bool,
     /// Shown without the keyboard (tests): focus changes elsewhere do not close it.
@@ -471,6 +537,7 @@ impl App {
             icons: HashMap::new(),
             asked: HashSet::new(),
             worker,
+            zoom: plume_ui::window::zoom(),
             visible: false,
             active_seen: false,
             quiet_show: false,
@@ -610,6 +677,12 @@ impl App {
             Some(a) => h.max(BAR_H + a.len() as f32 * parts::MENU_ROW + 12.0 + 2.0 * PAD + FOOT_H),
             None => h,
         }
+    }
+
+    /// How many icons are kept (the test socket).
+    #[cfg(feature = "test-hook")]
+    pub fn icons_kept(&self) -> usize {
+        self.icons.len()
     }
 
     /// The first result seen (the test socket).
@@ -838,13 +911,12 @@ impl App {
             }
             _ => {}
         }
-        // a file, or the shortcut of an app: is it still there?
-        let on_disk = !sys::test_mode() && item.target.as_bytes().get(1..3) == Some(b":\\");
         cx.after(move |w| {
             let path = PathBuf::from(&item.target);
-            let gone = on_disk && std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-            w.with(|h, cx| with_app(h).map(|a| a.leave_for(&item, gone, cx)));
-            if !gone {
+            // a file, or the shortcut of an app: is it still there?
+            let at = apps::whereabouts(&item.target);
+            w.with(|h, cx| with_app(h).map(|a| a.leave_for(&item, at, cx)));
+            if at == Whereabouts::Here {
                 match item.kind {
                     _ if reveal => sys::reveal(&path),
                     _ => sys::open(&item.target),
@@ -854,9 +926,12 @@ impl App {
     }
 
     /// `item` is about to be opened: it is remembered and the box goes; or it exists no more: it is forgotten, and the
-    /// box says so.
-    fn leave_for(&mut self, item: &Item, gone: bool, cx: &mut Cx) {
-        if gone {
+    /// box says so. When it is its disk that is not there, the box says the same and nothing is forgotten.
+    fn leave_for(&mut self, item: &Item, at: Whereabouts, cx: &mut Cx) {
+        if at == Whereabouts::Away {
+            return self.fail(tr("It is no longer there"), cx);
+        }
+        if at == Whereabouts::Gone {
             self.sh.history.borrow_mut().forget(&item.key());
             self.sh.save_history();
             self.file_hits.retain(|h| h.path.as_os_str() != item.target.as_str());
@@ -893,6 +968,9 @@ impl App {
     pub fn show(&mut self, activate: bool, cx: &mut Cx) {
         self.shown_at = Some(Instant::now());
         self.shows += 1;
+        self.sh.follow_suite();
+        let zoom = plume_ui::window::zoom();
+        let resized = std::mem::replace(&mut self.zoom, zoom) != zoom;
         self.theme = theme_for(&self.sh.set.borrow());
         self.query.clear();
         self.file_hits.clear();
@@ -910,7 +988,12 @@ impl App {
         self.refresh(false, cx);
         self.height = self.wanted_height();
         let (hwnd, h, top, field, style) = (self.win.hwnd, self.height, self.top, self.field_rect(), self.edit_style());
+        let dark = self.theme.dark;
         cx.after(move |win| {
+            win.set_dark(dark);
+            if resized {
+                win.rezoom();
+            }
             sys::place(hwnd, W, h, top, activate);
             win.edit_show(field, "", &style);
             sys::watch_field(hwnd);
@@ -935,11 +1018,17 @@ impl App {
         self.pressed = None;
         self.acts = None;
         self.drag = None;
+        let apps: HashSet<&str> = self.apps.iter().map(|a| a.target.as_str()).chain([shell_icons::SETTINGS_APP]).collect();
+        let fewer = keep_icons(&mut self.icons, &mut self.asked, |name| apps.contains(name));
         let hwnd = self.win.hwnd;
         cx.after(move |win| {
             win.edit_set_text("");
             win.edit_hide();
             sys::hide(hwnd);
+            // (the graphics card's copies of these icons too; the next image makes those it shows again)
+            if fewer {
+                win.rest();
+            }
         });
     }
 
@@ -1292,6 +1381,21 @@ impl App {
     }
 }
 
+/// The launcher runs for weeks and each file shown adds its icon: past this many of them, they leave.
+const MOST_ICONS: usize = 500;
+
+/// Lets go of the icons that `keep` does not name when there are too many of those (true), and of the note that they were
+/// asked: they are asked again when they show again. (Those of the apps do not count: a PC with hundreds of apps, or two
+/// screens of different scales, would lose the others each time the box goes.)
+fn keep_icons<V>(icons: &mut HashMap<(String, u32), V>, asked: &mut HashSet<(String, u32)>, keep: impl Fn(&str) -> bool) -> bool {
+    if icons.keys().filter(|k| !keep(&k.0)).count() <= MOST_ICONS {
+        return false;
+    }
+    icons.retain(|k, _| keep(&k.0));
+    asked.retain(|k| keep(&k.0));
+    true
+}
+
 /// Puts `text` in the clipboard, then the box goes; it stays and says so when another program holds the clipboard.
 fn copy(text: String, cx: &mut Cx) {
     cx.after(move |w| {
@@ -1314,6 +1418,8 @@ impl Handler for App {
         if let Some(t) = self.shown_at.take() {
             self.show_ms = Some(t.elapsed().as_secs_f64() * 1000.0);
         }
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c, false);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
@@ -1521,6 +1627,100 @@ mod tests {
         let found: Vec<files::Hit> = (100..160).map(|i| hit(&format!("invoice {i}.pdf"), i)).collect();
         let r = results("invoice", &Settings::default(), &[], &found, &History::default(), false, 10_000_000);
         assert_eq!(r[0].title, "invoice 159.pdf");
+    }
+
+    /// A source turned off takes no place in the empty box, and what was pinned of it comes back with it.
+    #[test]
+    fn the_empty_box_is_full_of_what_is_searched() {
+        let mut hist = History::default();
+        let file = |i: u64| Item { kind: Kind::File, title: format!("f{i}"), sub: String::new(), target: format!(r"C:\d\f{i}"), icon: String::new() };
+        for i in 0..10 {
+            hist.record("", &file(i), 2000 + i);
+            hist.record("", &file(i), 2000 + i);
+        }
+        for n in ["A", "B", "C", "D", "E"] {
+            hist.record("", &app_item(&app(n)), 1000);
+        }
+        hist.pin(&file(0), true, 3000);
+        let set = Settings { files: false, ..Settings::default() };
+        let mut r = titles(&results("", &set, &[], &[], &hist, false, 4000)).join("");
+        r = r.chars().rev().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        assert_eq!(r, "ABCDE");
+        let r = results("", &Settings::default(), &[], &[], &hist, false, 4000);
+        assert_eq!((r.len(), r[0].title.as_str()), (RECENT, "f0"));
+    }
+
+    /// A page of Windows' settings opened when the interface was in French has its English name in English, the same pick.
+    #[test]
+    fn pages_are_named_in_the_language_in_use() {
+        let set = Settings { web: false, ..Settings::default() };
+        let mut hist = History::default();
+        let page =
+            |title: &str, target: &str| Item { kind: Kind::Setting, title: title.into(), sub: String::new(), target: target.into(), icon: String::new() };
+        hist.pin(&page("Écran", "ms-settings:display"), true, 1000);
+        hist.pin(&page("Une page", "ms-settings:of-another-windows"), true, 1000);
+        let r = results("", &set, &[], &[], &hist, false, 1000);
+        assert_eq!(titles(&r), ["Display", "Une page"]);
+        assert!(hist.is_pinned(&r[0].key()));
+        assert_eq!(titles(&results("", &set, &[], &[], &hist, true, 1000)), ["Écran", "Une page"]);
+        let r = results("displ", &set, &[], &[], &hist, false, 1000);
+        assert_eq!(r.iter().filter(|i| i.target == "ms-settings:display").count(), 1);
+        assert_eq!(r[0].title, "Display");
+    }
+
+    /// Hundreds of files seen: their icons leave, those of the apps stay; one that left can be asked again.
+    #[test]
+    fn icons_of_files_do_not_stay_for_ever() {
+        let (mut icons, mut asked) = (HashMap::new(), HashSet::new());
+        let key = |s: String| (s, 32u32);
+        for i in 0..600 {
+            icons.insert(key(format!("file {i}")), ());
+            asked.insert(key(format!("file {i}")));
+        }
+        for i in 0..40 {
+            icons.insert(key(format!("app {i}")), ());
+            asked.insert(key(format!("app {i}")));
+        }
+        assert!(keep_icons(&mut icons, &mut asked, |n| n.starts_with("app")));
+        assert_eq!((icons.len(), asked.len()), (40, 40));
+        assert!(!asked.contains(&key("file 3".into())));
+        icons.insert(key("file 3".into()), ());
+        assert!(!keep_icons(&mut icons, &mut asked, |n| n.starts_with("app")) && icons.len() == 41, "few: they stay");
+        // the apps alone are more than that: the few files stay all the same
+        for i in 0..700 {
+            icons.insert(key(format!("app {i}")), ());
+        }
+        assert!(!keep_icons(&mut icons, &mut asked, |n| n.starts_with("app")) && icons.len() == 701);
+    }
+
+    /// Plume Suite's settings held by another program when they are looked at: they are read again once they are free.
+    #[test]
+    fn a_held_suite_file_is_read_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = std::env::temp_dir().join(format!("plume-launcher-suite-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(stamp(&path), None);
+        std::fs::write(&path, b"{}").unwrap();
+        let free = stamp(&path);
+        assert!(free.is_some_and(|(_, len)| len == 2));
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        assert_eq!(stamp(&path), HELD);
+        drop(held);
+        assert!(stamp(&path) == free && free != HELD);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The longest text the field takes is compared with every name without a wait.
+    #[test]
+    fn the_longest_text_is_quick() {
+        let apps: Vec<apps::App> = (0..300).map(|i| app(&format!("Some Application {i} of this PC"))).collect();
+        for text in ["a".repeat(sys::LONGEST), "word ".repeat(sys::LONGEST / 5), "{\"a\":1},".repeat(sys::LONGEST / 8), "1+(".repeat(sys::LONGEST / 3)] {
+            let t = Instant::now();
+            results(&text, &Settings::default(), &apps, &[], &History::default(), false, 1000);
+            println!("{:?} for {}…", t.elapsed(), &text[..5]);
+            // (measured in a build without optimisation)
+            assert!(t.elapsed() < Duration::from_millis(1500), "{:?}", t.elapsed());
+        }
     }
 
     fn titles(v: &[Item]) -> Vec<&str> {

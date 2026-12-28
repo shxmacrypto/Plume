@@ -6,7 +6,10 @@ use super::{
     model::{Location, Restore, leaf},
     search, search_order,
 };
-use super::{sheet::SheetKind, undo::Undo};
+use super::{
+    sheet::SheetKind,
+    undo::{self, Undo},
+};
 use crate::{
     shell::{
         self,
@@ -15,7 +18,7 @@ use crate::{
         integration::Classes,
         menu::{self, Menu, Picked},
         ops,
-        work::Work,
+        work::{Left, Work},
     },
     ui::{Cx, Mods, Pt, Window, rect},
 };
@@ -125,6 +128,17 @@ fn lang_of(id: u32) -> Option<&'static str> {
     plume_ui::lang::ALL.get(id.checked_sub(cmd::LANG_FIRST)? as usize).map(|l| l.1)
 }
 
+/// The address of a place, as the address bar takes it back: the folder a search was started from for its results.
+/// None for This PC and for a search on the whole PC.
+fn address_of(loc: &Location, everywhere: bool) -> Option<String> {
+    match loc {
+        Location::ThisPc => None,
+        Location::Path(p) => Some(p.display().to_string()),
+        Location::Search { from, .. } => from.as_ref().filter(|_| !everywhere).map(|p| p.display().to_string()),
+        Location::Remote { server, path } => Some(Location::remote_url(server, path)),
+    }
+}
+
 pub(super) fn with_app(win: &Window, f: impl FnOnce(&mut App, &mut Cx)) {
     win.with(|h, cx| {
         if let Some(app) = h.as_any().downcast_mut::<App>() {
@@ -134,6 +148,10 @@ pub(super) fn with_app(win: &Window, f: impl FnOnce(&mut App, &mut Cx)) {
 }
 
 impl App {
+    fn address(&self) -> Option<String> {
+        address_of(&self.tab().loc, self.set.search_everywhere)
+    }
+
     /// Lance un travail qui peut ouvrir des boîtes de dialogue, une fois l'événement en cours terminé.
     pub(super) fn later(&self, f: impl FnOnce(&Window) + Send + 'static) {
         self.win.sender().send(move |_, cx| cx.after(f));
@@ -164,13 +182,15 @@ impl App {
             }
             Some(Id::Address) => {
                 let mut m = Menu::new();
-                m.item(cmd::COPY_ADDRESS, self.s.copy_address).item(cmd::EDIT_ADDRESS, self.s.edit_address);
+                if self.address().is_some() {
+                    m.item(cmd::COPY_ADDRESS, self.s.copy_address);
+                }
+                m.item(cmd::EDIT_ADDRESS, self.s.edit_address);
                 cx.after(move |win| {
                     let picked = m.show(win, at, false);
                     with_app(win, |app, _| match picked {
                         Some(cmd::COPY_ADDRESS) => {
-                            if let Some(p) = app.tab().loc.path().map(|p| p.display().to_string()) {
-                                ops::copy_text(app.win.hwnd, &p);
+                            if app.address().is_some_and(|a| ops::copy_text(app.win.hwnd, &a)) {
                                 app.toast(app.s.copied_path.to_string());
                             }
                         }
@@ -220,7 +240,8 @@ impl App {
             top.push((cmd::EXTRACT_HERE, s.extract_here.to_string()));
             top.push((cmd::EXTRACT_TO, s.fill(s.extract_to, &[archive::stem(&it.name)])));
         }
-        if it.drive.is_none() {
+        // (an archive holds the items of one folder)
+        if it.drive.is_none() && !menu::mixed(&paths) {
             top.push((cmd::COMPRESS, s.compress.to_string()));
             top.push((cmd::COMPRESS_LOCKED, s.compress_password.to_string()));
         }
@@ -275,10 +296,7 @@ impl App {
                 Picked::Done(verb) => {
                     // vers la Corbeille (le menu étendu, Maj+clic droit, supprime pour de bon)
                     if verb == "delete" && !extended {
-                        let gone: Vec<PathBuf> = paths.into_iter().filter(|p| !p.exists()).collect();
-                        if !gone.is_empty() {
-                            app.remember(Undo::Recycled { paths: gone, since });
-                        }
+                        app.remember_binned(paths, since);
                     }
                     app.check_now();
                 }
@@ -543,7 +561,8 @@ impl App {
         let req = search::Request {
             tab: tab.id,
             generation: tab.generation,
-            query: format!("{query}{}", self.search_extra()),
+            query: query.clone(),
+            extra: self.search_extra(),
             scope: if self.set.search_everywhere { None } else { from.clone() },
             order: search_order(key),
             descending: !asc,
@@ -733,7 +752,7 @@ impl App {
     fn open_location(&mut self, path: &std::path::Path) {
         let Some(parent) = path.parent() else { return };
         let name = super::model::leaf(path);
-        self.go(Location::Path(parent.to_path_buf()), Some(Restore { select: vec![name.clone()], focus: Some(name), scroll: None, rename: false }), true);
+        self.go(Location::Path(parent.to_path_buf()), Some(Restore { select: vec![name.clone()], focus: Some(name), ..Default::default() }), true);
     }
 
     /// Commande du shell (« copy », « cut », « delete », « properties ») sur la sélection.
@@ -754,10 +773,7 @@ impl App {
             with_app(win, |app, _| {
                 // vers la Corbeille (pas Maj+Suppr) : ce qui a disparu pourra revenir avec Ctrl+Z
                 if verb == "delete" && !shift {
-                    let gone: Vec<PathBuf> = paths.into_iter().filter(|p| !p.exists()).collect();
-                    if !gone.is_empty() {
-                        app.remember(Undo::Recycled { paths: gone, since });
-                    }
+                    app.remember_binned(paths, since);
                 }
                 app.check_now();
             });
@@ -807,7 +823,7 @@ impl App {
                 let i = self.cur;
                 let tab = self.tab_mut();
                 tab.filter.clear();
-                tab.restore = Some(Restore { select: vec![name.clone()], focus: Some(name), scroll: None, rename: true });
+                tab.restore = Some(Restore { select: vec![name.clone()], focus: Some(name), rename: true, ..Default::default() });
                 self.load(i);
             }
             Err(e) => self.toast(e.to_string()),
@@ -823,7 +839,7 @@ impl App {
                 let i = self.cur;
                 let tab = self.tab_mut();
                 tab.filter.clear();
-                tab.restore = Some(Restore { select: vec![name.clone()], focus: Some(name), scroll: None, rename: true });
+                tab.restore = Some(Restore { select: vec![name.clone()], focus: Some(name), rename: true, ..Default::default() });
                 self.load(i);
             }
             Err(e) => self.toast(e.to_string()),
@@ -842,22 +858,26 @@ impl App {
             // ce qu'une extraction interrompue (panne, courant coupé) avait laissé ici
             crate::shell::undo::quietly_to_bin(&archive::abandoned(&dir));
             let result = work(&going);
+            let left = going.left_out();
             drop((going, awake));
             sender.send(move |h, _| {
                 if let Some(app) = h.as_any().downcast_mut::<App>() {
-                    app.job_done(id, &dir, asking, result);
+                    app.job_done(id, &dir, asking, result, &left);
                 }
             });
         });
     }
 
-    fn job_done(&mut self, id: u64, dir: &Path, asking: Option<(PathBuf, bool)>, result: Result<String, Failure>) {
+    fn job_done(&mut self, id: u64, dir: &Path, asking: Option<(PathBuf, bool)>, result: Result<String, Failure>, left: &Left) {
         self.end(id);
         match (result, asking) {
             (Ok(name), _) => {
                 if let Some(i) = self.tabs.iter().position(|t| t.loc.path() == Some(dir)) {
-                    self.tabs[i].restore = Some(Restore { select: vec![name.clone()], focus: Some(name), scroll: None, rename: false });
+                    self.tabs[i].restore = Some(Restore { select: vec![name.clone()], focus: Some(name), ..Default::default() });
                     self.load(i);
+                }
+                if let Some(text) = self.s.left_out(left) {
+                    self.toast(text);
                 }
             }
             // archive protégée : la boîte de dialogue demande le mot de passe, puis l'extraction reprend
@@ -905,10 +925,14 @@ impl App {
         });
     }
 
-    /// Les éléments à compresser (ceux du même dossier que le premier), leur dossier, et un nom d'archive libre.
+    /// Les éléments à compresser, leur dossier, et un nom d'archive libre. None if they are in several folders: an archive
+    /// that lacks some of them is never made.
     fn archive_plan(paths: &[PathBuf], ext: &str) -> Option<(PathBuf, Vec<String>, String)> {
+        if menu::mixed(paths) {
+            return None;
+        }
         let dir = paths.first()?.parent()?.to_path_buf();
-        let names: Vec<String> = paths.iter().filter(|p| p.parent() == Some(dir.as_path())).map(|p| leaf(p)).collect();
+        let names: Vec<String> = paths.iter().map(|p| leaf(p)).collect();
         let base = if names.len() == 1 { archive::stem(&names[0]).to_string() } else { leaf(&dir) };
         let mut out = format!("{base}.{ext}");
         let mut n = 2;
@@ -964,11 +988,9 @@ impl App {
         // la sélection couvre le nom sans l'extension, comme dans l'Explorateur
         let ext = it.ext().len();
         let stem = if ext > 0 { name.len() - ext - 1 } else { name.len() };
-        let (text, select) = if self.set.hide_ext && ext > 0 {
-            (name[..stem].to_string(), name[..stem].encode_utf16().count())
-        } else {
-            (name.clone(), name[..stem].encode_utf16().count())
-        };
+        let hidden = if self.set.hide_ext && ext > 0 { name[stem..].to_string() } else { String::new() };
+        let (text, select) = (name[..name.len() - hidden.len()].to_string(), name[..stem].encode_utf16().count());
+        let path = if matches!(tab.loc, Location::Remote { .. }) { None } else { tab.path_of(row) };
         let y = l.y + LIST_TOP + row as f32 * ROW_H - tab.scroll;
         let r = if self.set.thumbs {
             // sous la miniature, à la place du nom
@@ -977,22 +999,17 @@ impl App {
         } else {
             rect(x + 30.0, y + 3.0, (w - 40.0).max(40.0), ROW_H - 6.0)
         };
-        self.edit = Some(EditKind::Rename { tab: tab.id, name });
+        self.edit = Some(EditKind::Rename { tab: tab.id, name, path, hidden });
         self.edit_rect = r;
         self.win.edit_show(r, &text, &self.edit_style(self.theme.solid, Some((0, select)), ""));
         self.win.repaint();
     }
 
-    pub(super) fn commit_rename(&mut self, tab_id: u64, old: &str, typed: &str) {
-        let Some(i) = self.tabs.iter().position(|t| t.id == tab_id) else { return };
-        let tab = &self.tabs[i];
-        let Some(row) = tab.row_of(old) else { return };
-        let it = tab.item(row);
-        let mut new = typed.trim().to_string();
+    /// Gives its new name to the file whose field was open: `path` itself, not whichever row bears the name `old` now.
+    pub(super) fn commit_rename(&mut self, tab_id: u64, old: &str, path: Option<PathBuf>, hidden: &str, typed: &str) {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) else { return };
         // extension masquée : elle n'était pas dans le champ, on la remet
-        if self.set.hide_ext && !it.ext().is_empty() {
-            new = format!("{new}.{}", it.ext());
-        }
+        let new = format!("{}{hidden}", typed.trim());
         if typed.trim().is_empty() || new == old {
             return;
         }
@@ -1000,22 +1017,33 @@ impl App {
             self.toast(self.s.fill(self.s.invalid_name, &[ops::FORBIDDEN]));
             return;
         }
-        if matches!(tab.loc, Location::Remote { .. }) {
-            return self.remote_rename(old, &new);
-        }
-        let Some(path) = tab.path_of(row) else { return };
+        let Some(path) = path else {
+            // a server, where a name is enough: a tab shows one folder
+            if matches!(tab.loc, Location::Remote { .. }) && tab.row_of(old).is_some() {
+                self.remote_rename(old, &new);
+            }
+            return;
+        };
         let hwnd = self.win.hwnd.0 as isize;
-        let old_name = old.to_string();
         self.later(move |win| {
+            let taken = undo::name_taken(&path, &new);
             let ok = ops::rename(windows::Win32::Foundation::HWND(hwnd as _), &path, &new);
+            let now = path.with_file_name(&new);
             with_app(win, |app, _| {
-                if ok {
-                    app.remember(Undo::Rename { now: path.with_file_name(&new), old_name });
+                if ok && let Some(u) = undo::rename_record(&path, &new, taken) {
+                    app.remember(u);
                 }
                 let Some(i) = app.tabs.iter().position(|t| t.id == tab_id) else { return };
                 if ok {
                     let tab = &mut app.tabs[i];
-                    tab.restore = Some(Restore { select: vec![new.clone()], focus: Some(new), scroll: Some(tab.target), rename: false });
+                    tab.restore = Some(Restore {
+                        select: vec![new.clone()],
+                        focus: Some(new),
+                        scroll: Some(tab.target),
+                        rename: false,
+                        paths: vec![now.clone()],
+                        focus_path: Some(now),
+                    });
                     app.load(i);
                 }
             });
@@ -1132,6 +1160,30 @@ impl App {
 mod tests {
     use super::*;
     use plume_ui::lang::{ALL, Lang};
+
+    /// An archive never silently lacks some of the selected items: those of several folders are not compressed at all.
+    #[test]
+    fn an_archive_holds_the_whole_selection_or_is_not_made() {
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(
+            App::archive_plan(&[p(r"C:\No-such-folder\One\a.txt"), p(r"C:\No-such-folder\one\b.txt")], "zip"),
+            Some((p(r"C:\No-such-folder\One"), vec!["a.txt".into(), "b.txt".into()], "One.zip".into()))
+        );
+        assert_eq!(App::archive_plan(&[p(r"C:\No-such-folder\One\a.txt"), p(r"C:\No-such-folder\Two\a.txt")], "zip"), None);
+    }
+
+    #[test]
+    fn the_address_that_is_copied() {
+        let dir = PathBuf::from(r"C:\Users\sasha");
+        assert_eq!(address_of(&Location::Path(dir.clone()), false).as_deref(), Some(r"C:\Users\sasha"));
+        let found = |from: Option<PathBuf>| Location::Search { query: "a".into(), from };
+        assert_eq!(address_of(&found(Some(dir.clone())), false).as_deref(), Some(r"C:\Users\sasha"));
+        assert_eq!((address_of(&found(Some(dir)), true), address_of(&found(None), false), address_of(&Location::ThisPc, false)), (None, None, None));
+        // pasted in the address bar, that of a server opens the same place
+        let server = Location::parse_remote("sftp://sasha@nas:2222/srv/www").unwrap();
+        let copied = address_of(&server, false).unwrap();
+        assert_eq!((copied.as_str(), Location::parse_remote(&copied)), ("sftp://sasha@nas:2222/srv/www", Some(server)));
+    }
 
     #[test]
     fn every_language_in_the_menu() {

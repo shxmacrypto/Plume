@@ -155,6 +155,14 @@ pub fn tr(en: &'static str) -> &'static str {
         "Types the password of the app in front" => "Tape le mot de passe de l'appli qui est devant",
         "Opens the clipboard history" => "Ouvre l'historique du presse-papiers",
         "Captures an area of the screen" => "Capture une zone de l'écran",
+        // (Plume Snap's own words, apps/snap/src/i18n.rs)
+        "Capture with Print Screen" => "Capturer avec Impr. écran",
+        "Capture a window" => "Capturer une fenêtre",
+        "Capture the whole screen" => "Capturer tout l'écran",
+        "Same area again" => "La même zone",
+        "Read text" => "Lire du texte",
+        "Pick a colour" => "Prélever une couleur",
+        "Record the screen" => "Filmer l'écran",
         "Saves the last moments of the game" => "Enregistre les derniers instants du jeu",
         "Makes a new sticky pad" => "Crée une nouvelle note autocollante",
         "Conflict" => "Conflit",
@@ -300,6 +308,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Changing PC or reinstalling Windows? Save the settings and data of every Plume app in one file, then bring them back on the new PC." => {
             "Vous changez de PC ou réinstallez Windows ? Enregistrez les réglages et les données de toutes les applis Plume dans un fichier, puis récupérez-les sur le nouveau PC."
         }
+        "The last restore was interrupted. Undo it to get your earlier data back, or restore the file again." => {
+            "La dernière restauration a été interrompue. Annulez-la pour retrouver vos données d'avant, ou restaurez à nouveau le fichier."
+        }
         "Undo the last restore?" => "Annuler la dernière restauration ?",
         "The data it brought is removed and your earlier data is put back. The apps concerned must be closed." => {
             "Les données qu'elle a apportées sont retirées et vos données d'avant sont remises. Les applis concernées doivent être fermées."
@@ -331,8 +342,8 @@ pub fn tr(en: &'static str) -> &'static str {
         }
         "Favourites, where each video stopped, and settings" => "Favoris, où chaque vidéo s'est arrêtée, et réglages",
         "Your backup plans and settings" => "Vos plans de sauvegarde et réglages",
-        "Clipboard history that is not encrypted, pinned items and settings" => {
-            "L'historique du presse-papiers non chiffré, les éléments épinglés et les réglages"
+        "Your settings, and the clipboard history with its pinned items and snippets when it is not encrypted" => {
+            "Vos réglages, et l'historique du presse-papiers avec ses éléments épinglés et ses extraits quand il n'est pas chiffré"
         }
         "The language and look shared by every app" => "La langue et l'apparence communes à toutes les applis",
         "Not the website caches, nor the daily background picture" => "Pas les caches des sites, ni l'image de fond du jour",
@@ -356,8 +367,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "Windows Hello unlock stays with this PC: turn it on again on the new one." => {
             "Le déverrouillage par Windows Hello reste lié à ce PC : réactivez-le sur le nouveau."
         }
-        "The encrypted clipboard history is locked by Windows to this PC: it stays there." => {
-            "L'historique chiffré du presse-papiers est verrouillé par Windows sur ce PC : il y reste."
+        "The encrypted clipboard history, with its pinned items and snippets, is locked by Windows to this PC: it stays there." => {
+            "L'historique chiffré du presse-papiers, avec ses éléments épinglés et ses extraits, est verrouillé par Windows sur ce PC : il y reste."
         }
         "Passwords and sign-ins are kept by Windows on the old PC: you will sign in to your mail accounts again." => {
             "Les mots de passe et les connexions sont gardés par Windows sur l'ancien PC : vous vous reconnecterez à vos comptes de courrier."
@@ -525,6 +536,10 @@ pub fn tr(en: &'static str) -> &'static str {
         "Files" => "Fichiers",
         "Sound and pictures" => "Son et images",
         "The PC" => "Le PC",
+        "No longer updated" => "Mises à jour arrêtées",
+        "These apps get no more updates. The ones you have keep working, with everything you saved in them." => {
+            "Ces applis ne reçoivent plus de mises à jour. Celles que vous avez continuent de marcher, avec tout ce que vous y avez enregistré."
+        }
         "Install all" => "Tout installer",
         "Waiting…" => "En attente…",
         "Find an app" => "Trouver une appli",

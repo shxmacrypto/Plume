@@ -4,13 +4,14 @@
 
 use super::{App, forms::Start, words};
 use crate::sys;
-use mail_core::message::Summary;
+use mail_core::{message::Summary, trouble::Trouble};
 
-/// The message a click on the notification opens (None: several came, their folder).
+/// What a click on the notification opens, besides the window.
 pub struct Notice {
-    account: String,
-    folder: String,
-    uid: Option<u32>,
+    pub account: String,
+    /// The folder where mail came, and the message (None: several came). None: a message was not sent, and the window
+    /// already has it open.
+    folder: Option<(String, Option<u32>)>,
 }
 
 impl App {
@@ -56,7 +57,7 @@ impl App {
         let me = self.boxes[b].account.email.to_lowercase();
         let new: Vec<&Summary> = messages.iter().filter(|m| m.uid > before && !m.flags.seen && m.from.to_lowercase() != me).collect();
         let Some(first) = new.first() else { return };
-        if !self.set.notices || (self.active && sys::visible(self.win.hwnd)) {
+        if !self.set.notices || self.in_front() {
             return;
         }
         let who = |m: &Summary| if m.from_name.is_empty() { m.from.clone() } else { m.from_name.clone() };
@@ -76,7 +77,34 @@ impl App {
             }
         };
         let uid = (new.len() == 1).then_some(first.uid);
-        self.notice = Some(Notice { account: self.boxes[b].account.id.clone(), folder: folder.to_string(), uid });
+        self.tell(Notice { account: self.boxes[b].account.id.clone(), folder: Some((folder.to_string(), uid)) }, title, text);
+    }
+
+    /// A message was refused (`why`, in the words of `text`), or may have left: the window has it open again, but the person
+    /// may not be looking at it. Told whatever the setting of notices, which is about mail that comes in.
+    pub fn tell_not_sent(&mut self, account: &str, why: &Trouble, text: &str) {
+        // (closing, the program is about to end, and its icon with it: the message is back at the next start)
+        if self.closing || self.in_front() {
+            return;
+        }
+        let notice = Notice { account: account.to_string(), folder: None };
+        // (it may be there: "not sent" would have it sent twice. These words name nobody)
+        if matches!(why, Trouble::MaybeSent(_)) {
+            return self.tell(notice, "Plume Mail".into(), text.to_string());
+        }
+        // (the words of a server may name who was written to)
+        let email = self.boxes.iter().find(|mb| mb.account.id == account).map(|mb| mb.account.email.clone()).unwrap_or_default();
+        let text = if self.set.notice_names { text.to_string() } else { email };
+        self.tell(notice, words::not_sent(self.s).to_string(), text);
+    }
+
+    /// The person has the window in front of them: no notification is needed.
+    fn in_front(&self) -> bool {
+        self.active && sys::visible(self.win.hwnd)
+    }
+
+    fn tell(&mut self, notice: Notice, title: String, text: String) {
+        self.notice = Some(notice);
         self.place_icon();
         sys::notify(self.win.hwnd, &self.tip(), &title, &text);
         #[cfg(feature = "test-hook")]
@@ -88,10 +116,11 @@ impl App {
         self.come_back();
         let Some(n) = self.notice.take() else { return };
         self.place_icon();
+        let Some((folder, uid)) = n.folder else { return };
         // a message being written, or a question, is not taken away
         let Some(b) = self.boxes.iter().position(|mb| mb.account.id == n.account).filter(|_| self.sheet.is_none()) else { return };
-        self.open_folder(b, n.folder);
-        if let Some(row) = n.uid.and_then(|uid| self.shown.iter().position(|&i| self.messages[i].uid == uid)) {
+        self.open_folder(b, folder);
+        if let Some(row) = uid.and_then(|uid| self.shown.iter().position(|&i| self.messages[i].uid == uid)) {
             self.select(row);
         }
     }

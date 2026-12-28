@@ -22,6 +22,8 @@ Headers do not depend on checksums, so the exact length is computed from names a
 
 For each item: read the file once for its CRC-32 (`pass` without output), write the local header with that CRC, then read it again while sending (`pass` with output). If the second CRC differs, or the file is shorter than when walked → error "changed while it was sent" / "shorter than when the folder was read": the download stops short and the phone sees it failed rather than a damaged ZIP. Then the central directory and end records. Returns bytes written; `download_folder` reports a save as done only if it equals `len()`.
 
+What is written waits in `serve`'s buffer: `download_folder` sends the head at once, and `write` flushes before the checksum of a file of 4 MB or more (`FLUSH_FROM`), so that the phone sees its download begin.
+
 ## Format details
 
 | Record | Fields worth knowing |

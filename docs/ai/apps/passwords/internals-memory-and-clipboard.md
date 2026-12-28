@@ -24,9 +24,10 @@ Read this when you add a buffer that holds a secret, change copying (`src/clip.r
 | generated password | `App.generated`: `Zeroizing<String>`; zeroed before each regenerate |
 | keys | `Zeroizing<[u8; 32]>` everywhere |
 | auto-type text | `Step::Text(Zeroizing<String>)`; the `INPUT` array's `wScan` fields are overwritten after `SendInput` |
-| CSV text | read into `Zeroizing<String>` in `App::import_csv` |
+| CSV text | file and text in `Zeroizing` buffers (`App::import_csv`, `csv::text_of`) |
 | clipboard copy | the UTF-16 buffer is zeroized after `SetClipboardData` |
-| values handed to the edit control | `paint::Zeroizing` (a private wrapper struct in `src/ui/paint.rs`, wiped on drop) in `place_edit`; the edit control is set to `""` when hidden |
+| values handed to the edit control | `paint::Zeroizing` (a private wrapper struct in `src/ui/paint.rs`, wiped on drop) in `place_edit`; the edit control is set to `""` when hidden, both controls by `field::empty` on lock and unlock (also in a hidden window) |
+| a form being filled when the vault is locked | sealed with the data key (`Vault::set_aside`, own AAD, new nonce), in memory only; the clear one wiped |
 
 ## Copying a secret (`clip::copy_secret`)
 
@@ -51,6 +52,10 @@ Plume Clipboard honours these formats and also ignores `plume-passwords.exe` by 
 - Also cleared at once by `App::lock` (any reason) and by `App::shutdown` (real quit).
 - The timer stays on while `clip.is_some()` even outside the main screen.
 - Setting choices: `settings::CLEAR` = `[15, 30, 60, 120]` seconds; default 30.
+
+## Copies made in a text field (`src/field.rs`)
+
+`watch(parent, secret)` puts a window procedure on the native fields. In a field that holds a secret (`App::secret`: master password, password, 2FA key, notes, card number and code) and shows it, `WM_COPY` and `WM_CUT` (Ctrl+C, Ctrl+X, Ctrl+Insert, Shift+Delete and the field's menu all send them) read the selection and post it to `App::copy`, noted as "field"; Windows' field never copies it itself. A masked field refuses to copy, as Windows does. The other fields copy as in any program.
 
 ## What gets copied (`Hit::Copy(what)`)
 

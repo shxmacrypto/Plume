@@ -4,7 +4,11 @@
 //! le remettre en place, c'est renommer « $R… » vers son ancien chemin et effacer « $I… », ce que fait « Restaurer ».
 
 use super::wide;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    os::windows::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 use windows::{
     Win32::{
         Foundation::HWND,
@@ -135,6 +139,30 @@ fn bins(drive: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(&root).map(|r| r.flatten().map(|e| e.path()).filter(|p| std::fs::read_dir(p).is_ok()).collect()).unwrap_or_default()
 }
 
+/// Those of `originals` that arrived in the Recycle Bin at `since` (FILETIME) or after. Each bin is gone through once,
+/// and only its newest records are read: it may hold thousands, and the window waits.
+pub fn binned(originals: &[PathBuf], since: u64) -> Vec<PathBuf> {
+    let key = |p: &Path| p.to_string_lossy().to_ascii_lowercase();
+    let drives: HashSet<&Path> = originals.iter().filter_map(|p| p.ancestors().last()).collect();
+    // (a record is written as the item goes; ten seconds more for file systems with coarse dates)
+    let recent = since.saturating_sub(10 * 10_000_000);
+    let mut arrived = HashSet::new();
+    for bin in drives.into_iter().flat_map(bins) {
+        let Ok(list) = std::fs::read_dir(&bin) else { continue };
+        for e in list.flatten() {
+            if !e.file_name().to_string_lossy().starts_with("$I") || !e.metadata().is_ok_and(|m| m.last_write_time() >= recent) {
+                continue;
+            }
+            if let Some((from, when)) = std::fs::read(e.path()).ok().and_then(|b| read_info(&b))
+                && when >= since
+            {
+                arrived.insert(key(&from));
+            }
+        }
+    }
+    originals.iter().filter(|p| arrived.contains(&key(p))).cloned().collect()
+}
+
 /// Remet en place des éléments envoyés à la Corbeille (le plus récent, pour chaque chemin), seulement s'ils y sont
 /// arrivés à `since` (FILETIME) ou après : une copie plus ancienne du même chemin (supprimée hier) ne revient jamais
 /// à la place de celle d'aujourd'hui, partie pour de bon. Rend ceux remis en place.
@@ -226,6 +254,12 @@ mod tests {
         std::fs::remove_file(&original).unwrap();
         assert!(restore(std::slice::from_ref(&original), 15).is_empty(), "an older copy is not brought back");
         assert!(!original.exists() && bin.join("$RAAA.txt").exists());
+        // the same delete, to know what to announce: only what has just arrived in the bin counts, not what went for good
+        // (`notes.txt` has no more than its old record), nor what is not there at all
+        let kept = home.join("Été.txt");
+        std::fs::write(bin.join("$ICCC.txt"), info_v2(&kept.to_string_lossy().replace("home", "HOME"), 30)).unwrap();
+        assert_eq!(binned(&[original.clone(), kept.clone(), home.join("other.txt")], 15), std::slice::from_ref(&kept));
+        assert!(binned(std::slice::from_ref(&original), 15).is_empty());
         unsafe { std::env::remove_var("PLUME_FEX_RECYCLE_ROOT") };
         let _ = std::fs::remove_dir_all(&root);
     }

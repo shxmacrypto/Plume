@@ -91,6 +91,20 @@ pub fn monitors() -> Vec<Monitor> {
     out
 }
 
+/// The name Windows gives to a screen: it stays the same when another one comes or goes, and leaves with its own.
+pub fn name_of(monitor: isize) -> Option<String> {
+    let mut i = MONITORINFOEXW::default();
+    i.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    let ok = unsafe { GetMonitorInfoW(HMONITOR(monitor as _), &mut i.monitorInfo) }.as_bool();
+    let end = i.szDevice.iter().position(|c| *c == 0).unwrap_or(i.szDevice.len());
+    ok.then(|| String::from_utf16_lossy(&i.szDevice[..end])).filter(|n| !n.is_empty())
+}
+
+/// This screen is no longer among those there are. When Windows names none, it is not known.
+pub fn unplugged(name: &str, there: &[String]) -> bool {
+    !there.is_empty() && !there.iter().any(|n| n == name)
+}
+
 pub fn cursor_pos() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe {
@@ -470,6 +484,13 @@ mod tests {
             Monitor { handle: 1, rect: px(0, 0, 2560, 1440), work: px(0, 0, 2560, 1392), scale: 1.5, primary: true },
             Monitor { handle: 2, rect: px(-1920, 200, 1920, 1080), work: px(-1920, 200, 1920, 1032), scale: 1.25, primary: false },
         ]
+    }
+
+    #[test]
+    fn a_screen_that_goes_is_known_by_its_name() {
+        let list = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!unplugged("A", &list(&["B", "A"])) && unplugged("A", &list(&["B"])) && !unplugged("A", &[]));
+        assert_eq!(name_of(0), None);
     }
 
     #[test]

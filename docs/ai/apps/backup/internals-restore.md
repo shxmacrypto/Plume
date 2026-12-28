@@ -17,10 +17,10 @@ The restore view resolves the destination first (`sys::resolve`, on a thread); u
 ## What changed, search, versions of a file
 
 - `changes(snap, prev, stop)`: every file of a version whose size or date differs from the version before (two seconds of tolerance for FAT), and those gone, which are still in `prev` (`Found::snap`). Both trees are read, on a thread, when "Only what changed" is pressed; the counts of the list of dates come from the meta (`changed`, `removed`), absent before 2.0 and after a resumed run.
-- `find(query, snaps, limit, stop)`: every word in the file name (no case). Reads the newest copy and the `deleted` folders only: together they hold every name the backups know.
+- `find(query, snaps, limit, stop, said)`: every word in the file name (no case). Reads the newest copy and the `deleted` folders: nearly every name the backups know. Then, given to `said` first when something was found: the versions made just before one that saw files go (`Snapshot::removed`) and whose `deleted` folder has expired (no `deleted` folder with its time). Still nothing (versions made before 2.0 say no count): the other copies, newest first, until one has a match.
 - `history(snaps, rel)`: one look per snapshot at the same path, one entry per different size or date. Links on the way are skipped.
 
-Answers read on a thread carry the page they were asked for: a late one is dropped.
+Answers read on a thread carry the page they were asked for: a late one is dropped. `list_with` shows what the work says before its end (`fill_list`, the row chosen meanwhile stays chosen).
 
 In the window a list (`App::list`) takes the place of the folder; its `stop` flag ends the reading when it is dropped (another search, another page). `App::from` is the snapshot the selection comes from: the buttons, `origins` and the label of a restore use it.
 
@@ -42,7 +42,7 @@ The view shows "Its place: <path>" or explains that only "Restore to..." can put
 1. `rel` must be `plain`; target must resolve.
 2. No link anywhere on the way from the snapshot root to the item (`no_link` for each component); the item must exist.
 3. Folder: every folder under it (and itself) is created at the target if missing, hidden if the saved one is (empty folders come back too).
-4. Each file (`files_under`: links skipped, the root meta skipped): if a file exists at the destination: identical (`same`, attribute not compared) → counted `same`, left alone; different → the new copy is first written whole next to it, then the file there is renamed to `aside_name` = `<stem> (before restore <label>)<.ext>` (then ` (before restore <label> 2)`..., the stem shortened so the name fits 255 units); and the new one takes its name (`put_in_place`; if that fails the old one gets its name back). A folder in the way or a failed rename → error, file skipped, the file there untouched. Date and hidden attribute are kept.
+4. Each file (`walk`: links skipped, the root meta skipped; a folder that cannot be read is one entry of `errors`): if a file exists at the destination: identical (`same`, attribute not compared) → counted `same`, left alone; different → the new copy is first written whole next to it, then the file there is renamed to `aside_name` = `<stem> (before restore <label>)<.ext>` (then ` (before restore <label> 2)`..., the stem shortened so the name fits 255 units); and the new one takes its name (`put_in_place`; if that fails the old one gets its name back). A folder in the way or a failed rename → error, file skipped, the file there untouched. Date and hidden attribute are kept.
 5. Returns `Restored { files, same, kept, to, errors }`. The backup itself is only read.
 
 In the window, `label` = `sys::stamp(snapshot time)`, so the kept file is named after the date of the backup being restored. The restore runs on a thread; the window shows its progress and a Stop button. Stopped, what is already restored stays, the file under way leaves nothing.

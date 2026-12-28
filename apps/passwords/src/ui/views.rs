@@ -248,7 +248,7 @@ impl App {
             .data
             .entries
             .iter()
-            .filter(|e| e.kind == crate::vault::Kind::Login && e.totp.is_empty())
+            .filter(|e| e.kind == crate::vault::Kind::Login && !e.has_code())
             .map(|e| (e.title.to_lowercase(), e.id.clone()))
             .collect();
         no_2fa.sort();

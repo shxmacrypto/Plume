@@ -20,6 +20,18 @@ pub fn command(exe: &Path) -> Command {
     c
 }
 
+/// What makes FFmpeg (and ffprobe) read a file of the person as a film, a sound or a picture, and nothing else: to be given
+/// before its `-i`. A playlist is no media.
+const MEDIA: [&str; 2] = ["-format_whitelist", FORMATS];
+
+/// The names FFmpeg gives to the media it reads (`ffmpeg -demuxers`).
+const FORMATS: &str = "mov,matroska,avi,mpegts,mpeg,mpegvideo,flv,live_flv,kux,asf,ogg,nut,mxf,gxf,wtv,dv,dhav,rm,ivr,swf,nsv,nuv,pva,ty,pmp,vivo,r3d,mlv,yuv4mpegpipe,smjpeg,\
+    h261,h263,h264,hevc,vvc,evc,av1,obu,ivf,m4v,mjpeg,mjpeg_2000,vc1,cavsvideo,avs2,avs3,dirac,dnxhd,bink,smk,flic,roq,rpl,ea,film_cpk,thp,usm,xmv,wsvqa,psxstr,mm,\
+    wav,w64,mp3,aac,loas,flac,aiff,caf,amr,amrnb,amrwb,ac3,eac3,ac4,dts,dtshd,truehd,mlp,spdif,ape,wv,tta,tak,shn,mpc,mpc8,au,dsf,wsd,iff,oma,aa,aax,voc,sox,ircam,qcp,\
+    gsm,g722,g726,g729,alaw,mulaw,lc3,iamf,dss,act,ilbc,qoa,vqf,avr,nistsphere,apv,cine,xwma,ast,adx,hca,vag,brstm,bfstm,binka,libopenmpt,libgme,\
+    gif,gif_pipe,apng,image2,png_pipe,jpeg_pipe,jpegls_pipe,jpegxl_pipe,jpegxl_anim,jpegxs_pipe,j2k_pipe,bmp_pipe,ico,tiff_pipe,webp_pipe,webp_anim,psd_pipe,dds_pipe,\
+    dpx_pipe,exr_pipe,hdr_pipe,fits,pam_pipe,pbm_pipe,pgm_pipe,ppm_pipe,pfm_pipe,phm_pipe,pcx_pipe,qoi_pipe,sgi_pipe,sunrast_pipe,xbm_pipe,xpm_pipe,xwd_pipe,photocd_pipe,cri_pipe";
+
 // ───────────────────────── probe ─────────────────────────
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -139,6 +151,7 @@ pub fn parse_probe(json: &str) -> Result<Info, String> {
 
 pub fn probe(ffprobe: &Path, file: &Path) -> Result<Info, String> {
     let out = command(ffprobe)
+        .args(MEDIA)
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(file)
         .stdout(Stdio::piped())
@@ -146,8 +159,9 @@ pub fn probe(ffprobe: &Path, file: &Path) -> Result<Info, String> {
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
-        let e = String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("").to_string();
-        return Err(if e.is_empty() { "Not a video or audio file".into() } else { e });
+        let said = String::from_utf8_lossy(&out.stderr);
+        let e = said.trim().lines().last().unwrap_or("").to_string();
+        return Err(if e.is_empty() || said.contains("not on whitelist") { "Not a video or audio file".into() } else { e });
     }
     parse_probe(&String::from_utf8_lossy(&out.stdout))
 }
@@ -340,6 +354,8 @@ fn head(input: &Path) -> Vec<String> {
         s("-progress"),
         s("pipe:1"),
         s("-nostats"),
+        s(MEDIA[0]),
+        s(MEDIA[1]),
         s("-i"),
         input.to_string_lossy().into_owned(),
     ]
@@ -667,14 +683,15 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
             let graph = format!(
                 "[0:v:0]fps={fps},{light}scale={w}:{h}:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle[gif]"
             );
-            push(&mut a, &["-filter_complex", &graph, "-map", "[gif]", "-loop", "0"]);
+            push(&mut a, &["-filter_complex", &graph, "-map", "[gif]", "-loop", "0", "-f", "gif"]);
             out(&mut a, c.output);
             one(a, dur)
         }
         Preset::Frames => {
             need_video(info)?;
             push(&mut a, &["-map", "0:v:0"]);
-            let every = (o.frames_every > 0.0).then(|| format!("fps=1/{}", trim_num(o.frames_every)));
+            // (`pass`: the last picture due is kept, and a film shorter than the interval still gives its first one)
+            let every = (o.frames_every > 0.0).then(|| format!("fps=fps=1/{}:eof_action=pass", trim_num(o.frames_every)));
             vf(&mut a, every.into_iter().chain(info.hdr.map(Hdr::filter)).collect());
             push(&mut a, &["-fps_mode", "vfr"]);
             let jpeg = o.frames_fmt == "jpeg";
@@ -717,7 +734,8 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
                     aenc(&mut a, "opus", 160, 0);
                 }
             } else {
-                vf(&mut a, info.hdr.map(Hdr::filter).into_iter().collect());
+                let (w, h) = fit_short(info.width, info.height, 0);
+                vf(&mut a, scale_filter(info, w, h));
                 venc(&mut a, "h264", Q::Crf(18), c.hw, mp4_like);
                 if info.has_audio {
                     aenc(&mut a, "aac", 192, 0);
@@ -744,8 +762,10 @@ pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> {
                 270 => "transpose=2",
                 _ => "transpose=1",
             };
+            // (the sizes are those shown, before this turn)
+            let (w, h) = fit_short(info.width, info.height, 0);
             maps(&mut a, info);
-            vf(&mut a, info.hdr.map(Hdr::filter).into_iter().chain([s(f)]).collect());
+            vf(&mut a, scale_filter(info, w, h).into_iter().chain([s(f)]).collect());
             venc(&mut a, "h264", Q::Crf(18), c.hw, mp4_like);
             if out_e == "mkv" {
                 if info.has_audio {
@@ -821,6 +841,8 @@ pub fn webp_args(png: &Path, output: &Path, quality: u32) -> Vec<String> {
     } else {
         push(&mut a, &["-quality", &quality.clamp(1, 100).to_string()]);
     }
+    // the format is said: from the name alone, FFmpeg takes a "%20d" in it for the number of a picture in a series
+    push(&mut a, &["-f", "webp"]);
     out(&mut a, output);
     a
 }
@@ -1036,7 +1058,11 @@ mod tests {
         let o = Opts { gif_fps: 12, gif_width: 480, ..Opts::default() };
         let a = &joined(&run(Preset::Gif, &o, &video(), None, "x.gif").unwrap())[0];
         assert!(
-            has(a, "fps=12,scale=480:270:flags=lanczos") && has(a, "palettegen") && has(a, "paletteuse") && has(a, "-map [gif] -loop 0") && !has(a, "-map 0:v")
+            has(a, "fps=12,scale=480:270:flags=lanczos")
+                && has(a, "palettegen")
+                && has(a, "paletteuse")
+                && has(a, "-map [gif] -loop 0 -f gif")
+                && !has(a, "-map 0:v")
         );
     }
 
@@ -1106,10 +1132,10 @@ mod tests {
     fn frames_trim_mute_rotate() {
         let o = Opts { frames_every: 5.0, ..Opts::default() };
         let a = &joined(&run(Preset::Frames, &o, &video(), None, "clip (frames)").unwrap())[0];
-        assert!(has(a, "-vf fps=1/5") && a.ends_with(r"C:\out\clip (frames)\frame_%05d.png"));
+        assert!(has(a, "-vf fps=fps=1/5:eof_action=pass -fps_mode vfr") && a.ends_with(r"C:\out\clip (frames)\frame_%05d.png"));
         let o = Opts { frames_every: 0.0, frames_fmt: "jpeg".into(), ..Opts::default() };
         let a = &joined(&run(Preset::Frames, &o, &video(), None, "f").unwrap())[0];
-        assert!(!has(a, "fps=1/") && a.ends_with("frame_%05d.jpg"));
+        assert!(!has(a, "fps=") && a.ends_with("frame_%05d.jpg"));
 
         let o = Opts { trim_start: 2.5, trim_end: 10.0, ..Opts::default() };
         let p = run(Preset::Trim, &o, &video(), None, "x.mov").unwrap();
@@ -1141,6 +1167,26 @@ mod tests {
         }
         let opus = Info { acodec: "opus".into(), ..video() };
         assert!(has(&joined(&run(Preset::Rotate, &Opts::default(), &opus, None, "x.mp4").unwrap())[0], "-c:a aac"));
+    }
+
+    /// H.264 wants even sides: a film that has not is brought to them, the others are left as they are.
+    #[test]
+    fn trim_and_rotate_take_odd_sides() {
+        let film = |width, height, hdr| Info { width, height, hdr, ..video() };
+        let filters = |p: Preset, i: &Info| {
+            let a = run(p, &Opts::default(), i, None, "x.mp4").unwrap().remove(0).args;
+            a.iter().position(|x| x == "-vf").map(|n| a[n + 1].clone()).unwrap_or_default()
+        };
+        assert_eq!(filters(Preset::Trim, &film(321, 240, None)), "scale=322:240");
+        assert_eq!(filters(Preset::Rotate, &film(853, 481, None)), "scale=854:482,transpose=1");
+        assert_eq!(filters(Preset::Trim, &film(1920, 1080, None)), "");
+        assert_eq!(filters(Preset::Rotate, &film(1920, 1080, None)), "transpose=1");
+        // sizes ffprobe does not know
+        assert_eq!(filters(Preset::Trim, &film(0, 0, None)), "");
+        // the size, then the light, then the turn
+        let hdr = filters(Preset::Rotate, &film(321, 240, Some(Hdr::Pq)));
+        assert!(hdr.starts_with("scale=322:240,zscale=") && hdr.ends_with("format=yuv420p,transpose=1"), "{hdr}");
+        assert!(filters(Preset::Trim, &film(1920, 1080, Some(Hdr::Pq))).starts_with("zscale="));
     }
 
     #[test]
@@ -1199,6 +1245,28 @@ mod tests {
         assert!(run(Preset::Custom, &Opts { container: "mp4".into(), ..o }, &video(), None, "x.mp4").is_ok());
     }
 
+    /// Every reading of a file of the person says what it may be, before the file is named.
+    #[test]
+    fn only_media_is_read() {
+        let film = video();
+        let mut all: Vec<Vec<String>> = Vec::new();
+        for p in Preset::ALL.into_iter().filter(|p| !p.is_image()) {
+            all.extend(run(p, &Opts::default(), &film, None, "x.mp4").unwrap().into_iter().map(|p| p.args));
+        }
+        all.push(length_args(Path::new("a.webm"), &film));
+        all.push(photo_gif_args(Path::new("f"), 2, 1.0, true, Path::new("a.gif")));
+        all.push(webp_args(Path::new("t.png"), Path::new("o.webp"), 80));
+        for a in all {
+            let (list, input) = (a.iter().position(|x| x == MEDIA[0]).unwrap(), a.iter().position(|x| x == "-i").unwrap());
+            assert!(list < input && a[list + 1] == FORMATS, "{a:?}");
+        }
+        let names: Vec<&str> = FORMATS.split(',').collect();
+        assert!(names.iter().all(|n| !n.is_empty() && n.trim() == *n), "one unbroken list");
+        for playlist in ["hls", "dash", "concat", "sdp", "imf"] {
+            assert!(!names.contains(&playlist), "{playlist}");
+        }
+    }
+
     #[test]
     fn metadata_strip() {
         let input = PathBuf::from("a.mp4");
@@ -1229,6 +1297,10 @@ mod tests {
         let w = webp_args(Path::new("t.png"), Path::new("o.webp"), 80).join(" ");
         assert!(w.contains("-c:v libwebp -quality 80") && !w.contains("-progress"));
         assert!(webp_args(Path::new("t.png"), Path::new("o.webp"), 100).join(" ").contains("-lossless 1"));
+        // the format is said, whatever the name holds
+        for q in [80, 100] {
+            assert!(webp_args(Path::new("t.png"), Path::new("my%20dog.webp"), q).join(" ").ends_with("-f webp my%20dog.webp"));
+        }
     }
 
     #[test]

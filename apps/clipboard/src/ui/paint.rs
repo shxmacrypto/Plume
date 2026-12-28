@@ -17,6 +17,13 @@ use plume_ui::{
     parts::{self, PAGE_PAD, SIDEBAR_W},
     rect,
 };
+use windows::Win32::{
+    Foundation::{FILETIME, SYSTEMTIME},
+    System::{
+        SystemInformation::GetLocalTime,
+        Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TIME_ZONE_INFORMATION, TzSpecificLocalTimeToSystemTime},
+    },
+};
 
 pub const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-clipboard-256.png");
 const LOGO_KEY: u64 = 1 << 61;
@@ -145,21 +152,55 @@ fn ago(at: u64, now: u64) -> String {
     }
 }
 
-/// The day a copy is listed under. `today`: when this day started.
-fn day(at: u64, today: u64) -> &'static str {
-    if at >= today {
-        "Today"
-    } else if at + 86_400 >= today {
-        "Yesterday"
-    } else {
-        "Earlier"
+/// When this day started, and the one before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Days {
+    pub today: u64,
+    pub yesterday: u64,
+}
+
+impl Days {
+    /// The title a copy is listed under.
+    fn title(self, at: u64) -> &'static str {
+        if at >= self.today {
+            "Today"
+        } else if at >= self.yesterday {
+            "Yesterday"
+        } else {
+            "Earlier"
+        }
+    }
+
+    /// In this PC's time (`zone`: tests).
+    fn at(now: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Days {
+        let today = midnight(now, zone).unwrap_or_else(|| {
+            let t = unsafe { GetLocalTime() };
+            now.saturating_sub(t.wHour as u64 * 3600 + t.wMinute as u64 * 60 + t.wSecond as u64)
+        });
+        // (twelve hours before midnight is the day before, even when it has 23 or 25 hours)
+        let yesterday = midnight(today.saturating_sub(43_200), zone).unwrap_or(today.saturating_sub(86_400));
+        Days { today, yesterday }
     }
 }
 
-/// When this day started, in this PC's time.
-fn day_start(now: u64) -> u64 {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    now.saturating_sub(t.wHour as u64 * 3600 + t.wMinute as u64 * 60 + t.wSecond as u64)
+/// When the day of `at` started: its date there, at 0:00. The hours shown by the clock do not say it on the days the clock
+/// changes.
+fn midnight(at: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<u64> {
+    // (Windows counts tenths of a microsecond since 1601)
+    const SINCE_1601: u64 = 11_644_473_600;
+    let zone = zone.map(std::ptr::from_ref);
+    let n = (at + SINCE_1601) * 10_000_000;
+    let ft = FILETIME { dwLowDateTime: n as u32, dwHighDateTime: (n >> 32) as u32 };
+    let (mut utc, mut local, mut out) = (SYSTEMTIME::default(), SYSTEMTIME::default(), FILETIME::default());
+    unsafe {
+        FileTimeToSystemTime(&ft, &mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(zone, &utc, &mut local).ok()?;
+        (local.wHour, local.wMinute, local.wSecond, local.wMilliseconds) = (0, 0, 0, 0);
+        TzSpecificLocalTimeToSystemTime(zone, &local, &mut utc).ok()?;
+        SystemTimeToFileTime(&utc, &mut out).ok()?;
+    }
+    let n = (out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64;
+    (n / 10_000_000).checked_sub(SINCE_1601).filter(|m| *m <= at)
 }
 
 /// The icon of an item in its tile: its picture, or its kind.
@@ -189,9 +230,9 @@ pub struct Cell {
     pub day: Option<&'static str>,
 }
 
-/// The items of a page (`at`: when each was copied) in a width `w`: one under the other, by day; or pictures side by
-/// side (`grid`). Returns their places and the height.
-pub fn cells(at: &[u64], w: f32, today: u64, days: bool, grid: bool) -> (Vec<Cell>, f32) {
+/// The items of a page (`at`: when each was copied) in a width `w`: one under the other, by day (`titles`); or pictures
+/// side by side (`grid`). Returns their places and the height.
+pub fn cells(at: &[u64], w: f32, days: Days, titles: bool, grid: bool) -> (Vec<Cell>, f32) {
     if grid {
         let n = columns(w);
         let cw = (w - (n - 1) as f32 * CELL_GAP) / n as f32;
@@ -202,9 +243,9 @@ pub fn cells(at: &[u64], w: f32, today: u64, days: bool, grid: bool) -> (Vec<Cel
     let mut last = "";
     let mut out = Vec::with_capacity(at.len());
     for &t in at {
-        let d = day(t, today);
+        let d = days.title(t);
         // (what is used again goes back to the top: the days follow each other, but never twice the same title)
-        let head = (days && d != last).then_some(d);
+        let head = (titles && d != last).then_some(d);
         if head.is_some() {
             y += if last.is_empty() { DAY_H - 6.0 } else { DAY_H };
             last = d;
@@ -481,7 +522,7 @@ impl App {
         // (the lines go a little past the margin: their words are under the title)
         let grid = self.grid();
         let (x, w) = if grid { (area.x + PAGE_PAD, area.w - 2.0 * PAGE_PAD) } else { (area.x + PAGE_PAD - 12.0, area.w - 2.0 * PAGE_PAD + 24.0) };
-        self.place_rows(&m.store, w, day_start(now));
+        self.place_rows(&m.store, w, Days::at(now, None));
         self.content_h = self.cells_h + 24.0;
         self.scroll = self.scroll.clamp(0.0, (self.content_h - area.h).max(0.0));
         let top = self.scroll;
@@ -831,16 +872,43 @@ mod tests {
     fn places_by_day_and_side_by_side() {
         let today = 1_000_000;
         let at = [today + 50, today + 10, today - 100, today - 86_401, today - 900_000];
-        let (v, h) = cells(&at, 500.0, today, true, false);
+        let days = Days { today, yesterday: today - 86_400 };
+        let (v, h) = cells(&at, 500.0, days, true, false);
         assert_eq!(v.iter().map(|k| k.day).collect::<Vec<_>>(), [Some("Today"), None, Some("Yesterday"), Some("Earlier"), None]);
         assert!(v.windows(2).all(|k| k[0].r.bottom() <= k[1].r.y) && h == v[4].r.bottom());
         // the pins have no day
-        assert!(cells(&at, 500.0, today, false, false).0.iter().all(|k| k.day.is_none()));
+        assert!(cells(&at, 500.0, days, false, false).0.iter().all(|k| k.day.is_none()));
         // side by side: three in a row, inside the width
-        let (v, h) = cells(&at, 660.0, today, true, true);
+        let (v, h) = cells(&at, 660.0, days, true, true);
         assert_eq!(columns(660.0), 3);
         assert!(v[0].r.y == v[2].r.y && v[3].r.y > v[0].r.bottom() && (v[2].r.right() - 660.0).abs() < 0.01 && h == v[4].r.bottom());
         assert_eq!(columns(50.0), 1);
-        assert_eq!(cells(&[], 660.0, today, true, true).1, 0.0);
+        assert_eq!(cells(&[], 660.0, days, true, true).1, 0.0);
+    }
+
+    /// The days start at midnight, the two days of the year the clock changes too (they have 23 and 25 hours), and so do
+    /// the days after them.
+    #[test]
+    fn days_start_at_midnight() {
+        let on = |month, hour| SYSTEMTIME { wMonth: month, wDayOfWeek: 0, wDay: 5, wHour: hour, ..Default::default() };
+        // Paris: one hour more from the last Sunday of March at 2:00 to the last one of October at 3:00
+        let paris = TIME_ZONE_INFORMATION { Bias: -60, StandardDate: on(10, 3), DaylightDate: on(3, 2), DaylightBias: -60, ..Default::default() };
+        let hour = 3600;
+        // 2026-03-28, 03-29 and 03-30 at 0:00 in Paris, then 10-24, 10-25 and 10-26
+        let spring = [1_774_652_400, 1_774_738_800, 1_774_738_800 + 23 * hour];
+        let autumn = [1_792_792_800, 1_792_879_200, 1_792_879_200 + 25 * hour];
+        for [before, change, after] in [spring, autumn] {
+            let long = after - change;
+            for past in [0, hour / 2, 3 * hour + hour / 2, 10 * hour, long - hour / 2, long - 1] {
+                assert_eq!(Days::at(change + past, Some(&paris)), Days { today: change, yesterday: before }, "{past} s after midnight");
+            }
+            for past in [0, hour / 2, 23 * hour + hour / 2] {
+                assert_eq!(Days::at(after + past, Some(&paris)), Days { today: after, yesterday: change });
+            }
+        }
+        // this PC's own time zone
+        let now = store::now();
+        let d = Days::at(now, None);
+        assert!(d.today <= now && now - d.today < 25 * hour && (23 * hour..=25 * hour).contains(&(d.today - d.yesterday)));
     }
 }

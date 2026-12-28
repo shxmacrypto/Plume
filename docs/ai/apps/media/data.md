@@ -9,7 +9,7 @@ Paths start at `apps/media/src/`.
 
 | File | Format | Writer | Details |
 |---|---|---|---|
-| `settings.json` | pretty JSON | `Settings::save` via `settings.tmp` | below |
+| `settings.json` | pretty JSON | `Settings::save` via `settings.tmp` | below; damaged → `settings.json.bad[N]` |
 | `library.tsv` | text, one item per line | `library::save_index` via `library.tmp` | see [internals-library.md](internals-library.md) |
 | `store.json` | JSON | `Store::save` via `store.tmp` | favorites, resume points, view-only rotations; damaged → `store.json.bad[N]` |
 | `thumbs2\<key>.jpg` | JPEG ≤ 360 px | `image::thumbnail` | key = 16 hex digits of FNV-1a("lowercase path\|mtime\|size") |
@@ -33,6 +33,8 @@ The thumbnail cache is never pruned by itself: Settings → Thumbnails shows its
 | `strip` | bool | true | strip of thumbnails under a photo |
 | `subtitles` | bool | true | subtitles found next to a video are shown |
 | `pins` | array of `Pin` | `[]` | `path`, `name`, `sort` ("taken"), `show` ("all"), `subfolders` (true) |
+
+Load (`Settings::load`): no file → the defaults; held by another program → tried again 10 × 100 ms, then the defaults for this session and nothing saved (`Settings::hold`, not in the file); damaged → moved aside (`library::keep_aside`), then the defaults. Saved through `write_whole` (on the disk before the rename).
 
 Saved when changed in Settings, on pin changes, info toggle, mute, end of a volume drag, subtitle choice, and at `Event::Close`.
 

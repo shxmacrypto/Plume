@@ -8,6 +8,7 @@
 //   plume-cut.exe <files…>                the same as --add
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
 mod captions;
 mod export;
 mod ffmpeg;
@@ -28,7 +29,11 @@ mod tools;
 mod ui;
 mod voice;
 
-use plume_ui::{Gfx, Pt, window};
+use plume_ui::{
+    Gfx, Pt,
+    launch::{self, Start},
+    window,
+};
 use std::{path::PathBuf, rc::Rc};
 use windows::Win32::{
     Foundation::{LRESULT, POINT},
@@ -90,7 +95,7 @@ fn dropped(drop: HDROP) -> (Vec<PathBuf>, POINT) {
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<String> = launch::args();
     // --register-defaults / --unregister-defaults: Windows default app (run by Plume Suite and the installer)
     if let Some(code) = plume_defaults::switch(&plume_defaults::CUT, &raw) {
         std::process::exit(code);
@@ -101,10 +106,7 @@ fn main() {
     }
     let line = raw.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
     // already open: it takes the files (one window per PC, so two never write the same project over each other)
-    if std::env::var_os("PLUME_CUT_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        w.send_text(&line);
+    if std::env::var_os("PLUME_CUT_TEST_PORT").is_none() && launch::start(MARK, Some(&line)) != Start::Open {
         return;
     }
     unsafe {

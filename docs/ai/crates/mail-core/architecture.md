@@ -38,17 +38,17 @@ Dropping the `Engine` sets its `stop: Arc<AtomicBool>`. The same flag is given t
 |---|---|---|
 | `Sync { folder }` | `LIST`, save folders; pick `folder` if selectable else the inbox; `SELECT`; if `uid_validity` changed, `Store::clear_folder`; `recent_flags(exists, LIMIT)`; fetch missing summaries newest first in batches of `BATCH` (100); sort by date then UID descending; save; `prune_bodies` | `Working(Syncing)`, `Folders`, `Messages` |
 | `Older { folder }` | raises the limit of this folder by `LIMIT` for the life of the engine, then as `Sync` | as `Sync` |
-| `Read { folder, uid }` | Body from disk if kept, else `UID FETCH BODY.PEEK[]` and `save_body`; parse; if it was unread, mark seen in the kept list, then `UID STORE +FLAGS.SILENT (\Seen)` | `Working(Reading)` only when fetched, `Message`, then `Messages` if it was unread |
+| `Read { folder, uid }` | Body from disk if kept, else `UID FETCH BODY.PEEK[]` and `save_body`; parse and tell `Message`; if it was unread, `UID STORE +FLAGS.SILENT (\Seen)`, then mark it seen in the kept list once the server has taken it | `Working(Reading)` only when fetched, `Message`, then `Messages` if it was unread |
 | `Flag { folder, uids, flag, on }` | `UID STORE`; update kept list (only `\Seen` and `\Flagged` are mirrored) | `Messages` |
 | `Move { folder, uids, to }` | `UID MOVE` (or COPY + delete + expunge); drop from kept list | `Messages`, `Left` |
 | `Remove { folder, uids }` | `\Deleted` + `UID EXPUNGE` (or `EXPUNGE`); drop from kept list | `Messages`, `Left` |
 | `Send { draft, drop_draft }` | Validate To/Cc/Bcc; `message::build`; SMTP; then append `build_kept` copy to the Sent folder; then remove `drop_draft` | `Working(Sending)`, `Sent`, `NoCopy` if the copy failed |
-| `SaveDraft { draft, replace }` | `build_kept`; `APPEND (\Draft \Seen)` to the folder with role `Drafts`; without `APPENDUID` the new draft's UID is found by its Message-ID (`find_message_id`); remove `replace` | `Working(Sending)`, `DraftSaved` |
+| `SaveDraft { draft, replace }` | `build_kept`; `APPEND (\Draft \Seen)` to `folder_of(folders, Role::Drafts)`; without `APPENDUID` the new draft's UID is found by its Message-ID (`find_message_id`); remove `replace` | `Working(Sending)`, `DraftSaved` |
 | `Search { folder, text }` | Local search in kept bodies first (left for later when a `Read` waits, dropped when a newer `Search` waits), then `UID SEARCH TEXT`; fetch summaries of up to 50 newest server hits not in the kept list | `Found` twice (local, then merged), `Working(Searching)` |
 
 After every command: `News::Working { work: Work::Idle }`. A `Sync` of a folder or a `Search` asked again further in the queue is skipped. `Engine::owes`: a command that changes something (`changes`) is not finished yet, its second try and its copy included.
 
-The watcher sends `News::Changed { folder: inbox }` on `EXISTS`, `EXPUNGE` or `FETCH` untagged lines, at most once per 500 ms, and once more after a dropped connection (something may have arrived meanwhile). The app answers `Changed` with a `Sync`.
+The watcher sends `News::Changed { folder: inbox }` on `EXISTS`, `EXPUNGE` or `FETCH` untagged lines, at most once per 500 ms, and once more when it listens again after a dropped or refused connection (something may have arrived meanwhile). The app answers `Changed` with a `Sync`.
 
 ## Failure handling in the worker (`Worker::handle`)
 
@@ -62,7 +62,7 @@ The watcher sends `News::Changed { folder: inbox }` on `EXISTS`, `EXPUNGE` or `F
 1. Find the inbox raw name from `folders.json` (fallback `"INBOX"`).
 2. `Keys::imap()`. On a trouble that `needs_the_person` (bad password, revoked token): return for good; the app restarts the engine when the account is fixed. On other failures: sleep `backoff` (starts 5 s, doubles to 300 s) and retry.
 3. If the server lacks `IDLE`: log out and end (the app polls instead).
-4. `SELECT` inbox, then `Imap::idle` until `stop`. A clean return ends the thread. A failure sends `Changed`, then waits: backoff resets to 2 s if the IDLE lasted more than 60 s, otherwise doubles (max 300 s).
+4. `SELECT` inbox; if a try had failed before, send `Changed` now that the server answers. Then `Imap::idle` until `stop`. A clean return ends the thread. A failure waits: backoff resets to 2 s if the IDLE lasted more than 60 s, otherwise doubles (max 300 s).
 
 Sleeps are cut in 250 ms slices so a stop is seen quickly.
 
@@ -78,7 +78,7 @@ Sleeps are cut in 250 ms slices so a stop is seen quickly.
 
 - `News::Sent { Ok }` is told as soon as SMTP accepted the message. Appending the copy happens after; its failure is told as `News::NoCopy`, never as a failed send.
 - No copy when `smtp_host` contains `gmail` (Gmail files sent mail itself).
-- No copy when no folder has role `Sent`.
+- The copy goes to `folder_of(folders, Role::Sent)`. No such folder: `News::NoCopy` with `Trouble::NoSent` (the connection is fine and stays open).
 - The kept copy has the same `Message-ID` and `Date` as the sent one (same `now` and `unique`) and includes `Bcc`.
 
 ## Shutdown

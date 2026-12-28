@@ -20,7 +20,7 @@ Arguments are split with quotes kept together (`split_args`).
 
 ## Single instance and messages
 
-- Window mark `PlumeCalendarWindow` (`MARK`); a second launch finds it with `window::find` and sends text through `Window::send_text` (`WM_COPYDATA`), then exits.
+- Window mark `PlumeCalendarWindow` (`MARK`). A second launch uses `launch::start` to pass the request through `WM_COPYDATA`.
 - Texts understood by the running window (`UiEvent::Opened`): `quit`; `--background` (nothing shown); `open`; otherwise a quoted argument line (imports, subscription dialog; window shown).
 - Window messages handled by the hook: `WM_CLOSE` (hide while running near the clock), `sys::WM_TRAY` = `WM_APP + 61` with `WM_LBUTTONUP`, `WM_LBUTTONDBLCLK`, `WM_RBUTTONUP`, `WM_CONTEXTMENU`, `NIN_BALLOONUSERCLICK` (`BALLOON_CLICK`).
 - No `mailto:`-like protocol or file association is registered by this program's code.
@@ -53,7 +53,7 @@ One JSON object per line on `127.0.0.1:<PLUME_CALENDAR_TEST_PORT>`, one JSON lin
 
 | `cmd` | Arguments | Effect |
 |---|---|---|
-| `state` | | view, dates, occurrences, overlays, editor, alerts, settings, `next` (event in the sidebar), `understood` (quick-add box: title, start, whole day), `weeks`, `log` |
+| `state` | | view, dates, occurrences, overlays, editor, alerts, `popup`, `tray`, `keep` (closing hides), settings, `next` (event in the sidebar), `understood` (quick-add box: title, start, whole day), `weeks`, `log` |
 | `ui_lang` | | current `plume_ui` language code |
 | `hits` | | clickable elements with their `Id` as text and rectangles |
 | `click`, `dclick`, `rclick` | `id` (e.g. `"Tab(Week)"`) | click, double click, right click on an element |
@@ -69,6 +69,8 @@ One JSON object per line on `127.0.0.1:<PLUME_CALENDAR_TEST_PORT>`, one JSON lin
 | `now` | `t` (local `YYYY-MM-DDTHH:MM`) | move the clock (`now_override`) |
 | `tick` | | check reminders now |
 | `notify` | `title` | show that event's reminder as a Windows notification (in tests only remembered) |
+| `popups` | `on` | reminders open the popup window although the run is quiet: only on a desktop of its own |
+| `popup` | `click` (e.g. `"Close"`, `"Dismiss(0)"`) | clicks an element of the popup, then its `items` and `hits` (null: no popup) |
 | `hover`, `leave`, `place`, `dismiss_toast`, `scroll` (`y`), `repaint` | | helpers |
 | `set` | `key`, `value` | a setting (`App::change_setting`) |
 | `quit` | | really quit |

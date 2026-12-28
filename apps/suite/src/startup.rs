@@ -16,7 +16,7 @@ use windows::{
         Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         Networking::NetworkListManager::{INetworkCostManager, INetworkListManager, NetworkListManager},
         System::{
-            Com::{CLSCTX_ALL, CoCreateInstance},
+            Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
             Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW},
             Threading::{CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SetEvent, WaitForSingleObject},
         },
@@ -237,13 +237,25 @@ fn test_ms(name: &str, normal: u64) -> Duration {
     Duration::from_millis(test_env(name).and_then(|v| v.parse().ok()).unwrap_or(normal))
 }
 
-/// Une connexion facturée à la donnée, en itinérance ou à court de forfait. Coût inconnu : non.
+/// Before [`metered`] on a thread of its own: without it Windows refuses the question, and unknown reads as "no".
+pub(crate) fn use_com() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+}
+
+fn cost_manager() -> windows::core::Result<INetworkCostManager> {
+    unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL) }
+}
+
+/// Une connexion facturée à la donnée, en itinérance ou à court de forfait. Coût inconnu : non. Sur un autre fil que
+/// celui de la fenêtre : [`use_com`] d'abord.
 pub(crate) fn metered() -> bool {
     if let Some(v) = test_env("PLUME_SUITE_FAKE_METERED") {
         return v == "1";
     }
     unsafe {
-        let Ok(m) = CoCreateInstance::<_, INetworkCostManager>(&NetworkListManager, None, CLSCTX_ALL) else { return false };
+        let Ok(m) = cost_manager() else { return false };
         let mut cost = 0u32;
         m.GetCost(&mut cost, std::ptr::null()).is_ok() && is_metered(cost)
     }
@@ -316,9 +328,17 @@ impl Wait {
         unsafe { WaitForSingleObject(self.stop, d.as_millis() as u32) == WAIT_TIMEOUT }
     }
 
+    /// The files of this program were replaced or removed meanwhile (the event stays set).
+    fn stopped(&self) -> bool {
+        !self.sleep(Duration::ZERO)
+    }
+
     /// Attend que le moment convienne : personne en plein écran, une connexion, pas au compteur.
     fn good_moment(&self, network: bool) -> Result<(), Quiet> {
         loop {
+            if self.stopped() {
+                return Err(Quiet::Stopped);
+            }
             if plume_ui::window::find(&crate::mark()).is_some() {
                 return Err(Quiet::AlreadyThere);
             }
@@ -394,6 +414,10 @@ pub fn run(dark: bool) -> Result<Found, Quiet> {
     {
         return Err(Quiet::Updated);
     }
+    // (the wait of an automatic update ends the same way for every reason: the version may just have been installed)
+    if wait.stopped() {
+        return Err(Quiet::Stopped);
+    }
     let offered = version.filter(|v| state.offers(v, local_now()));
     let unseen = state.unseen(plume_update::SUITE_VERSION);
     let (tag, version) = match offered {
@@ -447,6 +471,31 @@ mod tests {
             assert!(is_metered(c), "{c:x}");
         }
         assert!(!is_metered(0x2_0001)); // réseau chargé, mais sans limite
+    }
+
+    /// On a thread of its own, as the one that fetches the tools of an app just installed: Windows answers.
+    #[test]
+    fn the_cost_of_the_connection_can_be_asked_on_another_thread() {
+        let asked = std::thread::spawn(|| {
+            use_com();
+            cost_manager().map(|_| ()).map_err(|e| e.code())
+        });
+        assert_eq!(asked.join().unwrap(), Ok(()));
+    }
+
+    #[test]
+    fn a_wait_told_to_stop_shows_nothing() {
+        let stop = unsafe { CreateEventW(None, true, false, None) }.unwrap();
+        let wait = Wait { stop, end: Instant::now() };
+        assert!(!wait.stopped());
+        unsafe { SetEvent(stop) }.unwrap();
+        // told once, it stays told: the look before the window is the one that counts
+        assert!(wait.stopped() && wait.stopped());
+        assert!(matches!(wait.good_moment(false), Err(Quiet::Stopped)) && matches!(wait.good_moment(true), Err(Quiet::Stopped)));
+        assert!(!wait.unused());
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(stop);
+        }
     }
 
     #[test]

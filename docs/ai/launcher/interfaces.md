@@ -34,6 +34,7 @@ An app this build does not carry (Plume Mail with `PLUME_WITH_MAIL=0`) is refuse
 | 5 | this installer is damaged (`--list` not intact, `--repair` hit `InvalidData`) |
 | 6 | `NOTEPAD_STILL_ON`: Plume Notepad kept because Windows Notepad is still replaced by it |
 | 7 | another installer is still running for this folder: nothing done |
+| 8 | `BOOST_STILL_ON`: Plume Boost kept because it could not put back the Windows settings it had changed |
 | other | an app's own uninstall code passed through (Plume Web `--uninstall`) |
 
 ## `--list` output (`listing`)

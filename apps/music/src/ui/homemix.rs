@@ -277,7 +277,7 @@ impl App {
             }
         };
         let mut out: Vec<String> = Vec::new();
-        for t in tracks {
+        for t in tracks.iter().filter(|t| self.set.allows(t)) {
             if let Some(s) = art::source(t)
                 && !out.contains(&s)
             {
@@ -325,15 +325,20 @@ impl App {
         if self.homemix.shown_at.is_none() {
             self.homemix.shown_at = Some(Instant::now());
         }
+        // (made before "Allow explicit songs" was switched off: they follow it too)
         let cards: Vec<Card> = mixes
             .iter()
+            .filter(|m| m.tracks.iter().any(|t| self.set.allows(t)))
             .map(|m| Card {
                 kind: CardKind::Made(m.id.clone()),
                 title: Self::home_mix_title(m),
                 sub: Self::home_mix_line(m),
-                cover: m.tracks.iter().find_map(art::source),
+                cover: m.tracks.iter().filter(|t| self.set.allows(t)).find_map(art::source),
             })
             .collect();
+        if cards.is_empty() {
+            return y;
+        }
         let y = self.section(c, x, y, w, tr("Your mixes"));
         self.cards_grid(c, x, y, w, page, cards, true, false)
     }
@@ -347,7 +352,7 @@ impl App {
                 title: Self::home_mix_title(m),
                 line: Self::home_mix_line(m),
                 note: None,
-                tracks: m.tracks.clone(),
+                tracks: m.tracks.iter().filter(|t| self.set.allows(t)).cloned().collect(),
                 saved: self.homemix.saved.saved.get(id).cloned(),
             });
         }

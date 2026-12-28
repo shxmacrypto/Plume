@@ -24,8 +24,13 @@ pub fn hello_path() -> PathBuf {
 pub const AUTOLOCK: [u32; 6] = [1, 5, 10, 30, 60, 0];
 /// Clipboard clearing choices, in seconds.
 pub const CLEAR: [u32; 4] = [15, 30, 60, 120];
-/// Auto-type shortcuts: label, modifiers (MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4), key.
-pub const HOTKEYS: [(&str, u32, u32); 3] = [("Ctrl+Alt+A", 3, b'A' as u32), ("Ctrl+Shift+L", 6, b'L' as u32), ("Ctrl+Alt+P", 3, b'P' as u32)];
+/// Auto-type shortcuts: label, modifiers (MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4), key. The settings file and Plume Suite
+/// know them by their place: a new one goes at the end.
+pub const HOTKEYS: [(&str, u32, u32); 4] =
+    [("Ctrl+Alt+A", 3, b'A' as u32), ("Ctrl+Shift+L", 6, b'L' as u32), ("Ctrl+Alt+P", 3, b'P' as u32), ("Ctrl+Alt+G", 3, b'G' as u32)];
+/// Which one replaces a shortcut that cannot be had, the best first (places in HOTKEYS). Ctrl+Shift+L is last: many
+/// programs have it for themselves (a list in Word, a filter in Excel).
+const INSTEAD: [usize; 4] = [3, 2, 0, 1];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -109,7 +114,7 @@ impl Settings {
 }
 
 /// The shortcut used for the one chosen (`want`, an index of HOTKEYS): the same, or, when it writes a character on one of
-/// the person's keyboards (Ctrl+Alt is AltGr: "ą" on a Polish one), the first that writes none, and that character.
+/// the person's keyboards (Ctrl+Alt is AltGr: "ą" on a Polish one), the first of INSTEAD that writes none, and that character.
 /// `writes`: what Ctrl+Alt with this key writes.
 pub fn free_hotkey(want: usize, writes: impl Fn(u16) -> Option<char>) -> (usize, Option<char>) {
     let taken = |i: usize| {
@@ -119,7 +124,7 @@ pub fn free_hotkey(want: usize, writes: impl Fn(u16) -> Option<char>) -> (usize,
     let want = want.min(HOTKEYS.len() - 1);
     match taken(want) {
         None => (want, None),
-        Some(c) => ((0..HOTKEYS.len()).find(|&i| taken(i).is_none()).unwrap_or(want), Some(c)),
+        Some(c) => (INSTEAD.into_iter().find(|&i| taken(i).is_none()).unwrap_or(want), Some(c)),
     }
 }
 
@@ -131,10 +136,17 @@ mod tests {
     #[test]
     fn a_shortcut_that_writes_a_letter_is_not_taken() {
         let polish = |vk: u16| (vk == b'A' as u16).then_some('ą');
-        assert_eq!(free_hotkey(0, polish), (1, Some('ą')));
+        assert_eq!(free_hotkey(0, polish), (3, Some('ą')));
+        // US-International: á, ö, nothing on G
+        let us_intl = |vk: u16| [(b'A', 'á'), (b'P', 'ö')].iter().find(|k| k.0 as u16 == vk).map(|k| k.1);
+        assert_eq!(free_hotkey(0, us_intl), (3, Some('á')));
+        assert_eq!(free_hotkey(2, us_intl), (3, Some('ö')));
+        // a keyboard with a letter on G as well, then on all three
+        assert_eq!(free_hotkey(0, |vk| (vk != b'P' as u16).then_some('x')), (2, Some('x')));
+        assert_eq!(free_hotkey(0, |_| Some('x')), (1, Some('x')));
         assert_eq!(free_hotkey(2, polish), (2, None));
         assert_eq!(free_hotkey(1, |_| Some('x')), (1, None));
-        assert_eq!(free_hotkey(99, |_| None), (2, None));
+        assert_eq!(free_hotkey(99, |_| None), (3, None));
     }
 
     /// A settings file that cannot be read (damaged, or edited by hand with a mistake) is kept aside, never written

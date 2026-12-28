@@ -12,10 +12,10 @@ Re-exported at the root (`src/lib.rs`): `Entry`, `list_dir`, `SortKey`, `sort_by
 
 | Module | Items |
 |---|---|
-| `listing` | `RawEntry`, `Entry` (+ `is_dir`, `is_hidden`, `is_system`, `is_link`, `is_cloud_only`, `ext`), `read_dir`, `read_dir_w`, `read_dir_buf`, `list_dir`, `dir_id`, `to_io`, `ATTR_*` constants |
+| `listing` | `RawEntry`, `Entry` (+ `is_dir`, `is_hidden`, `is_system`, `is_link`, `is_cloud_only`, `ext`), `read_dir`, `read_dir_w`, `read_dir_buf`, `list_dir`, `dir_id`, `to_io`, `is_link`, `is_cloud`, `ATTR_*` constants |
 | `sort` | `SortKey`, `NameKeys` (`new`, `key`, `key_into`), `Fields`, `sort_by`, `sort_entries` |
-| `index` | `Index` (pub fields `names`, `off`, `parent`, `flags`, `rank`, `dir_ids`; methods listed in [internals-index.md](internals-index.md)), `build`, `walk`, `Lend`, `list_for_sync`, `Listed`, `DirSync`, `Progress { entries, folders }`, `Volume`, `fold`, `fold_into`, `F_*` flags, `NO_PARENT` |
-| `query` | `Query` (`parse`, `parse_with`, `is_empty`), `Options`, `Kind`, `Order` (`Name`, `Size`, `Modified`, `Path`), `Found { ids, total }`, `Clock { now_utc, bias }` (+ `Clock::system`), `KINDS`, `plain`, `plain_into`, `subtree`, and `Index::search` |
+| `index` | `Index` (pub fields `names`, `off`, `parent`, `flags`, `rank`; methods listed in [internals-index.md](internals-index.md)), `build`, `walk`, `Lend`, `list_for_sync`, `Listed`, `DirSync`, `Progress { entries, folders }`, `Volume`, `fold`, `fold_into`, `F_*` flags, `NO_PARENT` |
+| `query` | `Query` (`parse`, `parse_with`, `and`, `reads_content`, `is_empty`), `Options`, `Kind`, `Order` (`Name`, `Size`, `Modified`, `Path`), `Found { ids, total }`, `Clock { now_utc, bias }` (+ `Clock::system`; a day asked for is turned into UTC with the offset of that very day), `KINDS`, `plain`, `plain_into`, `subtree`, and `Index::search` |
 | `usn` | `Position`, `Read` (`UpTo`, `Lost`), `position`, `read` |
 | `wide` | `wz`, `long_path` |
 

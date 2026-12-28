@@ -49,16 +49,22 @@ fn is_zero(n: &i64) -> bool {
 #[derive(Serialize, Deserialize)]
 struct Disk {
     v: u32,
+    /// The number of the next capture (absent in the files of the versions before).
+    #[serde(default)]
+    next: u64,
     items: Vec<Item>,
 }
 
-/// More lines than this are not kept in the list (the files stay).
+/// More lines than this are not kept in the list (what is in the person's folder stays there).
 const MAX: usize = 3000;
 
 pub struct History {
     dir: PathBuf,
     /// The newest first.
     pub items: Vec<Item>,
+    /// The number of the next capture. One that was deleted never gives its number to another: an open editor, a
+    /// preview may still speak of it.
+    next: u64,
     /// The file could be neither read nor moved aside: it is not written over.
     hold: bool,
 }
@@ -66,11 +72,14 @@ pub struct History {
 impl History {
     pub fn load(dir: &Path) -> History {
         let path = dir.join("history.json");
-        let mut h = History { dir: dir.into(), items: vec![], hold: false };
+        let mut h = History { dir: dir.into(), items: vec![], next: 1, hold: false };
         match files::read_patiently(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             r => match r.ok().and_then(|b| serde_json::from_slice::<Disk>(&b).ok()) {
-                Some(d) => h.items = d.items,
+                Some(d) => {
+                    h.next = d.items.iter().map(|i| i.id.saturating_add(1)).max().unwrap_or(1).max(d.next);
+                    h.items = d.items;
+                }
                 None => h.hold = !files::set_aside(&path),
             },
         }
@@ -84,7 +93,8 @@ impl History {
             return false;
         }
         let _ = std::fs::create_dir_all(&self.dir);
-        serde_json::to_vec(&Disk { v: 1, items: self.items.clone() }).is_ok_and(|b| files::write_whole(&self.dir.join("history.json"), &b).is_ok())
+        serde_json::to_vec(&Disk { v: 1, next: self.next, items: self.items.clone() })
+            .is_ok_and(|b| files::write_whole(&self.dir.join("history.json"), &b).is_ok())
     }
 
     /// Where the captures that are not saved elsewhere go.
@@ -98,11 +108,16 @@ impl History {
 
     /// Adds a capture at the top; returns its number.
     pub fn add(&mut self, mut it: Item) -> u64 {
-        it.id = self.items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
-        let id = it.id;
+        let id = self.next;
+        self.next = id.saturating_add(1);
+        it.id = id;
         self.items.insert(0, it);
         for old in self.items.split_off(self.items.len().min(MAX)) {
             let _ = std::fs::remove_file(self.thumb(old.id));
+            // (the app's own copy goes with its line: nobody could find it any more)
+            if !old.saved && old.file.starts_with(self.captures()) {
+                let _ = std::fs::remove_file(&old.file);
+            }
         }
         id
     }
@@ -278,6 +293,50 @@ mod tests {
         h.trim(1);
         assert_eq!(h.items.len(), 1);
         assert!(d.join("mine.png").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_number_is_given_once() {
+        let d = folder("numbers");
+        let mut h = History::load(&d);
+        h.add(item(&d, "a.png", 1, false));
+        let b = h.add(item(&d, "b.png", 1, false));
+        h.remove(b);
+        assert_eq!(h.add(item(&d, "c.png", 1, false)), 3);
+        h.remove(3);
+        assert!(h.save());
+        let mut h = History::load(&d);
+        assert_eq!(h.add(item(&d, "d.png", 1, false)), 4, "after another start too");
+        // a file of a version that did not keep it
+        let old = serde_json::to_vec(&serde_json::json!({ "v": 1, "items": h.items })).unwrap();
+        std::fs::write(d.join("history.json"), old).unwrap();
+        let mut h = History::load(&d);
+        assert_eq!((h.items.len(), h.add(item(&d, "e.png", 1, false))), (2, 5));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Past the longest list, the app's own copies go with their line; no file of the person does.
+    #[test]
+    fn a_full_list_leaves_nothing_behind() {
+        let d = folder("full");
+        let mut h = History::load(&d);
+        let own = item(&d, "own.png", 1, false);
+        let saved = item(&d, "saved.png", 1, true);
+        std::fs::write(d.join("mine.png"), b"x").unwrap();
+        let mine = Item { file: d.join("mine.png"), ..Default::default() };
+        let files = [own.file.clone(), saved.file.clone(), mine.file.clone()];
+        for i in [own, saved, mine] {
+            h.add(i);
+        }
+        for _ in 0..MAX - 3 {
+            h.add(Item { saved: true, ..Default::default() });
+        }
+        assert!(h.items.len() == MAX && files.iter().all(|f| f.exists()));
+        for _ in 0..3 {
+            h.add(Item { saved: true, ..Default::default() });
+        }
+        assert_eq!((h.items.len(), files.map(|f| f.exists())), (MAX, [false, true, true]));
         let _ = std::fs::remove_dir_all(&d);
     }
 

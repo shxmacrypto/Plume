@@ -36,12 +36,33 @@ pub struct Jobs {
     closing: bool,
 }
 
+impl Jobs {
+    /// The last job under way; the last one asked when they all wait for their turn.
+    fn shown(&self) -> Option<usize> {
+        self.runs.iter().rposition(|r| r.work.started.load(Ordering::Relaxed)).or(self.runs.len().checked_sub(1))
+    }
+
+    /// Tells the jobs that can be to stop. `waiting`: those that wait for their turn on a server too, whatever they are.
+    fn stop(&self, waiting: bool) {
+        for r in self.runs.iter().filter(|r| r.stoppable || waiting && !r.work.started.load(Ordering::Relaxed)) {
+            r.work.stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 /// How long the window waits, closing, for its jobs to remove what they had half made.
 const PATIENCE: Duration = Duration::from_secs(3);
 
 impl App {
     /// A job begins: its number, to give to `end`, and what its thread holds until it has finished.
     pub(super) fn begin(&mut self, label: String, stoppable: bool) -> (u64, Going) {
+        let (id, going) = self.queue(label, stoppable);
+        going.start();
+        (id, going)
+    }
+
+    /// The same for a job that waits for its turn (one server does one thing at a time): it says itself when it starts.
+    pub(super) fn queue(&mut self, label: String, stoppable: bool) -> (u64, Going) {
         self.jobs.next += 1;
         let work = Arc::new(Work::default());
         work.running.store(true, Ordering::Relaxed);
@@ -58,14 +79,14 @@ impl App {
         self.win.repaint();
     }
 
-    /// The job the status bar shows: the last one begun.
+    /// The job the status bar shows, and that its Cancel button stops.
     pub fn busy(&self) -> Option<&Run> {
-        self.jobs.runs.last()
+        self.jobs.shown().map(|i| &self.jobs.runs[i])
     }
 
     /// Cancel, in the status bar: stops the job it shows.
     pub(super) fn stop_shown(&mut self) {
-        if let Some(r) = self.jobs.runs.last_mut().filter(|r| r.stoppable) {
+        if let Some(r) = self.jobs.shown().map(|i| &mut self.jobs.runs[i]).filter(|r| r.stoppable) {
             r.work.stop.store(true, Ordering::Relaxed);
             r.label = self.s.stopping.to_string();
         }
@@ -120,6 +141,8 @@ impl App {
     pub(super) fn stop_and_close(&mut self) {
         self.jobs.closing = true;
         self.stop_all();
+        // (a delete asked behind a transfer would connect to the server again, and ask for its password, to be done)
+        self.jobs.stop(true);
         for r in &mut self.jobs.runs {
             r.label = self.s.stopping.to_string();
         }
@@ -132,9 +155,7 @@ impl App {
     fn stop_all(&mut self) {
         // (a question without an answer: its job gives up)
         self.jobs.waiting.clear();
-        for r in self.jobs.runs.iter().filter(|r| r.stoppable) {
-            r.work.stop.store(true, Ordering::Relaxed);
-        }
+        self.jobs.stop(false);
     }
 
     /// The program ends, whatever the reason: every job stops and has a moment to remove what it had half made.
@@ -161,4 +182,45 @@ pub fn watch_close(win: Window) {
         stay.then_some(LRESULT(0))
     });
     win.set_hook(Some(hook));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two transfers asked of one server: the bar shows the one under way and its Cancel stops that one, not the one that
+    /// waits behind it.
+    #[test]
+    fn the_job_shown_is_the_one_under_way() {
+        let run = |id: u64, started: bool| {
+            let work = Arc::new(Work::default());
+            work.started.store(started, Ordering::Relaxed);
+            Run { id, label: String::new(), since: Instant::now(), work, stoppable: true }
+        };
+        let shown = |runs: Vec<Run>| {
+            let jobs = Jobs { runs, ..Default::default() };
+            jobs.shown().map(|i| jobs.runs[i].id)
+        };
+        assert_eq!(shown(vec![]), None);
+        assert_eq!(shown(vec![run(1, true), run(2, false)]), Some(1));
+        assert_eq!(shown(vec![run(1, true), run(2, false), run(3, true), run(4, false)]), Some(3), "an archive begun after them");
+        assert_eq!(shown(vec![run(1, true), run(2, true)]), Some(2), "the last one, for work of this PC");
+        assert_eq!(shown(vec![run(1, false), run(2, false)]), Some(2));
+    }
+
+    /// "Stop and close": a delete under way ends by itself, one that waits behind a transfer is given up.
+    #[test]
+    fn closing_gives_up_what_waits() {
+        let run = |id: u64, started: bool, stoppable: bool| {
+            let work = Arc::new(Work::default());
+            work.started.store(started, Ordering::Relaxed);
+            Run { id, label: String::new(), since: Instant::now(), work, stoppable }
+        };
+        let jobs = Jobs { runs: vec![run(1, true, true), run(2, true, false), run(3, false, true), run(4, false, false)], ..Default::default() };
+        let stopped = || jobs.runs.iter().filter(|r| r.work.stopping()).map(|r| r.id).collect::<Vec<_>>();
+        jobs.stop(false);
+        assert_eq!(stopped(), [1, 3]);
+        jobs.stop(true);
+        assert_eq!(stopped(), [1, 3, 4]);
+    }
 }

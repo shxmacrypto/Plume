@@ -3,7 +3,7 @@
 use super::{App, Hit, Modal, with_app};
 use crate::{
     art,
-    i18n::{fill, tr},
+    i18n::{fill, filled, tr},
     library,
     tags::{self, Cover, Edit, Fail, Info},
 };
@@ -76,8 +76,10 @@ impl TagAsk {
 
     fn typed(&mut self, i: usize, t: &str) {
         let t: String = match i {
+            // (as it was, longer than a new one can be: not a change)
+            _ if t == self.was[i] => t.to_string(),
             3 => t.chars().filter(char::is_ascii_digit).take(4).collect(),
-            4 => t.chars().filter(char::is_ascii_digit).take(3).collect(),
+            4 => t.chars().filter(char::is_ascii_digit).take(5).collect(),
             _ => t.chars().take(tags::MAX_TEXT).collect(),
         };
         self.text[i] = t;
@@ -258,6 +260,10 @@ impl App {
                     }
                 });
             }
+            // (the lyrics are looked for by the title and artist)
+            if e.title.is_some() || e.artist.is_some() {
+                out.iter().filter(|(_, r)| r.is_ok()).for_each(|(k, _)| crate::lyrics::renamed(k));
+            }
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.tags_saved(out, &e, cx);
@@ -282,6 +288,10 @@ impl App {
                         }
                         self.lib.retag(library::Track { key: k.clone(), ..t }, true);
                     }
+                    // (words loaded in advance, for the crossfade: found under the old names)
+                    if self.lyr_other.holds(&k) {
+                        self.lyr_other = Default::default();
+                    }
                     if self.current().is_some_and(|t| t.key == k) {
                         self.update_smtc();
                         // (its words are looked for by its title and artist)
@@ -304,7 +314,7 @@ impl App {
             if done == 0 {
                 w.to_string()
             } else {
-                format!("{} {w}", fill(tr("Changed: {a} songs. Not changed: {b}."), &[&done.to_string(), &failed.len().to_string()]))
+                format!("{} {w}", filled("Changed: {a} songs. Not changed: {b}.", &[&done.to_string(), &failed.len().to_string()]))
             }
         });
         match said {
@@ -474,7 +484,16 @@ mod tests {
         a.typed(0, " Two ");
         a.typed(3, "");
         a.typed(4, "x12 3456");
-        assert_eq!(a.edit(), Edit { title: Some("Two".into()), year: Some(0), no: Some(123), ..Default::default() });
+        assert_eq!(a.edit(), Edit { title: Some("Two".into()), year: Some(0), no: Some(12345), ..Default::default() });
+        // longer than what can be typed, and typed as it was (Save with the box open): not a change
+        let mut a = ask(1);
+        let long = "x".repeat(500);
+        a.fill(&[Info { no: 1024, ..i(&long, "Harbour", 2020) }]);
+        a.typed(0, &long);
+        a.typed(4, "1024");
+        assert_eq!(a.edit(), Edit::default());
+        a.typed(4, "n1025");
+        assert_eq!(a.edit(), Edit { no: Some(1025), ..Default::default() });
         // several songs: what they do not share is not touched unless it is typed
         let mut a = ask(2);
         a.fill(&[i("One", "Harbour", 2020), i("Two", "Comet", 2020)]);

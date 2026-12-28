@@ -695,5 +695,12 @@
  "697": "Auf diesem PC nicht lesbar",
  "698": "Was tun",
  "699": "Quelle: {}",
- "700": "Plume Boost hat keinen FPS-Zähler. Manche laden Code in das Spiel, und Anti-Cheat-Systeme können das melden; andere, wie PresentMon, lesen nur, was Windows misst. Der Monitor injiziert nichts: Er ist ein eigenes Fenster. Um Ihre FPS zu sehen, nutzen Sie den Zähler des Spiels oder das Leistungs-Widget der Game Bar (Win+G)."
+ "700": "Plume Boost hat keinen FPS-Zähler. Manche laden Code in das Spiel, und Anti-Cheat-Systeme können das melden; andere, wie PresentMon, lesen nur, was Windows misst. Der Monitor injiziert nichts: Er ist ein eigenes Fenster. Um Ihre FPS zu sehen, nutzen Sie den Zähler des Spiels oder das Leistungs-Widget der Game Bar (Win+G).",
+ "701": "Nichts wurde wiederhergestellt. Dieser Schnappschuss ist nicht mehr lesbar.",
+ "702": "Windows hat den Wiederherstellungspunkt der letzten 24 Stunden behalten und keinen neuen erstellt.",
+ "703": "Plume Backup wird installiert…",
+ "704": "Wird wiederhergestellt…",
+ "705": "Plume Boost konnte seine Rückgängig-Liste nicht speichern, deshalb wurde nichts geändert.",
+ "706": "{} Ein Teil war schon erledigt und ließ sich nicht zurücksetzen: Machen Sie ihn unter Änderungen rückgängig.",
+ "707": "Keine Indizierungsschübe bei Datenträger und Prozessor, nachdem Sie viele Dateien hinzugefügt haben; im Task-Manager als SearchIndexer.exe messbar."
 }

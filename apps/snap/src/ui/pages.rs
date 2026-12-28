@@ -412,7 +412,9 @@ impl App {
             c.text(words, rect(q.x + 23.0, q.y, w - 26.0, q.h), Font::SmallBold, Color::hex(0xffffff), Align::Left);
             bx += w + 6.0;
         };
-        if i.kind == Kind::Video {
+        // (a video saved without having been read: nothing is known of it)
+        let known = i.w > 0 && i.h > 0;
+        if i.kind == Kind::Video && known {
             pill(c, &ic::PLAY, &history::length(i.secs));
         }
         let left = if i.link.is_empty() { 0 } else { share::days_left(i.link_end, share::now()) };
@@ -428,11 +430,17 @@ impl App {
         }
         let ty = r.bottom() - WORDS_H + 8.0;
         c.text(&title, rect(r.x + 12.0, ty, r.w - 24.0, 19.0), Font::BodyBold, t.t1, Align::Left);
-        let size = format!("{} × {}", i.w, i.h);
+        let size = if known { format!("{} × {}", i.w, i.h) } else { String::new() };
         let zw = c.text_width(&size, Font::Small) + 2.0;
         c.text(&when, rect(r.x + 12.0, ty + 19.0, r.w - 30.0 - zw, 18.0), Font::Small, t.t3, Align::Left);
         c.text(&size, rect(r.right() - 12.0 - zw, ty + 19.0, zw, 18.0), Font::Small, t.t3, Align::Left);
-        c.note(rect(r.x + 12.0, ty + 19.0, r.w - 24.0, 18.0), Role::Text, &format!("{when}, {size}"), St::default(), &("when", id));
+        c.note(
+            rect(r.x + 12.0, ty + 19.0, r.w - 24.0, 18.0),
+            Role::Text,
+            &if known { format!("{when}, {size}") } else { when.clone() },
+            St::default(),
+            &("when", id),
+        );
     }
 
     pub fn scrollbar(&mut self, c: &mut Canvas, area: Rect) {

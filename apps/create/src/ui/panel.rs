@@ -130,7 +130,7 @@ impl App {
     pub fn slider_set(&mut self, sl: Sl, v: f32) {
         let (_, lo, hi) = self.slider_get(sl);
         let v = v.clamp(lo, hi);
-        let ids = self.sel.clone();
+        let mut ids = self.sel.clone();
         let mut refit = vec![];
         match sl {
             Sl::BrushSize => self.set.brush_size = v.round().max(1.0),
@@ -158,6 +158,13 @@ impl App {
                 }
             }
             _ => {
+                // (a locked layer keeps its place and its turn)
+                if sl == Sl::Rotation {
+                    ids.retain(|id| self.doc.find(*id).is_some_and(|l| !l.locked));
+                }
+                if ids.is_empty() {
+                    return;
+                }
                 for id in ids {
                     let Some(l) = self.doc.find_mut(id) else { continue };
                     match sl {

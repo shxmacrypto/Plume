@@ -79,6 +79,8 @@ pub struct SettingsApp {
     lang_sel: usize,
     /// The scroll bar is dragged: where in its thumb.
     drag: Option<f32>,
+    /// The size of the interface it is drawn at.
+    zoom: f32,
 }
 
 /// The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its
@@ -94,6 +96,7 @@ pub fn lang_index(setting: &str) -> usize {
 
 /// Opens the settings window (or brings it forward).
 pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
+    sh.follow_suite();
     if let Some(w) = sh.settings_win.get() {
         w.bring_to_front();
         return;
@@ -126,6 +129,7 @@ pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
             lang_open: false,
             lang_sel: 0,
             drag: None,
+            zoom: window::zoom(),
         })
     }) {
         sh.settings_win.set(Some(w));
@@ -134,6 +138,24 @@ pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
 }
 
 impl SettingsApp {
+    /// The look, the size and the language chosen in Plume Suite have changed (`Shared::follow_suite`).
+    pub fn new_look(&mut self, cx: &mut Cx) {
+        self.theme = theme_for(&self.sh.set.borrow());
+        self.win.set_dark(self.theme.dark);
+        self.win.set_title(tr("Plume Launcher settings"));
+        if self.zoom != window::zoom() {
+            self.zoom = window::zoom();
+            cx.after(|w| w.rezoom());
+        }
+        cx.repaint();
+    }
+
+    /// (the test socket)
+    #[cfg(feature = "test-hook")]
+    pub fn accent(&self) -> plume_ui::Color {
+        self.theme.accent
+    }
+
     fn popup(&self) -> Option<Window> {
         self.sh.popup.get()
     }
@@ -225,7 +247,7 @@ impl SettingsApp {
         } else {
             (tr("Opens the search box from anywhere").to_string(), None)
         };
-        let label = if self.capturing { tr("Press keys…").to_string() } else { Hotkey::parse(&set.hotkey).map_or(set.hotkey.clone(), |h| h.label()) };
+        let label = if self.capturing { tr("Press keys…").to_string() } else { Hotkey::parse(&set.hotkey).map_or(set.hotkey.clone(), |h| h.shown()) };
         let title = tr("Open Plume Launcher");
         let b = Btn::new(&label).named(title);
         self.button(c, card, 0, (title, if warn.is_some() { "\u{a0}" } else { &sub }), &b, self.capturing, Hit::Hotkey);
@@ -321,7 +343,9 @@ impl SettingsApp {
         } else if h.valid() {
             self.end_capture(Some(h), cx);
         } else {
-            self.note = Some(tr("Add Ctrl, Alt or Win to the key").into());
+            // (an arrow, Home, the numeric pad: no modifier would help)
+            let words = if h.held() { tr("This key cannot be used: try another one.") } else { tr("Add Ctrl, Alt or Win to the key") };
+            self.note = Some(words.into());
             cx.repaint();
         }
     }
@@ -436,6 +460,8 @@ impl Handler for SettingsApp {
         if self.lang_open {
             self.paint_lang_list(c, cx.w, cx.h);
         }
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c, true);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

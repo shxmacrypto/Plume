@@ -14,13 +14,16 @@
 //!   {"cmd":"restore","path":"…"}            opens the "Restore from a backup" box for this file (as the file picker would)
 //!   {"cmd":"select","i":0}                  selects the n-th row of the list
 //!   {"cmd":"scroll","y":200}                scrolls the page
+//!   {"cmd":"wheel","x":100,"y":400,"dy":-1} the mouse wheel, at a point of the window
 //!   {"cmd":"clipboard_now"}                 the time to clear a copied password has come
 //!   {"cmd":"hide"}                          as if the window's close button had hidden it
 //!   {"cmd":"end_session"}                   as if Windows were closing
 //!   {"cmd":"lock"}  {"cmd":"quit"}
+//!   {"cmd":"shot","file":"C:/a.bmp"}        a picture of the window, taken where it is drawn (nothing on the screen is
+//!                                           needed); the file is there once it is whole
 
 use crate::ui::{App, F};
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -57,7 +60,24 @@ pub fn start(win: Window, quitting: Rc<Cell<bool>>) {
 }
 
 thread_local! {
+    static SHOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
     static QUIT: std::cell::RefCell<Option<Rc<Cell<bool>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let part = file.with_extension("part");
+    if std::fs::write(&part, b).is_ok() {
+        let _ = std::fs::rename(part, file);
+    }
 }
 
 fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value {
@@ -158,6 +178,11 @@ fn run(sender: &Sender, line: &str) -> String {
                         None => json!({ "error": "no such row" }),
                     }
                 }
+                "wheel" => {
+                    let at = |k: &str| cmd[k].as_f64().unwrap_or(0.0) as f32;
+                    app.event(Event::Wheel { p: pt(at("x"), at("y")), dx: 0.0, dy: at("dy"), mods: Mods::default() }, cx);
+                    json!({ "ok": true })
+                }
                 "scroll" => {
                     app.page_scroll = cmd["y"].as_f64().unwrap_or(0.0) as f32;
                     cx.repaint();
@@ -190,6 +215,10 @@ fn run(sender: &Sender, line: &str) -> String {
                     app.quitting = true;
                     app.update_keep();
                     cx.after(|w| w.close());
+                    json!({ "ok": true })
+                }
+                "shot" => {
+                    SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
                     json!({ "ok": true })
                 }
                 "repaint" => {
@@ -252,7 +281,7 @@ fn state(app: &mut App) -> Value {
             "password_len": e.password.chars().count(),
         })),
         "form": app.form.as_ref().map(|f| json!({ "kind": format!("{:?}", f.e.kind), "new": f.new, "error": f.error, "title": f.e.title,
-            "password_len": f.e.password.chars().count(), "has_totp": !f.e.totp.is_empty() })),
+            "password_len": f.e.password.chars().count(), "has_totp": !f.e.totp.is_empty(), "touched": f.touched })),
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),
         "modal_error": app.modal_error,
         "restoring": app.restoring,
@@ -279,6 +308,7 @@ fn state(app: &mut App) -> Value {
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),
         "dark": app.t.dark,
         "page_h": app.page_h,
+        "folder_scroll": [app.folder_scroll, app.folder_max],
         "log": app.log,
         "search_field": app.fields.iter().any(|(f, _)| *f == F::Search),
         "hwnd": app.win.hwnd.0 as isize,

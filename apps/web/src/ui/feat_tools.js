@@ -126,12 +126,13 @@ const dqFmt = (hex) => {
   }
   return hex.toLowerCase();
 };
-// couleur choisie dans la page (déjà copiée par la page, qui a eu le clic) ; sinon on essaie d'ici
+// couleur choisie dans la page (déjà copiée par la page, qui a eu le clic) ; sinon Plume la copie
 window.dqColor = (c, copied) => {
   if (c === 'unsupported') return toast('dq-none');
   if (!c) return;
   if (copied) return toast('dq-copied', { c });
-  navigator.clipboard.writeText(c).then(() => toast('dq-copied', { c }), () => toast('dq-shown', { c }));
+  // (a page's own text is shown, not copied)
+  if (/^(#[\da-f]{6}|(rgb|hsl)\([\d, %]+\))$/i.test(c)) copyText(c, ['dq-copied', { c }], ['dq-shown', { c }]); else toast('dq-shown', { c });
 };
 const dqOk = () => on('devQuick') && web();
 FX.pal.push(['dqColor', '', () => send('dq-color'), dqOk], ['dqRuler', '', () => send('dq-ruler', { lang: LANG }), dqOk]);
@@ -166,12 +167,10 @@ FX.click['qr-copy'] = () => {
   const q = qrEncode(act().u || '');
   if (!q) return;
   const px = Math.max(128, Math.min(512, +C().qrSize || 256)), n = q.size + 8, k = Math.max(1, Math.floor(px / n));
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = n * k;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#000';
-  for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.dark(x, y)) g.fillRect((x + 4) * k, (y + 4) * k, k, k);
-  cv.toBlob((b) => navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]).then(() => toast('qr-copied'), () => {}), 'image/png');
+  // a white edge of 4 modules; the program makes the picture (clip.rs)
+  let m = '';
+  for (let y = -4; y < q.size + 4; y++) for (let x = -4; x < q.size + 4; x++) m += x >= 0 && y >= 0 && x < q.size && y < q.size && q.dark(x, y) ? '1' : '0';
+  send('copy-qr', { n, k, m, ok: ['qr-copied'] });
 };
 FX.pal.push(['qr', '', () => FX.click['qr-pop'](), () => on('qr') && web()]);
 

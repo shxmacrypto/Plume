@@ -20,7 +20,7 @@ Read this when you need the start-up order, the threads, or how samples reach th
 
 ## Start-up
 
-1. Unless `PLUME_TASK_TEST_PORT` is set, an open window marked `PlumeTaskWindow` gets `send_text("")` (comes to front) and this process exits. Launch arguments are not forwarded to it.
+1. Unless `PLUME_TASK_TEST_PORT` is set, an open window marked `PlumeTaskWindow` gets an empty string from `launch::start` (comes to front) and this process exits. Launch arguments are not forwarded to it.
 2. DPI per-monitor v2, `OleInitialize`, COM STA, `Gfx`, window (`PLUME_TASK_NOACTIVATE` = no focus).
 3. `App::new`: settings, language, theme, starts the sampler with the saved interval, page from settings, startup `Source::from_env()`, `admin = sys::elevated()`.
 4. `Start::parse(args)`: `--end g|p:<pid>:<create>` → Apps + pending End dialog; `--page <key>` → that page.

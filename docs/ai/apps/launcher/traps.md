@@ -32,14 +32,18 @@ Read this before changing Plume Launcher: what must hold, why, and what looks wr
 - Both this app and the installer are crates named `plume-launcher`; the installer lives in `launcher/` and builds `PlumeSetup.exe`.
 - `Shift` alone with a key is refused as a shortcut (`valid` ignores Shift).
 - `results` adds history picks after the sources: a remembered file appears before the index answers; duplicates are dropped by key.
-- `Settings::load` on a corrupt file returns defaults but `existed = true`, so autostart is not forced again.
+- `Settings::load` on a damaged file returns defaults but `existed = true`, and saves these defaults at once: without a file, the next start would be taken for the first one and turn the start with Windows on again.
+- "It is no longer there" is said for a deleted file and for one whose disk is not there; only the first is forgotten (`apps::whereabouts`: `Gone`, `Away`).
 
 ## Traps
 
 - `Event::Active(false)` hides the box only after an `Active(true)` was seen (`active_seen`) and not in a quiet (test) show.
 - AltGr is Ctrl+Alt for Windows; the kit's `mods_for` tells them apart. A shortcut that writes a sign on the keyboard in use is refused.
 - `open_windows::switch_to` must run while the box is in front: hidden first, Windows refuses the change of window.
-- The settings window changes the theme of the box only at its next show (`App::show` re-reads it).
+- The settings window changes the theme of the box only at its next show (`App::show` re-reads it). What is changed in Plume Suite is read at the same moment (`Shared::follow_suite`): the launcher runs for weeks and nothing tells it.
+- A new size of the interface needs `Window::rezoom` **before** `sys::place`, or the box comes up at the old scale.
+- `Hotkey::label` is what `settings.json` keeps, the same on every keyboard; `Hotkey::shown` is only for the eye (the key called `'` has the sign `²` on a French keyboard).
 - `history.json` keeps full paths of opened files: it is personal data in the user's profile.
-- `icons` and `asked` grow for the whole session (never pruned).
+- `icons` and `asked` are cut down together (`keep_icons`, when the box hides): a name left in `asked` alone would never get its icon again.
+- A folder that OneDrive keeps in step has the reparse attribute like a junction: the tag tells them apart (`files::entered`, `Entry::is_link`).
 - `--unregister` returns after 5 s even if the running instance did not quit.

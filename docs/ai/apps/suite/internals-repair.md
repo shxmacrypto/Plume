@@ -20,7 +20,8 @@ themselves are in the launcher area.
 ## Comparing (`check`, `compare`, `classify`)
 
 Lines (`Target`): `Suite` (`plume-suite.exe`), `Font` (`InterVariable.ttf`, `InterVariable-OFL.txt`), every app
-installed or whose Start menu shortcut still exists (`expected`; Web: `plume.exe`, `WebView2Loader.dll`), `Entry`
+installed or whose Start menu shortcut still exists (`expected`, Plume Web like the others; Web and Music: their program
+and `WebView2Loader.dll`), `Entry`
 (Settings › Apps), `Shortcuts`. An app the installer does not carry (Mail left out of a build) is `Unknown`.
 
 `classify(expected, bytes, later)` per file, in order:
@@ -48,7 +49,7 @@ again", after any repair; never while an installer runs. It changes nothing.
 `repair(keys)`: the kept installer's version must be ≥ 1.6.0, then `PlumeSetup.exe --repair <keys…>` (keys:
 `Target::key()`: app keys, `suite`, `font`; Entry and Shortcuts have none, they are rewritten by the registration that
 ends every repair). Exit 0 ok; exit 5 or missing installer → `RepairError::Setup` ("download it again"); other →
-`Failed(code)`. Page side (`Repair::repair`): refused while an installer runs; an app whose file cannot be opened for
+`Failed(code)`. Page side (`Repair::repair`): refused while an installer runs; an app whose program cannot be opened for
 writing (`in_use`) makes the page ask "{app} is open — Close it, then repair it." with "Repair now" retrying
 (`RETRY_ALL` or `RETRY + line`). "Repair everything" takes every problem line. Repairing `suite` says the hub uses its
 repaired program next time it opens.
@@ -65,15 +66,19 @@ usable.
 - Kept after every successful update (`keep_previous(bytes, new_tag)` called by `run_update` with the installer bytes
   read before the update): only when the new tag is newer than those bytes' version. Steps: delete the record
   `Suite\previous.json`, write `install_dir()\PlumeSetup.previous.exe` atomically, write the record
-  `{"version", "sha256"}`. One version back only: the next update replaces it.
+  `{"version", "sha256"}`. One version back only: the next update replaces it. The installer does the same when it
+  replaces an older `PlumeSetup.exe` (`keep_before`, launcher), whoever started it.
 - `previous()` → `Previous { version, intact }` (SHA-256 of the file equals the record). The page offers "Go back to
   {v}" only when intact and older than `SUITE_VERSION`; a changed copy is reported and never run.
 - `go_back()` (after a confirm dialog with `danger`): `verified_previous` re-reads the file, checks hash and version
   information against the record (`Tampered` otherwise), copies those exact bytes to
-  `Suite\updates\PlumeSetup-<v>.exe`, runs it with `--update` (all installed apps), deletes the copy, then deletes the
+  `Suite\updates\PlumeSetup-<v>.exe`, runs it with `--update` (all installed apps) through `outcome::after` (it worked
+  when Plume Suite itself is back, even if an app is not), deletes the copy, then (`gone_back`) deletes the
   record and `PlumeSetup.previous.exe`, and marks the version left as skipped (`mark_gone_back`: `skipped = from`,
   a postponed `later` of that version cleared). The installed hub then restarts (`restart`: `apps::relaunch_after_close(&[])`,
-  no `--updated`, so no what's new screen; the older program is started once this window is destroyed).
+  no `--updated`, so no what's new screen; the older program is started once this window is destroyed). When an app could
+  not go back, a dialog names it first ("Not updated: …", on the Repair page, which gets its answer) and "Continue" restarts. Plume Suite itself not written: an
+  error, and the record, the copy and the skipped version stay as they were.
 
 ## "Report a problem"
 

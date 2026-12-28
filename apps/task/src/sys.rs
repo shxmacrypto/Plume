@@ -2,6 +2,7 @@
 //! and I/O counters), the processor, memory and network of the PC, program names and icons from the executables,
 //! command lines, and ending a process.
 
+use crate::model::Proc;
 use std::{collections::HashMap, ffi::c_void};
 use windows::{
     Wdk::System::{
@@ -26,8 +27,8 @@ use windows::{
             ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION},
             SystemInformation::{GetSystemInfo, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX, SYSTEM_INFO},
             Threading::{
-                GetCurrentProcessId, GetSystemTimes, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-                QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+                GetCurrentProcessId, GetSystemTimes, IsProcessCritical, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+                PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
             },
         },
         UI::{
@@ -487,34 +488,137 @@ pub enum Why {
     Elevated,
     /// Part of Windows (a protected or system process).
     System,
-    /// A Windows service (session 0) of another account.
+    /// It runs a service: services are stopped from Windows' Services app.
     Service,
+    /// Plume Task's own process.
+    Own,
     /// Already gone.
     Gone,
 }
 
-/// Whether Plume Task may end this process, and if not, why.
-pub fn can_end(pid: u32, session: u32) -> Result<(), Why> {
-    if pid <= 4 {
-        return Err(Why::System);
-    }
-    if open(pid, PROCESS_TERMINATE).is_some() {
-        return Ok(());
-    }
-    let target_elevated = open(pid, PROCESS_QUERY_LIMITED_INFORMATION).and_then(|h| token_elevated(h.0)).unwrap_or(false);
-    Err(why_blocked(session, target_elevated, elevated()))
+/// What decides whether a process may be ended.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Facts {
+    /// Windows stops, restarts or closes the person's session when this process ends.
+    pub critical: bool,
+    /// It runs services.
+    pub services: bool,
+    /// Its program is one of Windows' own (see [`of_windows`]).
+    pub windows: bool,
+    pub session: u32,
+    /// Windows gives Plume Task the right to end it.
+    pub allowed: bool,
+    pub elevated: bool,
+    /// Plume Task runs as administrator.
+    pub self_elevated: bool,
 }
 
-/// Why a process Windows doesn't let Plume Task end is out of reach: a service (session 0), a program that runs as
-/// administrator while Plume Task doesn't (restarting Plume Task as administrator helps), or else part of Windows
-/// (Plume Task as administrator still can't: restarting would not help).
-pub fn why_blocked(session: u32, target_elevated: bool, self_elevated: bool) -> Why {
-    if session == 0 {
-        Why::Service
-    } else if target_elevated && !self_elevated {
-        Why::Elevated
+/// Whether Plume Task may end this process, and if not, why.
+pub fn can_end(p: &Proc) -> Result<(), Why> {
+    if p.pid <= 4 {
+        return Err(Why::System);
+    }
+    let h = open(p.pid, PROCESS_QUERY_LIMITED_INFORMATION);
+    verdict(&Facts {
+        critical: holds_session(p) || h.as_ref().is_some_and(|h| critical(h.0)),
+        services: hosts_services(p),
+        windows: of_windows(p),
+        session: p.session,
+        allowed: open(p.pid, PROCESS_TERMINATE).is_some(),
+        elevated: h.and_then(|h| token_elevated(h.0)).unwrap_or(false),
+        self_elevated: elevated(),
+    })
+}
+
+/// The right to end a process is not enough (an administrator has it for most of Windows): the processes Windows can't do
+/// without stay, and so do the hosts of its services (it restarts the PC when some of them end). For the others that are
+/// out of reach, the reason: a service; a program that runs as administrator while Plume Task doesn't (restarting Plume Task
+/// as administrator helps); or else part of Windows (restarting would not help).
+pub fn verdict(f: &Facts) -> Result<(), Why> {
+    if f.critical {
+        Err(Why::System)
+    } else if f.services && f.windows {
+        Err(Why::Service)
+    } else if f.allowed {
+        Ok(())
+    } else if f.services {
+        Err(Why::Service)
+    } else if f.elevated && !f.self_elevated {
+        Err(Why::Elevated)
+    } else if f.session == 0 && !f.windows {
+        // the helper of another program's service: it has the rights of that service
+        Err(if f.self_elevated { Why::Service } else { Why::Elevated })
     } else {
-        Why::System
+        Err(Why::System)
+    }
+}
+
+/// Windows can't go on without this process.
+fn critical(process: HANDLE) -> bool {
+    let mut yes = BOOL::default();
+    unsafe { IsProcessCritical(process, &mut yes) }.is_ok() && yes.as_bool()
+}
+
+/// The sign-in processes: Windows does not have to call them critical, but it closes the session (and every program in it)
+/// or restarts when one of them ends.
+fn holds_session(p: &Proc) -> bool {
+    ["winlogon.exe", "lsass.exe"].iter().any(|n| p.name.eq_ignore_ascii_case(n)) && of_windows(p)
+}
+
+/// This process runs services. `svchost.exe` does nothing else, even when Windows did not say which ones.
+fn hosts_services(p: &Proc) -> bool {
+    !p.services.is_empty() || p.name.eq_ignore_ascii_case("svchost.exe") && of_windows(p)
+}
+
+/// The program of this process is one of Windows' own: its file is in the folder of Windows. When Windows does not say where
+/// it is, its name decides: a file of Windows, or no file at all (Registry, Memory Compression).
+fn of_windows(p: &Proc) -> bool {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let root = root.trim_end_matches('\\');
+    match &p.path {
+        Some(path) => path.to_lowercase().starts_with(&format!(r"{}\", root.to_lowercase())),
+        None => {
+            !p.name.to_lowercase().ends_with(".exe")
+                || [r"System32", r"System32\wbem", ""].iter().any(|d| std::path::Path::new(root).join(d).join(&p.name).is_file())
+        }
+    }
+}
+
+/// One of Windows' own processes that nobody should be told to end: its kernel, the sign-in, or a host of its services.
+pub fn keeps_windows_running(p: &Proc) -> bool {
+    p.pid == 4 || holds_session(p) || hosts_services(p) && of_windows(p)
+}
+
+/// An account's SID in the strict form Windows writes for user accounts: "S-1-5-" ("S-1-12-1-" for a work or school
+/// account) then 1 to 15 numbers of 32 bits, nothing else.
+pub fn valid_sid(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("S-1-5-").or_else(|| s.strip_prefix("S-1-12-1-")) else { return false };
+    let parts: Vec<&str> = rest.split('-').collect();
+    (1..=15).contains(&parts.len()) && parts.iter().all(|p| (1..=10).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u32>().is_ok())
+}
+
+/// The account Plume Task runs as, "S-1-5-…" (None: not readable).
+pub fn own_sid() -> Option<String> {
+    use windows::Win32::{
+        Security::{GetSidIdentifierAuthority, GetSidSubAuthority, GetSidSubAuthorityCount, IsValidSid, TOKEN_USER, TokenUser},
+        System::Threading::GetCurrentProcess,
+    };
+    let mut token = HANDLE::default();
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
+    let token = Handle(token);
+    // (u64: a structure that holds a pointer, with the SID after it)
+    let mut buf = [0u64; 64];
+    let mut n = 0u32;
+    unsafe {
+        GetTokenInformation(token.0, TokenUser, Some(buf.as_mut_ptr() as *mut c_void), size_of_val(&buf) as u32, &mut n).ok()?;
+        // SAFETY: Windows wrote a TOKEN_USER at the start of the buffer; its SID is further in it
+        let sid = (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid;
+        if !IsValidSid(sid).as_bool() {
+            return None;
+        }
+        let authority = (*GetSidIdentifierAuthority(sid)).Value.iter().fold(0u64, |a, b| a << 8 | *b as u64);
+        let subs: Vec<String> = (0..*GetSidSubAuthorityCount(sid) as u32).map(|i| (*GetSidSubAuthority(sid, i)).to_string()).collect();
+        Some(format!("S-1-{authority}-{}", subs.join("-")))
     }
 }
 
@@ -564,8 +668,16 @@ pub fn unmark(hwnd: HWND, id: &str) {
     }
 }
 
+/// A process Windows accepted to end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Gone,
+    /// Windows is still closing it (it waits for a disk or a network folder, or gives back a lot of memory).
+    Closing,
+}
+
 /// Ends a process (only after the user confirmed). Waits up to a second for it to be gone.
-pub fn end(pid: u32, create: i64) -> Result<(), Why> {
+pub fn end(pid: u32, create: i64) -> Result<Ended, Why> {
     let Some(h) = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | windows::Win32::System::Threading::PROCESS_SYNCHRONIZE) else {
         let mut buf = Vec::new();
         let there = processes(&mut buf).iter().any(|r| r.pid == pid && r.create == create);
@@ -575,14 +687,17 @@ pub fn end(pid: u32, create: i64) -> Result<(), Why> {
     if creation_time(h.0) != Some(create) {
         return Err(Why::Gone);
     }
+    if critical(h.0) {
+        return Err(Why::System);
+    }
     unsafe {
         if TerminateProcess(h.0, 1).is_err() {
             // a process that has ended meanwhile can't be terminated: it is gone, not protected
             return Err(if WaitForSingleObject(h.0, 0) == windows::Win32::Foundation::WAIT_OBJECT_0 { Why::Gone } else { Why::System });
         }
-        WaitForSingleObject(h.0, 1000);
+        let gone = WaitForSingleObject(h.0, 1000) == windows::Win32::Foundation::WAIT_OBJECT_0;
+        Ok(if gone { Ended::Gone } else { Ended::Closing })
     }
-    Ok(())
 }
 
 /// When the process behind a handle started (FILETIME, 100 ns since 1601), as the process list gives it.
@@ -638,7 +753,7 @@ mod tests {
         let path = image_path(own_pid()).expect("own path");
         assert!(path.to_lowercase().ends_with(".exe"));
         assert!(command_line(own_pid()).is_some());
-        assert_eq!(can_end(4, 0), Err(Why::System));
+        assert_eq!(can_end(&Proc { pid: 4, ..Default::default() }), Err(Why::System));
         assert!(memory().total > 0);
         assert!(!local_time(me.create).is_empty());
         assert!(!net_counters().iter().any(|n| n.0 == 0), "each adapter has its own number");
@@ -662,7 +777,9 @@ mod tests {
         drop(h);
         assert_eq!(end(pid, create + 1), Err(Why::Gone));
         assert!(child.try_wait().unwrap().is_none(), "another start time: still running");
-        assert_eq!(end(pid, create), Ok(()));
+        let proc = Proc { pid, name: "cmd.exe".into(), path: image_path(pid), session: 1, ..Default::default() };
+        assert_eq!(can_end(&proc), Ok(()), "a program the person started can be ended, even one that comes with Windows");
+        assert_eq!(end(pid, create), Ok(Ended::Gone));
         assert!(child.wait().is_ok());
         assert_eq!(end(pid, create), Err(Why::Gone));
     }
@@ -671,10 +788,65 @@ mod tests {
     /// administrator (it would restart for nothing, again and again), never for a service.
     #[test]
     fn why_a_process_is_out_of_reach() {
-        assert_eq!(why_blocked(1, true, false), Why::Elevated);
-        assert_eq!(why_blocked(1, true, true), Why::System);
-        assert_eq!(why_blocked(1, false, false), Why::System);
-        assert_eq!(why_blocked(0, true, false), Why::Service);
-        assert_eq!(why_blocked(0, false, true), Why::Service);
+        let on = |session, elevated, self_elevated| Facts { session, elevated, self_elevated, windows: true, ..Default::default() };
+        assert_eq!(verdict(&on(1, true, false)), Err(Why::Elevated));
+        assert_eq!(verdict(&on(1, true, true)), Err(Why::System));
+        assert_eq!(verdict(&on(1, false, false)), Err(Why::System));
+        // session 0 is not only services: Memory Compression, Registry, smss.exe
+        assert_eq!(verdict(&on(0, false, false)), Err(Why::System));
+        assert_eq!(verdict(&on(0, false, true)), Err(Why::System));
+        assert_eq!(verdict(&Facts { services: true, ..on(0, true, false) }), Err(Why::Service));
+        assert_eq!(verdict(&Facts { services: true, ..on(0, false, true) }), Err(Why::Service));
+        // another program's service, and the helper it started
+        let other = |services, self_elevated| Facts { services, self_elevated, ..Default::default() };
+        assert_eq!(verdict(&other(true, false)), Err(Why::Service));
+        assert_eq!(verdict(&other(false, false)), Err(Why::Elevated));
+        assert_eq!(verdict(&other(false, true)), Err(Why::Service));
+    }
+
+    /// As administrator Plume Task has the right to end nearly everything: what Windows needs to go on still stays.
+    #[test]
+    fn what_windows_needs_is_never_ended() {
+        for self_elevated in [false, true] {
+            let f = Facts { allowed: true, self_elevated, elevated: self_elevated, ..Default::default() };
+            assert_eq!(verdict(&Facts { critical: true, ..f }), Err(Why::System));
+            assert_eq!(verdict(&Facts { critical: true, windows: true, services: true, ..f }), Err(Why::System));
+            assert_eq!(verdict(&Facts { windows: true, services: true, ..f }), Err(Why::Service));
+            assert_eq!(verdict(&Facts { windows: true, services: true, session: 1, ..f }), Err(Why::Service));
+            // a program, one that comes with Windows, and another program's service
+            assert_eq!(verdict(&Facts { session: 1, ..f }), Ok(()));
+            assert_eq!(verdict(&Facts { session: 1, windows: true, ..f }), Ok(()));
+            assert_eq!(verdict(&Facts { services: true, ..f }), Ok(()));
+        }
+    }
+
+    #[test]
+    fn account_numbers_are_strict() {
+        for ok in ["S-1-5-18", "S-1-5-21-1004336348-1177238915-682003330-1001", "S-1-12-1-1004336348-1177238915-682003330-4001234567"] {
+            assert!(valid_sid(ok), "{ok}");
+        }
+        for bad in ["", "S-1-5-", "S-1-12-1-", "S-1-1-0", "S-1-5--1", "S-1-5-21-x", "S-1-5-21-4294967296", r"S-1-5-21-1\..\x", "s-1-5-21-1", "S-1-5-21-1 "] {
+            assert!(!valid_sid(bad), "{bad}");
+        }
+        assert!(valid_sid(&own_sid().expect("this account")));
+    }
+
+    #[test]
+    fn what_belongs_to_windows() {
+        let root = std::env::var("SystemRoot").unwrap();
+        let p = |name: &str, path: Option<String>| Proc { pid: 1000, name: name.into(), path, ..Default::default() };
+        assert!(of_windows(&p("svchost.exe", Some(format!(r"{}\SYSTEM32\svchost.exe", root.to_uppercase())))));
+        assert!(!of_windows(&p("svchost.exe", Some(r"C:\Users\x\svchost.exe".into()))));
+        assert!(!of_windows(&p("a.exe", Some(format!(r"{root}Apps\a.exe")))), "a folder whose name only begins the same");
+        assert!(of_windows(&p("csrss.exe", None)) && of_windows(&p("Memory Compression", None)));
+        assert!(!of_windows(&p("PlumeNoSuchProgram.exe", None)));
+        // the sign-in: ending it closes everything the person has open
+        assert!(holds_session(&p("WinLogon.exe", None)) && holds_session(&p("lsass.exe", Some(format!(r"{root}\System32\lsass.exe")))));
+        assert!(!holds_session(&p("winlogon.exe", Some(r"C:\Users\x\winlogon.exe".into()))) && !holds_session(&p("notepad.exe", None)));
+        assert_eq!(can_end(&Proc { pid: own_pid(), ..p("winlogon.exe", None) }), Err(Why::System), "even with the right to end it");
+        // svchost.exe hosts services even when their list could not be read
+        assert!(keeps_windows_running(&p("SvcHost.exe", None)));
+        assert!(!keeps_windows_running(&p("svchost.exe", Some(r"C:\Users\x\svchost.exe".into()))));
+        assert!(!keeps_windows_running(&p("notepad.exe", Some(format!(r"{root}\notepad.exe")))));
     }
 }

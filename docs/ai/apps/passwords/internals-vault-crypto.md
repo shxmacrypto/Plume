@@ -93,6 +93,7 @@ The data nonce is a fresh 96-bit random value at each `Vault::sealed`; the heade
 | `unlock_with_key(key)` | same without Argon2 (Windows Hello). Wrong key gives `Error::Wrong` |
 | `check(pw)` | true if the password opens the key seal; unlocks nothing (used by the change-password dialog) |
 | `key()` | a clone of the data key (for `hello::enable`) |
+| `set_aside(plain)`, `read_aside(sealed)` | a few bytes (the form being filled) sealed with the data key for the time of a lock: nonce, then ciphertext and tag; AAD `PPW1 aside`. Never written to a file |
 | `lock()` | drops key and header, `Data::wipe` |
 | `sealed()` | the full file bytes as they would be written now (also used for backups) |
 | `save()` | `sealed`, the day's automatic copy if there is none yet, then `write_atomic`. On failure the sealed bytes stay in `pending` (`unsaved()`) and go to `vault-unsaved.ppw` if possible (`rescued()`) |
@@ -109,7 +110,7 @@ The data nonce is a fresh 96-bit random value at each `Vault::sealed`; the heade
 
 1. `create_dir_all` of the parent.
 2. Temporary name = the full path plus `.tmp` (`vault.ppw.tmp`, `backup.ppw.tmp`). Comment: never `backup.tmp`, which may be a file of the person's next to a backup.
-3. `File::create`, `write_all`, `sync_all` (comment: a power cut right after must not leave an empty vault).
+3. `File::create`, `write_all`, `sync_all` (comment: a power cut right after must not leave an empty vault). If one fails (full disk), the temporary file is removed. Halves of automatic copies that a power cut left go at the next save (`copies::sweep`).
 4. `std::fs::rename` over the target, up to 5 tries 30 ms apart (a backup or sync program holds the file for a moment).
 
 Also used for `settings.json` and `hello.bin`.

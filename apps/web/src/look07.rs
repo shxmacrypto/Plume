@@ -322,8 +322,10 @@ impl App {
             return;
         }
         let h = import::host_of(&self.tabs[i].url);
-        let e = self.custom.as_object().and_then(|m| m.iter().find(|(k, _)| h == **k || h.ends_with(&format!(".{k}"))).map(|x| x.1.clone()));
-        if let Some(js) = e.filter(|e| e["on"] != false).and_then(|e| e["js"].as_str().map(String::from)).filter(|j| !j.trim().is_empty()) {
+        // (the entries that are off, or without JS, leave their place to the domain above: the same rule as cc_page_cfg)
+        let on = self.custom.as_object().into_iter().flatten().filter(|x| x.1["on"] != false);
+        let js = on.filter_map(|(k, e)| Some((k, e["js"].as_str().filter(|j| !j.trim().is_empty())?)));
+        if let Some(js) = guard::nearest(&h, js).map(String::from) {
             self.eval_tab(i, &format!("try{{\n{js}\n}}catch(e){{console.error('Plume custom JS:',e)}}"));
         }
     }

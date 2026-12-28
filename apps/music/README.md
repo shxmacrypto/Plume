@@ -6,7 +6,7 @@
 
 Plume Music plays the music files on your PC and any song of YouTube Music, imports your playlists from Spotify,
 Apple Music, SoundCloud and YouTube by pasting their link, and shows the lyrics line by line as the song goes. It is a
-native Windows app (Rust, Direct2D, WASAPI): 7 MB, no account. Its own screens use no web view (a hidden one only
+native Windows app (Rust, Direct2D, WASAPI): about 8 MB, no account. Its own screens use no web view (a hidden one only
 reads the page of a long Spotify playlist during an import).
 
 - **Search** YouTube Music as you type (songs with their artist, album, length and cover), with suggestions, recent
@@ -23,9 +23,9 @@ reads the page of a long Spotify playlist during an import).
   this PC only (Settings: switch it off, or erase it).
 - **Import a playlist** from a link: Spotify (playlist, album, song), Apple Music (playlist, album, song), Deezer
   (playlist, album, song), SoundCloud (set, song), YouTube and YouTube Music playlists. Spotify and Apple Music songs are found on YouTube Music by their title,
-  artist and length (100 songs in about 25 seconds; when a song exists only as its music video, that is used). A shared
-  Spotify link shows its first 100 songs only: for a whole playlist, select its songs in Spotify (Ctrl+A, Ctrl+C) and
-  click *Paste copied songs* (150 songs in about 35 seconds).
+  artist and length (100 songs in about 25 seconds; when a song exists only as its music video, that is used). A
+  Spotify playlist comes whole, whatever its length. If its page cannot be read, the import says how many songs it
+  got: select the songs in Spotify (Ctrl+A, Ctrl+C) and click *Paste copied songs* (150 songs in about 35 seconds).
 - **Your songs on your phone** (*Settings > Phone*, off by default): the phone opens Plume Music in its browser
   after scanning a code (it works once, within 5 minutes, and the PC asks you to confirm), lists your songs and
   playlists and fetches the ones it wants from the PC, directly and encrypted, or sealed through the relay. It works,

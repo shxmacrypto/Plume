@@ -1,5 +1,5 @@
 // Réglages : panneau pleine page avec navigation latérale.
-const SET = { find: '', at: '', sure: '', show: '', keycap: '', sec: 'general', P: [], rev: {}, copyWant: -1, q: '', add: null, pw1: '', pw2: '', err: '', reset: false, clear: false, ext: { list: [], rec: [], on: true }, link: '' };
+const SET = { find: '', at: '', sure: '', show: '', keycap: '', sec: 'general', P: [], rev: {}, delPw: '', delAt: 0, q: '', add: null, pw1: '', pw2: '', err: '', reset: false, clear: false, ext: { list: [], rec: [], on: true }, link: '' };
 const SECS = [
   ['general', svg('<circle cx="8" cy="6" r="2.7"/><path d="M3 13.5c.8-2.4 2.7-3.6 5-3.6s4.2 1.2 5 3.6"/>')],
   ['look', svg('<circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/>')],
@@ -16,11 +16,9 @@ const SECS = [
 ];
 const SECNAME = { general: 's.general', look: 's.look', a11y: 's.a11y', privacy: 's.privacy', pw: 's.pw', ext: 's.ext', import: 's.import', perf: 's.perf', tabs: 's.tabs', nav: 's.nav', tools: 's.tools', about: 's.about' };
 
+const pwKey = (x) => [x.o, x.u, x.s].join('\n'); // what a saved login is, whatever its place in the list
 window.P = (l) => { SET.P = l; SET.rev = {}; if (mode === 'set') renderSettings(); };
-window.R = (i, p) => {
-  if (SET.copyWant === i) { SET.copyWant = -1; copyText(p); return; }
-  SET.rev[i] = p; if (mode === 'set') renderSettings();
-};
+window.R = (i, p) => { SET.rev[i] = p; if (mode === 'set') renderSettings(); };
 window.X = (x) => { SET.ext = x; if (mode === 'set') renderSettings(); };
 window.renderImp = () => { if (mode === 'set' && SET.sec === 'import') renderSettings(); };
 window.onVaultRes = (r) => {
@@ -29,14 +27,6 @@ window.onVaultRes = (r) => {
   if (r.ok) { SET.pw1 = SET.pw2 = ''; send('vault-list'); }
   renderSettings();
 };
-async function copyText(p) {
-  try {
-    await navigator.clipboard.writeText(p);
-    toast('copied');
-    setTimeout(async () => { try { if ((await navigator.clipboard.readText()) === p) await navigator.clipboard.writeText(''); } catch {} }, 30000);
-  } catch {}
-}
-
 const sw = (k, label, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>${sub}</span>` : ''}</div><button class="sw" role="switch" aria-labelledby="l-${k}" aria-checked="${!!C()[k]}" data-sk="${k}" data-sv="${!C()[k]}"></button></div>`;
 const seg = (k, label, opts, sub) => `<div class="opt"><div class="lbl"><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</div><div class="seg" role="radiogroup" aria-label="${esc(label)}">${opts.map(([v, l]) => `<button role="radio" aria-checked="${String(C()[k]) === String(v)}" data-sk="${k}" data-sv='${JSON.stringify(v)}'>${l}</button>`).join('')}</div></div>`;
 const selx = (k, label, opts, sub) => `<div class="opt"><div class="lbl"><b id="l-${k}">${label}</b>${sub ? `<span>${sub}</span>` : ''}</div><select class="sel2" aria-labelledby="l-${k}" data-sk="${k}">${opts.map(([v, l]) => `<option value='${JSON.stringify(v)}' ${String(C()[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
@@ -243,7 +233,8 @@ function pwBody() {
     return `<div class="row pwr" style="height:auto;padding:8px 10px">${icon('https://' + x.o, '')}<div class="meta"><b>${esc(x.o)}</b><span>${esc(x.u || '—')}</span>${r != null ? `<br><code>${esc(r)}</code>` : ''}</div>`
       + `<button class="icb" data-spw="${r != null ? 'hide' : 'show'}" data-i="${x.i}" aria-label="${esc(t(r != null ? 'b.hide' : 'b.show'))}">${I.eye}</button>`
       + `<button class="icb" data-spw="copy" data-i="${x.i}" aria-label="${esc(t('b.copy'))}">${I.copy}</button>`
-      + `<button class="icb red" data-spw="del" data-i="${x.i}" aria-label="${esc(t('b.delete'))}">${I.trash}</button></div>`;
+      + (SET.delPw === pwKey(x) ? `<button class="pill red" data-spw="del" data-i="${x.i}">${t('p.clearConfirm')}</button></div>`
+        : `<button class="icb red" data-spw="del" data-i="${x.i}" aria-label="${esc(t('b.delete'))}">${I.trash}</button></div>`);
   }).join('');
   const add = SET.add ? `<form class="form" id="pwa" style="padding:12px;max-width:none;grid-template-columns:1fr 1fr 1fr auto;align-items:center">
       <input class="inp" id="pa-o" placeholder="${esc(t('pw.site'))}" aria-label="${esc(t('pw.site'))}"><input class="inp" id="pa-u" placeholder="${esc(t('pw.user'))}" aria-label="${esc(t('pw.user'))}"><input class="inp" type="password" id="pa-p" placeholder="${esc(t('pw.pw'))}" aria-label="${esc(t('pw.pw'))}"><button class="pill pri" type="submit">${t('b.save')}</button></form>` : '';
@@ -350,6 +341,7 @@ $('ov').addEventListener('keydown', (e) => {
 });
 $('ov').addEventListener('click', (e) => {
   if (!e.target.closest('.set')) return;
+  if (SET.delPw && !e.target.closest('[data-spw=del]')) { SET.delPw = ''; renderSettings(); }
   const el = e.target.closest('[data-sk],[data-sa],[data-ssec],[data-schip],[data-spw],[data-keycap]');
   if (!el || el.tagName === 'SELECT' || el.type === 'range') return;
   const d = el.dataset;
@@ -360,11 +352,21 @@ $('ov').addEventListener('click', (e) => {
   if (d.sk) return send('set', { k: d.sk, v: JSON.parse(d.sv) });
   if (d.schip) return send('set', { k: d.schip, v: (C()[d.schip] || []).filter((h) => h !== d.h) });
   if (d.spw) {
-    const i = +d.i;
-    if (d.spw === 'show') return send('vault-reveal', { i });
-    if (d.spw === 'hide') { delete SET.rev[i]; return renderSettings(); }
-    if (d.spw === 'copy') { if (SET.rev[i] != null) return copyText(SET.rev[i]); SET.copyWant = i; return send('vault-reveal', { i }); }
-    if (d.spw === 'del') { SET.P = []; SET.asked = false; return send('vault-del', { i }); }
+    // the login of this row, named by what it is: the list may have changed meanwhile, here or in another window
+    const x = SET.P.find((y) => y.i === +d.i);
+    if (!x) return renderSettings();
+    const who = { i: x.i, o: x.o, u: x.u, s: x.s };
+    if (d.spw === 'show') return send('vault-reveal', who);
+    if (d.spw === 'hide') { delete SET.rev[x.i]; return renderSettings(); }
+    if (d.spw === 'copy') return send('vault-copy', who);
+    if (d.spw === 'del') {
+      // a second click on the same row, not the second half of a double click
+      const now = performance.now();
+      if (SET.delPw !== pwKey(x)) { SET.delPw = pwKey(x); SET.delAt = now; return renderSettings(); }
+      if (now - SET.delAt < 500) return;
+      SET.delPw = '';
+      return send('vault-del', who);
+    }
   }
   switch (d.sa) {
     case 'restart': return send('restart');
@@ -380,9 +382,9 @@ $('ov').addEventListener('click', (e) => {
     case 'def-set': return send('def-set');
     case 'mode': return send('mode', { mode: d.v });
     case 'vault-reset': if (!SET.reset) { SET.reset = true; return renderSettings(); } SET.reset = false; return send('vault-reset');
-    case 'vault-lock': SET.P = []; SET.asked = false; return send('vault-lock');
+    case 'vault-lock': SET.P = []; SET.rev = {}; SET.asked = false; return send('vault-lock');
     case 'pw-add': SET.add = SET.add ? null : {}; return renderSettings();
-    case 'pw-csv': SET.P = []; SET.asked = false; return send('pw-csv');
+    case 'pw-csv': return send('pw-csv');
     case 'ext-on': return send('set', { k: 'ext', v: true });
     case 'ext-install': return send('ext-install', { id: d.v });
     case 'ext-check': return send('ext-check');
@@ -419,9 +421,9 @@ document.addEventListener('keydown', (e) => {
   if (!SET.keycap || mode !== 'set') return;
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
   e.preventDefault(); e.stopPropagation();
-  const k = SET.keycap; SET.keycap = '';
-  if (e.key === 'Escape') return renderSettings();
-  const name = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-  const combo = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', name].filter(Boolean).join('+');
+  const k = SET.keycap, combo = comboOf(e);
+  if (e.key !== 'Escape' && !combo) return; // (Plume could not answer to these keys: the former shortcut stays, others are waited for)
+  SET.keycap = '';
+  if (!combo) return renderSettings();
   send('set', { k, v: combo });
 }, true);

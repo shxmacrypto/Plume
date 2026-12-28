@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     art,
-    i18n::{fill, tr},
+    i18n::{fill, filled, tr},
     library::clock,
 };
 use plume_ui::{
@@ -625,7 +625,9 @@ impl App {
                 used = used.max(c.text_width(&t.artist, Font::Small));
             }
             // the heart beside the words, not across an empty space
-            self.like_btn(c, rect(tx + used.min(tw) + 8.0, r.y + 30.0, 32.0, 32.0), Hit::LikeNow, t.liked);
+            if !crate::jam::bridge::only_named(&t.key) {
+                self.like_btn(c, rect(tx + used.min(tw) + 8.0, r.y + 30.0, 32.0, 32.0), Hit::LikeNow, t.liked);
+            }
         }
         // middle: the controls and the progress
         let mid = r.x + r.w / 2.0;
@@ -874,13 +876,11 @@ impl App {
                     ImportStage::Link => (String::new(), Some(tr("Import").to_string()), true),
                     ImportStage::Reading => (tr("Reading the link…").to_string(), None, false),
                     ImportStage::Scrolling { done, total } => {
-                        (fill(tr("Reading the playlist's page: {a} of {b} songs"), &[&done.to_string(), &total.to_string()]), None, false)
+                        (filled("Reading the playlist's page: {a} of {b} songs", &[&done.to_string(), &total.to_string()]), None, false)
                     }
-                    ImportStage::Matching { done, total, name } => (
-                        format!("{name}\n{}", fill(tr("Finding the songs on YouTube Music: {a} of {b}"), &[&done.to_string(), &total.to_string()])),
-                        None,
-                        false,
-                    ),
+                    ImportStage::Matching { done, total, name } => {
+                        (format!("{name}\n{}", filled("Finding the songs on YouTube Music: {a} of {b}", &[&done.to_string(), &total.to_string()])), None, false)
+                    }
                     ImportStage::Done { found, missing, capped, again, listed, declared, .. } => (
                         {
                             let mut t = if let Some(new) = again {
@@ -891,7 +891,7 @@ impl App {
                             } else if missing.is_empty() {
                                 fill(tr("Imported: {a} songs"), &[&found.to_string()])
                             } else {
-                                fill(tr("Imported: {a} songs, {b} not found"), &[&found.to_string(), &missing.len().to_string()])
+                                filled("Imported: {a} songs, {b} not found", &[&found.to_string(), &missing.len().to_string()])
                             };
                             for m in missing.iter().take(6) {
                                 t.push_str(&format!("\n  · {m}"));
@@ -903,7 +903,7 @@ impl App {
                             let short = declared.filter(|d| d > listed);
                             if let Some(d) = short {
                                 t.push_str("\n\n");
-                                t.push_str(&fill(tr("This link gave {a} of the {b} songs of the playlist."), &[&listed.to_string(), &d.to_string()]));
+                                t.push_str(&filled("This link gave {a} of the {b} songs of the playlist.", &[&listed.to_string(), &d.to_string()]));
                             }
                             // a Spotify list not read whole (or whose size Spotify did not say): then how to get the rest
                             if *capped {

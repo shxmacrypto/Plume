@@ -21,6 +21,8 @@ pub const MAX_DEPTH: usize = 64;
 /// Sizes and offsets from this one on are written the ZIP64 way (their 32-bit field says "see the 64-bit one").
 const LIMIT32: u64 = 0xFFFF_FFFF;
 const CHUNK: usize = 64 * 1024;
+/// What is written so far is sent at once before a file of this size or more is read for its checksum.
+const FLUSH_FROM: u64 = 4 * 1024 * 1024;
 /// Bit 11: names are in UTF-8.
 const FLAGS: u16 = 0x0800;
 /// 1980-01-01 00:00, the first moment a ZIP can tell.
@@ -223,7 +225,13 @@ impl Tree {
         let mut placed = Vec::with_capacity(self.items.len());
         for it in &self.items {
             let crc = match &it.path {
-                Some(p) => pass(p, it.size, &mut buf, None)?,
+                Some(p) => {
+                    // (a big file is read whole before its first byte leaves: what is written already does not wait for it)
+                    if it.size >= FLUSH_FROM {
+                        w.flush()?;
+                    }
+                    pass(p, it.size, &mut buf, None)?
+                }
                 None => 0,
             };
             let head = local(it, crc, self.zip64_from);

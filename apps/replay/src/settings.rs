@@ -37,6 +37,8 @@ pub struct Settings {
     pub sharp: String,
     /// The height of the clips at most (0: as the game).
     pub tall: u32,
+    /// A game that the screen stretches is stretched in its clips too.
+    pub stretch: bool,
     pub fps: u32,
     pub pointer: bool,
 
@@ -99,6 +101,7 @@ impl Default for Settings {
             length: 60,
             sharp: "normal".into(),
             tall: 1080,
+            stretch: true,
             fps: 60,
             pointer: false,
             sound: "all".into(),

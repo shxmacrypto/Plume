@@ -70,8 +70,8 @@ Esc order: close popup → close dialog → cancel crop → drop selection → c
 
 | Key | Action |
 |---|---|
-| Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y | undo / redo |
-| Ctrl+S / Ctrl+Shift+S / Ctrl+O / Ctrl+N | save / save as / open / home |
+| Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y (editing) | undo / redo |
+| Ctrl+S / Ctrl+Shift+S (editing) / Ctrl+O / Ctrl+N | save / save as / open / home |
 | Ctrl+E, C, X, J, G, Shift+G, A, D, Shift+I, R, 0, 1 (editing) | export, copy, cut, duplicate, group, ungroup, select all, deselect, invert selection, rulers, fit, 100 % |
 | Ctrl+V | paste (also on the start page) |
 | Ctrl+= / Ctrl+- | zoom in / out |
@@ -88,6 +88,6 @@ Esc order: close popup → close dialog → cancel crop → drop selection → c
 ## Mouse
 
 - Wheel on canvas: pan 60 per notch (Shift: horizontal); Ctrl: zoom ×1.15^dy at the pointer. Wheel over the layers list or panel scrolls it (60).
-- Middle button on the stage pans; Space held makes any tool pan.
+- Middle button on the stage pans; Space held makes any tool pan. During a drag the other buttons do nothing (`App::drag_button`).
 - Cursor: slider `SizeWE`, handles and other controls `Hand`, canvas `Arrow`.
 - `Handler::area`: title bar row is `Area::Caption` except its controls; Max button `Area::MaxButton` (snap layouts).

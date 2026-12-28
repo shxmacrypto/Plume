@@ -5,12 +5,12 @@ Read this when you need the start-up order, the two windows and their shared mod
 ## Start-up (`src/main.rs`)
 
 1. Arguments lowercased. `--unregister`: remove the Run value, send `quit` to a window marked `MARK` = `"PlumeClipboardWindow"`, wait up to 5 s (50 × 100 ms) for it to disappear, exit.
-2. Single instance (skipped with `PLUME_CLIPBOARD_TEST_PORT`): an existing window gets `panel` (`--panel`) or `open` (unless `--background`); this process returns.
+2. Single instance (skipped with `PLUME_CLIPBOARD_TEST_PORT`), `plume_ui::launch::start`: a copy that is open, or starting at the same moment, gets `panel` (`--panel`) or `open` (nothing with `--background`) and this process returns; one that is closing is waited for.
 3. DPI awareness per-monitor v2, `OleInitialize`, `Gfx::new`.
 4. `Model::load` (settings, history, prune), `i18n::set`.
 5. Main window: "Plume Clipboard", 1000×700, min 780×540, handler `ui::App`; marked; hidden with `--background`.
 6. Panel window: `PANEL_W` 400 × `PANEL_H` 480, never activated at creation, handler `ui::panel::Panel`; `make_popup` turns it into `WS_POPUP` + `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, rounded corners (`DWMWA_WINDOW_CORNER_PREFERENCE` = 2), DWM transitions off, hidden.
-7. Both `Window`s stored in the `Model`; `Model::register_hotkey`.
+7. Both `Window`s stored in the `Model`; `Model::register_hotkey`; `Model::seal_pictures` (pictures left in the other form, [store](internals-store.md)).
 8. `AddClipboardFormatListener(main)` unless `PLUME_CLIPBOARD_LISTEN=0`.
 9. Timer `PRUNE` every 60 s on the main window; tray icon with `App::tray_tip`.
 10. Hooks (below), test socket (feature `test-hook`), `window::run`.
@@ -26,7 +26,8 @@ Timers of the main window (`model.rs`): `SAVE` 1 (1200 ms after a change), `PRUN
 | Thread | Work |
 |---|---|
 | UI | both windows, model, clipboard reads and writes, sensitive detection |
-| "history saver" | JSON, DPAPI and file write of the history ([store](internals-store.md)) |
+| "history saver" | JSON, DPAPI and file write of the history; pictures sealed or unsealed ([store](internals-store.md)) |
+| opening (one per link or folder) | `sys::Open::go`, then the window that asked is told |
 | picture workers (one per copied picture) | decode, hash, PNG and thumbnail encoding, then post to the UI |
 | picture reader (one at a time) | `ocr::read`, then `App::text_read` on the UI thread |
 | test socket | feature `test-hook` only |

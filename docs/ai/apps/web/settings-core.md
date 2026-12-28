@@ -68,8 +68,8 @@ Legend of the registry fields: `k` key, `s` section, `t` type (`sw` switch, `seg
 | `ab` | sw | dm `[true,true]` | | Plume's ad blocker (domain list + cosmetic CSS) | `adblock::ON`, page.js |
 | `tracking` | seg | dm `["strict","balanced"]` | `off` `basic` `balanced` `strict` | WebView2 tracking prevention level of the profile | `App::apply_profile` |
 | `containers` | sw | dm `[false,true]` | | Containers (separate cookie/storage profiles) | `priv07.rs` |
-| `contList` | special | `[]` | `[{id,name,color}]`, max 12, name ≤ 24 chars | Container list | `App::conts`, `cont-*` messages |
-| `contSites` | special | `{}` | `{host: containerId}` (`ui:0`) | "Always open this site in container" | `App::cont_site` |
+| `contList` | special | `[]` | `[{id,name,color}]`, max 12, name ≤ 24 chars | Container list; a reset leaves it (`settings::KEPT`): a container goes only when the person deletes it | `App::conts`, `cont-*` messages |
+| `contSites` | special | `{}` | `{host: containerId}` (`ui:0`) | "Always open this site in container"; a reset leaves it | `App::cont_site` |
 | `clearExit` | sw | `false` | | Clear data when Plume closes | `App::clear_on_exit` |
 | `clearWhen` | seg | `exit` | `exit`, `lasttab` | `lasttab`: also forget a site when its last tab closes | `App::clear_if_last` |
 | `clrCookies` | sw | `true` | | Clear cookies | same |

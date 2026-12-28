@@ -333,9 +333,9 @@ impl History {
     }
 
     /// For the empty box: all that is pinned, in the order it was, then the results picked most often and lately (`n`
-    /// lines in all, more if more are pinned).
-    pub fn recent(&self, n: usize, now: u64) -> Vec<Item> {
-        let mut v: Vec<(&String, &Pick)> = self.picks.iter().collect();
+    /// lines in all, more if more are pinned). `keep`: the kinds searched now; the others take no place.
+    pub fn recent(&self, n: usize, now: u64, keep: impl Fn(Kind) -> bool) -> Vec<Item> {
+        let mut v: Vec<(&String, &Pick)> = self.picks.iter().filter(|(_, p)| keep(p.item.kind)).collect();
         v.sort_by(|a, b| {
             let pins = (a.1.pinned == 0).cmp(&(b.1.pinned == 0)).then(a.1.pinned.cmp(&b.1.pinned));
             pins.then(self.frecency(b.0, now).total_cmp(&self.frecency(a.0, now))).then(b.1.last.cmp(&a.1.last))
@@ -442,12 +442,12 @@ mod tests {
         assert!(h.boost("fi", &a.key(), now) >= 450);
         // old picks weigh less
         assert!(h.frecency(&a.key(), now + 100 * 86_400) < h.frecency(&a.key(), now));
-        assert_eq!(h.recent(5, now).first().map(|i| i.title.as_str()), Some("Firefox"));
+        assert_eq!(h.recent(5, now, |_| true).first().map(|i| i.title.as_str()), Some("Firefox"));
         // calculations are not remembered
         h.record("2+2", &item(Kind::Calc, "4", "4"), now);
         assert_eq!(h.picks.len(), 2);
         h.forget(&a.key());
-        assert_eq!(h.recent(5, now).len(), 1);
+        assert_eq!(h.recent(5, now, |_| true).len(), 1);
         assert!(!h.queries.values().any(|k| *k == a.key()));
     }
 
@@ -460,7 +460,7 @@ mod tests {
         }
         h.pin(&c, true, 1000);
         h.pin(&b, true, 1000);
-        let names = |h: &History, n| h.recent(n, 1000).into_iter().map(|i| i.title).collect::<String>();
+        let names = |h: &History, n| h.recent(n, 1000, |_| true).into_iter().map(|i| i.title).collect::<String>();
         assert_eq!(names(&h, 8), "CBA", "in the order they were pinned, then the picks");
         assert_eq!(names(&h, 1), "CB", "never hidden for want of room");
         assert_eq!(h.picked(), 1, "pinned is not picked");

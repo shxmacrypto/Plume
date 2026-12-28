@@ -10,7 +10,7 @@ Code: `hub.rs` (`Inner`, `Hub`), `util.rs` (`random_text`, `new_token`, `same_se
 | Code (token) | `util::new_token` = `random_text(22)` | 22 of 62 letters/digits, about 131 bits | after `#` in the QR link (browsers never send the fragment); then header `X-Drop-Token` on every API request | `settings.json` `token`; phone `localStorage` `pd.token` |
 | Device id | the page (`randomId`, 16 random bytes as hex) | 32 chars | header `X-Drop-Device` | `devices.json` `id`; phone `pd.dev2` |
 | Device key | `random_text(KEY_LEN)` when the person allows a new device | 43 chars, about 256 bits | given once in a `hello`/`poll` answer (`"key"`), then header `X-Drop-Key` | `devices.json` `key`; phone `pd.key` |
-| Save ticket | `random_text(32)` per (device, offer) | 32 chars | path `/api/dl/<ticket>` (a link cannot carry headers) | memory only, 1 h, one use; then only the rest of the same file (`Range` past byte 0), from the same address |
+| Save ticket | `random_text(32)` per (device, offer) | 32 chars | path `/api/dl/<ticket>` (a link cannot carry headers) | memory only, 1 h since its last bytes, one use; then only the rest of the same file (`Range` past byte 0), from the same address |
 
 `random_text` draws bytes from `getrandom` and keeps only those < 248 (= 4 × 62) to avoid bias; no fallback (panics if the OS generator fails). `same_secret` compares in a time that depends only on the length (empty never matches).
 
@@ -26,7 +26,7 @@ States (`DevState`): `Pending`, `Allowed`, `Refused`, `Revoked`.
 4. The person answers (`Hub::answer`): Allow → `Allowed`; a device without a key gets a new key, marked `fresh`; it is added to `known` and `devices.json` is saved. Refuse → `Refused`. While a question is shown, only Allow/Refuse and the window buttons react; Esc refuses.
 5. Key hand-out (`take_key`): the next `hello` or `poll` answer to that device carries `"key"` once (`fresh` = false). If writing that answer fails, `give_back` sets `fresh` again.
 6. Disconnect / Forget (`Hub::revoke`): removed from `known` and `devices.json`; state `Revoked`; its key is cancelled in memory too (`key = None`), and its Save tickets are dropped. Transfers in progress stop: an upload checks `Inner::still_in(id, key at start)` every 200 ms of data (`receive`), a download writes through `Guarded`, which checks the same every 200 ms; the transfer then ends with `ConnectionAborted` (upload: temp file removed, `Failed`). A revoked device's requests prove nothing (`proof` returns `NoKey` whatever key is sent): `hello` and `poll` tell it `revoked`, everything else answers 403. The page then forgets its key; "Ask again" (`hello` with `retry`) makes it `Pending`, and once allowed it gets a **new** key (tests `the_key_is_given_once_and_then_needed`, `disconnect_cancels_the_key_and_what_it_was_doing`).
-7. Pending devices not seen for 90 s and others not seen for 1 h are dropped from memory every second (`prune`, from `App::tick`).
+7. Pending devices not seen for 90 s and others not seen for 1 h (a transfer that runs counts as seen, `goes_on`) are dropped from memory every second (`prune`, from `App::tick`).
 
 ## Proof of a request (`Inner::proof`)
 

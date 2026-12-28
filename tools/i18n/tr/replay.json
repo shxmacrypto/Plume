@@ -291,5 +291,7 @@
  "286": "{} klip kopyalandı. Diğerleri artık orada değil.",
  "317": "Montaj için: tüm sesleri içeren parçanın yanında yalnızca sizin sesiniz.",
  "318": "Sesinizi de kliplere ekler. Bilgisayarın çaldığı sesler, aramalar dahil, zaten kliplerde yer alır.",
- "319": "Deneme bu ekranı ve sesi beş saniye kaydeder, klip yapar ve oynatır."
+ "319": "Deneme bu ekranı ve sesi beş saniye kaydeder, klip yapar ve oynatır.",
+ "320": "Ekrandakiyle aynı en boy oranı",
+ "321": "Ekranın 4:3 bir oyunu genişletiyorsa klipte de oyun genişletilir."
 }

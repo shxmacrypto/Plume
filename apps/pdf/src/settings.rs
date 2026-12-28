@@ -23,8 +23,9 @@ fn store<T: Serialize>(name: &str, v: &T) {
     let dir = data_dir();
     let _ = std::fs::create_dir_all(&dir);
     let tmp = dir.join(format!("{name}.tmp"));
+    // on the disk before it takes the file's place: after a power cut, the old file or the whole new one
     if let Ok(b) = serde_json::to_vec_pretty(v)
-        && std::fs::write(&tmp, b).is_ok()
+        && std::fs::File::create(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, &b).and_then(|_| f.sync_all())).is_ok()
     {
         let _ = std::fs::rename(&tmp, dir.join(name));
     }
@@ -156,6 +157,14 @@ impl Signature {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Written whole to the disk before it replaces the file (read from the code: a flush cannot be watched).
+    #[test]
+    fn a_saved_file_reaches_the_disk_before_it_takes_its_place() {
+        let src = include_str!("settings.rs");
+        let body = src.split("fn store<").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert!(body.find(".sync_all()").expect("sync_all") < body.find("rename(").unwrap());
+    }
 
     #[test]
     fn settings_of_older_versions_open() {

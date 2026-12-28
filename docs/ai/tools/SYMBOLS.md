@@ -30,11 +30,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 12: def width(t):
 
 ## tools/i18n/common.py
-51: def unescape(s):
-76: def escape(s):
-97: def read(path):
-101: def load(code, app):
-106: def struct_body(text, name):
+8: def space_separator(item, text):
+58: def unescape(s):
+83: def escape(s):
+104: def read(path):
+108: def load(code, app):
+113: def struct_body(text, name):
 
 ## tools/i18n/extract.py
 14: def old_ids(app, key):
@@ -59,73 +60,74 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 13: function Read-Notes($name)
 
 ## tools/test_versions.py
-23: def lock(extra=""):
-32: class Repo:
-35: def __init__(self):
-55: def write(self, path, text):
-61: def git(self, *a):
-64: def close(self):
-69: def judge():
-74: class Guard(unittest.TestCase):
-75: def setUp(self):
-78: def tearDown(self):
-81: def test_nothing_changed_is_fine(self):
-87: def test_a_changed_app_must_be_bumped(self):
-101: def test_committed_and_new_files_count_too(self):
-108: def test_readme_tests_and_a_version_only_change_do_not_count(self):
-121: def test_a_version_that_goes_down_is_refused(self):
-126: def test_a_version_that_is_not_plain_is_refused(self):
-131: def test_shared_code_is_a_notice_naming_the_apps_not_bumped(self):
-143: def test_a_dependency_moved_in_the_lock_is_a_notice(self):
-149: def test_the_suite_version_alone_changing_is_nothing(self):
-160: def test_since_another_tag(self):
-170: class Pieces(unittest.TestCase):
-171: def test_version_lines(self):
-185: def test_what_counts_for_a_program(self):
-192: class Store(unittest.TestCase):
-193: def setUp(self):
-197: def tearDown(self):
-201: def put(self, key, version, data, sha=None):
-211: def test_a_stored_program_is_used_only_when_intact(self):
-222: def test_the_plan_packs_what_is_stored_and_builds_the_rest(self):
-235: def test_only_a_published_installer_fills_the_store(self):
-259: class AppsJson(unittest.TestCase):
-260: def test_it_says_each_program_and_checks_its_version(self):
+24: def lock(extra=""):
+33: class Repo:
+36: def __init__(self):
+56: def write(self, path, text):
+62: def git(self, *a):
+65: def close(self):
+70: def judge():
+75: class Guard(unittest.TestCase):
+76: def setUp(self):
+79: def tearDown(self):
+82: def test_nothing_changed_is_fine(self):
+88: def test_a_changed_app_must_be_bumped(self):
+102: def test_committed_and_new_files_count_too(self):
+109: def test_an_app_that_gets_no_more_updates_keeps_its_last_version(self):
+125: def test_readme_tests_and_a_version_only_change_do_not_count(self):
+138: def test_a_version_that_goes_down_is_refused(self):
+143: def test_a_version_that_is_not_plain_is_refused(self):
+148: def test_shared_code_is_a_notice_naming_the_apps_not_bumped(self):
+160: def test_a_dependency_moved_in_the_lock_is_a_notice(self):
+166: def test_the_suite_version_alone_changing_is_nothing(self):
+177: def test_since_another_tag(self):
+187: class Pieces(unittest.TestCase):
+188: def test_version_lines(self):
+202: def test_what_counts_for_a_program(self):
+209: class Store(unittest.TestCase):
+210: def setUp(self):
+214: def tearDown(self):
+218: def put(self, key, version, data, sha=None):
+228: def test_a_stored_program_is_used_only_when_intact(self):
+239: def test_the_plan_packs_what_is_stored_and_builds_the_rest(self):
+252: def test_only_a_published_installer_fills_the_store(self):
+276: class AppsJson(unittest.TestCase):
+277: def test_it_says_each_program_and_checks_its_version(self):
 
 ## tools/versions.py
-55: class Fail(Exception):
-59: def vtuple(v):
-63: def store_dir():
-69: def workspace_version(text):
-74: def package_version(text, workspace_text):
-85: def without_version(text):
-99: def read(path):
-104: def app_version_now(key):
-108: def set_version(text, new):
-126: def bumped(v, part):
-133: def git(*args, ok_fail=False):
-140: def last_tag():
-148: def at_tag(tag, path):
-152: def changed_since(tag, prefix):
-159: def counts_for_exe(path):
-172: def lock_graph(lock_text):
-182: def closure(graph, root):
-193: def shared_packages():
-208: def survey(since=None):
-259: def without_workspace_version(text):
-273: def mentions(folder, name):
-289: def judge(rows, shared):
-313: def sha256_file(path):
-321: def first_word(path):
-326: def stored(key, version, store=None):
-340: def file_version(path):
-356: def published_sha256(version):
-375: def store_fill(setup, sha=None, store=None, log=print):
-450: def with_mail():
-454: def plan(store=None):
-465: def apps_json(exes, suite):
-483: def opt(args, name):
-492: def main(argv):
+59: class Fail(Exception):
+63: def vtuple(v):
+67: def store_dir():
+73: def workspace_version(text):
+78: def package_version(text, workspace_text):
+89: def without_version(text):
+103: def read(path):
+108: def app_version_now(key):
+112: def set_version(text, new):
+130: def bumped(v, part):
+137: def git(*args, ok_fail=False):
+144: def last_tag():
+152: def at_tag(tag, path):
+156: def changed_since(tag, prefix):
+163: def counts_for_exe(path):
+176: def lock_graph(lock_text):
+186: def closure(graph, root):
+197: def shared_packages():
+212: def survey(since=None):
+263: def without_workspace_version(text):
+277: def mentions(folder, name):
+293: def judge(rows, shared):
+324: def sha256_file(path):
+332: def first_word(path):
+337: def stored(key, version, store=None):
+351: def file_version(path):
+367: def published_sha256(version):
+386: def store_fill(setup, sha=None, store=None, log=print):
+461: def with_mail():
+465: def plan(store=None):
+476: def apps_json(exes, suite):
+494: def opt(args, name):
+503: def main(argv):
 
 ## tools/winget.ps1
 37: function Text([string]$s) { [regex]::Unescape($s) }

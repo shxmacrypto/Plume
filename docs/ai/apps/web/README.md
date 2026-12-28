@@ -37,7 +37,7 @@ Plume Web: a light browser on the system WebView2 engine. Program `plume.exe`, p
 
 1. Call `focus_win`/`focus_tab` before touching window state: `App` holds only the current window; others are swapped in from `others`.
 2. A page message that acts beyond its page needs `with_gesture` or a Plume-asked answer (`guard::Asks`); frames may only send `pw-get`/`pw-save`.
-3. wry injects page.js and the config into every frame; a page's config must stay limited to its own host (`guard::page_cfg_for` and page.js `digest` must agree).
+3. wry injects page.js and the config into every frame; a page's config must stay limited to its own host (`guard::page_cfg_for` and `src/page_cfg.js` must agree).
 4. Never drop the view of a tab with a running download, and never let a private tab reach `plume.json`, history or the normal profile.
 5. Never wait for WebView2 without a limit (`wry::wait_for_answer`), never write over a file that could not be read (`store.rs`).
 6. `ubol::FOLDER`, `PROG_ID` `PlumeHTML` and the container profile names `plume-c<n>` are identities stored outside Plume: do not rename them.

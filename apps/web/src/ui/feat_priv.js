@@ -20,7 +20,7 @@ Object.assign(TXT.en, {
   'toast.hello-on': 'Windows Hello can now unlock your passwords', 'toast.hello-unlock': 'Unlock your passwords first, then turn on Windows Hello',
   'toast.hello-novault': 'Create your password vault first', 'toast.hello-unsupported': 'Windows Hello is not set up on this PC',
   'toast.hello-canceled': 'Windows Hello was canceled', 'toast.hello-failed': 'Windows Hello did not work', 'toast.pw-breached': 'This password appears in {n} known leaks. Change it.',
-  'toast.pw-copied': 'Password copied',
+  'toast.pw-copied': 'Password copied', 'toast.pw-csv-bad': 'No passwords were found in this file',
 });
 Object.assign(TXT.fr, {
   'ct.in': 'Conteneur : {c}', 'ct.reopen': 'Rouvrir dans « {c} »', 'ct.use': 'Utiliser le conteneur « {c} »', 'ct.out': 'Rouvrir sans conteneur',
@@ -42,7 +42,7 @@ Object.assign(TXT.fr, {
   'toast.hello-on': 'Windows Hello peut maintenant déverrouiller vos mots de passe', 'toast.hello-unlock': "Déverrouillez d'abord vos mots de passe, puis activez Windows Hello",
   'toast.hello-novault': "Créez d'abord votre coffre de mots de passe", 'toast.hello-unsupported': "Windows Hello n'est pas configuré sur ce PC",
   'toast.hello-canceled': 'Windows Hello a été annulé', 'toast.hello-failed': "Windows Hello n'a pas fonctionné", 'toast.pw-breached': 'Ce mot de passe apparaît dans {n} fuites connues. Changez-le.',
-  'toast.pw-copied': 'Mot de passe copié',
+  'toast.pw-copied': 'Mot de passe copié', 'toast.pw-csv-bad': "Aucun mot de passe n'a été trouvé dans ce fichier",
 });
 
 const PV_I = {
@@ -208,7 +208,7 @@ window.pwExtra = () => {
   }
   return h;
 };
-FX.click['pwg-copy'] = () => { const p = PWG.pw.trim(); if (p) navigator.clipboard.writeText(p).then(() => toast('pw-copied')).catch(() => {}); };
+FX.click['pwg-copy'] = () => { const p = PWG.pw.trim(); if (p) copyText(p, ['pw-copied'], null, true); };
 FX.click['pwg-new'] = () => send('pw-gen');
 FX.click['pa-check'] = () => { PWA.r = null; send('pw-audit'); renderSettings(true); };
 FX.click['pa-leaks'] = () => { PWA.busy = true; PWA.err = false; send('pw-hibp'); renderSettings(true); };

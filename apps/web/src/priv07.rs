@@ -91,8 +91,51 @@ pub fn clear_conts(cfg: &Value, exists: impl Fn(u32) -> bool) -> Vec<u32> {
 }
 
 /// Le dossier WebView2 du profil d'un conteneur.
-fn cont_profile_exists(id: u32) -> bool {
+pub fn cont_profile_exists(id: u32) -> bool {
     setup::data_dir().join("EBWebView").join(format!("WV2Profile_plume-c{id}")).is_dir()
+}
+
+/// The number of a new container: one that no container ever had. It names the profile, so the cookies and sign-ins.
+/// `top`: the highest given so far; `exists`: a profile has this number on the disk.
+pub fn cont_number(list: &[Value], top: u64, exists: impl Fn(u64) -> bool) -> u64 {
+    let mut n = list.iter().filter_map(|c| c["id"].as_u64()).fold(top, u64::max) + 1;
+    while exists(n) {
+        n += 1;
+    }
+    n
+}
+
+/// The sites visited since the last clearing, while Plume clears them when it closes: a bad end does not forget them.
+const VISITED: &str = "clear-sites.json";
+
+/// The host of a web address as its storage is kept: port and "www." included, never the user's name.
+fn visited_host(url: &str) -> Option<String> {
+    site07::origin(url).and_then(|o| o.split_once("://").map(|(_, h)| h.to_string()))
+}
+
+/// The hosts that one site (written without "www.") may have used: itself, and the same with "www.".
+fn both_hosts(site: &str) -> Vec<String> {
+    let name = site.split(':').next().unwrap_or("");
+    let www = name.contains('.') && name.parse::<std::net::Ipv4Addr>().is_err();
+    std::iter::once(site.to_string()).chain(www.then(|| format!("www.{site}"))).collect()
+}
+
+/// `[[container, host], …]`, as the list of visited sites and the plan of a clearing write it.
+fn sites_of(v: &Value) -> Vec<(u32, String)> {
+    v.as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_u64()? as u32, x[1].as_str().filter(|h| !h.is_empty())?.to_string()))).collect()
+}
+
+/// The sites of a plan left by an earlier run. Plume Web 2.3 wrote them without "www." (and without `"hosts"`).
+fn plan_sites(plan: &Value) -> Vec<(u32, String)> {
+    let l = sites_of(&plan["sites"]);
+    if plan["hosts"] == true { l } else { l.into_iter().flat_map(|(c, h)| both_hosts(&h).into_iter().map(move |h| (c, h))).collect() }
+}
+
+/// The addresses of a saved session (`plume.json`), with their container.
+fn session_sites(saved: &Value) -> Vec<(u32, String)> {
+    let windows = saved["windows"].as_array().into_iter().flatten().map(|w| &w["session"]);
+    let tabs = std::iter::once(&saved["session"]).chain(windows).filter_map(Value::as_array).flatten();
+    tabs.filter_map(|t| Some((t["c"].as_u64().unwrap_or(0) as u32, visited_host(t["u"].as_str()?)?))).collect()
 }
 
 const STORAGE: &str = "local_storage,indexeddb,websql,service_workers,cache_storage,file_systems,shader_cache";
@@ -150,6 +193,91 @@ unsafe fn drop_storage(w: &ICoreWebView2, host: &str, tx: Option<mpsc::Sender<()
     n
 }
 
+/// How many leaks hold the password of each login of the vault as it is now, by its place in it: `seen` gives the
+/// answer for each password (None: no answer). A login whose password was not asked is left out.
+fn leaks(items: &[Value], seen: &[(String, Option<u64>)]) -> Value {
+    let one = |(i, x): (usize, &Value)| {
+        let r = seen.iter().find(|(p, _)| x["p"] == p.as_str())?.1;
+        Some(r.map_or(json!({"i": i, "err": true}), |n| json!({"i": i, "n": n})))
+    };
+    items.iter().enumerate().filter_map(one).collect()
+}
+
+/// An extension as the profile of a container must have it: its folder, and whether its switch is on.
+struct ExtState {
+    id: String,
+    dir: String,
+    on: bool,
+}
+
+/// What `meta.json` says of the extensions `ids` (all of them: None). Its `on` is the state in the normal profile.
+fn ext_states(meta: &Value, ids: Option<&[String]>) -> Vec<ExtState> {
+    let wanted = |id: &String| ids.is_none_or(|l| l.contains(id));
+    let list = meta.as_object().into_iter().flatten().filter(|(id, _)| wanted(id));
+    list.filter_map(|(id, e)| Some(ExtState { id: id.clone(), dir: e["dir"].as_str()?.into(), on: e["on"] != false })).collect()
+}
+
+fn profile_of(w: &ICoreWebView2) -> Option<ICoreWebView2Profile7> {
+    unsafe { w.cast::<ICoreWebView2_13>().ok()?.Profile().ok()?.cast().ok() }
+}
+
+/// Adds an extension to the profile of a container, switched on (it may have been there, off).
+unsafe fn ext_add(p7: &ICoreWebView2Profile7, ext: &ExtState, proxy: &EventLoopProxy<Ev>) {
+    let (id, p) = (ext.id.clone(), proxy.clone());
+    let added = Box::new(move |_, e: Option<ICoreWebView2BrowserExtension>| {
+        let Some(e) = e else { return Ok(()) };
+        let mut on = BOOL(1);
+        unsafe {
+            e.IsEnabled(&mut on)?;
+            if !on.as_bool() {
+                e.Enable(true, &BrowserExtensionEnableCompletedHandler::create(Box::new(|_| Ok(()))))?;
+            }
+        }
+        // (it takes a moment: the person may have switched it off, or removed it, since)
+        let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| {
+            if !app.ext_meta[id.as_str()].is_object() || app.ext_meta[id.as_str()]["on"] == false {
+                app.conts_follow(&[id]);
+            }
+        })));
+        Ok(())
+    });
+    let _ = unsafe { p7.AddBrowserExtension(&HSTRING::from(ext.dir.as_str()), &ProfileAddBrowserExtensionCompletedHandler::create(added)) };
+}
+
+/// Brings the extensions `want` of a container to their state, and takes those of `gone` out of it. The others are not
+/// touched: the engine has some of its own.
+unsafe fn ext_follow(p7: ICoreWebView2Profile7, want: Vec<ExtState>, gone: Vec<String>, proxy: &EventLoopProxy<Ev>) {
+    let (p, proxy) = (p7.clone(), proxy.clone());
+    let listed = Box::new(move |_, list: Option<ICoreWebView2BrowserExtensionList>| {
+        let Some(l) = list else { return Ok(()) };
+        let mut here = vec![];
+        unsafe {
+            let mut n = 0u32;
+            l.Count(&mut n)?;
+            for i in 0..n {
+                let e = l.GetValueAtIndex(i)?;
+                let (mut id, mut on) = (PWSTR::null(), BOOL(0));
+                e.Id(&mut id)?;
+                let id = webview2_com::take_pwstr(id);
+                e.IsEnabled(&mut on)?;
+                if gone.contains(&id) {
+                    let _ = e.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(|_| Ok(()))));
+                } else if let Some(w) = want.iter().find(|w| w.id == id)
+                    && w.on != on.as_bool()
+                {
+                    let _ = e.Enable(w.on, &BrowserExtensionEnableCompletedHandler::create(Box::new(|_| Ok(()))));
+                }
+                here.push(id);
+            }
+            for w in want.iter().filter(|w| w.on && !here.contains(&w.id)) {
+                ext_add(&p, w, &proxy);
+            }
+        }
+        Ok(())
+    });
+    let _ = unsafe { p7.GetBrowserExtensions(&ProfileGetBrowserExtensionsCompletedHandler::create(listed)) };
+}
+
 impl App {
     /* ---------- #19 Conteneurs ---------- */
     pub fn conts(&self) -> Vec<Value> {
@@ -191,20 +319,32 @@ impl App {
         0
     }
 
-    /// Les extensions installées sont ajoutées au profil d'un conteneur à sa première ouverture de la session.
+    /// Les extensions installées sont ajoutées au profil d'un conteneur à sa première ouverture de la session ; celles
+    /// que la personne a désactivées ou retirées n'y tournent pas non plus.
     pub fn cont_exts(&mut self, cont: u32, v: &WebView) {
         if !self.ext_on || !self.cont_ext.insert(cont) {
             return;
         }
-        let dirs: Vec<String> = self.ext_meta.as_object().map(|m| m.values().filter_map(|e| e["dir"].as_str().map(String::from)).collect()).unwrap_or_default();
+        let Some(p7) = profile_of(&v.webview()) else { return };
+        let (on, off): (Vec<ExtState>, Vec<ExtState>) = ext_states(&self.ext_meta, None).into_iter().partition(|e| e.on);
         unsafe {
-            let Some(p7) = v.webview().cast::<ICoreWebView2_13>().ok().and_then(|w| w.Profile().ok()).and_then(|p| p.cast::<ICoreWebView2Profile7>().ok())
-            else {
-                return;
-            };
-            for d in dirs {
-                let _ = p7.AddBrowserExtension(&HSTRING::from(d), &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|_, _| Ok(()))));
+            for e in on {
+                ext_add(&p7, &e, &self.proxy);
             }
+            if !off.is_empty() || !self.ext_gone.is_empty() {
+                ext_follow(p7, off, self.ext_gone.clone(), &self.proxy);
+            }
+        }
+    }
+
+    /// The person switched the extensions `ids` on or off, or removed them (no longer in `meta.json`): the containers
+    /// do the same, those with a page open now, the others at their next opening.
+    pub fn conts_follow(&mut self, ids: &[String]) {
+        let live: Vec<(u32, ICoreWebView2)> = self.profile_views().into_iter().filter(|(c, _)| *c > 0).collect();
+        self.cont_ext.retain(|c| live.iter().any(|(l, _)| l == c));
+        let gone: Vec<String> = ids.iter().filter(|id| !self.ext_meta[id.as_str()].is_object()).cloned().collect();
+        for p7 in live.iter().filter_map(|(_, w)| profile_of(w)) {
+            unsafe { ext_follow(p7, ext_states(&self.ext_meta, Some(ids)), gone.clone(), &self.proxy) };
         }
     }
 
@@ -254,8 +394,35 @@ impl App {
     /* ---------- #20 Effacer à la fermeture ---------- */
     /// Mémorise les sites visités (par conteneur) quand l'effacement est activé : leur stockage sera vidé.
     pub fn note_visit(&mut self, cont: u32, url: &str) {
-        if self.cfg["clearExit"] == true && self.cfg["clrStorage"] == true && url.starts_with("http") {
-            self.visited.insert((cont, import::host_of(url)));
+        if self.clears_sites()
+            && let Some(h) = visited_host(url)
+            && self.visited.insert((cont, h))
+        {
+            self.save_visited();
+        }
+    }
+
+    fn clears_sites(&self) -> bool {
+        self.cfg["clearExit"] == true && self.cfg["clrStorage"] == true
+    }
+
+    /// The list of visited sites follows on the disk; no file when nothing has to be cleared.
+    pub fn save_visited(&self) {
+        let keep = strs(&self.cfg["clearKeep"]);
+        let l: Vec<_> = self.visited.iter().filter(|(_, h)| self.clears_sites() && !kept(&keep, h)).collect();
+        if l.is_empty() {
+            let _ = std::fs::remove_file(tabs07::data_file(VISITED));
+        } else {
+            tabs07::save_json(VISITED, &json!(l));
+        }
+    }
+
+    /// At the start: the sites that the last run could not clear (it did not close itself) are still to be cleared.
+    pub fn load_visited(&mut self) {
+        if self.clears_sites() {
+            self.visited.extend(sites_of(&tabs07::load_json(VISITED, Value::Null)));
+        } else {
+            self.save_visited();
         }
     }
 
@@ -289,24 +456,25 @@ impl App {
         let keep = strs(&c["clearKeep"]);
         let (ck, ca, hi, st) = (c["clrCookies"] == true, c["clrCache"] == true, c["clrHist"] == true, c["clrStorage"] == true);
         // sites encore ouverts
-        let open: Vec<(u32, String)> =
-            self.every_tab().filter(|t| !t.private && t.url.starts_with("http")).map(|t| (t.cont, import::host_of(&t.url))).collect();
+        let open: Vec<(u32, String)> = self.every_tab().filter(|t| !t.private).filter_map(|t| Some((t.cont, visited_host(&t.url)?))).collect();
         if hi {
             self.history.retain(|h| kept(&keep, &import::host_of(h["u"].as_str().unwrap_or(""))));
             self.closed.clear();
             store::forget_backup();
         }
-        let mut sites: Vec<(u32, String)> = self.visited.iter().cloned().chain(open).filter(|(_, h)| !h.is_empty() && !kept(&keep, h)).collect();
+        let mut sites: Vec<(u32, String)> = self.visited.iter().cloned().chain(open).filter(|(_, h)| !kept(&keep, h)).collect();
         sites.sort();
         sites.dedup();
-        json!({"ck": ck, "ca": ca, "hi": hi && keep.is_empty(), "st": st, "keep": keep, "sites": sites,
+        json!({"ck": ck, "ca": ca, "hi": hi && keep.is_empty(), "st": st, "keep": keep, "sites": sites, "hosts": true,
                "conts": clear_conts(&self.cfg, cont_profile_exists)})
     }
 
     /// Plume Web did not close itself last time: what "clear when Plume closes" had to remove is removed now, before
     /// any page is loaded.
-    pub fn clear_after_fall(&mut self) {
+    pub fn clear_after_fall(&mut self, saved: &Value) {
         if self.cfg["clearExit"] == true {
+            // (tabs that are not back, or not yet)
+            self.visited.extend(session_sites(saved));
             let plan = self.clear_plan();
             self.clear_now(&plan);
         }
@@ -340,6 +508,7 @@ impl App {
         self.history.clear();
         self.closed.clear();
         self.visited.clear();
+        self.save_visited();
         store::forget_backup();
         self.save();
         self.push_lists();
@@ -353,6 +522,9 @@ impl App {
         } else {
             tabs07::save_json(PENDING, plan);
         }
+        // done, or written down in the plan
+        self.visited.clear();
+        self.save_visited();
     }
 
     /// Au démarrage, avant toute page : un effacement à la fermeture qui n'avait pas fini est refait.
@@ -373,6 +545,8 @@ impl App {
         plan["conts"] = json!(conts);
         if self.run_clear(&plan) {
             let _ = std::fs::remove_file(tabs07::data_file(PENDING));
+        } else {
+            self.visited.extend(plan_sites(&plan)); // (with those of this run, if another plan takes the place of this one)
         }
     }
 
@@ -386,8 +560,7 @@ impl App {
     fn run_clear(&mut self, plan: &Value) -> bool {
         let keep = strs(&plan["keep"]);
         let (ck, ca, hi, st) = (plan["ck"] == true, plan["ca"] == true, plan["hi"] == true, plan["st"] == true);
-        let sites: Vec<(u32, String)> =
-            plan["sites"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_u64()? as u32, x[1].as_str()?.to_string()))).collect();
+        let sites = plan_sites(plan);
         let mut views = self.profile_views();
         let mut hidden: Vec<WebView> = vec![];
         let mut failed = false;
@@ -490,21 +663,29 @@ impl App {
         if kept(&keep, &h) {
             return;
         }
+        // (one site, with or without "www.": all of it goes when none of it is open)
         if self.every_tab().any(|x| x.cont == t.cont && import::host_of(&x.url) == h) {
             return;
         }
+        let hosts = both_hosts(&h);
         let w = self.profile_views().into_iter().find(|(c, _)| *c == t.cont).map(|x| x.1).or_else(|| t.view.as_ref().map(|v| v.webview()));
         let Some(w) = w else { return };
         unsafe {
-            if c["clrCookies"] == true {
-                drop_cookies(&w, &format!("https://{h}/"), keep.clone(), None);
-                drop_cookies(&w, &format!("http://{h}/"), keep, None);
-            }
-            if c["clrStorage"] == true {
-                drop_storage(&w, &h, None);
+            for h in &hosts {
+                if c["clrCookies"] == true {
+                    drop_cookies(&w, &format!("https://{h}/"), keep.clone(), None);
+                    drop_cookies(&w, &format!("http://{h}/"), keep.clone(), None);
+                }
+                if c["clrStorage"] == true {
+                    drop_storage(&w, h, None);
+                }
             }
         }
-        self.visited.remove(&(t.cont, h));
+        let n = self.visited.len();
+        self.visited.retain(|(c, v)| *c != t.cont || !hosts.contains(v));
+        if self.visited.len() != n {
+            self.save_visited();
+        }
     }
 
     /* ---------- #21 Rapport de confidentialité ---------- */
@@ -587,30 +768,23 @@ impl App {
         if self.cfg["hibp"] != true || !self.vault.unlocked() {
             return self.js("pwBreach(null)"); // le bouton ne reste pas « en cours »
         }
-        let pws: Vec<String> = self.vault.items.iter().map(|x| str_of(&x["p"])).collect();
+        let mut pws: Vec<String> = self.vault.items.iter().map(|x| str_of(&x["p"])).filter(|p| !p.is_empty()).collect();
+        pws.sort();
+        pws.dedup();
         let p = self.proxy.clone();
+        let wid = self.wid;
         std::thread::spawn(move || {
-            let mut seen: Vec<(String, std::result::Result<u64, String>)> = vec![];
-            let mut out = vec![];
-            for (i, pw) in pws.iter().enumerate() {
-                if pw.is_empty() {
-                    continue;
-                }
-                let r = match seen.iter().find(|(q, _)| q == pw) {
-                    Some((_, r)) => r.clone(),
-                    None => {
-                        let r = pwgen::hibp_check(pw);
-                        seen.push((pw.clone(), r.clone()));
-                        r
-                    }
-                };
-                out.push(match r {
-                    Ok(n) => json!({"i": i, "n": n}),
-                    Err(_) => json!({"i": i, "err": true}),
-                });
+            let mut seen: Vec<(String, Option<u64>)> = pws.into_iter().map(|p| (p, None)).collect();
+            for (pw, n) in &mut seen {
+                *n = pwgen::hibp_check(pw).ok();
             }
-            let res = json!(out);
-            let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| app.js(&format!("pwBreach({res})")))));
+            let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| {
+                // (the vault may have changed, or closed, while the answers came)
+                let res = if app.vault.unlocked() { leaks(&app.vault.items, &seen) } else { Value::Null };
+                seen.iter_mut().for_each(|s| zeroize::Zeroize::zeroize(&mut s.0));
+                app.focus_win(wid);
+                app.js(&format!("pwBreach({res})"));
+            })));
         });
     }
 
@@ -673,8 +847,8 @@ impl App {
         });
     }
 
-    /// Déverrouillage du coffre par Windows Hello (PIN, empreinte, visage).
-    pub fn hello_unlock(&mut self) {
+    /// Déverrouillage du coffre par Windows Hello (PIN, empreinte, visage). `saves` : voir `after_unlock`.
+    pub fn hello_unlock(&mut self, saves: bool) {
         if !self.hello_ready() || self.vault.unlocked() || self.hello_busy {
             return;
         }
@@ -687,7 +861,7 @@ impl App {
                 app.hello_busy = false;
                 let r = r.and_then(|k| app.vault.unlock_with_key(k));
                 match &r {
-                    Ok(()) => app.after_unlock(),
+                    Ok(()) => app.after_unlock(saves),
                     Err(e) if e == "canceled" => {}
                     Err(_) => app.toast("hello-failed"),
                 }
@@ -730,11 +904,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_container_never_takes_the_number_of_another() {
+        let list = [json!({"id": 1}), json!({"id": 2})];
+        assert_eq!(cont_number(&[], 0, |_| false), 1);
+        assert_eq!(cont_number(&list, 0, |_| false), 3);
+        assert_eq!(cont_number(&list, 5, |_| false), 6, "3 to 5 were given, then deleted");
+        assert_eq!(cont_number(&list, 0, |n| n == 3 || n == 4), 5, "their data is still on the disk");
+    }
+
+    #[test]
     fn keep_list_matches_subdomains() {
         let k = vec!["example.com".to_string(), "www.bank.fr".to_string()];
         assert!(kept(&k, "example.com") && kept(&k, ".example.com") && kept(&k, "mail.example.com") && kept(&k, "bank.fr"));
         assert!(kept(&["localhost".to_string()], "localhost:4820"));
         assert!(!kept(&k, "notexample.com") && !kept(&k, "example.org") && !kept(&[], "example.com"));
+    }
+
+    #[test]
+    fn a_container_takes_the_state_of_each_extension() {
+        let m = json!({"aa": {"dir": "C:/x/aa"}, "bb": {"dir": "C:/x/bb", "on": false}, "cc": {"dir": "C:/x/cc", "on": true}, "dd": {"on": true}});
+        let s = |ids: Option<&[String]>| ext_states(&m, ids).into_iter().map(|e| (e.id, e.on)).collect::<Vec<_>>();
+        assert_eq!(s(None), [("aa".to_string(), true), ("bb".into(), false), ("cc".into(), true)]);
+        assert_eq!(s(Some(&["bb".into(), "gone".into()])), [("bb".to_string(), false)]);
+        assert!(ext_states(&Value::Null, None).is_empty());
+    }
+
+    #[test]
+    fn leaks_follow_the_logins_when_the_vault_changes() {
+        let l = |u: &str, p: &str| json!({"o": "a.example", "u": u, "p": p});
+        let seen = [("aaa".to_string(), Some(0)), ("leaked".to_string(), Some(7)), ("zzz".to_string(), None)];
+        assert_eq!(leaks(&[l("1", "aaa"), l("2", "leaked"), l("3", "zzz")], &seen), json!([{"i": 0, "n": 0}, {"i": 1, "n": 7}, {"i": 2, "err": true}]));
+        // the first one was deleted during the check, another was added
+        assert_eq!(leaks(&[l("2", "leaked"), l("3", "zzz"), l("4", "new")], &seen), json!([{"i": 0, "n": 7}, {"i": 1, "err": true}]));
+        assert_eq!(leaks(&[], &seen), json!([]));
+    }
+
+    /// The storage of a site is kept by its exact address: "www." and the port are part of it.
+    #[test]
+    fn what_is_cleared_is_what_was_visited() {
+        assert_eq!(visited_host("https://www.A.example:8443/x?y").as_deref(), Some("www.a.example:8443"));
+        assert_eq!(visited_host("https://user:pw@a.example/").as_deref(), Some("a.example"));
+        assert_eq!(visited_host("http://127.0.0.1:81/").as_deref(), Some("127.0.0.1:81"));
+        for u in ["", "about:blank", "plume://settings", "file:///C:/x", "httpx://a"] {
+            assert_eq!(visited_host(u), None, "{u}");
+        }
+        assert_eq!(both_hosts("a.example:8443"), ["a.example:8443", "www.a.example:8443"]);
+        for one in ["localhost:3000", "127.0.0.1:81", "[::1]:80"] {
+            assert_eq!(both_hosts(one), [one]);
+        }
+        // a plan of this version, and one that 2.3 left
+        let s = |v: &[(u32, &str)]| v.iter().map(|(c, h)| (*c, h.to_string())).collect::<Vec<_>>();
+        assert_eq!(plan_sites(&json!({"sites": [[0, "www.a.example"], [2, "b.example"]], "hosts": true})), s(&[(0, "www.a.example"), (2, "b.example")]));
+        assert_eq!(plan_sites(&json!({"sites": [[1, "a.example"], [0, "localhost"]]})), s(&[(1, "a.example"), (1, "www.a.example"), (0, "localhost")]));
+        assert!(plan_sites(&json!({"sites": [["x", "a"], [0], [0, ""], 3]})).is_empty() && plan_sites(&Value::Null).is_empty());
+        // the keep list does not look at "www."
+        assert!(kept(&["a.example".to_string()], "www.a.example:8443"));
+        // a session whose tabs are not back
+        let saved = json!({"session": [{"u": "https://www.a.example/x"}, {"u": "plume://settings"}], "windows": [{"session": [{"u": "http://b.example/", "c": 3}]}, {}]});
+        assert_eq!(session_sites(&saved), s(&[(0, "www.a.example"), (3, "b.example")]));
+        assert!(session_sites(&Value::Null).is_empty());
     }
 
     /// Clearing at exit covers every container whose profile exists, not only those with a page open now.

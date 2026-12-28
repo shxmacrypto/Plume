@@ -26,7 +26,11 @@ mod today;
 mod tz;
 mod ui;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use std::{cell::Cell, rc::Rc};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -68,12 +72,18 @@ pub fn split_args(line: &str) -> Vec<String> {
     out
 }
 
+/// The icon near the clock is there from the start: the setting wants it, or the window starts hidden (nothing else would
+/// say that the program runs). Not during tests unless asked.
+fn wants_icon(hidden: bool, setting: bool, quiet: bool, asked: bool) -> bool {
+    (hidden || setting) && (!quiet || asked)
+}
+
 fn test_port() -> bool {
     cfg!(feature = "test-hook") && std::env::var_os("PLUME_CALENDAR_TEST_PORT").is_some()
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<String> = launch::args();
     let background = raw.iter().any(|a| a.eq_ignore_ascii_case("--background"));
     if raw.iter().any(|a| a.eq_ignore_ascii_case("--unregister")) {
         sys::set_autostart(false);
@@ -84,16 +94,8 @@ fn main() {
     }
     let line = raw.iter().filter(|a| !a.starts_with("--")).map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
     // already running: it takes the arguments and comes forward
-    if !test_port()
-        && let Some(w) = window::find(MARK)
-    {
-        w.send_text(if background {
-            "--background"
-        } else if line.is_empty() {
-            "open"
-        } else {
-            &line
-        });
+    let ask = if line.is_empty() { "open" } else { &line };
+    if !test_port() && launch::start(MARK, (!background).then_some(ask)) != Start::Open {
         return;
     }
     unsafe {
@@ -124,11 +126,11 @@ fn main() {
         sys::show(hwnd, false);
     }
     let trouble = win.with(|h, _| ui::with_app(h).map(|app| app.trouble.clone())).flatten().unwrap_or_default();
-    // the icon near the clock (not during tests unless asked)
+    // the icon near the clock
     let tray = win
         .with(|h, _| {
             let app = ui::with_app(h)?;
-            let on = app.set.background && (!quiet || std::env::var_os("PLUME_CALENDAR_TEST_TRAY").is_some());
+            let on = wants_icon(background, app.set.background, quiet, std::env::var_os("PLUME_CALENDAR_TEST_TRAY").is_some());
             app.tray = on;
             on.then(|| app.tray_tip())
         })
@@ -147,9 +149,7 @@ fn main() {
         }
     });
 
-    // closing the window hides it while Plume Calendar stays near the clock; "Quit" in the icon's menu quits
-    let quitting = Rc::new(Cell::new(false));
-    let q = quitting.clone();
+    // closing the window hides it while Plume Calendar stays near the clock (`keep`); "Quit" in the icon's menu quits
     let hwnd_v = hwnd.0 as isize;
     let s_open = i18n::tr("Open");
     let s_quit = i18n::tr("Quit");
@@ -157,7 +157,7 @@ fn main() {
     win.set_hook(Some(Rc::new(move |msg, _wp, lp| {
         let hwnd = HWND(hwnd_v as _);
         match msg {
-            WM_CLOSE if keep.get() && !q.get() => {
+            WM_CLOSE if keep.get() => {
                 sys::show(hwnd, false);
                 Some(LRESULT(0))
             }
@@ -196,7 +196,7 @@ fn main() {
                     WM_RBUTTONUP | WM_CONTEXTMENU => match sys::tray_menu(hwnd, s_open, s_quit) {
                         sys::MENU_OPEN => sys::show(hwnd, true),
                         sys::MENU_QUIT => {
-                            q.set(true);
+                            keep.set(false);
                             unsafe {
                                 let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
                             }
@@ -211,14 +211,21 @@ fn main() {
         }
     })));
     #[cfg(feature = "test-hook")]
-    test_hook::start(win, quitting);
-    #[cfg(not(feature = "test-hook"))]
-    let _ = quitting;
+    test_hook::start(win);
     window::run();
 }
 
 #[cfg(test)]
 mod tests {
+    /// Started hidden, the program always has its icon; otherwise as the setting says; none in tests.
+    #[test]
+    fn a_hidden_start_has_its_icon() {
+        use super::wants_icon;
+        assert!(wants_icon(true, false, false, false) && wants_icon(false, true, false, false));
+        assert!(!wants_icon(false, false, false, false));
+        assert!(!wants_icon(true, true, true, false) && wants_icon(true, false, true, true));
+    }
+
     #[test]
     fn args() {
         assert_eq!(super::split_args(r#""C:\a b\x.ics" webcal://h/c.ics"#), vec![r"C:\a b\x.ics", "webcal://h/c.ics"]);

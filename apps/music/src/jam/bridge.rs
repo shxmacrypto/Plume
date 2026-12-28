@@ -8,6 +8,23 @@ use std::collections::HashMap;
 /// The start of the keys of songs that are only known by their name (files of someone else's PC).
 pub const ONLY_NAMED: &str = "jam:";
 
+/// This key is of a song only known by its name. It lasts as long as the Jam: the next one gives it to another song.
+pub fn only_named(key: &str) -> bool {
+    key.starts_with(ONLY_NAMED)
+}
+
+/// Puts a song of the Jam among those the window knows; its key. One already known stays as the person has it, but a
+/// key made from a name is always the song of this Jam.
+pub fn put(t: Track, lib: &mut HashMap<String, Track>) -> String {
+    let key = t.key.clone();
+    if only_named(&key) {
+        lib.insert(key.clone(), t);
+    } else {
+        lib.entry(key.clone()).or_insert(t);
+    }
+    key
+}
+
 /// What is told to the others. None: they could never find it (a file that does not say who plays it).
 pub fn song(t: &Track) -> Option<Song> {
     let s = Song {
@@ -116,6 +133,18 @@ mod tests {
         for (title, dur) in [("Blue Kettle (Live)", 90.0), ("Blue Kettle", 95.0), ("Blue Kettle", 0.0)] {
             assert_eq!(track(&file(title, dur), &lib).key, "jam:s1", "{title} {dur}");
         }
+    }
+
+    /// Every Jam numbers its songs from the start: "s1" of this one is not "s1" of the last.
+    #[test]
+    fn a_name_only_is_of_this_jam() {
+        let mut lib = HashMap::new();
+        assert_eq!(put(t("jam:s1", "Last week", "A", 100.0), &mut lib), "jam:s1");
+        put(t("jam:s1", "Tonight", "B", 200.0), &mut lib);
+        assert_eq!(lib["jam:s1"].title, "Tonight");
+        lib.insert("yt:abcdefghijk".into(), Track { liked: true, ..t("yt:abcdefghijk", "My name for it", "A", 100.0) });
+        put(t("yt:abcdefghijk", "Theirs", "A", 100.0), &mut lib);
+        assert!(lib["yt:abcdefghijk"].liked && lib["yt:abcdefghijk"].title == "My name for it");
     }
 
     #[test]

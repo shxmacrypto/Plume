@@ -661,5 +661,13 @@
  "668": "Nie udało się odtworzyć kilku utworów z rzędu: {s}",
  "669": "Utwory dodane tam, zmienione lub usunięte pojawiają się tu same.",
  "670": "Ten komputer nie odczyta utworów Opus: brakuje dekodera systemu Windows.",
- "671": "Wszystkie utwory grają równie głośno: z YouTube, SoundCloud i z twoich plików."
+ "671": "Wszystkie utwory grają równie głośno: z YouTube, SoundCloud i z twoich plików.",
+ "672": "Ten link nie pochodzi ze Spotify, Apple Music, Deezer, SoundCloud ani YouTube.",
+ "673": "Użyj linku do playlisty, albumu lub utworu w serwisie Spotify.",
+ "674": "Użyj linku do playlisty, albumu lub utworu w serwisie Deezer.",
+ "675": "Pod tym linkiem nie znaleziono utworów. Czy playlista jest publiczna?",
+ "676": "Nie udało się odczytać strony pod tym linkiem.",
+ "677": "Nie można wyczyścić historii słuchania, bo korzysta z niej inny program.",
+ "678": "Nie można odtworzyć dźwięku. Brak dostępnego wyjścia audio.",
+ "679": "Inny program używa Ctrl+Shift+L: użyj tego przełącznika albo zamknij tamten program."
 }

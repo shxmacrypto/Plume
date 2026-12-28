@@ -8,7 +8,7 @@
 //! Le premier index se construit en parcourant les dossiers sur plusieurs fils (sans droits d'administrateur).
 
 use crate::{
-    listing::{self, ATTR_DIRECTORY, ATTR_HIDDEN, ATTR_OFFLINE, ATTR_READONLY, ATTR_RECALL_ON_DATA_ACCESS, ATTR_REPARSE, ATTR_SYSTEM},
+    listing::{self, ATTR_DIRECTORY, ATTR_HIDDEN, ATTR_OFFLINE, ATTR_READONLY, ATTR_RECALL_ON_DATA_ACCESS, ATTR_RECALL_ON_OPEN, ATTR_REPARSE, ATTR_SYSTEM},
     sort::NameKeys,
     wide::long_path,
 };
@@ -25,7 +25,8 @@ use std::{
 pub const F_DIR: u8 = 1;
 pub const F_HIDDEN: u8 = 2;
 pub const F_SYSTEM: u8 = 4;
-/// Lien symbolique ou jonction : indexé, mais on n'y descend pas.
+/// Symbolic link or junction: indexed, but what it leads to is not read under it. The same for a folder of a cloud whose
+/// own list is not all on the disk (reading it would ask a server), and for one with another mark of that family.
 pub const F_LINK: u8 = 8;
 /// Supprimé depuis la construction de l'index (ignoré par la recherche ; il disparaît quand l'index est reconstruit).
 pub const F_DELETED: u8 = 16;
@@ -66,8 +67,9 @@ pub struct Index {
     /// pour un grand).
     sample: Vec<u32>,
     step: u32,
-    /// Dossiers : identifiant NTFS → numéro de l'élément. Le journal des modifications désigne les dossiers ainsi.
-    pub dir_ids: HashMap<u64, u32>,
+    /// Folders: root → (NTFS id → item number). The change journal names folders by their id, which means something on
+    /// one volume only: the root of every NTFS volume has the same one.
+    dir_ids: HashMap<u32, HashMap<u64, u32>>,
 }
 
 /// Un élément d'un dossier tel qu'on vient de le lire sur le disque.
@@ -92,7 +94,13 @@ pub struct DirSync {
 pub fn list_for_sync(path: &Path) -> io::Result<Vec<Listed>> {
     let mut out = vec![];
     listing::read_dir(path, None, &mut |raw| {
-        out.push(Listed { name: String::from_utf16_lossy(raw.name), size: raw.size, mtime: raw.mtime, flags: flags_of(raw.attrs), file_id: raw.file_id });
+        out.push(Listed {
+            name: String::from_utf16_lossy(raw.name),
+            size: raw.size,
+            mtime: raw.mtime,
+            flags: flags_of(raw.attrs, raw.reparse_tag),
+            file_id: raw.file_id,
+        });
     })?;
     Ok(out)
 }
@@ -141,7 +149,7 @@ impl Index {
         self.names.capacity()
             + (self.off.capacity() + self.parent.capacity() + self.size.capacity() + self.mtime.capacity() + self.rank.capacity() + self.sample.capacity()) * 4
             + self.flags.capacity()
-            + self.dir_ids.capacity() * 17
+            + self.dir_ids.values().map(|ids| ids.capacity() * 17).sum::<usize>()
             + self.big.capacity() * 17
     }
 
@@ -154,7 +162,7 @@ impl Index {
         self.mtime.shrink_to_fit();
         self.flags.shrink_to_fit();
         self.rank.shrink_to_fit();
-        self.dir_ids.shrink_to_fit();
+        self.dir_ids.values_mut().for_each(HashMap::shrink_to_fit);
         self.big.shrink_to_fit();
     }
 
@@ -246,6 +254,28 @@ impl Index {
             }
         }
         PathBuf::from(s)
+    }
+
+    /// The root an item is under (itself for a root).
+    pub fn root_of(&self, mut i: u32) -> u32 {
+        while self.parent[i as usize] != NO_PARENT {
+            i = self.parent[i as usize];
+        }
+        i
+    }
+
+    fn set_dir_id(&mut self, root: u32, file_id: u64, dir: u32) {
+        self.dir_ids.entry(root).or_default().insert(file_id, dir);
+    }
+
+    /// The roots whose folders are known by their NTFS id: (number, name such as « C: »).
+    pub fn roots_with_ids(&self) -> Vec<(u32, &str)> {
+        self.dir_ids.keys().map(|&r| (r, self.name(r))).collect()
+    }
+
+    /// The folder (not deleted) that the volume of `root` calls `file_id`.
+    pub fn dir_by_id(&self, root: u32, file_id: u64) -> Option<u32> {
+        self.dir_ids.get(&root)?.get(&file_id).copied().filter(|&d| self.flags[d as usize] & F_DELETED == 0)
     }
 
     /// Chemin du dossier qui contient l'élément.
@@ -366,6 +396,8 @@ struct Work {
     /// Chemin du dossier, préfixé `\\?\` et terminé par zéro.
     path: Vec<u16>,
     id: u32,
+    /// The root it is under.
+    root: u32,
 }
 
 struct Queue {
@@ -386,7 +418,7 @@ struct Batch {
     dirs: Vec<(u32, Vec<u16>, u64, bool)>,
 }
 
-fn flags_of(attrs: u32) -> u8 {
+fn flags_of(attrs: u32, reparse_tag: u32) -> u8 {
     let mut f = 0;
     if attrs & ATTR_DIRECTORY != 0 {
         f |= F_DIR;
@@ -397,13 +429,17 @@ fn flags_of(attrs: u32) -> u8 {
     if attrs & ATTR_SYSTEM != 0 {
         f |= F_SYSTEM;
     }
-    if attrs & ATTR_REPARSE != 0 {
+    // (a folder that OneDrive keeps in step is a reparse point too, and a folder like the others; one with a mark that is
+    // not known here is not entered: it may lead to another server, or back to where it is)
+    let kept_here = listing::is_cloud(reparse_tag) && attrs & (ATTR_RECALL_ON_OPEN | ATTR_RECALL_ON_DATA_ACCESS) == 0;
+    let elsewhere = attrs & ATTR_DIRECTORY != 0 && attrs & ATTR_REPARSE != 0 && !kept_here;
+    if listing::is_link(attrs, reparse_tag) || elsewhere {
         f |= F_LINK;
     }
     if attrs & ATTR_READONLY != 0 {
         f |= F_READONLY;
     }
-    if attrs & (ATTR_OFFLINE | ATTR_RECALL_ON_DATA_ACCESS) != 0 {
+    if attrs & (ATTR_OFFLINE | ATTR_RECALL_ON_DATA_ACCESS | ATTR_RECALL_ON_OPEN) != 0 {
         f |= F_OFFLINE;
     }
     f
@@ -419,9 +455,9 @@ pub fn build(roots: &[PathBuf], threads: usize, progress: &Progress, cancel: &At
         let name = root.display().to_string();
         let id = index.push(name.trim_end_matches('\\'), NO_PARENT, 0, 0, F_DIR);
         if let Some(fid) = listing::dir_id(root) {
-            index.dir_ids.insert(fid, id);
+            index.set_dir_id(id, fid, id);
         }
-        first.push(Work { path: long_path(root), id });
+        first.push(Work { path: long_path(root), id, root: id });
     }
     let pending = first.len();
     let (global, queue, wake) = (Mutex::new(index), Mutex::new(Queue { work: first, pending }), Condvar::new());
@@ -452,7 +488,7 @@ pub fn build(roots: &[PathBuf], threads: usize, progress: &Progress, cancel: &At
                     batch.flags.clear();
                     batch.dirs.clear();
                     let read = listing::read_dir_buf(&work.path, Some(cancel), &mut buf, &mut |raw| {
-                        let f = flags_of(raw.attrs);
+                        let f = flags_of(raw.attrs, raw.reparse_tag);
                         if f & F_DIR != 0 {
                             batch.dirs.push((batch.ends.len() as u32, raw.name.to_vec(), raw.file_id, f & F_LINK == 0));
                         }
@@ -476,7 +512,7 @@ pub fn build(roots: &[PathBuf], threads: usize, progress: &Progress, cancel: &At
                             start = end;
                         }
                         for (k, _, fid, _) in &batch.dirs {
-                            g.dir_ids.insert(*fid, base + k);
+                            g.set_dir_id(work.root, *fid, base + k);
                         }
                         base
                     };
@@ -494,7 +530,7 @@ pub fn build(roots: &[PathBuf], threads: usize, progress: &Progress, cancel: &At
                         }
                         path.extend_from_slice(&name);
                         path.push(0);
-                        q.work.push(Work { path, id: base + k });
+                        q.work.push(Work { path, id: base + k, root: work.root });
                         q.pending += 1;
                     }
                     q.pending -= 1;
@@ -556,6 +592,7 @@ impl Index {
     /// Remet des dossiers de l'index en accord avec leur contenu réel : éléments ajoutés, supprimés, modifiés.
     /// Renvoie les sous-dossiers nouveaux (leur contenu reste à lire) et dit si quelque chose a changé.
     pub fn sync_dirs(&mut self, batch: &[DirSync]) -> (Vec<u32>, bool) {
+        const KIND: u8 = F_DIR | F_LINK;
         let mut keys = NameKeys::new();
         // les éléments déjà connus de chaque dossier du lot, en une seule passe sur l'index
         let wanted: HashMap<u32, usize> = batch.iter().enumerate().filter(|(_, d)| !d.fresh).map(|(k, d)| (d.dir, k)).collect();
@@ -574,6 +611,7 @@ impl Index {
             if d.dir as usize >= self.len() || self.flags[d.dir as usize] & F_DELETED != 0 {
                 continue;
             }
+            let root = self.root_of(d.dir);
             // le dossier vient d'être lu : s'il était marqué illisible, il ne l'est plus
             if self.flags[d.dir as usize] & F_DENIED != 0 {
                 self.flags[d.dir as usize] &= !F_DENIED;
@@ -582,7 +620,7 @@ impl Index {
             for e in &d.listing {
                 let existing = known[k].remove(&fold(&e.name));
                 match existing {
-                    Some(i) if self.flags[i as usize] & F_DIR == e.flags & F_DIR && self.name(i) == e.name => {
+                    Some(i) if self.flags[i as usize] & KIND == e.flags & KIND && self.name(i) == e.name => {
                         if self.size_of(i) != e.size || self.mtime[i as usize] != seconds(e.mtime) || self.flags[i as usize] & !F_DENIED != e.flags {
                             self.set_size(i, e.size);
                             let i = i as usize;
@@ -591,11 +629,12 @@ impl Index {
                             changed = true;
                         }
                         if e.flags & F_DIR != 0 {
-                            self.dir_ids.insert(e.file_id, i);
+                            self.set_dir_id(root, e.file_id, i);
                         }
                     }
                     other => {
-                        // nouveau venu ; ou même nom à la casse près, ou fichier devenu dossier : l'ancien s'efface
+                        // nouveau venu ; ou même nom à la casse près, fichier devenu dossier, lien devenu dossier (son
+                        // contenu reste à lire) : l'ancien s'efface
                         if let Some(i) = other {
                             self.flags[i as usize] |= F_DELETED;
                             if self.flags[i as usize] & F_DIR != 0 {
@@ -604,7 +643,7 @@ impl Index {
                         }
                         let id = self.add(&e.name, d.dir, e.size, e.mtime, e.flags, &mut keys);
                         if e.flags & F_DIR != 0 {
-                            self.dir_ids.insert(e.file_id, id);
+                            self.set_dir_id(root, e.file_id, id);
                             if e.flags & F_LINK == 0 {
                                 new_dirs.push(id);
                             }
@@ -680,7 +719,7 @@ impl Index {
         let name = root.display().to_string();
         let id = self.add(name.trim_end_matches('\\'), NO_PARENT, 0, 0, F_DIR, &mut keys);
         if let Some(fid) = listing::dir_id(root) {
-            self.dir_ids.insert(fid, id);
+            self.set_dir_id(id, fid, id);
         }
         id
     }
@@ -689,6 +728,7 @@ impl Index {
     pub fn drop_root(&mut self, root: u32) {
         let Some(f) = self.flags.get_mut(root as usize) else { return };
         *f |= F_DELETED;
+        self.dir_ids.remove(&root);
         // un enfant suit toujours son dossier parent : une passe suffit
         for i in root as usize + 1..self.len() {
             let p = self.parent[i];
@@ -765,7 +805,7 @@ pub fn walk(dirs: Vec<u32>, with: &mut Lend, stop: &dyn Fn() -> bool) -> bool {
 
 // ───────────────────────── fichier ─────────────────────────
 
-const MAGIC: &[u8; 8] = b"PFEXIDX5";
+const MAGIC: &[u8; 8] = b"PFEXIDX6";
 
 fn put<T: Copy>(w: &mut impl Write, v: &[T]) -> io::Result<()> {
     w.write_all(&(v.len() as u64).to_le_bytes())?;
@@ -810,9 +850,13 @@ impl Index {
             let (big_ids, big_sizes): (Vec<u32>, Vec<u64>) = self.big.iter().map(|(a, b)| (*a, *b)).unzip();
             put(&mut w, &big_ids)?;
             put(&mut w, &big_sizes)?;
-            let (fids, ids): (Vec<u64>, Vec<u32>) = self.dir_ids.iter().map(|(a, b)| (*a, *b)).unzip();
-            put(&mut w, &fids)?;
-            put(&mut w, &ids)?;
+            let roots: Vec<u32> = self.dir_ids.keys().copied().collect();
+            put(&mut w, &roots)?;
+            for root in &roots {
+                let (fids, ids): (Vec<u64>, Vec<u32>) = self.dir_ids[root].iter().map(|(a, b)| (*a, *b)).unzip();
+                put(&mut w, &fids)?;
+                put(&mut w, &ids)?;
+            }
             w.write_all(&(volumes.len() as u64).to_le_bytes())?;
             for (root, journal, next) in volumes {
                 put(&mut w, root.as_bytes())?;
@@ -848,7 +892,14 @@ impl Index {
         r.read_exact(&mut step)?;
         ix.step = u64::from_le_bytes(step).clamp(1, u32::MAX as u64) as u32;
         let (big_ids, big_sizes): (Vec<u32>, Vec<u64>) = (get(&mut r)?, get(&mut r)?);
-        let (fids, ids): (Vec<u64>, Vec<u32>) = (get(&mut r)?, get(&mut r)?);
+        let roots: Vec<u32> = get(&mut r)?;
+        for &root in &roots {
+            let (fids, ids): (Vec<u64>, Vec<u32>) = (get(&mut r)?, get(&mut r)?);
+            if fids.len() != ids.len() {
+                return Err(bad());
+            }
+            ix.dir_ids.insert(root, fids.into_iter().zip(ids).collect());
+        }
         let mut word = [0u8; 8];
         r.read_exact(&mut word)?;
         let mut volumes = vec![];
@@ -861,13 +912,8 @@ impl Index {
         }
         // cohérence : mêmes longueurs partout, noms en UTF-8 terminés par un saut de ligne, parents avant enfants
         let n = ix.parent.len();
-        let sizes_ok = ix.off.len() == n + 1
-            && ix.size.len() == n
-            && ix.mtime.len() == n
-            && ix.flags.len() == n
-            && ix.rank.len() == n
-            && fids.len() == ids.len()
-            && big_ids.len() == big_sizes.len();
+        let sizes_ok =
+            ix.off.len() == n + 1 && ix.size.len() == n && ix.mtime.len() == n && ix.flags.len() == n && ix.rank.len() == n && big_ids.len() == big_sizes.len();
         if !sizes_ok || ix.off.first() != Some(&0) || ix.off.last().copied() != Some(ix.names.len() as u32) || std::str::from_utf8(&ix.names).is_err() {
             return Err(bad());
         }
@@ -878,10 +924,11 @@ impl Index {
                 return Err(bad());
             }
         }
-        if ix.sample.iter().chain(&ids).chain(&big_ids).any(|&i| i as usize >= n) {
+        if ix.sample.iter().chain(ix.dir_ids.values().flat_map(HashMap::values)).chain(&big_ids).any(|&i| i as usize >= n)
+            || roots.iter().any(|&root| ix.parent.get(root as usize) != Some(&NO_PARENT))
+        {
             return Err(bad());
         }
-        ix.dir_ids = fids.into_iter().zip(ids).collect();
         ix.big = big_ids.into_iter().zip(big_sizes).collect();
         Ok((ix, volumes))
     }
@@ -997,6 +1044,91 @@ mod tests {
         assert!(ix.find(&a.0.join("notes.txt")).is_some());
     }
 
+    /// Two NTFS volumes give the same ids to different folders (their roots, to begin with): each keeps its own.
+    #[test]
+    fn the_same_id_on_two_drives_names_two_folders() {
+        let d = TempDir::new("index-ids");
+        std::fs::create_dir_all(&d.0).unwrap();
+        let mut ix = Index::default();
+        let (c, e) = (ix.push("C:", NO_PARENT, 0, 0, F_DIR), ix.push("E:", NO_PARENT, 0, 0, F_DIR));
+        ix.set_dir_id(c, 5, c);
+        ix.set_dir_id(e, 5, e);
+        let dir = |name: &str, file_id: u64| Listed { name: name.into(), size: 0, mtime: 0, flags: F_DIR, file_id };
+        let listing = |root: u32, name: &str| DirSync { dir: root, listing: vec![dir(name, 40)], fresh: false };
+        let (new, _) = ix.sync_dirs(&[listing(c, "Users"), listing(e, "Films")]);
+        assert_eq!(new.len(), 2);
+        let named = |ix: &Index, root: u32, id: u64| ix.dir_by_id(root, id).map(|i| ix.path(i).display().to_string());
+        let check = |ix: &Index| {
+            assert_eq!((named(ix, c, 5).as_deref(), named(ix, e, 5).as_deref()), (Some(r"C:\"), Some(r"E:\")));
+            assert_eq!((named(ix, c, 40).as_deref(), named(ix, e, 40).as_deref()), (Some(r"C:\Users"), Some(r"E:\Films")));
+        };
+        check(&ix);
+        ix.compute_rank(1);
+        let file = d.0.join("index.bin");
+        ix.save(&file, &[]).unwrap();
+        check(&Index::load(&file).unwrap().0);
+        // a third drive comes and goes: the ids of the others stay in place
+        let f = ix.add_root(Path::new(r"F:\"));
+        ix.set_dir_id(f, 5, f);
+        ix.sync_dirs(&[listing(f, "Backup")]);
+        assert_eq!(named(&ix, f, 40).as_deref(), Some(r"F:\Backup"));
+        ix.drop_root(f);
+        assert_eq!(ix.dir_by_id(f, 5), None);
+        assert_eq!(ix.roots_with_ids().len(), 2);
+        check(&ix);
+        // a file of the version before is refused: the index is built again
+        let mut old = std::fs::read(&file).unwrap();
+        old[..8].copy_from_slice(b"PFEXIDX5");
+        std::fs::write(&file, &old).unwrap();
+        assert!(Index::load(&file).is_err());
+    }
+
+    /// A folder that OneDrive keeps in step carries the mark of a link: it is read, and so is what it holds. A junction
+    /// is not entered, nor a folder whose own list is not on the disk.
+    #[test]
+    fn what_a_cloud_keeps_is_read_and_links_are_not() {
+        // (attributes and tags seen on folders and files of OneDrive)
+        assert_eq!(flags_of(0x431, 0x9000_E01A), F_DIR | F_READONLY);
+        assert_eq!(flags_of(0x420, 0x9000_A01A), 0);
+        assert_eq!(flags_of(0x0040_1420, 0x9000_E01A), F_OFFLINE);
+        for elsewhere in [0x0040_0410, 0x0004_0410] {
+            assert_eq!(flags_of(elsewhere, 0x9000_E01A), F_DIR | F_LINK | F_OFFLINE);
+        }
+        assert_eq!((flags_of(0x410, 0xA000_0003), flags_of(0x420, 0xA000_000C)), (F_DIR | F_LINK, F_LINK));
+        // a folder of a network that is on another server, one whose drive does not say what its mark is
+        for tag in [0x8000_000A, 0] {
+            assert_eq!(flags_of(0x410, tag), F_DIR | F_LINK, "{tag:#x}");
+        }
+        // a real junction, to the folder it is in: named, not entered, neither by the first walk nor by the updates
+        let d = tree("index-links");
+        let again = d.0.join("again");
+        let junction = |to: &Path| {
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&again, to]).output().unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        junction(&d.0);
+        let mut ix = build(std::slice::from_ref(&d.0), 2, &Progress::default(), &AtomicBool::new(false));
+        ix.compute_rank(1);
+        assert_eq!(ix.len(), 10);
+        let link = ix.find(&again).unwrap();
+        assert!(ix.flags[link as usize] & F_LINK != 0 && !ix.dirs_under(0).contains(&link));
+        // a real folder in its place: the next reading of its parent finds what it holds
+        std::fs::remove_dir(&again).unwrap();
+        std::fs::create_dir_all(again.join("deep")).unwrap();
+        std::fs::write(again.join("deep").join("new.txt"), b"x").unwrap();
+        assert!(resync(&mut ix, &[0]));
+        assert!(ix.find(&again.join("deep").join("new.txt")).is_some());
+        // and a link again: what the folder held is no longer there
+        std::fs::remove_dir_all(&again).unwrap();
+        junction(&d.0.join("Photos"));
+        assert!(resync(&mut ix, &[0]));
+        assert!(ix.find(&again.join("deep")).is_none() && ix.find(&again).is_some());
+        assert!(!resync(&mut ix, &[0]));
+        // (the junction alone, not what it leads to)
+        std::fs::remove_dir(&again).unwrap();
+        assert!(d.0.join("Photos").join("Été 2026.JPG").exists());
+    }
+
     #[test]
     fn sync_follows_the_disk() {
         let d = tree("index-sync");
@@ -1030,7 +1162,7 @@ mod tests {
         // chaque élément a sa place alphabétique, et les dossiers nouveaux sont retrouvables par leur identifiant
         assert_eq!(ix.rank.len(), ix.len());
         let archive = ix.find(&d.0.join("Archive")).unwrap();
-        assert!(ix.dir_ids.values().any(|&v| v == archive));
+        assert!(ix.dir_ids[&0].values().any(|&v| v == archive));
         // un nouvel élément est rangé près de ses voisins alphabétiques
         let nouveau = ix.find(&d.0.join("nouveau.txt")).unwrap();
         assert!(ix.rank[nouveau as usize] >= ix.rank[main as usize] && ix.rank[nouveau as usize] <= ix.rank[ix.find(&d.0.join("Projets")).unwrap() as usize]);

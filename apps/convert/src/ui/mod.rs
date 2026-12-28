@@ -10,7 +10,7 @@ use crate::{
     ffmpeg,
     i18n::{fill, tr},
     naming::{self, size_text},
-    opts::{Media, Preset, media, parse_time},
+    opts::{Media, Preset, media, typed_time},
     queue::{self, Ctl, Msg, Spec},
     settings::Settings,
     tools,
@@ -26,6 +26,8 @@ use std::{
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
 pub const TICK: usize = 1;
+/// Said of a time typed for "Trim" that is not one.
+pub const BAD_TIME: &str = "This time cannot be read. Write it like 1:15.";
 /// The panel on the right: what one wants, where, Convert.
 pub const PANEL_W: f32 = 372.0;
 pub const ROW_H: f32 = 64.0;
@@ -362,10 +364,18 @@ impl App {
     }
 
     pub fn pick_files(&mut self, cx: &mut Cx) {
-        let files = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Add files"));
-        if !files.is_empty() {
-            self.add_paths(files, cx);
-        }
+        let owner = self.win.hwnd;
+        // (once the event is over: behind the dialog, the conversions go on and are shown)
+        cx.after(move |w| {
+            let files = plume_ui::dialogs::pick_files(owner, tr("Add files"));
+            if !files.is_empty() {
+                w.with(|h, cx| {
+                    if let Some(app) = with_app(h) {
+                        app.add_paths(files, cx);
+                    }
+                });
+            }
+        });
     }
 
     pub fn open_args(&mut self, text: &str, cx: &mut Cx) {
@@ -378,10 +388,8 @@ impl App {
     /// What the chosen preset and options ask for.
     pub fn spec_for(&self, src: &std::path::Path, sub: &std::path::Path) -> Spec {
         let mut opts = self.set.opts.clone();
-        if let Some(t) = parse_time(&self.trim_text.0) {
-            opts.trim_start = t;
-        }
-        opts.trim_end = parse_time(&self.trim_text.1).unwrap_or(0.0);
+        opts.trim_start = typed_time(&self.trim_text.0).unwrap_or(0.0);
+        opts.trim_end = typed_time(&self.trim_text.1).unwrap_or(0.0);
         Spec {
             src: src.to_path_buf(),
             preset: self.set.preset,
@@ -406,6 +414,10 @@ impl App {
         if self.to_start() == 0 {
             let why = self.items.iter().find_map(|i| self.misfit(i));
             self.say(why.unwrap_or_default(), cx);
+            return;
+        }
+        if self.set.preset == Preset::Trim && !self.trim_reads() {
+            self.say(tr(BAD_TIME), cx);
             return;
         }
         self.group_photos();
@@ -505,20 +517,18 @@ impl App {
         cx.repaint();
     }
 
-    /// Starts the next waiting file when nothing runs (FFmpeg is installed first when needed).
+    /// Starts the next waiting file when nothing runs. FFmpeg is installed when one of them needs it; the pictures that do
+    /// not are made meanwhile.
     pub fn pump(&mut self, cx: &mut Cx) {
+        let ready = tools::ready();
+        if !ready && self.items.iter().any(waits_for_ffmpeg) {
+            self.install_tools(cx);
+        }
         if self.running.is_some() {
             return;
         }
-        let Some(i) = self.items.iter().position(|it| it.state == State::Waiting) else { return };
+        let Some(i) = next_file(&self.items, ready) else { return };
         let Some(spec) = self.items[i].spec.clone() else { return };
-        let needs_ffmpeg = !spec.preset.is_image() || Fmt::from_name(&spec.opts.img_fmt) == Fmt::Webp;
-        if needs_ffmpeg && !tools::ready() {
-            if !matches!(self.tools, Tools::Installing(_)) {
-                self.install_tools(cx);
-            }
-            return;
-        }
         let id = self.items[i].id;
         let it = &mut self.items[i];
         it.state = State::Running;
@@ -648,9 +658,10 @@ impl App {
                             // (a known reason, e.g. tools::BAD_DOWNLOAD, in the window's language)
                             let e = paint::tr_dyn(&e).to_string();
                             app.tools = Tools::Failed(e.clone());
-                            for it in app.items.iter_mut().filter(|i| i.state == State::Waiting) {
+                            for it in app.items.iter_mut().filter(|i| waits_for_ffmpeg(i)) {
                                 it.state = State::Failed(crate::i18n::colon(tr("FFmpeg could not be downloaded"), &e));
                             }
+                            app.pump(cx);
                             cx.repaint();
                         }
                     }
@@ -741,6 +752,8 @@ use crate::image::Fmt;
 impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
@@ -920,14 +933,15 @@ impl App {
         self.menu = Some(Menu { key, at: pt(r.x, r.bottom() + 4.0), hot: Some(self.chips_of(key).1) });
     }
 
-    /// The trim fields, read back into the options when they make sense.
+    /// The trim fields, read back into the options (a text that is not a time is not kept).
     pub fn sync_trim(&mut self) {
-        if let Some(t) = parse_time(&self.trim_text.0) {
-            self.set.opts.trim_start = t;
-        } else if self.trim_text.0.trim().is_empty() {
-            self.set.opts.trim_start = 0.0;
-        }
-        self.set.opts.trim_end = parse_time(&self.trim_text.1).unwrap_or(0.0);
+        self.set.opts.trim_start = typed_time(&self.trim_text.0).unwrap_or(0.0);
+        self.set.opts.trim_end = typed_time(&self.trim_text.1).unwrap_or(0.0);
+    }
+
+    /// Both trim fields hold a time, or nothing.
+    pub fn trim_reads(&self) -> bool {
+        typed_time(&self.trim_text.0).is_some() && typed_time(&self.trim_text.1).is_some()
     }
 
     pub fn act(&mut self, hit: Hit, cx: &mut Cx) {
@@ -993,10 +1007,18 @@ impl App {
             Hit::CancelAll => self.cancel_all(cx),
             Hit::ClearDone => self.clear_done(cx),
             Hit::OutFolder => {
-                if let Some(d) = plume_ui::dialogs::pick_folder(self.win.hwnd, tr("Save results in")) {
-                    self.set.out_dir = Some(d);
-                    self.set.save();
-                }
+                let owner = self.win.hwnd;
+                cx.after(move |w| {
+                    if let Some(d) = plume_ui::dialogs::pick_folder(owner, tr("Save results in")) {
+                        w.with(|h, cx| {
+                            if let Some(app) = with_app(h) {
+                                app.set.out_dir = Some(d);
+                                app.set.save();
+                                cx.repaint();
+                            }
+                        });
+                    }
+                });
             }
             Hit::OutReset => {
                 self.set.out_dir = None;
@@ -1021,6 +1043,16 @@ impl App {
         }
         cx.repaint();
     }
+}
+
+/// This file waits its turn and cannot be made without FFmpeg.
+fn waits_for_ffmpeg(it: &Item) -> bool {
+    it.state == State::Waiting && it.spec.as_ref().is_some_and(|s| !s.preset.is_image() || Fmt::from_name(&s.opts.img_fmt) == Fmt::Webp)
+}
+
+/// The next file to convert: the first one waiting; while FFmpeg is not there, the first that does without it.
+fn next_file(items: &[Item], ffmpeg: bool) -> Option<usize> {
+    items.iter().position(|i| i.state == State::Waiting && (ffmpeg || !waits_for_ffmpeg(i)))
 }
 
 /// The files in one line (see `App::summary`).
@@ -1127,6 +1159,35 @@ mod tests {
         assert_eq!(summary(&[d.clone(), d.clone(), item(7, State::Failed("x".into()), 5, 0)], false), "2 files converted · 200.0 MB → 40.0 MB");
         // new files beside the finished ones: they count
         assert_eq!(summary(&[d, a], false), "1 file · 2.0 MB");
+    }
+
+    /// Pictures that Windows makes alone do not wait for FFmpeg; once it is there, the order of the list is kept.
+    #[test]
+    fn what_can_be_made_without_ffmpeg_goes_first() {
+        let waiting = |id, preset, fmt: &str| {
+            let mut it = item(id, State::Waiting, 1, 0);
+            it.spec = Some(Spec {
+                src: it.src.clone(),
+                preset,
+                opts: crate::opts::Opts { img_fmt: fmt.into(), ..Default::default() },
+                out_dir: None,
+                sub: PathBuf::new(),
+                keep_meta: true,
+                hw: false,
+                extra: Vec::new(),
+            });
+            it
+        };
+        let list = [
+            item(1, State::Ready, 1, 0),
+            waiting(2, Preset::Phone, "jpeg"),
+            waiting(3, Preset::Images, "webp"),
+            waiting(4, Preset::Gif, "png"),
+            waiting(5, Preset::Images, "jpeg"),
+        ];
+        assert_eq!((next_file(&list, false), next_file(&list, true)), (Some(4), Some(1)));
+        assert_eq!(list.iter().filter(|i| waits_for_ffmpeg(i)).map(|i| i.id).collect::<Vec<_>>(), [2, 3, 4]);
+        assert_eq!((next_file(&list[..4], false), next_file(&list[..1], true)), (None, None));
     }
 
     #[test]

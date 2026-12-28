@@ -56,7 +56,7 @@ In order: address must parse as one address (`account_bad_email`); blocked Micro
 
 ## Saving (`account_done`)
 
-`Store::set_password(id, user, secret)` when a secret was given (failure: `password_not_kept`, dialog stays). Then the account starts (or restarts in place when editing), `accounts.json` is saved, and its inbox opens.
+`Store::set_password(id, user, secret)` when a secret was given (failure: `password_not_kept`, dialog stays). Then the account starts (or restarts in place when editing; if it leads to another mailbox, `same_mailbox` false, `App::forget_mailbox` first drops what was kept or waiting for the former one), `accounts.json` is saved, and its inbox opens.
 
 ## Microsoft sign-in (`sign_in`, `signed_in`)
 

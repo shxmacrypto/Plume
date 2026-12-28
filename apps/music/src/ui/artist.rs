@@ -67,7 +67,7 @@ pub fn view_of(name: &str, id: Option<&str>) -> View {
 
 /// A song kept by the person (not a search result only seen).
 fn kept(t: &Track) -> bool {
-    t.added != 0 || t.plays > 0 || t.liked || t.local()
+    t.added != 0 || t.plays > 0 || t.liked || !t.left() && t.local()
 }
 
 impl App {

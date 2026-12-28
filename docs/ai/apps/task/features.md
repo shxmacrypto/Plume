@@ -38,4 +38,4 @@ Logo and name; Apps, Performance, Startup apps; two gauges always visible (Proce
 
 ## While minimized
 
-Only whole-PC numbers are read (graphs continue); the process list is not read. Restoring wakes the sampler at once.
+Only whole-PC numbers are read (graphs continue); the process list and the graphics card are not read, so the Graphics graph starts again when the window comes back. Restoring wakes the sampler at once.

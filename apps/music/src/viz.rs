@@ -212,7 +212,9 @@ impl Analyzer {
         f.seq += 1;
         let recent = &x[SIZE - 2048..];
         let rms = (recent.iter().map(|s| s * s).sum::<f32>() / recent.len() as f32).sqrt();
-        let silent = rms < 1.5e-4; // -76 dB
+        // (-76 dB; samples that are no sound, no number or far too large, are a silence too)
+        let power: f32 = x.iter().map(|s| s * s).sum();
+        let silent = rms < 1.5e-4 || power.is_nan() || power > 1e20;
         if silent {
             self.mag.fill(0.0);
         } else {
@@ -231,11 +233,12 @@ impl Analyzer {
                 for m in &self.mag[i0..=i1] {
                     amp = amp.max(*m);
                 }
-            } else {
+            } else if lo < (SIZE / 2) as f32 {
+                // (above half the output's rate there is no sound to show)
                 // a band narrower than a bin: between its two neighbours
                 let mid = (lo + hi) * 0.5;
                 let i = (mid as usize).min(SIZE / 2 - 1);
-                let t = mid - i as f32;
+                let t = (mid - i as f32).clamp(0.0, 1.0);
                 amp = self.mag[i] * (1.0 - t) + self.mag[i + 1] * t;
             }
             // music fades toward the highs: 3 dB per octave given back
@@ -255,7 +258,7 @@ impl Analyzer {
         f.peak_hz = if silent {
             0.0
         } else {
-            let (mut best, mut at) = (0.0f32, 0usize);
+            let (mut best, mut at) = (0.0f32, 1usize);
             for (i, m) in self.mag.iter().enumerate().skip(1) {
                 if *m > best {
                     best = *m;
@@ -458,6 +461,51 @@ mod tests {
         let a = f;
         settle(&mut an, &quiet, 48_000, &mut f, 1.0);
         assert_eq!(Frame { seq: 0, ..a }, Frame { seq: 0, ..f });
+    }
+
+    /// Samples that are no number, or far too large: a silence like any other, and the sound after them is seen as if
+    /// they had never been there.
+    #[test]
+    fn samples_that_are_no_sound() {
+        for bad in [f32::NAN, f32::INFINITY, f32::MAX, 1e12] {
+            for at in [0, 1000, SIZE - 1] {
+                let mut an = Analyzer::new();
+                let mut f = Frame::default();
+                let good = tone(1000.0, 0.3, 48_000);
+                let mut x = good.clone();
+                x[at] = bad;
+                settle(&mut an, &x, 48_000, &mut f, 0.1);
+                let all = |f: &Frame| f.bands.iter().chain(&f.wave).chain([&f.level, &f.bass, &f.beat, &f.peak_hz]).all(|v| v.is_finite());
+                assert!(all(&f), "{bad} at {at}: {f:?}");
+                settle(&mut an, &good, 48_000, &mut f, 1.0);
+                assert!(all(&f) && f.level > 0.3 && (f.peak_hz - 1000.0).abs() < 23.0, "{bad} at {at}: {f:?}");
+            }
+        }
+    }
+
+    /// An output of a low rate has no sound above half of it: those bars stay down, whatever the sound.
+    #[test]
+    fn nothing_above_half_the_rate() {
+        for rate in [8_000u32, 16_000, 24_000, 44_100, 48_000] {
+            let mut an = Analyzer::new();
+            let mut f = Frame::default();
+            let mut n = 1u32;
+            for _ in 0..60 {
+                let x: Vec<f32> = (0..SIZE)
+                    .map(|_| {
+                        n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        (n >> 16) as f32 / 65_536.0 - 0.5
+                    })
+                    .collect();
+                an.step(&x, rate, 1.0 / 60.0, 1.0, 0.5, &mut f);
+                for b in 0..BANDS {
+                    if edge(b) >= rate as f32 / 2.0 {
+                        assert_eq!(f.bands[b], 0.0, "band {b} at {rate}");
+                    }
+                }
+            }
+            assert!(f.bands[..40].iter().all(|v| *v > 0.0), "{rate}: {:?}", f.bands);
+        }
     }
 
     #[test]

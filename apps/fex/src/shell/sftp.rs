@@ -231,6 +231,8 @@ pub struct Session {
     _asker: Option<Asker>,
     /// Le transfert en cours : la fenêtre peut demander de l'arrêter, ce qui coupe la connexion.
     pub work: Option<Arc<Work>>,
+    /// The connection was cut on purpose, to cancel a transfer: a new one may be opened for what waits.
+    pub stopped: bool,
 }
 
 impl Session {
@@ -268,11 +270,17 @@ impl Session {
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW);
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let (Some(stdin), Some(out), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { return Err(CLOSED.into()) };
-        let mut session = Session { child, stdin, out: lines(out), err: lines(err), home: String::new(), _asker: asker, work: None };
+        let mut session = Session { child, stdin, out: lines(out), err: lines(err), home: String::new(), _asker: asker, work: None, stopped: false };
         // la première réponse n'arrive qu'une fois connecté : le temps du réseau, et celui de taper un mot de passe
         let (answer, _) = session.run("pwd", Duration::from_secs(600))?;
         session.home = answer.iter().find_map(|l| l.strip_prefix("Remote working directory: ")).unwrap_or("/").to_string();
         Ok(session)
+    }
+
+    #[cfg(test)]
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 
     /// Le programme tourne-t-il encore ?
@@ -309,6 +317,7 @@ impl Session {
             if self.work.as_ref().is_some_and(|w| w.stopping()) {
                 let _ = self.child.kill();
                 let _ = self.child.wait();
+                self.stopped = true;
                 return Err(STOPPED.into());
             }
             match self.out.recv_timeout(Duration::from_millis(100)) {
@@ -371,6 +380,11 @@ impl Session {
         self.act(&format!("rename {} {}", quote(from).ok_or(BAD_NAME)?, quote(to).ok_or(BAD_NAME)?), QUICK)
     }
 
+    /// The same, but a name already used is refused, where `rename` would write over the file that has it.
+    pub fn rename_new(&mut self, from: &str, to: &str) -> Result<(), String> {
+        self.act(&format!("rename -l {} {}", quote(from).ok_or(BAD_NAME)?, quote(to).ok_or(BAD_NAME)?), QUICK)
+    }
+
     /// Supprime un fichier, ou un dossier avec tout ce qu'il contient. Rien ne se récupère.
     pub fn remove(&mut self, path: &str, dir: bool) -> Result<(), String> {
         self.remove_at(path, dir, 0)
@@ -391,11 +405,17 @@ impl Session {
         self.act(&format!("rmdir {quoted}"), QUICK)
     }
 
-    /// Télécharge un fichier sous le nom `to`, ou un dossier (avec son contenu) sous le nom `to`. `to` ne doit pas exister :
-    /// sftp.exe écraserait le fichier, ou mettrait le dossier dedans.
-    pub fn get(&mut self, from: &str, to: &Path, dir: bool) -> Result<(), String> {
+    /// Télécharge un fichier sous le nom `to`, qui ne doit pas exister : sftp.exe l'écraserait.
+    pub fn get(&mut self, from: &str, to: &Path) -> Result<(), String> {
         let (from, to) = (quote(from).ok_or(BAD_NAME)?, local(to).ok_or(BAD_NAME)?);
-        self.act(&format!("get {}{from} {to}", if dir { "-r " } else { "" }), LONG)
+        self.act(&format!("get {from} {to}"), LONG)
+    }
+
+    /// Downloads a folder and all it holds under the name `to` (inside it, if it exists). `sftp.exe` goes on after an item
+    /// it cannot bring: what it said about those is returned.
+    pub fn get_all(&mut self, from: &str, to: &Path) -> Result<Vec<String>, String> {
+        let (from, to) = (quote(from).ok_or(BAD_NAME)?, local(to).ok_or(BAD_NAME)?);
+        Ok(self.run(&format!("get -r {from} {to}"), LONG)?.1)
     }
 
     /// Envoie un fichier sous le chemin `to`, ou un dossier (avec son contenu) dans le dossier `to`, qui existe.
@@ -581,7 +601,7 @@ fn connect(pipe: &str) -> Option<File> {
 /// porte à la fenêtre par le tuyau `pipe`, et écrit la réponse sur sa sortie, où `ssh` la lit.
 /// Renvoie le code de sortie du programme (autre que 0 : pas de réponse).
 pub fn askpass(pipe: &str) -> i32 {
-    let question = std::env::args().nth(1).unwrap_or_default();
+    let question = plume_ui::launch::args().into_iter().next().unwrap_or_default();
     // SSH_ASKPASS_PROMPT=confirm ou none : une question à laquelle on répond en clair
     let kind = match std::env::var("SSH_ASKPASS_PROMPT").as_deref() {
         Ok("confirm") | Ok("none") => b'c',
@@ -609,17 +629,17 @@ pub fn askpass(pipe: &str) -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Le serveur SFTP livré avec Git pour Windows, s'il est là : un vrai serveur, sans réseau ni mot de passe.
-    fn test_server() -> Option<String> {
+    pub(crate) fn test_server() -> Option<String> {
         let exe = r"C:\PROGRA~1\Git\usr\lib\ssh\sftp-server.exe";
         (Path::new(exe).is_file() && client().is_some()).then(|| exe.to_string())
     }
 
     /// Un dossier d'essai, et son chemin vu du serveur (« /c/Users/... »).
-    fn scratch(tag: &str) -> (PathBuf, String) {
+    pub(crate) fn scratch(tag: &str) -> (PathBuf, String) {
         let dir = std::env::temp_dir().join(format!("fex-sftp-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -721,11 +741,19 @@ mod tests {
         s.rename(&format!("{remote}/New folder"), &format!("{remote}/Dossier é [2]")).unwrap();
         s.put(&dir.join("local").join("up load.txt"), &format!("{remote}/Dossier é [2]/up load.txt"), false).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("remote").join("Dossier é [2]").join("up load.txt")).unwrap(), "sent");
-        s.get(&format!("{remote}/we[i]rd été 'x' #1.txt"), &dir.join("local").join("copie.txt"), false).unwrap();
+        s.get(&format!("{remote}/we[i]rd été 'x' #1.txt"), &dir.join("local").join("copie.txt")).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("local").join("copie.txt")).unwrap(), "odd");
-        assert!(s.get(&format!("{remote}/nope.txt"), &dir.join("local").join("x.txt"), false).is_err());
+        assert!(s.get(&format!("{remote}/nope.txt"), &dir.join("local").join("x.txt")).is_err());
+        // a rename that never writes over a file, beside the one that does (an upload that replaces needs it)
+        std::fs::write(dir.join("remote").join("other.txt"), "other").unwrap();
+        assert!(s.rename_new(&format!("{remote}/hello.txt"), &format!("{remote}/other.txt")).is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("remote").join("other.txt")).unwrap(), "other");
+        s.rename(&format!("{remote}/other.txt"), &format!("{remote}/hello.txt")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("remote").join("hello.txt")).unwrap(), "other");
+        s.rename_new(&format!("{remote}/hello.txt"), &format!("{remote}/free.txt")).unwrap();
+        s.rename_new(&format!("{remote}/free.txt"), &format!("{remote}/hello.txt")).unwrap();
         // dossiers entiers, dans un sens et dans l'autre
-        s.get(&format!("{remote}/Sub folder"), &dir.join("local"), true).unwrap();
+        assert!(s.get_all(&format!("{remote}/Sub folder"), &dir.join("local")).unwrap().is_empty());
         assert_eq!(std::fs::read_to_string(dir.join("local").join("Sub folder").join("inner file.txt")).unwrap(), "inner");
         s.put(&dir.join("local").join("Sub folder"), &format!("{remote}/Dossier é [2]"), true).unwrap();
         assert!(dir.join("remote").join("Dossier é [2]").join("Sub folder").join("inner file.txt").is_file());

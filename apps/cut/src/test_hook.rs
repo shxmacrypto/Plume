@@ -3,7 +3,9 @@
 //!   {"cmd":"state"}                                   screen, project (as saved), selection, playhead, export…
 //!   {"cmd":"ui_lang"}                                 the language the interface speaks
 //!   {"cmd":"drag","id":"Clip(12)","dx":40,"dy":0}     a drag with the left button from an element ("fx"/"fy": where on it;
-//!                                                   "esc":true presses Esc before the button is released)
+//!                                                   "esc":true presses Esc before the button is released, "hold":true
+//!                                                   does not release it)
+//!   {"cmd":"mouse","what":"move"|"up"|"lost","x":9,"y":9}  what follows a drag held; "lost": the button was let go elsewhere
 //!   {"cmd":"args","line":"…"}                         a command line, as a second start would send it
 //!   {"cmd":"hits"}                                    clickable elements and their rectangles
 //!   {"cmd":"click","id":"Tool(\"split\")"}            a click on an element (its name as `hits` gives it)
@@ -28,7 +30,7 @@
 
 use crate::{
     model::{TextStyle, TransKind, Transition},
-    ui::{App, BinTab, Dialog, ExportState, Screen},
+    ui::{App, BinTab, Dialog, ExportState, Look, Screen},
 };
 use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
@@ -133,12 +135,24 @@ fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
                 let f = k as f32 / steps as f32;
                 app.event(Event::MouseMove { p: pt(p0.x + dx * f, p0.y + dy * f), mods }, cx);
             }
+            if cmd["hold"].as_bool() == Some(true) {
+                return json!({ "ok": true, "from": [p0.x, p0.y] });
+            }
             // Esc while the button is still down
             if cmd["esc"].as_bool() == Some(true) {
                 app.event(Event::Key { vk: 0x1B, mods: Mods::default(), repeat: false }, cx);
             }
             app.event(Event::MouseUp { p: pt(p0.x + dx, p0.y + dy), button: Button::Left, mods }, cx);
             json!({ "ok": true, "from": [p0.x, p0.y] })
+        }
+        "mouse" => {
+            let p = pt(cmd["x"].as_f64().unwrap_or(0.0) as f32, cmd["y"].as_f64().unwrap_or(0.0) as f32);
+            match cmd["what"].as_str() {
+                Some("up") => app.event(Event::MouseUp { p, button: Button::Left, mods: Mods::default() }, cx),
+                Some("lost") => app.drag_lost(cx),
+                _ => app.event(Event::MouseMove { p, mods: Mods::default() }, cx),
+            }
+            ok
         }
         // a right click on an element
         "rclick" => {
@@ -403,6 +417,14 @@ fn state(app: &mut App) -> Value {
         "playing": app.playing(),
         "voice": app.voice.as_ref().map(|v| v.seconds()),
         "importing": app.importing,
+        "missing": app.project.media.iter().filter(|m| m.missing).map(|m| m.id).collect::<Vec<_>>(),
+        "held": app.drag.before().is_some(),
+        "waiting": app.waits(),
+        "cards": app.cards.iter().map(|r| match &r.card {
+            Look::Waiting => json!("waiting"),
+            Look::Gone => json!("gone"),
+            Look::There(c) => json!([c.name, c.length]),
+        }).collect::<Vec<_>>(),
         "tools": format!("{:?}", app.tools),
         "can_undo": app.history.can_undo(),
         "can_redo": app.history.can_redo(),

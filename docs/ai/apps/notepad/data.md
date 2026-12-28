@@ -55,4 +55,4 @@ During a save: `~<name>.<pid>-<n>.plume-tmp` (new text) and `~<name>.<pid>-<n>.p
 
 ## Limits
 
-Files over 512 MB are not opened (`MAX_FILE`). Pads in the tray menu: first 20. Undo history: unbounded per tab, not saved across restarts.
+Files over 512 MB are not opened (`MAX_FILE`). Pads in the tray menu: first 20. Undo history: unbounded per tab (a file read again adds only the lines that differ), not saved across restarts.

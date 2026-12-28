@@ -12,7 +12,7 @@ use plume_ui::{Align, Btn, Canvas, Cx, Font, Pt, Rect, St, parts::BTN_H, rect};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        Arc, Mutex,
+        Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -20,6 +20,34 @@ use std::{
 
 /// A song looked for (its `ident`) and the song found.
 type Found = (String, Option<Track>);
+
+/// Searches that fail before the rest of a list waits for the next time.
+const FAILS: usize = 4;
+/// How long that is.
+const AGAIN: Duration = Duration::from_secs(60);
+
+/// Looks for these songs, four at a time: what was answered, and the songs YouTube Music could not be asked about.
+fn look_for(todo: &[community::Song], find: impl Fn(&Track) -> Result<Option<Track>, String> + Sync) -> (Vec<Found>, Vec<String>) {
+    let next = AtomicUsize::new(0);
+    let (found, failed) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+    std::thread::scope(|sc| {
+        for _ in 0..4 {
+            sc.spawn(|| {
+                loop {
+                    let fails = failed.lock().unwrap().len();
+                    let s = if fails < FAILS { todo.get(next.fetch_add(1, Ordering::SeqCst)) } else { None };
+                    let Some(s) = s else { break };
+                    let want = Track { title: s.title.clone(), artist: s.artist.clone(), album: s.album.clone(), dur: s.dur, ..Default::default() };
+                    match find(&want) {
+                        Ok(t) => found.lock().unwrap().push((key_of(s), t)),
+                        Err(_) => failed.lock().unwrap().push(key_of(s)),
+                    }
+                }
+            });
+        }
+    });
+    (found.into_inner().unwrap(), failed.into_inner().unwrap())
+}
 
 pub struct Community {
     pub cache: Cache,
@@ -30,6 +58,10 @@ pub struct Community {
     pub matched: HashMap<String, Option<Track>>,
     /// Community playlists whose songs are being looked for.
     pub matching: HashSet<String>,
+    /// Those with songs YouTube Music could not be asked about, and when they are looked for again.
+    again: HashMap<String, Instant>,
+    /// These songs (by `taste::ident`), after the others then: they may be the only ones refused.
+    failed: HashSet<String>,
     /// When the last share went (one a minute).
     pub shared_at: Option<Instant>,
     /// For the tests: shares sent.
@@ -45,6 +77,8 @@ impl Community {
             next_fetch: Instant::now() + Duration::from_secs(4),
             matched: HashMap::new(),
             matching: HashSet::new(),
+            again: HashMap::new(),
+            failed: HashSet::new(),
             shared_at: None,
             sent: 0,
         }
@@ -89,6 +123,17 @@ fn key_of(s: &community::Song) -> String {
     crate::taste::ident(&Track { title: s.title.clone(), artist: s.artist.clone(), ..Default::default() })
 }
 
+/// The answer to a share goes in its own dialog (each has its `nonce`). False: that one is no longer open.
+fn share_answered(open: &mut Option<Modal>, nonce: &str, stage: &ShareStage) -> bool {
+    match open {
+        Some(Modal::Share(a)) if a.share.nonce == nonce => {
+            a.stage = stage.clone();
+            true
+        }
+        _ => false,
+    }
+}
+
 /// The sentence for each way a share can fail.
 fn failure(f: &Failed) -> String {
     match f {
@@ -129,8 +174,16 @@ impl App {
     }
 
     /// Every tick: the published list, read again every few hours (never before the window is up).
-    pub fn community_tick(&mut self) {
+    pub fn community_tick(&mut self, cx: &mut Cx) {
         let now = Instant::now();
+        // the page shown waits for songs that could not be looked for
+        if !self.hidden
+            && let View::Made(id) = &self.view
+            && id.strip_prefix("comm:").and_then(|id| self.community.again.get(id)).is_some_and(|at| now >= *at)
+        {
+            self.community_match(&id.clone());
+            cx.repaint();
+        }
         if !self.community.loaded || self.community.fetching || now < self.community.next_fetch {
             return;
         }
@@ -233,6 +286,8 @@ impl App {
         }
         let note = if looking > 0 && self.community.matching.contains(id) {
             Some(fill(tr("Finding {n} songs on YouTube Music…"), &[&looking.to_string()]))
+        } else if looking > 0 && self.community.again.contains_key(id) {
+            Some(tr("Waiting for the connection…").into())
         } else if missing > 0 {
             Some(fill(tr("{n} songs were not found on YouTube Music."), &[&missing.to_string()]))
         } else {
@@ -244,15 +299,17 @@ impl App {
     /// The songs of a community playlist that have no YouTube id: looked for on YouTube Music, four at a time.
     pub fn community_match(&mut self, view_id: &str) {
         let Some(id) = view_id.strip_prefix("comm:") else { return };
-        if self.community.matching.contains(id) {
+        if self.community.matching.contains(id) || self.community.again.get(id).is_some_and(|at| Instant::now() < *at) {
             return;
         }
+        self.community.again.remove(id);
         let Some(p) = self.published(id) else { return };
-        let todo: Vec<community::Song> =
+        let mut todo: Vec<community::Song> =
             p.songs.iter().filter(|s| community::track_of(s).is_none() && !self.community.matched.contains_key(&key_of(s))).cloned().collect();
         if todo.is_empty() {
             return;
         }
+        todo.sort_by_key(|s| self.community.failed.contains(&key_of(s)));
         self.community.matching.insert(id.to_string());
         // (a test window asks only the fake YouTube Music it is given)
         #[cfg(feature = "test-hook")]
@@ -263,30 +320,14 @@ impl App {
         let sender = self.win.sender();
         let id = id.to_string();
         std::thread::spawn(move || {
-            let todo = Arc::new(todo);
-            let next = Arc::new(AtomicUsize::new(0));
-            let found: Arc<Mutex<Vec<Found>>> = Arc::new(Mutex::new(Vec::new()));
-            let workers: Vec<_> = (0..4)
-                .map(|_| {
-                    let (todo, next, found) = (todo.clone(), next.clone(), found.clone());
-                    std::thread::spawn(move || {
-                        loop {
-                            let i = next.fetch_add(1, Ordering::SeqCst);
-                            let Some(s) = todo.get(i) else { break };
-                            let want = Track { title: s.title.clone(), artist: s.artist.clone(), album: s.album.clone(), dur: s.dur, ..Default::default() };
-                            let got = if offline { None } else { crate::yt::find_match(&want, prefer) };
-                            found.lock().unwrap().push((key_of(s), got));
-                        }
-                    })
-                })
-                .collect();
-            for w in workers {
-                let _ = w.join();
-            }
-            let found = std::mem::take(&mut *found.lock().unwrap());
+            let (found, failed) = look_for(&todo, |want| if offline { Ok(None) } else { crate::yt::ask_match(want, prefer) });
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
                 app.community.matching.remove(&id);
+                if !failed.is_empty() {
+                    app.community.again.insert(id, Instant::now() + AGAIN);
+                    app.community.failed.extend(failed);
+                }
                 for (k, t) in found {
                     if let Some(t) = &t
                         && !app.lib.tracks.contains_key(&t.key)
@@ -392,16 +433,18 @@ impl App {
             self.edit_for = None;
         }
         let body = a.share.body();
+        let (nonce, name) = (a.share.nonce, a.share.name);
         let sender = self.win.sender();
         std::thread::spawn(move || {
             let r = community::send(&base, &body);
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
-                if let Some(Modal::Share(a)) = &mut app.modal {
-                    a.stage = match r {
-                        Ok(()) => ShareStage::Sent,
-                        Err(f) => ShareStage::Failed(failure(&f)),
-                    };
+                let (stage, text) = match r {
+                    Ok(()) => (ShareStage::Sent, tr("Sent. The Plume team looks at it before it appears on everyone's home.").to_string()),
+                    Err(f) => (ShareStage::Failed(failure(&f)), failure(&f)),
+                };
+                if !share_answered(&mut app.modal, &nonce, &stage) {
+                    app.say(format!("{name} · {text}"), cx);
                 }
                 cx.repaint();
             });
@@ -571,6 +614,8 @@ pub fn hook(app: &mut App, cmd: &serde_json::Value) -> serde_json::Value {
         "list": app.community.cache.list.iter().map(|p| json!({ "id": p.id, "name": p.name, "by": p.by, "pinned": p.pinned, "n": p.songs.len() })).collect::<Vec<_>>(),
         "matched": app.community.matched.iter().map(|(k, t)| json!([k, t.as_ref().map(|t| t.key.clone())])).collect::<Vec<_>>(),
         "matching": app.community.matching.iter().collect::<Vec<_>>(),
+        // the line under the page of a community playlist
+        "note": match &app.view { View::Made(id) => id.strip_prefix("comm:").and_then(|id| app.community_view(id)).and_then(|v| v.note), _ => None },
         "sent": app.community.sent,
         // community cards on the page last drawn (the home's row), in their order
         "cards": app.cards.iter().enumerate().filter_map(|(i, c)| match &c.kind {
@@ -580,4 +625,53 @@ pub fn hook(app: &mut App, cmd: &serde_json::Value) -> serde_json::Value {
         "share": share,
         "base": community::base(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn songs(n: usize) -> Vec<community::Song> {
+        (0..n).map(|i| community::Song { title: format!("Song {i}"), artist: "Mira Holt".into(), ..Default::default() }).collect()
+    }
+
+    /// No network, or too many requests: nothing is remembered as "not found", and few questions are lost.
+    #[test]
+    fn a_search_that_fails_is_not_remembered() {
+        let list = songs(300);
+        let asked = AtomicUsize::new(0);
+        let (found, failed) = look_for(&list, |_| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Err("HTTP 429".into())
+        });
+        assert!(found.is_empty() && (FAILS..FAILS + 4).contains(&failed.len()));
+        assert_eq!(asked.into_inner(), failed.len());
+        // one song refused does not hold up the others; one that is not there is an answer
+        let (found, failed) = look_for(&list, |t| match t.title.as_str() {
+            "Song 7" => Err("HTTP 400".into()),
+            "Song 9" => Ok(None),
+            _ => Ok(Some(t.clone())),
+        });
+        assert_eq!((found.len(), found.iter().filter(|f| f.1.is_none()).count()), (299, 1));
+        assert_eq!(failed, [key_of(&list[7])]);
+    }
+
+    /// The answer to a playlist sent before is not shown in the dialog of another one.
+    #[test]
+    fn an_answer_goes_to_its_own_dialog() {
+        let dialog = |nonce: &str| {
+            let share = Share { nonce: nonce.into(), ..Share::new("Mix", &[]) };
+            Some(Modal::Share(ShareAsk { share, stage: ShareStage::Ask, scroll: 0.0, max: 0.0, list: Rect::default() }))
+        };
+        let stage = |m: &Option<Modal>| if let Some(Modal::Share(a)) = m { Some(a.stage.clone()) } else { None };
+        for other in ["", "b"] {
+            let mut open = dialog(other);
+            assert!(!share_answered(&mut open, "a", &ShareStage::Sent));
+            assert_eq!(stage(&open), Some(ShareStage::Ask));
+        }
+        let mut open = dialog("a");
+        assert!(share_answered(&mut open, "a", &ShareStage::Sent));
+        assert_eq!(stage(&open), Some(ShareStage::Sent));
+        assert!(!share_answered(&mut None, "a", &ShareStage::Sent));
+    }
 }

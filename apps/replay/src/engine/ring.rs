@@ -106,7 +106,8 @@ impl Ring {
     }
 
     pub fn sound(&mut self, n: u8, at: i64, write: impl FnOnce(&mut Vec<u8>)) {
-        if self.begun {
+        // Allow for encoder delay. A longer gap starts a new clip at the next key frame.
+        if self.begun && at.saturating_sub(self.newest) <= HOLE + MORE {
             self.lay(Track::Sound(n), at, false, write);
         }
     }
@@ -263,6 +264,35 @@ mod tests {
         let c = r.before(i64::MAX, 60 * S).unwrap();
         assert_eq!((c.from, c.until), (9000 * S, 9009 * S + S / 10 * 9));
         assert_eq!(r.state().0, 9 * S + S / 10 * 9);
+    }
+
+    #[test]
+    fn sound_without_pictures_does_not_fill_the_memory() {
+        let hear = |r: &mut Ring, from: i64, secs: i64| (0..secs * 50).for_each(|n| r.sound(0, from + n * S / 50, |b| b.extend([7; 400])));
+        let heard = |r: &Ring| r.pieces.iter().flat_map(|p| &p.packets).chain(&r.packets).filter(|p| p.track == Track::Sound(0) && p.len == 400).count();
+        let mut r = Ring::new(15 * S, 1 << 30);
+        fill(&mut r, 0, 20, 50);
+        let was = r.state().1;
+        // the PC is locked: no picture for three hours, and the sound goes on
+        hear(&mut r, 20 * S, 3 * 3600);
+        assert!(heard(&r) <= 7 * 50 && r.state().1 <= was + 7 * 50 * 400, "{} {}", heard(&r), r.state().1);
+        // what was kept before can still be saved, and that changes nothing to it
+        let c = r.before(i64::MAX, 10 * S).unwrap();
+        assert_eq!((c.from, c.until), (9 * S, 19 * S + S / 10 * 9));
+        hear(&mut r, 11_000 * S, 3600);
+        assert!(heard(&r) <= 7 * 50);
+        let real: usize = r.pieces.iter().map(|p| p.bytes.len()).sum::<usize>() + r.bytes.len();
+        assert_eq!(real, r.state().1);
+        // the pictures come back: it starts again from them, with their sound
+        fill(&mut r, 20_000 * S, 3, 50);
+        hear(&mut r, 20_003 * S, 1);
+        assert_eq!((r.state().0, heard(&r)), (2 * S + S / 10 * 9, 50));
+        // a short hole is in the clip, with all its sound, even when it comes before the picture that ends the hole
+        let mut r = Ring::new(60 * S, 1 << 30);
+        fill(&mut r, 0, 10, 50);
+        hear(&mut r, 10 * S, 6);
+        r.picture(14 * S + S / 10 * 8, true, |b| b.push(1));
+        assert_eq!((r.before(i64::MAX, 60 * S).unwrap().from, heard(&r)), (0, 300));
     }
 
     #[test]

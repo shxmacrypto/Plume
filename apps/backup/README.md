@@ -9,7 +9,7 @@ Portuguese, Dutch, Polish, Turkish, Japanese and Chinese).
 - **Plans.** Each plan has its folders to back up, a destination, a schedule and a mode.
 - **Schedules.** Every hour, every day from a chosen hour, when the drive is plugged in, or only when you ask.
   A USB drive is recognized by its volume serial number, so it is found again when Windows gives it another letter.
-  After a failed or stopped run, a schedule waits 15 minutes before trying again.
+  After a failed or stopped run, a schedule waits 15 minutes, counted from its end, before trying again.
 - **Two modes.**
   - *Versions*: each run is a complete dated copy (`versions\2026-11-11 14-30-05\…`). Files that did not change are
     hard links to the previous copy, so they take no extra space (on a drive that can't do hard links, FAT32 or
@@ -29,7 +29,8 @@ Portuguese, Dutch, Polish, Turkish, Japanese and Chinese).
 - **Leaves out** patterns you choose (`*.iso, node_modules, Videos/Raw`) and, unless you turn it off, temporary files
   (`*.tmp`, Office `~$` files, `Thumbs.db`, unfinished downloads…). Links and junctions are not followed.
 - **Makes room** when the destination is full, if you ask for it: the oldest versions go one at a time, never the last
-  three. Off by default.
+  three. Off by default. A file the drive can never hold (4 GB or more on FAT32, or bigger than the drive) is left out
+  and listed; the rest is backed up.
 - **Optional check**: each copied file is read back and compared with the original.
 - **Restore view**: pick a plan, a date (versions, the mirror, and the files removed from the sources), browse, then
   restore a file or a folder to its place or to another folder, with its dates and its empty folders. Names up to
@@ -64,7 +65,8 @@ with any file explorer, and restored to their place even after the plan is gone.
 - A plan whose destination is inside one of its sources, or a source inside the backups, is refused.
 - Restoring never overwrites: a different file already in place is first renamed
   `name (before restore <date>).ext`, once the restored one is complete; an identical one is left alone.
-- Deleting a plan leaves its backups on the destination.
+- Deleting a plan leaves its backups on the destination. A new plan with the same name and other folders gets a folder
+  of its own next to them.
 
 ## What goes online
 
@@ -74,7 +76,8 @@ Windows' own file sharing, like any folder.
 ## Files
 
 `%LOCALAPPDATA%\Plume\Backup\settings.json` (language, theme, background, notifications) and `plans.json` (the plans
-and how their last run went).
+and how their last run went). Both are on the disk before they replace the file that was there. One that does not read
+as it should is kept aside (`plans.json.bad`); one that another program holds is never written over.
 
 ## Command line
 
@@ -95,12 +98,12 @@ keeps its snapshots this way, plan "Plume Boost settings"):
   of versions chosen in Plume Backup. Running it twice changes nothing. The source must exist; the destination folder
   is created when missing — after checking it isn't inside the source (the usual safety rules apply).
 - `--run-plan` backs up that one plan now and waits: exit code 0 when it worked (a summary on stdout), 1 with the
-  reason on stderr (unknown or paused plan, destination missing, …), 2 for incomplete arguments. The summary and the
+  reason on stderr (unknown or paused plan, destination missing, `plans.json` held by another program, …), 2 for incomplete arguments. The summary and the
   reasons are in Plume Backup's language (they come from the same tables as the window), since Plume Boost shows them.
 - When a Plume Backup window is running, the request is handed to it (it owns plans.json and saves it after every
   change); this process waits for its answer (`<data>\cli\<id>.json`), up to 20 s for a plan and 30 minutes for a run
   (a run may be queued behind another). Otherwise the work is done in this process and plans.json is written the usual
-  way (a temporary file renamed over the old one); after a run only that plan's state is updated, read fresh.
+  way (a temporary file, flushed, renamed over the old one); after a run only that plan's state is updated, read fresh.
 - A run asked for by another app shows no balloon when it works (a failure still does).
 - With `PLUME_BACKUP_DIR` set (tests), the window's mark includes the folder, so a test copy and the real Plume Backup
   never answer each other.

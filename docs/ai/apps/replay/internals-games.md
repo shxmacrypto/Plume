@@ -35,7 +35,7 @@ The person's, the store's, the table's, what the program's file says, its folder
 
 ## The question
 
-`Seen::Unknown` → the sidebar and a word over the program ask "Is … a game?". The key says yes, the sidebar says yes or no. The word is shown once in the life of a program (`Settings::met`). While a game holds the whole screen for itself nobody would see it: it does not count as asked, and waits for the next time the watch tells of this program (`App::wonder`, `toast::exclusive`). The key says yes meanwhile, and the sound of a press that saved nothing answers (`App::yes`). Yes or no becomes a `Rule`, which the settings page can change or forget.
+`Seen::Unknown` → the sidebar and a word over the program ask "Is … a game?". The key says yes, the sidebar says yes or no. The word is shown once in the life of a program (`Settings::met`); without a key to press it is not shown, and does not count. While a game holds the whole screen for itself nobody would see it: it does not count as asked, and waits for the next time the watch tells of this program (`App::wonder`, `toast::exclusive`). The key says yes meanwhile, and the sound of a press that saved nothing answers (`App::yes`). Yes or no becomes a `Rule`, which the settings page can change or forget.
 
 ## Limits
 

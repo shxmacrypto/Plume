@@ -200,6 +200,11 @@ impl Eq {
                 *v = y;
             }
         }
+        // (a sample that is no number goes by without staying in the filters)
+        if !x[0].is_finite() || !x[1].is_finite() {
+            self.z = [[[0.0; 2]; 2]; 10];
+            return (0.0, 0.0);
+        }
         (x[0] as f32, x[1] as f32)
     }
 }
@@ -288,6 +293,23 @@ mod tests {
         assert!(!eq.active());
         let x = sine(1000.0, 48_000.0, 4800, 0.5);
         assert_eq!(run(&mut eq, &x), x);
+    }
+
+    /// A sample that is no number does not stay in the filters.
+    #[test]
+    fn a_bad_sample_goes_by() {
+        let p = Params { on: true, gains: [6.0; 10], preamp: 0.0, auto: true };
+        let x = sine(440.0, 48_000.0, 48_000, 0.5);
+        let (mut alone, mut after) = (Eq::new(48_000), Eq::new(48_000));
+        alone.set(p);
+        after.set(p);
+        for bad in [f32::NAN, f32::INFINITY] {
+            assert_eq!(run(&mut after, &[0.2, bad])[1], 0.0);
+        }
+        // (the glide of the start is over in both, the filters settle in a moment)
+        let (a, b) = (run(&mut alone, &x), run(&mut after, &x));
+        assert!(b.iter().all(|v| v.is_finite()));
+        assert!(a[24_000..].iter().zip(&b[24_000..]).all(|(a, b)| (a - b).abs() < 1e-3));
     }
 
     #[test]

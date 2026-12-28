@@ -70,10 +70,16 @@ function palItems() {
     const sets = REG.filter((i) => i.t !== 'special' && TXT.en['k.' + i.k]).map((i) => ({ kind: 'set', label: t('k.' + i.k), sub: t(SECNAME[i.s] || 's.general'), i }));
     groups.push(['pl.set', rank(sets, 6)]);
   }
-  if (q && c.palHist !== false) groups.push(['pl.hist', rank(H.slice(0, 400).map((h) => ({ kind: 'url', label: h.t || host(h.u), sub: host(h.u), u: h.u, f: h.f })), 5)]);
+  if (q && c.palHist !== false) {
+    const pages = (l) => rank(l.map((h) => ({ kind: 'url', label: h.t || host(h.u), sub: host(h.u), u: h.u, f: h.f })), 5), near = pages(H);
+    // (not enough among the latest pages: the older ones)
+    const old = near.length < 5 ? pages((histFind(q.toLowerCase()) || []).filter((h) => !H.some((x) => x.u === h.u))) : [];
+    groups.push(['pl.hist', [...near, ...old].slice(0, 5)]);
+  }
   if (q && window.palSearch) groups.push(['pl.web', [palSearch(q)]]); // rechercher le texte tapé (feat_search.js)
   return groups.filter((g) => g[1].length);
 }
+window.palFound = () => { if (mode === 'modal' && POP.html === paletteHtml) renderPal(); };
 function renderPal() {
   const el = $('palres'); if (!el) return;
   PAL.items = [];

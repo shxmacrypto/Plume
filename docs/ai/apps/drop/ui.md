@@ -25,7 +25,7 @@ The first one is what a click on the row does. Received or sent file: Open, Show
 
 ## Pictures (`src/thumb.rs`)
 
-Windows' own thumbnail of a received picture, video or PDF, asked on one thread, kept by line of the history (`App.thumbs`).
+Windows' own thumbnail of a received picture, video or PDF, asked on one thread, made no bigger than needed (`thumb::needed`: sharp on a plate of 64 DIP at the scale of the window), kept by line of the history (`App.thumbs`, a `Shelf`): the 100 drawn last, and all those of the image on screen; one let go is asked again when its line is drawn again. Lines removed or cleared take theirs with them, on the graphics card too (`forget_image`).
 
 ## Settings (`paint_settings`)
 
@@ -33,7 +33,7 @@ Received (folder with Open folder / Change…, text to the clipboard, links in t
 
 ## Overlays (drawn last, in this order)
 
-Title bar; menu (`MenuShut` under it); toast, 4 s; the connect question (`paint_ask`): while it is up, only Allow, Refuse and the window buttons answer, and Esc refuses.
+Title bar; menu (`MenuShut` under it); toast, 4 s; the connect question (`paint_ask`): while it is up, only Allow, Refuse and the window buttons answer, and Esc refuses. The field of a text being written is hidden meanwhile and comes back with its text (`compose_kept`).
 
 ## Keys and input
 

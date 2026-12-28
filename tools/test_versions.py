@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import versions as V  # noqa: E402
@@ -104,6 +105,22 @@ class Guard(unittest.TestCase):
         self.r.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "pdf")
         _, _, errors, _ = judge()
         self.assertEqual(sorted(e.split(" ")[0] for e in errors), ["cut", "pdf"])
+
+    def test_an_app_that_gets_no_more_updates_keeps_its_last_version(self):
+        last = dict.fromkeys(V.RETIRED, "1.0.0")
+        with unittest.mock.patch.object(V, "RETIRED", last):
+            self.r.write("apps/pdf/src/main.rs", "fn main() { /* new */ }\n")
+            self.r.write("crates/plume-ui/src/lib.rs", "pub fn ui() { /* new */ }\n")
+            _, _, errors, notices = judge()
+            self.assertEqual(errors, [])
+            self.assertTrue(notices[0].startswith("pdf changed, but it gets no more updates"), notices)
+            self.assertTrue(all(k not in notices[1] for k in ("pdf", "media", "calendar", "notepad", "task")) and "fex" in notices[1], notices)
+            V.main(["bump", "pdf", "patch"])
+            _, _, errors, _ = judge()
+            self.assertEqual([e.split(" ")[0] for e in errors], ["pdf"])
+        # before its last version is published, it is an app like the others
+        with unittest.mock.patch.object(V, "RETIRED", dict.fromkeys(V.RETIRED, "1.0.1")):
+            self.assertEqual(judge()[2], [])
 
     def test_readme_tests_and_a_version_only_change_do_not_count(self):
         self.r.write("apps/clean/README.md", "# better words\n")

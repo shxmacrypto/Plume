@@ -4,6 +4,7 @@
 pub mod archive;
 pub mod backups;
 pub mod clip_image;
+pub mod copies;
 pub mod dnd;
 pub mod hotkey;
 pub mod icons;
@@ -12,6 +13,7 @@ pub mod menu;
 pub mod ops;
 pub mod places;
 pub mod sftp;
+pub mod tree;
 pub mod undo;
 pub mod work;
 /// Les boîtes de dialogue de Windows (où enregistrer, quel dossier, quels fichiers) : celles du kit commun.
@@ -62,6 +64,12 @@ pub fn from_wide(buf: &[u16]) -> String {
 /// Ouvre un fichier avec son application par défaut (comme un double-clic dans l'Explorateur).
 /// Faux si Windows n'a pas pu l'ouvrir.
 pub fn open(owner: HWND, path: &Path) -> bool {
+    // (test builds: what would open is written in a file instead, no other program starts)
+    #[cfg(feature = "test-hook")]
+    if let Some(log) = std::env::var_os("PLUME_FEX_TEST_OPEN") {
+        let line = format!("{}\n", path.display());
+        return std::fs::File::options().create(true).append(true).open(log).and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes())).is_ok();
+    }
     let file = wide(path);
     let dir = path.parent().map(wide);
     let r = unsafe {

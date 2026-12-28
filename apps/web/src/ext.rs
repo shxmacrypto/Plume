@@ -1,13 +1,18 @@
 //! Extensions Chrome : téléchargement depuis le Chrome Web Store (CRX), décompression
 //! (CRX → ZIP, extracteur maison avec miniz_oxide, pur Rust) et lecture du manifeste.
+use crate::{App, Ev};
 use serde_json::{Value, json};
 use std::{
+    collections::VecDeque,
     fs,
     path::{Component, Path, PathBuf},
 };
+use webview2_com::{
+    BrowserExtensionEnableCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2BrowserExtension, ProfileAddBrowserExtensionCompletedHandler,
+};
 use windows::{
     Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, Urlmon::URLDownloadToFileW},
-    core::HSTRING,
+    core::{HSTRING, PWSTR},
 };
 
 /// Extensions suggérées (compatibles WebView2).
@@ -144,6 +149,180 @@ pub fn adopt(meta: &mut Value, reported: &[(String, String)], root: &Path, ubol_
 /// `meta.json`, ou rien s'il manque ou ne se lit pas (les extensions sont alors retrouvées par `adopt`).
 pub fn load_meta(root: &Path) -> Value {
     crate::store::json(&root.join("meta.json")).good().filter(Value::is_object).unwrap_or(json!({}))
+}
+
+/// The folder of the extension `e` of `meta.json` on this PC, if it is there. The list may come from another PC (Plume
+/// Suite's move file): only the last name of its path counts, and only a plain one.
+fn folder_here(e: &Value, root: &Path) -> Option<PathBuf> {
+    let name = e["dir"].as_str()?.rsplit(['\\', '/']).next()?;
+    let dir = root.join(name);
+    (!name.is_empty() && !name.contains(['.', ':']) && dir.join("manifest.json").is_file()).then_some(dir)
+}
+
+/// An extension of `meta.json` that WebView2 does not have (its own list stays on the PC when Plume Web's data moves).
+#[derive(Debug, PartialEq)]
+pub enum Missing {
+    /// its folder is here: to be added
+    Add(PathBuf),
+    /// it is that one, under the name WebView2 gave its folder on this PC
+    Known(String),
+    /// no folder, or refused too many times
+    Gone,
+}
+
+/// How many starts try to add an extension that WebView2 does not take.
+const TRIES: u64 = 3;
+
+/// What to do with each extension of `meta` that is not among those WebView2 has (`reported`, those switched off
+/// included).
+pub fn missing(meta: &Value, reported: &[String], root: &Path) -> Vec<(String, Missing)> {
+    let has = |id: &String| reported.contains(id);
+    let all = || meta.as_object().into_iter().flatten();
+    all()
+        .filter(|(id, _)| !has(id))
+        .map(|(id, e)| {
+            let Some(dir) = folder_here(e, root) else { return (id.clone(), Missing::Gone) };
+            let twin = all().find(|(i, t)| has(i) && folder_here(t, root).is_some_and(|d| d.as_os_str().eq_ignore_ascii_case(&dir)));
+            let what = match twin {
+                Some((i, _)) => Missing::Known(i.clone()),
+                None if e["tries"].as_u64().unwrap_or(0) >= TRIES => Missing::Gone,
+                None => Missing::Add(dir),
+            };
+            (id.clone(), what)
+        })
+        .collect()
+}
+
+/// The extensions WebView2 has keep the folder of this PC (one with a key of its own has the same id everywhere).
+/// Returns true if `meta` changed.
+pub fn at_home(meta: &mut Value, reported: &[String], root: &Path) -> bool {
+    let mut changed = false;
+    for (_, e) in meta.as_object_mut().into_iter().flatten().filter(|(id, _)| reported.contains(id)) {
+        if let Some(dir) = folder_here(e, root).filter(|d| e["dir"].as_str().map(Path::new) != Some(d.as_path())) {
+            e["dir"] = json!(dir);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The extension `old` of `meta.json` is `new` from now on (None: it is there no more).
+pub fn rename(meta: &mut Value, old: &str, new: Option<&str>) {
+    let Some(m) = meta.as_object_mut() else { return };
+    let Some(mut was) = m.remove(old) else { return };
+    let Some(new) = new else { return };
+    if let Some(e) = m.get_mut(new) {
+        // WebView2 had it already: it stays as it is, and Plume still knows the uBlock Origin Lite it added
+        if was["auto"] == true {
+            e["auto"] = json!(true);
+        }
+    } else {
+        if let Some(o) = was.as_object_mut() {
+            o.remove("tries");
+        }
+        m.insert(new.into(), was);
+    }
+}
+
+/// The same in a list of ids (the buttons kept in the bar).
+pub fn rename_in(list: &Value, old: &str, new: Option<&str>) -> Value {
+    let mut out: Vec<Value> = vec![];
+    for id in list.as_array().into_iter().flatten() {
+        let id = if *id == old { new.map(|n| json!(n)) } else { Some(id.clone()) };
+        out.extend(id.filter(|id| !out.contains(id)));
+    }
+    json!(out)
+}
+
+impl App {
+    /// The first list of a session: the extensions of `meta.json` that WebView2 does not have are added again, one after
+    /// the other (a new PC, or Windows installed again, with the data of Plume Web brought back).
+    pub fn exts_missing(&mut self, reported: &[String]) {
+        if at_home(&mut self.ext_meta, reported, &self.ext_dir) {
+            self.save_ext_meta();
+        }
+        let away = missing(&self.ext_meta, reported, &self.ext_dir);
+        if away.is_empty() {
+            return;
+        }
+        let mut add = VecDeque::new();
+        for (old, what) in away {
+            match what {
+                Missing::Add(dir) => add.push_back((old, dir)),
+                Missing::Known(id) => self.ext_renamed(&old, Some(&id)),
+                Missing::Gone => self.ext_renamed(&old, None),
+            }
+        }
+        self.ext_add_next(add);
+    }
+
+    fn ext_add_next(&mut self, mut rest: VecDeque<(String, PathBuf)>) {
+        // (the last one is done: an uBlock Origin Lite that is not there any more is downloaded again)
+        let Some((old, dir)) = rest.pop_front() else { return self.ubol_tick() };
+        let (Some(p7), Some(e)) = (self.profile7(), self.ext_meta.get_mut(&old)) else { return self.ext_add_next(rest) };
+        // written first: an extension that ends the engine is not tried for ever either
+        e["tries"] = json!(e["tries"].as_u64().unwrap_or(0) + 1);
+        let on = e["on"] != false;
+        self.save_ext_meta();
+        let (proxy, path) = (self.proxy.clone(), HSTRING::from(dir.as_path()));
+        let after = rest.clone();
+        let send = move |id: Option<String>| {
+            let (old, dir, rest) = (old.clone(), dir.clone(), rest.clone());
+            let _ = proxy.send_event(Ev::Do(Box::new(move |app: &mut App| {
+                if let Some(id) = id {
+                    app.ext_added_again(&old, &id, &dir);
+                }
+                app.ext_add_next(rest);
+            })));
+        };
+        let added = Box::new(move |res: windows::core::Result<()>, ext: Option<ICoreWebView2BrowserExtension>| {
+            let Some(ext) = ext.filter(|_| res.is_ok()) else {
+                send(None);
+                return Ok(());
+            };
+            let mut id = PWSTR::null();
+            let _ = unsafe { ext.Id(&mut id) };
+            let id = Some(webview2_com::take_pwstr(id)).filter(|id| !id.is_empty());
+            // it was switched off on the other PC: known here only once it is off
+            let (send2, id2) = (send.clone(), id.clone());
+            let off = Box::new(move |_| {
+                send2(id2);
+                Ok(())
+            });
+            if on || unsafe { ext.Enable(false, &BrowserExtensionEnableCompletedHandler::create(off)) }.is_err() {
+                send(id);
+            }
+            Ok(())
+        });
+        if unsafe { p7.AddBrowserExtension(&path, &ProfileAddBrowserExtensionCompletedHandler::create(added)) }.is_err() {
+            self.ext_add_next(after);
+        }
+    }
+
+    fn ext_added_again(&mut self, old: &str, id: &str, dir: &Path) {
+        self.ext_renamed(old, Some(id));
+        for (k, v) in manifest_info(dir).as_object().into_iter().flatten() {
+            self.ext_meta[id][k] = v.clone();
+        }
+        self.ext_meta[id]["dir"] = json!(dir);
+        self.save_ext_meta();
+        // a container already open looked for it in the folder of the other PC
+        self.conts_follow(&[id.to_string()]);
+        self.refresh_exts();
+    }
+
+    /// An extension has another id, or is there no more: everything that names it follows.
+    fn ext_renamed(&mut self, old: &str, new: Option<&str>) {
+        rename(&mut self.ext_meta, old, new);
+        self.save_ext_meta();
+        self.ubol_renamed(old, new);
+        let pins = rename_in(&self.cfg["pinExt"], old, new);
+        if self.cfg["pinExt"].is_array() && self.cfg["pinExt"] != pins {
+            self.cfg["pinExt"] = pins;
+            self.save();
+            self.push();
+        }
+    }
 }
 
 fn u32le(d: &[u8], o: usize) -> usize {
@@ -395,6 +574,70 @@ mod tests {
         assert!(meta.get("edge").is_none());
         assert!(!super::adopt(&mut meta, &reported, &root, "w2"), "nothing new the second time");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The list of another PC: its user, its ids; WebView2 knows none of them here.
+    #[test]
+    fn the_extensions_of_another_pc_are_found_in_the_folders_of_this_one() {
+        use super::Missing::{Add, Gone, Known};
+        use serde_json::json;
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("plume-ext-moved-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for f in ["dark", "off", "both", "refused", "keyed", "up.next", "nomanifest"] {
+            fs::create_dir_all(root.join(f)).unwrap();
+            fs::write(root.join(f).join("manifest.json"), "{}").unwrap();
+        }
+        fs::remove_file(root.join(r"nomanifest\manifest.json")).unwrap();
+        let there = |f: &str| json!({"dir": format!(r"C:\Users\someone\AppData\Local\Plume\extensions\{f}"), "store": f});
+        let mut meta = json!({
+            "a": there("dark"), "b": there("both"), "c": there("off"), "d": there("refused"), "e": there("absent"), "f": there("nomanifest"),
+            "g": there("up.next"), "h": there(".."), "i": there(r"dark\.."), "j": there(""), "k": {"dir": "C:"}, "l": {"dir": 3}, "m": "text", "n": there("keyed"),
+            "b here": {"dir": root.join("Both"), "store": "both"},
+            "off here": {"dir": root.join("own"), "on": false},
+        });
+        meta["c"]["on"] = json!(false);
+        meta["d"]["tries"] = json!(super::TRIES);
+        let reported = ["b here", "off here", "n", "edge"].map(String::from);
+        let got = super::missing(&meta, &reported, &root);
+        let want = |id: &str| got.iter().find(|(i, _)| i == id).map(|(_, m)| m);
+        assert_eq!(want("a"), Some(&Add(root.join("dark"))));
+        assert_eq!(want("b"), Some(&Known("b here".into())), "the same folder is not added twice");
+        assert_eq!(want("c"), Some(&Add(root.join("off"))));
+        for id in ["d", "e", "f", "g", "h", "i", "j", "k", "l", "m"] {
+            assert_eq!(want(id), Some(&Gone), "{id}");
+        }
+        // what WebView2 has is left alone, switched off or not
+        assert!(want("b here").is_none() && want("off here").is_none() && want("n").is_none());
+        // one that WebView2 has under the same id: its folder is the one of this PC
+        assert!(super::at_home(&mut meta, &reported, &root));
+        assert_eq!(meta["n"]["dir"], json!(root.join("keyed")));
+        assert_eq!(meta["a"], there("dark"), "not yet known here");
+        assert!(!super::at_home(&mut meta, &reported, &root));
+        assert_eq!(super::missing(&json!({}), &reported, &root), []);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_extension_keeps_its_choices_under_its_new_id() {
+        use serde_json::json;
+        let mut meta = json!({"old": {"dir": "x", "on": false, "store": "s", "tries": 1}, "ubol": {"auto": true, "on": false}, "ubol here": {"auto": false, "on": true}, "z": {}});
+        super::rename(&mut meta, "old", Some("new"));
+        assert_eq!(meta["new"], json!({"dir": "x", "on": false, "store": "s"}));
+        // already known here: its state here stays
+        super::rename(&mut meta, "ubol", Some("ubol here"));
+        assert_eq!(meta["ubol here"], json!({"auto": true, "on": true}));
+        super::rename(&mut meta, "z", None);
+        super::rename(&mut meta, "unknown", Some("y"));
+        assert!(meta.as_object().unwrap().len() == 2 && meta.get("new").is_some());
+        // the same id again
+        super::rename(&mut meta, "new", Some("new"));
+        assert_eq!(meta["new"]["store"], "s");
+        let pins = json!(["a", "old", "b"]);
+        assert_eq!(super::rename_in(&pins, "old", Some("new")), json!(["a", "new", "b"]));
+        assert_eq!(super::rename_in(&pins, "old", Some("b")), json!(["a", "b"]));
+        assert_eq!(super::rename_in(&pins, "old", None), json!(["a", "b"]));
+        assert_eq!(super::rename_in(&json!(null), "old", None), json!([]));
     }
 
     #[test]

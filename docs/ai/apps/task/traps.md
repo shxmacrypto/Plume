@@ -18,8 +18,10 @@ Read this before changing sampling, ending, elevation or startup entries.
 - Graphics per process is its busiest engine, not the sum of engines; the card total is the busiest engine summed over processes.
 - Group CPU and GPU are capped at 100.
 - The disk percentage of the PC is the busiest disk's: with an average, a full second disk would hide.
-- The first sample shows 0 % everywhere (no previous totals); own CPU history starts at the 3rd sample.
-- While minimized the per-process history is cleared, so the first visible sample after restoring shows 0 for rates.
+- The first sample shows 0 % everywhere (no previous totals): no point of the graphs and no summary is made from it, and the next one comes within 500 ms, even when refreshing is paused. Own CPU history starts at the 3rd sample.
+- While minimized the per-process history is cleared, so the first visible sample after restoring shows 0 for rates (the summary waits for the next one, 500 ms later at most).
+- The Graphics graph is shorter than the others after the window was minimized: it is not read then, and "not read" is not 0 %.
+- As administrator, End task refuses the hosts of Windows' services although Windows would allow it: see `sys::verdict`.
 - The window mark is removed before asking for elevation (`unmark`): otherwise the new elevated instance would find this window and hand itself over to it.
 - A second launch does not forward its arguments to the open window. When Plume Task runs as administrator, `sys::hear_launches` lets that launch reach it.
 - A `StartupApproved` value longer than 64 bytes is read as "on" (buffer of `read_binary`).

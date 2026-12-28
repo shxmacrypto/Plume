@@ -53,6 +53,7 @@ Kept while a compose dialog has unsaved changes or is sending; deleted when noth
 - `message-left.json`: the same file renamed, when the disk was too full to note that the message was leaving; read as `sending: true`.
 - A file from an older version with 4 fields gets an empty Bcc.
 - On launch (`bring_back_unsent`) the message reopens if its account still exists; `sending: true` shows `maybe_sent` ("may have been sent") instead of the "brought back" toast.
+- An `unsent\` that cannot be read at launch is renamed to the next `unsent-<n>\` (`App::set_aside`).
 - `unsent-<n>\` has the same files (`keep_form`, `kept_form`): `sending: false` while the message waits, `true` once handed to the engine; deleted when the server accepts it or its dialog is open again. Read by `bring_back_outgoing`.
 - `App::kept` remembers what was last written (`forms::Mark`) to avoid rewriting every 15 s.
 

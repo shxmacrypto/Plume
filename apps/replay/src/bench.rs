@@ -41,7 +41,7 @@ fn steps(w: u32, h: u32) {
     let card = Card::of(HMONITOR(engine::main_screen() as _)).unwrap();
     say("the card");
     let m = mf::manager(&card.unknown().unwrap()).unwrap();
-    let v = mf::Video { w, h, fps: 60, bits: engine::encode::bits(w, h, 60, "normal") };
+    let v = mf::Video { w, h, fps: 60, bits: engine::encode::bits(w, h, 60, "normal"), wide: 1.0 };
     let c = Convert::new(&card, &v, &m, None).unwrap();
     say("the pictures given to the encoder");
     let e = Encoder::open(&card, &v, &m, Box::new(|_, _, _| {})).unwrap();
@@ -220,6 +220,7 @@ fn many(n: u32, secs: f64) {
             target: Target::Window(hwnd),
             fps: 60,
             tall: 0,
+            stretch: false,
             sharp: "best".into(),
             keep: 30,
             pointer: false,
@@ -383,6 +384,7 @@ pub fn main() {
         target,
         fps,
         tall,
+        stretch: true,
         sharp: get(6, "normal"),
         keep: 30,
         pointer: false,

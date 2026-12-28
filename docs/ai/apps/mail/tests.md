@@ -12,13 +12,14 @@ cargo test -p mail-core           # the engine (see mail-core tests.md)
 | Test | File | Covers |
 |---|---|---|
 | `servers_and_sizes` | `src/app/forms.rs` | `server` parsing (`host:port`), `short_name`, `size_text` |
+| `a_message_that_comes_back_counts_as_written`, `a_file_that_cannot_be_read_is_told`, `files_are_read_for_a_message`, `another_mailbox_is_told_from_other_settings` | `src/app/forms.rs` | `count_as_written`, `files_of`, `read_files` and the files still arriving, `same_mailbox` |
 | `templates` | `src/app/i18n.rs` | `Strings::fill`, `Strings::count`, `Lang::parse`, `strings` |
 | `every_language_is_kept` | `src/app/mod.rs` | `lang_code` keeps every `plume_ui::lang::ALL` code, anything else is `auto` |
 | `links_show_where_they_lead` | `src/app/mod.rs` | `real_address` (userinfo trick, backslash, port, punycode), `needs_a_look`, `links_in` (no `file:`, no `javascript:`) |
 | `long_messages_are_cut_for_display` | `src/app/mod.rs` | `paragraphs` limits |
 | `quotes_are_found_and_folded`, `first_words_say_what_is_new` | `src/app/mod.rs` | `quotes`, `unquote`, `preview` |
-| `people_keep_their_color_and_letter`, `moments_know_their_day` | `src/app/view.rs` | `soft_color`, `initial`, `local`, `days_ago` |
-| `kept_messages_come_back_in_order` | `src/app/outbox.rs` | `kept_dirs`, `keep_form`, `kept_form`: files replaced, not writable, gone |
+| `people_keep_their_color_and_letter`, `moments_know_their_day` | `src/app/view.rs` | `soft_color`, `initial`, `local`, `days_between` |
+| `kept_messages_come_back_in_order` | `src/app/outbox.rs` | `kept_dirs`, `keep_form`, `kept_form`: files replaced, not writable, gone, held by another program |
 | `labels_are_cut_in_every_language` | `src/app/settings_view.rs` | `split` over the texts of the 11 languages |
 | `every_provider_is_explained_in_both_languages`, `troubles_are_plain_words`, `texts_are_pairs` | `src/app/words.rs` | advice for each kind, trouble texts, the `pair` convention |
 
@@ -33,7 +34,7 @@ python apps/mail/tests/ui/test_first.py
 python apps/mail/tests/ui/test_bcc.py
 python apps/mail/tests/ui/test_undo.py
 python apps/mail/tests/ui/test_oauth.py
-python apps/mail/tests/ui/test_safe.py      # or some parts: send accounts many older notices handover starts
+python apps/mail/tests/ui/test_safe.py      # or some parts: send remove people mailbox focus files back accounts many older notices handover starts
 ```
 
 Output (profiles, certificates, screenshots) goes to `target/mail-ui/`; `MAIL_OUT`, `MAIL_SHOTS`, `MAIL_EXE` change the folder, the screenshot folder and the program.
@@ -44,7 +45,7 @@ Output (profiles, certificates, screenshots) goes to `target/mail-ui/`; `MAIL_OU
 | `test_first.py` | advice for every provider and Microsoft blocked, MX and autoconfig answers played by the test, wrong password, dead / slow / hanging / cutting / refusing servers, several accounts, STARTTLS, pinned local certificate, a server that turns out to be Microsoft 365, deceptive links and attachments, one window, `mailto:`, unsent message across restarts, real Credential Manager under `Plume Mail test ...` (`in_vault`, removed at the end) |
 | `test_bcc.py` | Bcc Tab order, a bad Bcc refused, hidden recipients receive but do not appear, Sent and Drafts copies keep Bcc |
 | `test_undo.py` | undo send (Undo, Ctrl+Z, two in a row, refusal, window closed or killed during the wait, the setting), archive, move, right-click menu, star of a row, first words without a download, folded quotes |
-| `test_safe.py` | the copy in Sent when the connection fell, a send without its last answer, an attachment not writable, closing while the server is slow, `accounts.json` held or damaged, several messages with undo, older messages, notifications and the icon, a hand-over to a window asked to close, a start while the former one closes (`MAIL_ROUNDS` times, 100 by default) |
+| `test_safe.py` | the copy in Sent when the connection fell, a send without its last answer, an attachment not writable, closing while the server is slow, removing an account while its message leaves (accepted, refused, window closed), an inline photo read and forwarded, names with a comma in address fields, a server without a Sent folder, an account edited to another mailbox, the keyboard after a click and Enter in a message, files slow to be read, messages that come back (untouched, held by another program), `accounts.json` held or damaged, several messages with undo, older messages, notifications (new mail, a message refused) and the icon, a hand-over to a window asked to close, a start while the former one closes (`MAIL_ROUNDS` times, 100 by default) |
 | `test_oauth.py` | Sign in with Microsoft against a fake page (`http.server` handlers): PKCE, loopback return, token exchange and renewal, reading and sending with XOAUTH2 |
 
 Helpers:

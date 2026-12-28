@@ -8,9 +8,10 @@ Read this when you add or change a setting, or need to know every file and regis
 |---|---|---|---|
 | `%LOCALAPPDATA%\Plume\FEx\settings.json` (`Settings::dir`; `PLUME_FEX_PROFILE` replaces the folder) | JSON, pretty-printed | `Settings::save` | on every change of a setting, on close (window placement) |
 | `...\FEx\settings.json.tmp` | same | `Settings::save` | written first, then renamed over `settings.json` |
-| `...\FEx\index.bin`, `index.tmp` | binary, `PFEXIDX5` ([fex-core data.md](../../crates/fex-core/data.md)) | index service (`search::save`) | after a full build; when changed and 15 min since the last save; at exit if changed and older than 120 s |
+| `...\FEx\index.bin`, `index.tmp` | binary, `PFEXIDX6` ([fex-core data.md](../../crates/fex-core/data.md)) | index service (`search::save`) | after a full build; when changed and 15 min since the last save; before it leaves memory if a drive without a journal brought something; at exit if changed and older than 120 s |
 | `%LOCALAPPDATA%\Plume\plume.json` | JSON, read only, key `cfg` | Plume Web | read at start (not with `PLUME_FEX_PROFILE`) for `lang` and `theme` |
-| `%TEMP%\PlumeFEx\sftp\<server>\<name>` | downloaded server files opened from FEx | `remote_download` | each open; the previous copy of the same name is replaced; never cleaned by FEx |
+| `%TEMP%\PlumeFEx\sftp\<server>\<16 hex>\<name>` | downloaded server files opened from FEx (the number stands for the folder of the server) | `remote_download`, `copies::place` | each open; the previous copy is replaced only if nobody changed it. At start, copies that arrived more than 7 days ago and were not changed are removed (`copies::clean`); anything else there stays |
+| `...\FEx\copies.json`, `copies.json.tmp` | JSON: path, size, date and time of arrival of each of those copies | `copies` | each open, each clean-up |
 | `<file>:Zone.Identifier` | `[ZoneTransfer]\r\nZoneId=3\r\n` | `ops::mark_from_internet` | every file downloaded from a server |
 | `<dir>\.plume-extract-<pid>-<n>` | temporary folder | `archive::extract_here` | during "Extract here", removed after |
 | CSV export | UTF-8 with BOM | `search::export` | user's choice |

@@ -235,13 +235,18 @@ pub enum Lookup {
 /// one when the song is not in it (many French artists are missing from the American store and the other way).
 /// Only a strict match counts, as for covers.
 pub fn lookup(t: &Track) -> Lookup {
+    lookup_with(t, &net::get_json)
+}
+
+fn lookup_with(t: &Track, get: &dyn Fn(&str) -> Result<serde_json::Value, String>) -> Lookup {
     let term = net::enc(&format!("{} {}", t.artist.split(',').next().unwrap_or(""), yt::bare_title(&t.title)));
     let stores = if crate::i18n::french() { ["FR", "US"] } else { ["US", "FR"] };
-    for (i, c) in stores.iter().enumerate() {
-        let v = match net::get_json(&format!("{}/search?term={term}&entity=song&limit=5&country={c}", apple())) {
+    for c in stores {
+        let v = match get(&format!("{}/search?term={term}&entity=song&limit=5&country={c}", apple())) {
             Ok(v) => v,
-            Err(_) if i == 0 => return Lookup::Failed,
-            Err(_) => return Lookup::Unknown,
+            Err(e) if net::no_such_page(&e) => continue,
+            // (only an answer is remembered)
+            Err(_) => return Lookup::Failed,
         };
         let found = v["results"].as_array().into_iter().flatten().find(|r| {
             let got = Track {
@@ -270,7 +275,11 @@ pub fn lookup(t: &Track) -> Lookup {
     let mut genre = "";
     for c in stores {
         let term = net::enc(t.artist.split(',').next().unwrap_or("").trim());
-        let Ok(v) = net::get_json(&format!("{}/search?term={term}&entity=musicArtist&limit=5&country={c}", apple())) else { return Lookup::Unknown };
+        let v = match get(&format!("{}/search?term={term}&entity=musicArtist&limit=5&country={c}", apple())) {
+            Ok(v) => v,
+            Err(e) if net::no_such_page(&e) => continue,
+            Err(_) => return Lookup::Failed,
+        };
         let found = v["results"].as_array().into_iter().flatten().find(|r| plain(r["artistName"].as_str().unwrap_or("")) == artist);
         if let Some(r) = found {
             genre = fold(r["primaryGenreName"].as_str().unwrap_or(""));
@@ -497,6 +506,28 @@ pub fn build(sources: &[Source], owned: &HashSet<String>, seed: u64) -> (Vec<Row
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Apple refusing at any of its questions is not "Apple does not know this song", which is kept for good.
+    #[test]
+    fn a_refusal_is_not_an_answer() {
+        use std::cell::Cell;
+        let song = |artist: &str| Track { title: "Slow Harbour".into(), artist: artist.into(), ..Default::default() };
+        let ask = |artist: &str, bad: usize, e: &str| {
+            let n = Cell::new(0);
+            lookup_with(&song(artist), &|_| {
+                n.set(n.get() + 1);
+                if n.get() == bad { Err(e.into()) } else { Ok(serde_json::json!({ "results": [] })) }
+            })
+        };
+        // (the song in two stores, then the artist in two)
+        for bad in 1..=4 {
+            for e in ["HTTP 403", "HTTP 503", "no network"] {
+                assert!(matches!(ask("Refused Holt", bad, e), Lookup::Failed), "{bad} {e}");
+            }
+        }
+        assert!(matches!(ask("Missing Holt", 1, "HTTP 404"), Lookup::Unknown));
+        assert!(matches!(ask("Refused Holt", 0, ""), Lookup::Unknown));
+    }
 
     fn t(key: &str, title: &str, artist: &str) -> Track {
         Track { key: key.into(), title: title.into(), artist: artist.into(), yt: Some(key.into()), ..Default::default() }

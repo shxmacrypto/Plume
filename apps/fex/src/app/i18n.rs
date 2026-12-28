@@ -1,5 +1,6 @@
 //! Les textes de l'interface, en anglais et en français ; les autres langues de Plume viennent de `i18n_more`.
 
+use crate::shell::work::Left;
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +77,8 @@ pub struct Strings {
     pub units: [&'static str; 5],
     pub decimal: char,
     pub group: &'static str,
+    pub local_copy_note: &'static str,
+    pub left_out_template: &'static str,
     // menus
     pub open: &'static str,
     pub open_new_tab: &'static str,
@@ -343,6 +346,8 @@ pub static EN: Strings = Strings {
     units: ["bytes", "KB", "MB", "GB", "TB"],
     decimal: '.',
     group: ",",
+    local_copy_note: "This is a copy on this PC: changes are not sent to the server.",
+    left_out_template: "Left out: {}",
     open: "Open",
     open_new_tab: "Open in new tab",
     paste: "Paste",
@@ -591,6 +596,8 @@ pub static FR: Strings = Strings {
     units: ["octets", "Ko", "Mo", "Go", "To"],
     decimal: ',',
     group: "\u{202f}",
+    local_copy_note: "Ceci est une copie sur ce PC : les modifications ne sont pas envoyées au serveur.",
+    left_out_template: "Laissés de côté : {}",
     open: "Ouvrir",
     open_new_tab: "Ouvrir dans un nouvel onglet",
     paste: "Coller",
@@ -829,6 +836,22 @@ impl Strings {
         format!("{} {}", self.num(n), if n == 1 { forms.0 } else { forms.1 })
     }
 
+    /// Said when a file of a server is opened.
+    pub fn copy_note(&self) -> &'static str {
+        self.local_copy_note
+    }
+
+    /// The items a transfer or an extraction could not bring, the first ones by name. None: everything came.
+    pub fn left_out(&self, left: &Left) -> Option<String> {
+        let template = self.left_out_template;
+        let names = left.names.join(", ");
+        match left.count {
+            0 => None,
+            n if n > left.names.len() as u64 => Some(self.fill(template, &[&format!("{names}… ({})", self.count(n, self.item))])),
+            _ => Some(self.fill(template, &[&names])),
+        }
+    }
+
     /// Remplace les « {} » d'un modèle, dans l'ordre.
     pub fn fill(&self, template: &str, args: &[&str]) -> String {
         let mut out = String::with_capacity(template.len() + args.iter().map(|a| a.len()).sum::<usize>());
@@ -864,7 +887,9 @@ impl Strings {
             // les Ko s'arrondissent vers le haut, comme dans l'Explorateur : un fichier de 1 octet occupe « 1 Ko »
             self.num(if unit == 1 { v.ceil() as u64 } else { v.round() as u64 })
         } else {
-            format!("{v:.digits$}").replace('.', &self.decimal.to_string())
+            // a point both between the thousands and before the decimals would read as thousands (German: 1.234 but 1,23)
+            let point = if self.decimal == '.' && self.group != "," { ',' } else { self.decimal };
+            format!("{v:.digits$}").replace('.', &point.to_string())
         };
         format!("{} {}", text, self.units[unit])
     }
@@ -895,5 +920,18 @@ mod tests {
         assert_eq!(EN.count(1, EN.item), "1 item");
         assert_eq!(EN.count(2500, EN.item), "2,500 items");
         assert_eq!(FR.fill(FR.results_shown, &["10", "200"]), "10 premiers résultats sur 200");
+        // German, Spanish, Italian...: "4.39 MB" would be four thousand three hundred and ninety
+        let german = Strings { group: ".", decimal: '.', ..EN };
+        assert_eq!((german.size(4_600_000).as_str(), german.num(12345).as_str()), ("4,39 MB", "12.345"));
+        let polish = Strings { group: "\u{a0}", decimal: '.', ..EN };
+        assert_eq!(polish.size(4_600_000), "4,39 MB");
+    }
+
+    #[test]
+    fn what_was_left_out() {
+        let left = |count: u64, names: &[&str]| Left { count, names: names.iter().map(|n| n.to_string()).collect() };
+        assert_eq!(EN.left_out(&left(0, &[])), None);
+        assert_eq!(EN.left_out(&left(2, &["cur", "a.sock"])).as_deref(), Some("Left out: cur, a.sock"));
+        assert_eq!(FR.left_out(&left(12, &["a", "b", "c"])).as_deref(), Some("Laissés de côté : a, b, c… (12 éléments)"));
     }
 }

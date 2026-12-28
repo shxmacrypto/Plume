@@ -37,13 +37,19 @@ pub enum Start {
 pub enum Source {
     /// Always these keys (the app has no setting for them).
     Fixed(&'static str),
+    /// The same, with those the app takes instead when they write a letter on the person's keyboard: the first that
+    /// writes none, else the first (Plume Notepad).
+    FirstFree(&'static [&'static str]),
     /// A text field of the app's settings.json ("Alt+Space"), and its value when the file does not say.
     Text { key: &'static str, default: &'static str },
     /// An index field of the app's settings.json into a list of choices, used only while the bool field `on` is
-    /// true (both have their defaults).
-    Choice { key: &'static str, choices: &'static [&'static str], default: usize, on: &'static str, on_default: bool },
+    /// true (both have their defaults). One that writes a letter on the person's keyboard gives way to the first of
+    /// `instead` (places in `choices`) that writes none.
+    Choice { key: &'static str, choices: &'static [&'static str], instead: &'static [usize], default: usize, on: &'static str, on_default: bool },
     /// These keys while this value of the Run key exists (Plume FEx's Win+E watcher).
     WhileRun { keys: &'static str, value: &'static str },
+    /// These keys while the bool field `on` of the app's settings.json is true (Plume Snap's Print Screen).
+    WhileOn { keys: &'static str, on: &'static str },
 }
 
 /// A keyboard shortcut that works everywhere (RegisterHotKey, or a keyboard watcher).
@@ -74,8 +80,18 @@ const fn e(app: App, folder: &'static str) -> Entry {
     Entry { app, folder, start: None, start_what: "", shortcuts: &[], settings_arg: None }
 }
 
-/// Plume Passwords' auto-type shortcuts (`settings::HOTKEYS` of the app, same order).
-const PASSWORDS_KEYS: &[&str] = &["Ctrl+Alt+A", "Ctrl+Shift+L", "Ctrl+Alt+P"];
+/// One more of Plume Snap's shortcuts: no keys until the person gives it some.
+const fn snap(what: &'static str, key: &'static str) -> Shortcut {
+    Shortcut { what, source: Source::Text { key, default: "" }, replaces_windows: false }
+}
+
+/// Plume Passwords' auto-type shortcuts (`settings::HOTKEYS` of the app, same order: a new one goes at the end), and
+/// which one replaces a shortcut that writes a letter (its `INSTEAD`).
+const PASSWORDS_KEYS: &[&str] = &["Ctrl+Alt+A", "Ctrl+Shift+L", "Ctrl+Alt+P", "Ctrl+Alt+G"];
+const PASSWORDS_INSTEAD: &[usize] = &[3, 2, 0, 1];
+
+/// Plume Notepad's shortcut and those that replace it (`sys::pick_hotkey` of the app, same order).
+const NOTEPAD_KEYS: &[&str] = &["Ctrl+Alt+N", "Ctrl+Alt+P", "Ctrl+Alt+J", "Ctrl+Alt+K", "Ctrl+Alt+H", "Ctrl+Alt+T"];
 
 /// The table, in the order of [`ALL`].
 pub const TABLE: [Entry; COUNT] = [
@@ -109,7 +125,7 @@ pub const TABLE: [Entry; COUNT] = [
         start_what: "Waits near the clock, locked, so auto-type works.",
         shortcuts: &[Shortcut {
             what: "Types the password of the app in front",
-            source: Source::Choice { key: "hotkey", choices: PASSWORDS_KEYS, default: 0, on: "autotype", on_default: true },
+            source: Source::Choice { key: "hotkey", choices: PASSWORDS_KEYS, instead: PASSWORDS_INSTEAD, default: 0, on: "autotype", on_default: true },
             replaces_windows: false,
         }],
         ..e(App::Passwords, "Passwords")
@@ -134,7 +150,7 @@ pub const TABLE: [Entry; COUNT] = [
     Entry {
         start: Some(Start::Run("Plume Notepad")),
         start_what: "Opens your sticky pads when you sign in.",
-        shortcuts: &[Shortcut { what: "Makes a new sticky pad", source: Source::Fixed("Ctrl+Alt+N"), replaces_windows: false }],
+        shortcuts: &[Shortcut { what: "Makes a new sticky pad", source: Source::FirstFree(NOTEPAD_KEYS), replaces_windows: false }],
         ..e(App::Notepad, "Notepad")
     },
     e(App::Cut, "Cut"),
@@ -143,11 +159,16 @@ pub const TABLE: [Entry; COUNT] = [
     Entry {
         start: Some(Start::Run("Plume Snap")),
         start_what: "Waits near the clock for its shortcut.",
-        shortcuts: &[Shortcut {
-            what: "Captures an area of the screen",
-            source: Source::Text { key: "key_area", default: "Win+Alt+S" },
-            replaces_windows: false,
-        }],
+        shortcuts: &[
+            Shortcut { what: "Captures an area of the screen", source: Source::Text { key: "key_area", default: "Win+Alt+S" }, replaces_windows: false },
+            Shortcut { what: "Capture with Print Screen", source: Source::WhileOn { keys: "PrintScreen", on: "print_screen" }, replaces_windows: false },
+            snap("Capture a window", "key_window"),
+            snap("Capture the whole screen", "key_screen"),
+            snap("Same area again", "key_again"),
+            snap("Read text", "key_text"),
+            snap("Pick a colour", "key_color"),
+            snap("Record the screen", "key_record"),
+        ],
         settings_arg: Some("--settings"),
         ..e(App::Snap, "Snap")
     },
@@ -350,21 +371,58 @@ pub struct Line {
     pub conflict: Conflict,
 }
 
-/// Reads a shortcut from the app's settings (`settings`: its settings.json, None when absent or unreadable — the
-/// app then uses its defaults, like here) and the Run key (`run_has`: a value exists).
-pub fn read(app: App, sc: &Shortcut, settings: Option<&Value>, run_has: &dyn Fn(&str) -> bool) -> Line {
+/// What the PC says besides the settings files.
+#[derive(Clone, Copy)]
+pub struct Pc<'a> {
+    /// A value of the Run key exists.
+    pub run_has: &'a dyn Fn(&str) -> bool,
+    /// Ctrl+Alt with this key, and Shift or not, writes a character on one of the person's keyboards (AltGr: "ą" on a
+    /// Polish one): an app never takes such a shortcut, Windows would give it the key and the character would be lost.
+    pub writes: &'a dyn Fn(u16, bool) -> bool,
+}
+
+/// This PC's Run key and keyboards.
+pub const THIS_PC: Pc<'static> = Pc { run_has: &run_has, writes: &|vk, shift| plume_ui::window::altgr_character(vk, shift).is_some() };
+
+/// Whether these keys (Ctrl+Alt and a letter) write one, with one of the `shifts`.
+fn write_letter(keys: &str, shifts: &[bool], pc: Pc) -> bool {
+    let Some(k) = Keys::parse(keys).filter(|k| k.ctrl && k.alt && !k.win) else { return false };
+    // (the number of a letter's key is its capital)
+    matches!(k.key.as_bytes(), [c @ b'A'..=b'Z'] if shifts.iter().any(|&s| (pc.writes)(*c as u16, s)))
+}
+
+/// Reads a shortcut from the app's settings (`settings`: its settings.json, None when absent or unreadable: the
+/// app then uses its defaults, like here), the Run key and the keyboards.
+pub fn read(app: App, sc: &Shortcut, settings: Option<&Value>, pc: Pc) -> Line {
     let field = |k: &str| settings.and_then(|v| v.get(k));
     let (raw, on, changeable) = match sc.source {
         Source::Fixed(k) => (k.to_string(), true, false),
+        Source::FirstFree(list) => {
+            // (a new pad's shortcut leaves the capital alone too)
+            let k = list.iter().find(|k| !write_letter(k, &[false, true], pc)).unwrap_or(&list[0]);
+            (k.to_string(), true, false)
+        }
         Source::Text { key, default } => (field(key).and_then(Value::as_str).unwrap_or(default).to_string(), true, true),
-        Source::Choice { key, choices, default, on, on_default } => {
-            let i = field(key).and_then(Value::as_u64).map_or(default, |i| i as usize).min(choices.len() - 1);
+        Source::Choice { key, choices, instead, default, on, on_default } => {
+            let want = field(key).and_then(Value::as_u64).map_or(default, |i| i as usize).min(choices.len() - 1);
+            let taken = |i: usize| write_letter(choices[i], &[false], pc);
+            let i = if taken(want) { instead.iter().copied().find(|&i| !taken(i)).unwrap_or(want) } else { want };
             (choices[i].to_string(), field(on).and_then(Value::as_bool).unwrap_or(on_default), true)
         }
-        Source::WhileRun { keys, value } => (keys.to_string(), run_has(value), false),
+        Source::WhileRun { keys, value } => (keys.to_string(), (pc.run_has)(value), false),
+        Source::WhileOn { keys, on } => (keys.to_string(), field(on).and_then(Value::as_bool).unwrap_or(false), true),
     };
     let keys = Keys::parse(&raw);
     Line { app, what: sc.what, on: on && keys.is_some(), keys, raw, changeable, conflict: Conflict::None }
+}
+
+/// A shortcut that has no keys unless the person wants some is listed only then.
+fn shown(sc: &Shortcut, l: &Line) -> bool {
+    match sc.source {
+        Source::Text { default: "", .. } => !l.raw.trim().is_empty(),
+        Source::WhileOn { .. } => l.on,
+        _ => true,
+    }
 }
 
 /// Marks the lines whose keys another line in use also has, or that Windows keeps.
@@ -392,8 +450,12 @@ pub fn settings_in(dir: &Path) -> Option<Value> {
     serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok().filter(Value::is_object)
 }
 
+fn lines_of(app: App, settings: Option<&Value>, pc: Pc) -> Vec<Line> {
+    entry(app).shortcuts.iter().map(|sc| (sc, read(app, sc, settings, pc))).filter(|(sc, l)| shown(sc, l)).map(|(_, l)| l).collect()
+}
+
 /// Every shortcut of the installed apps (`installed` in the order of [`ALL`]), conflicts marked.
-pub fn shortcuts(installed: &[bool; COUNT], run_has: &dyn Fn(&str) -> bool) -> Vec<Line> {
+pub fn shortcuts(installed: &[bool; COUNT], pc: Pc) -> Vec<Line> {
     let mut lines = Vec::new();
     for app in apps::SHOWN.iter().map(|&i| ALL[i]).filter(|a| installed[*a as usize]) {
         let e = entry(app);
@@ -401,9 +463,7 @@ pub fn shortcuts(installed: &[bool; COUNT], run_has: &dyn Fn(&str) -> bool) -> V
             continue;
         }
         let settings = settings_in(&data_folder(app));
-        for sc in e.shortcuts {
-            lines.push(read(app, sc, settings.as_ref(), run_has));
-        }
+        lines.extend(lines_of(app, settings.as_ref(), pc));
     }
     find_conflicts(&mut lines);
     lines
@@ -489,6 +549,15 @@ mod tests {
         &entry(app).shortcuts[0]
     }
 
+    /// Without the keyboards of the PC that runs the tests: Ctrl+Alt writes nothing.
+    fn read(app: App, sc: &Shortcut, settings: Option<&Value>, run_has: &dyn Fn(&str) -> bool) -> Line {
+        super::read(app, sc, settings, Pc { run_has, writes: &|_, _| false })
+    }
+
+    fn lines_of(app: App, settings: Option<&Value>, run_has: &dyn Fn(&str) -> bool) -> Vec<Line> {
+        super::lines_of(app, settings, Pc { run_has, writes: &|_, _| false })
+    }
+
     /// A settings file written to a folder, read back the way the page reads it.
     fn file(name: &str, text: &str) -> Option<Value> {
         let dir = std::env::temp_dir().join(format!("plume-suite-autostart-{name}-{}", std::process::id()));
@@ -505,7 +574,7 @@ mod tests {
             assert_eq!(e.app as usize, i, "the table follows ALL");
             for s in e.shortcuts {
                 assert!(!s.what.is_empty());
-                if let Source::Fixed(k) | Source::WhileRun { keys: k, .. } = s.source {
+                if let Source::Fixed(k) | Source::WhileRun { keys: k, .. } | Source::WhileOn { keys: k, .. } = s.source {
                     assert!(Keys::parse(k).is_some(), "{k}");
                 }
             }
@@ -517,9 +586,10 @@ mod tests {
                 assert_eq!(v, e.app.name());
             }
         }
-        for k in PASSWORDS_KEYS.iter().chain(RESERVED) {
+        for k in PASSWORDS_KEYS.iter().chain(NOTEPAD_KEYS).chain(RESERVED) {
             assert!(Keys::parse(k).is_some(), "{k}");
         }
+        assert!(PASSWORDS_INSTEAD.iter().all(|&i| i < PASSWORDS_KEYS.len()));
         let run: Vec<&str> = ALL.iter().filter(|a| switchable(**a)).map(|a| a.key()).collect();
         assert_eq!(run, ["viewer", "launcher", "passwords", "backup", "clipboard", "calendar", "notepad", "snap", "replay"]);
         assert!(!switchable(App::Fex) && entry(App::Fex).start.is_some());
@@ -655,6 +725,29 @@ mod tests {
     }
 
     #[test]
+    fn every_shortcut_of_snap_is_listed_once_it_has_keys() {
+        let lines = |v: Value| lines_of(App::Snap, Some(&v), &|_| false);
+        // as Plume Snap writes them when nothing was chosen: one line, as before
+        let empty = json!({"key_area": "Win+Alt+S", "key_window": "", "key_screen": "", "key_again": "", "key_text": "", "key_color": "", "key_record": "", "print_screen": false});
+        assert_eq!(lines(empty).len(), 1);
+        assert_eq!(lines_of(App::Snap, None, &|_| false).len(), 1);
+        // a cleared main shortcut still shows
+        assert_eq!(lines(json!({"key_area": ""})).len(), 1);
+        let all = json!({"print_screen": true, "key_window": "Alt+1", "key_screen": "Alt+2", "key_again": "Alt+3", "key_text": "Alt+4", "key_color": "Alt+5", "key_record": "Alt+6"});
+        let all = lines(all);
+        assert_eq!(all.len(), 8);
+        assert!(all.iter().all(|l| l.on && l.changeable));
+        // the keys of another app: each line names the other
+        let mut two = lines(json!({"key_text": "Ctrl+Shift+V"}));
+        two.extend(lines_of(App::Clipboard, None, &|_| false));
+        find_conflicts(&mut two);
+        assert_eq!(
+            two.iter().map(|l| l.conflict.clone()).collect::<Vec<_>>(),
+            [Conflict::None, Conflict::Plume(vec![App::Clipboard]), Conflict::Plume(vec![App::Snap])]
+        );
+    }
+
+    #[test]
     fn passwords_format() {
         let v = file(
             "passwords",
@@ -664,9 +757,53 @@ mod tests {
         assert_eq!((l.keys.clone().unwrap().label(), l.on), ("Ctrl+Shift+L".into(), true));
         // auto-type off: shown, not in use; an index past the list: the last one (as the app does)
         let l = read(App::Passwords, sc(App::Passwords), Some(&json!({"autotype": false, "hotkey": 9})), &|_| false);
-        assert_eq!((l.keys.unwrap().label(), l.on), ("Ctrl+Alt+P".into(), false));
+        assert_eq!((l.keys.unwrap().label(), l.on), ("Ctrl+Alt+G".into(), false));
         let l = read(App::Passwords, sc(App::Passwords), None, &|_| false);
         assert_eq!((l.keys.unwrap().label(), l.on), ("Ctrl+Alt+A".into(), true));
+    }
+
+    /// The lists here are the ones of the two apps, read in their code.
+    #[test]
+    fn the_same_keys_as_the_apps() {
+        let between = |s: &'static str, a: &str, b: &str| s.split_once(a).unwrap().1.split_once(b).unwrap().0;
+        let quoted = |s: &'static str| s.split('"').skip(1).step_by(2).collect::<Vec<_>>();
+        let settings = include_str!("../../../passwords/src/settings.rs");
+        assert_eq!(quoted(between(settings, "pub const HOTKEYS", "];")), PASSWORDS_KEYS);
+        let instead: Vec<usize> = between(settings, "const INSTEAD: [usize; 4] = [", "]").split(", ").map(|n| n.parse().unwrap()).collect();
+        assert_eq!(instead, PASSWORDS_INSTEAD);
+        assert_eq!(quoted(between(include_str!("../../../notepad/src/sys.rs"), "const KEYS: [(u8, &str); 6] =", ";")), NOTEPAD_KEYS);
+    }
+
+    /// Ctrl+Alt is AltGr: where a shortcut writes a letter, the app uses another one, and the page shows that one.
+    #[test]
+    fn the_keys_an_app_uses_instead_are_shown() {
+        let on = |app: App, v: Option<Value>, writes: &dyn Fn(u16, bool) -> bool| {
+            let l = super::read(app, sc(app), v.as_ref(), Pc { run_has: &|_| false, writes });
+            assert!(l.on);
+            l.raw
+        };
+        let hotkey = |i: u64| Some(json!({"hotkey": i}));
+        // Polish: ą and ń
+        let polish = |vk: u16, _: bool| b"ACELNOSXZ".contains(&(vk as u8));
+        assert_eq!(on(App::Passwords, None, &polish), "Ctrl+Alt+G");
+        assert_eq!(on(App::Passwords, hotkey(1), &polish), "Ctrl+Shift+L");
+        assert_eq!(on(App::Passwords, hotkey(2), &polish), "Ctrl+Alt+P");
+        assert_eq!(on(App::Notepad, None, &polish), "Ctrl+Alt+P");
+        // US-International: á, ö, ñ
+        let us_intl = |vk: u16, _: bool| b"APN".contains(&(vk as u8));
+        assert_eq!(on(App::Passwords, hotkey(2), &us_intl), "Ctrl+Alt+G");
+        assert_eq!(on(App::Notepad, None, &us_intl), "Ctrl+Alt+J");
+        // a letter on G too, then on all of them; with Shift only
+        assert_eq!(on(App::Passwords, None, &|vk, _| vk != b'P' as u16), "Ctrl+Alt+P");
+        assert_eq!(on(App::Passwords, None, &|_, _| true), "Ctrl+Shift+L");
+        assert_eq!(on(App::Notepad, None, &|_, _| true), "Ctrl+Alt+N");
+        assert_eq!(on(App::Passwords, None, &|_, shift| shift), "Ctrl+Alt+A");
+        assert_eq!(on(App::Notepad, None, &|vk, shift| shift && vk == b'N' as u16), "Ctrl+Alt+P");
+        // the two on the same keys: said on both
+        let pc = Pc { run_has: &|_| false, writes: &polish };
+        let mut two = [super::read(App::Passwords, sc(App::Passwords), hotkey(2).as_ref(), pc), super::read(App::Notepad, sc(App::Notepad), None, pc)];
+        find_conflicts(&mut two);
+        assert_eq!([&two[0].conflict, &two[1].conflict], [&Conflict::Plume(vec![App::Notepad]), &Conflict::Plume(vec![App::Passwords])]);
     }
 
     #[test]

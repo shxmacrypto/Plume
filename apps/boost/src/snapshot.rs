@@ -141,12 +141,41 @@ fn read_json<T: for<'a> Deserialize<'a>>(p: &Path) -> Option<T> {
     std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
+/// A file of a snapshot: None when that snapshot has none (made by an older version). There but unreadable is an error: what
+/// it held is never taken for "nothing to put back".
+fn part<T: for<'a> Deserialize<'a>>(dir: &Path, name: &str) -> Result<Option<T>, String> {
+    match std::fs::read(dir.join(name)) {
+        Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|e| format!("{name}: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{name}: {e}")),
+    }
+}
+
+/// The words when a snapshot is gone or damaged.
+pub fn unreadable_text() -> &'static str {
+    crate::i18n::tf("Nothing was restored: this snapshot can no longer be read.", "Rien n'a été restauré : cet instantané n'est plus lisible.")
+}
+
 /// Takes a snapshot now. Returns its folder.
 pub fn take(be: &Shared, why: Why, detail: &str) -> std::io::Result<PathBuf> {
     take_in(be, &root(), why, detail)
 }
 
+/// The snapshot before snapshot `dir` is restored: `dir` stays, however old it is.
+pub fn take_before_restoring(be: &Shared, detail: &str, dir: &Path) -> std::io::Result<PathBuf> {
+    let root = root();
+    let new = write_in(be, &root, Why::Restore, detail)?;
+    prune(&root, &new, Some(dir));
+    Ok(new)
+}
+
 pub fn take_in(be: &Shared, root: &Path, why: Why, detail: &str) -> std::io::Result<PathBuf> {
+    let new = write_in(be, root, why, detail)?;
+    prune(root, &new, None);
+    Ok(new)
+}
+
+fn write_in(be: &Shared, root: &Path, why: Why, detail: &str) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(root)?;
     let base = stamp();
     let mut dir = root.join(&base);
@@ -223,7 +252,6 @@ pub fn take_in(be: &Shared, root: &Path, why: Why, detail: &str) -> std::io::Res
     write_json(&tmp.join("snapshot.json"), &m)?;
     std::fs::write(tmp.join("README.txt"), readme(&m, dir.file_name().unwrap_or_default().to_string_lossy().as_ref()))?;
     std::fs::rename(&tmp, &dir)?;
-    prune(root, &dir);
     Ok(dir)
 }
 
@@ -283,10 +311,10 @@ fn readme(m: &Manifest, name: &str) -> String {
 }
 
 /// Only the newest KEEP snapshots stay on this PC, and always the one just made (`new`: the clock may have been set back
-/// since the others).
-fn prune(root: &Path, new: &Path) {
+/// since the others) and the one about to be restored (`keep`).
+fn prune(root: &Path, new: &Path, keep: Option<&Path>) {
     let others = list_in(root).into_iter().filter(|(d, _)| d != new);
-    for (dir, _) in others.skip(KEEP - 1) {
+    for (dir, _) in others.skip(KEEP - 1).filter(|(d, _)| Some(d.as_path()) != keep) {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
@@ -396,11 +424,16 @@ fn same_value(now: Option<&Raw>, want: &Raw) -> bool {
 }
 
 /// What restoring this snapshot would change on the PC now (nothing is changed). `made`: the power plans Plume Boost
-/// made that are still there (see [`crate::engine::Engine::made_plans`]).
+/// made that are still there (see [`crate::engine::Engine::made_plans`]). An error when a file of it can't be read.
 pub fn plan(be: &Shared, dir: &Path, made: &[String]) -> Result<Vec<Change>, String> {
     let mut out = Vec::new();
-    let reg = std::fs::read(dir.join("registry.reg")).map_err(|e| e.to_string())?;
-    for k in regfile::parse_bytes(&reg) {
+    let reg = std::fs::read(dir.join("registry.reg")).map_err(|e| format!("registry.reg: {e}"))?;
+    let keys = regfile::parse_bytes(&reg);
+    // (each snapshot has some: every value Plume Boost can change is there, or its absence)
+    if keys.is_empty() {
+        return Err("registry.reg: empty".into());
+    }
+    for k in keys {
         let now = be.reg_values(k.hive, &k.path).unwrap_or_default();
         for l in k.lines {
             let cur = now.iter().find(|v| v.name.eq_ignore_ascii_case(l.name()));
@@ -413,7 +446,7 @@ pub fn plan(be: &Shared, dir: &Path, made: &[String]) -> Result<Vec<Change>, Str
             }
         }
     }
-    if let Some(p) = read_json::<PowerSave>(&dir.join("power.json")) {
+    if let Some(p) = part::<PowerSave>(dir, "power.json")? {
         let plans_now = be.plans();
         for ps in &p.plans {
             let exists = plans_now.iter().any(|x| x.guid == ps.guid);
@@ -447,14 +480,14 @@ pub fn plan(be: &Shared, dir: &Path, made: &[String]) -> Result<Vec<Change>, Str
             }
         }
     }
-    if let Some(sv) = read_json::<BTreeMap<String, u32>>(&dir.join("services.json")) {
+    if let Some(sv) = part::<BTreeMap<String, u32>>(dir, "services.json")? {
         for (n, v) in sv {
             if be.service_start(&n) != Some(v) {
                 out.push(Change::Service { name: n, start: v });
             }
         }
     }
-    if let Some(gs) = read_json::<Vec<GpuSave>>(&dir.join("gpu.json")) {
+    if let Some(gs) = part::<Vec<GpuSave>>(dir, "gpu.json")? {
         let cards = be.gpus();
         for g in gs {
             if let Some(c) = cards.iter().find(|c| c.id == g.card) {
@@ -524,6 +557,7 @@ pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> {
             Change::Remove { plan, .. } => be.delete_plan(plan),
             Change::Gpu { card, tuning, .. } => {
                 let before = be.gpu_get(card);
+                crate::engine::going_back(be, card);
                 be.gpu_set(card, tuning).inspect_err(|_| {
                     if let Some(b) = before.filter(|b| be.gpu_get(card).as_ref() != Some(b)) {
                         let _ = be.gpu_set(card, &b);
@@ -539,9 +573,9 @@ pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> {
     fails
 }
 
-/// The undo log saved in a snapshot.
-pub fn saved_log(dir: &Path) -> crate::engine::UndoLog {
-    read_json(&dir.join("undo.json")).unwrap_or_default()
+/// The undo log saved in a snapshot: an empty one when there was none then, an error when it can't be read.
+pub fn saved_log(dir: &Path) -> Result<crate::engine::UndoLog, String> {
+    part(dir, "undo.json").map(Option::unwrap_or_default)
 }
 
 #[cfg(test)]
@@ -614,6 +648,27 @@ mod tests {
         assert!(matches!(changes[0], Change::Import { .. }) || changes.iter().any(|c| matches!(c, Change::Import { .. })));
         assert!(apply(&be, &changes).is_empty());
         assert_eq!(be.power_get(&g, guids::SUB_PROCESSOR, guids::PROC_MAX, true), Some(90));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Restoring the oldest snapshot when all the places are taken: the one taken just before doesn't push it out.
+    #[test]
+    fn the_snapshot_being_restored_stays() {
+        let root = dir("oldest");
+        let be: Shared = std::sync::Arc::new(crate::backend::fake::Fake::memory(Default::default()));
+        let first = take_in(&be, &root, Why::Apply, "").unwrap();
+        while list_in(&root).len() < KEEP {
+            take_in(&be, &root, Why::Apply, "").unwrap();
+        }
+        let oldest = list_in(&root).pop().unwrap().0;
+        assert_eq!(oldest, first);
+        let new = write_in(&be, &root, Why::Restore, "").unwrap();
+        prune(&root, &new, Some(&oldest));
+        assert!(oldest.is_dir() && plan(&be, &oldest, &[]).is_ok());
+        assert!(new.is_dir());
+        // the next change makes room as before
+        take_in(&be, &root, Why::Apply, "").unwrap();
+        assert!(!oldest.exists() && list_in(&root).len() == KEEP);
         let _ = std::fs::remove_dir_all(&root);
     }
 

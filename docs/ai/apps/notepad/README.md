@@ -4,7 +4,7 @@ Read this when you start any work on Plume Notepad; it tells you which file to o
 
 Plume Notepad: plain-text editor with tabs that can replace Windows Notepad, plus sticky pads. Program `plume-notepad.exe`, crate `plume-notepad` (`apps/notepad`), window mark `PlumeNotepadWindow`, data in `%LOCALAPPDATA%\Plume\Notepad` (`PLUME_NOTEPAD_DIR`). Own text control on plume-ui (Direct2D/DirectWrite). No network.
 
-Threads: one UI thread for the main window and every pad window; a thread per print job; one waiting for the elevated `--set-default`.
+Threads: one UI thread for the main window and every pad window; a thread per print job; one waiting for the elevated `--set-default`; one per drive looking at the tabs' files.
 
 ## To change X, open Y
 
@@ -20,6 +20,7 @@ Threads: one UI thread for the main window and every pad window; a thread per pr
 | Replacing Windows Notepad (protected copy), file types, Run, uninstall | `src/registry.rs`, `src/protect.rs`, `main::unregister` | [internals-registry.md](internals-registry.md) |
 | Sticky pads, tray, hotkey | `src/pads.rs`, `src/sys.rs` | [internals-pads.md](internals-pads.md) |
 | Printing, `/p`, `/pt` | `src/print.rs` | [internals-print.md](internals-print.md) |
+| Started in place of notepad.exe: waiting until the file is closed | `src/wait.rs`, `App::wait_for` | [internals-registry.md](internals-registry.md) |
 | Start-up, launches, hook, quit | `src/main.rs`, `src/model.rs` | [architecture.md](architecture.md) |
 | Toolbar, menus, dialogs, status bar, settings page | `src/ui/mod.rs`, `src/ui/paint.rs`, `src/ui/settings_view.rs` | [ui.md](ui.md) |
 | Settings and files on disk | `store::Settings` | [data.md](data.md) |

@@ -11,7 +11,8 @@ PlumeSetup.exe (launcher/)  carries every program, compressed; installs, updates
 plume-suite.exe (apps/suite)  the hub: cards of the apps, updates, shared settings, start-up, move to another PC
       |  runs PlumeSetup.exe for each change, and each app with a switch (--register-defaults, --install-tools...)
       v
-22 apps (apps/*)  independent programs: each works alone, none needs the hub to be running
+22 apps (apps/*)  independent programs: each works alone, none needs the hub to be running (5 of them get no more
+                  updates since 2.3.1: pdf, media, calendar, notepad, task)
       |
       v
 crates/  plume-ui (interface kit), plume-update (updates, downloads, tools lock), plume-defaults (file types),
@@ -30,7 +31,7 @@ plume-ui only for language, look and small helpers. Every other app paints its w
 ## One app, from start to window (the native pattern)
 
 1. `main.rs`: switches that need no window first (`--register-defaults`, `--install-tools`, `--unregister`...), each ends the process.
-2. Single instance: `window::find(MARK)`; the arguments go to the open window with `send_text`, then this process ends. Skipped when the app's `PLUME_<APP>_TEST_PORT` is set.
+2. Single instance. Most apps use `plume_ui::launch::start` before opening their data. It waits for a concurrent start and passes the request to the open window. See [shared state](shared-state.md). Skipped when the app's `PLUME_<APP>_TEST_PORT` is set.
 3. DPI awareness, COM and OLE, `Gfx::new()`, language and look, `window::create(...)` with the app as `Handler`, `win.mark(MARK)`. An app that starts near the clock can use `window::create_hidden` ([why](../crates/plume-ui/recipes.md)).
 4. `test_hook::start` in test builds only, then `window::run()`, the message loop.
 

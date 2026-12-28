@@ -25,7 +25,7 @@ The kit draws nothing for text input. The app draws the field's box itself; when
 | Method | Effect |
 |---|---|
 | `edit_show(r, text, &style)` | `r` = the text area in DIP. Sets font, colours, text (quietly), placeholder, password char, selection, shows and focuses. A single-line field gets the exact height of one text line, centred vertically in `r`; a multi-line field fills `r` |
-| `edit_place(r)` | move the open field (call on `Resized` or when the layout scrolls) |
+| `edit_place(r)` | move the open field (call on `Resized`, `Scale` or when the layout scrolls). Its letters and its height follow the scale of the screen |
 | `edit_hide()` | hide it, give the keyboard back to the window |
 | `edit_visible() -> bool` | |
 | `edit_text() -> Option<String>` | text of the visible field (multi-line: `\r\n` turned back into `\n`) |
@@ -38,6 +38,7 @@ The kit draws nothing for text input. The app draws the field's box itself; when
 - `EditChanged(text)`: on `EN_CHANGE`, unless the program set the text (`Edit::quiet`).
 - `EditKey { vk, mods }`: keys that leave the field. Single-line: Enter, Esc, Tab, Up, Down, F2, F4. Multi-line: only Esc, Tab and Ctrl+Enter. The field swallows them (no beep: the matching `WM_CHAR` 0x0D, 0x1B, 0x09, 0x0A is eaten, and Ctrl+A's 0x01).
 - `EditBlur`: focus went elsewhere (posted on `WM_KILLFOCUS`, checked again on arrival: only sent if the field is still visible and not focused). A click in the window takes the focus back before dispatching, but `EditBlur` is posted: the app sees the `MouseDown` first and `EditBlur` after it.
+- The whole window was left (Alt+Tab, a dialog) with the keyboard in the field: `EditBlur` comes too. If the app leaves the field open, it has the keyboard again when the window is back, caret and selection as they were, and `Handler::field_back` says so. Not when it was left for the window itself (`edit_hide`, Tab, a click).
 
 The field holds as much text as Windows allows (`EM_SETLIMITTEXT` 0; Windows' default stops the keyboard at 32,767 characters, while a longer text can be set). An app that wants a limit checks it in `EditChanged`.
 

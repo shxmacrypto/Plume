@@ -46,4 +46,4 @@ Toasts (4 s): "Scan stopped.", "Path copied.", "Windows could not open it.", "Pl
 
 ## Units
 
-`human(bytes)`: decimal units (1000), B/KB/MB/GB/TB (French o/Ko/Mo/Go/To with a decimal comma), 0 to 2 decimals.
+`human(bytes)` uses decimal units (1000), B/KB/MB/GB/TB (French o/Ko/Mo/Go/To) and 0 to 2 decimals. The decimal mark follows the selected language.

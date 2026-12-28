@@ -54,6 +54,8 @@ The window's thread never asks this service: `grab::without_border_here`, not `w
 
 `convert::size_for`: even numbers, never larger than the game, at most the height chosen (the shorter side, for a tall window), with a largest and a smallest size. The title bar and the borders of a window are cut out. Another size for more than one second: opened again, and the ring is emptied, because one clip has one size. For less, the picture is fitted.
 
+A desktop whose shape is not the one the screen receives (4:3 on a wide screen) is stretched by the card on its way out, after every picture that can be captured: `card::wider` asks Windows for both sizes (`QueryDisplayConfig`), and the picture is widened as much while it is converted (setting `stretch`). Not when the card says it puts black around instead. Intel's driver answers "identity" while it stretches, so two different shapes are enough. A screen that does it by itself, when the card sends it 4:3, cannot be known.
+
 ## From the screen's colours to the video's
 
 `Planes` paints the picture straight into the two planes of the encoder's own picture (NV12: light, then colours at half the size), each with one large triangle and a program of a few lines. A video clearly smaller than the game reads four points for each of its own; otherwise one for the light and two for the colours. Exactly half as large counts as the second case: one look between four points is enough (`planes::smaller`). Black goes around when the shapes differ.

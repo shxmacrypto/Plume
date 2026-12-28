@@ -17,7 +17,11 @@ mod settings;
 mod test_hook;
 mod ui;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use std::rc::Rc;
 use windows::Win32::{
     System::{
@@ -37,13 +41,10 @@ pub fn system_dark() -> bool {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = launch::args();
     let line = args.join(" ");
     // already open: it comes forward
-    if std::env::var_os("PLUME_CLEAN_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        w.send_text(&line);
+    if std::env::var_os("PLUME_CLEAN_TEST_PORT").is_none() && launch::start(MARK, Some(&line)) == Start::Given {
         return;
     }
     unsafe {
@@ -66,6 +67,12 @@ fn main() {
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g))).expect("window");
     win.mark(MARK);
+    // a new launch has fewer rights than a window restarted as administrator: it may still ask it to come forward (that
+    // message only shows a page, see `Event::Opened`)
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW, WM_COPYDATA};
+        let _ = ChangeWindowMessageFilterEx(win.hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
+    }
     if line.contains("--cleanup") {
         win.with(|h, cx| {
             if let Some(app) = ui::with_app(h) {

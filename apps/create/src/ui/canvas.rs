@@ -8,6 +8,7 @@ use crate::{
         img::IRect,
         ops,
         paint::{Brush, Stroke, Target},
+        project::MAX_CANVAS,
         select::{SelShape, Selection},
     },
     i18n::{fill, tr},
@@ -17,6 +18,67 @@ use std::{sync::Arc, time::Instant};
 
 /// Handles: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left, 8 turn.
 const HANDLE_UV: [(f32, f32); 8] = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (1.0, 1.0), (0.5, 1.0), (0.0, 1.0), (0.0, 0.5)];
+
+/// The crop frame `orig` with its handle `h` (9: the whole frame) pulled by (`mx`, `my`) document pixels along its own
+/// axes, within the largest canvas; `own`: the proportions of the document (the ratio "Original").
+fn crop_pulled(orig: CropState, h: u8, mx: f32, my: f32, own: f32) -> CropState {
+    let mut c = orig;
+    let (s, co) = orig.angle.to_radians().sin_cos();
+    if h == 9 {
+        c.cx = orig.cx + mx * co - my * s;
+        c.cy = orig.cy + mx * s + my * co;
+        return c;
+    }
+    let (left, right, top, bottom) = (matches!(h, 0 | 6 | 7), matches!(h, 2..=4), matches!(h, 0..=2), matches!(h, 4..=6));
+    let ratio = match orig.ratio {
+        1 => Some(own),
+        2 => Some(1.0),
+        3 => Some(0.8),
+        4 => Some(9.0 / 16.0),
+        5 => Some(16.0 / 9.0),
+        _ => None,
+    };
+    let most = MAX_CANVAS as f32;
+    let pulled = |len: f32, less: bool, more: bool, by: f32| {
+        if less {
+            (len - by).max(8.0)
+        } else if more {
+            (len + by).max(8.0)
+        } else {
+            len
+        }
+    };
+    let (mut w, mut hh) = (pulled(orig.w, left, right, mx), pulled(orig.h, top, bottom, my));
+    match ratio {
+        Some(r) => {
+            // the side pulled gives the other one, then both stay within the largest canvas
+            if left || right {
+                hh = w / r;
+            } else {
+                w = hh * r;
+            }
+            let k = (most / w.max(hh)).min(1.0);
+            (w, hh) = (w * k, hh * k);
+        }
+        None => (w, hh) = (w.min(most), hh.min(most)),
+    }
+    // the side or corner opposite the handle stays where it is
+    let place = |was: f32, now: f32, less: bool, more: bool| {
+        if less {
+            (was - now) / 2.0
+        } else if more {
+            (now - was) / 2.0
+        } else {
+            0.0
+        }
+    };
+    let (fx, fy) = (place(orig.w, w, left, right), place(orig.h, hh, top, bottom));
+    c.cx = orig.cx + fx * co - fy * s;
+    c.cy = orig.cy + fx * s + fy * co;
+    c.w = w;
+    c.h = hh;
+    c
+}
 
 impl App {
     pub fn paint_editor(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
@@ -260,8 +322,9 @@ impl App {
                 self.hits.add(r.inset(-5.0), Hit::CropHandle(i as u8));
             }
             self.hits.add(fr.inset(8.0), Hit::CropHandle(9));
+            let (nw, nh) = ops::crop_size((cr.cx, cr.cy), cr.w, cr.h, cr.angle);
             c.text(
-                &format!("{} × {}", cr.w.round(), cr.h.round()),
+                &format!("{nw} × {nh}"),
                 rect(fr.x, fr.bottom() + 6.0, fr.w, 20.0),
                 plume_ui::Font::SmallBold,
                 Color::hex(0xffffff),
@@ -547,9 +610,11 @@ impl App {
                 _ => {}
             }
         }
+        // (with its smaller copies: what is kept of them must not point to it meanwhile)
+        let levels = if let Target::Image(cur) = &stroke.out { self.renderer.lend(cur) } else { vec![] };
         stroke.to(x, y);
         let out = stroke.out.clone();
-        let dirty = stroke.dirty;
+        let dirty = stroke.dirty.take();
         if let Some(l) = self.doc.find_mut(id) {
             match (out, &mut l.kind) {
                 (Target::Mask(m), _) => {
@@ -558,9 +623,7 @@ impl App {
                     }
                 }
                 (Target::Image(img), Kind::Image(im)) => {
-                    if let Some(d) = dirty {
-                        self.renderer.refresh(&img, d);
-                    }
+                    self.renderer.painted(&img, levels, dirty);
                     im.px = img;
                 }
                 _ => {}
@@ -742,10 +805,9 @@ impl App {
                 self.stroke_to(x, y);
                 return;
             }
-            Drag::Crop { handle, start, orig } => {
-                let (handle, start, orig) = (*handle, *start, *orig);
-                self.crop_drag(handle, start, orig, p);
-                let _ = start;
+            Drag::Crop { handle, orig } => {
+                let (handle, orig) = (*handle, *orig);
+                self.crop_drag(handle, orig, p);
             }
             _ => {}
         }
@@ -839,66 +901,11 @@ impl App {
         }
     }
 
-    fn crop_drag(&mut self, h: u8, start: (f32, f32), orig: CropState, p: Pt) {
+    fn crop_drag(&mut self, h: u8, orig: CropState, p: Pt) {
         let z = self.view.zoom;
         // in the crop frame's axes (the picture turns, the frame does not)
-        let sp = self.to_win(start.0, start.1);
-        let _ = sp;
         let (mx, my) = ((p.x - self.drag_origin.x) / z, (p.y - self.drag_origin.y) / z);
-        let mut c = orig;
-        if h == 9 {
-            let (s, co) = orig.angle.to_radians().sin_cos();
-            c.cx = orig.cx + mx * co - my * s;
-            c.cy = orig.cy + mx * s + my * co;
-        } else {
-            let (left, right, top, bottom) = (matches!(h, 0 | 6 | 7), matches!(h, 2..=4), matches!(h, 0..=2), matches!(h, 4..=6));
-            let (mut x0, mut y0, mut x1, mut y1) = (-orig.w / 2.0, -orig.h / 2.0, orig.w / 2.0, orig.h / 2.0);
-            if left {
-                x0 = (x0 + mx).min(x1 - 8.0);
-            }
-            if right {
-                x1 = (x1 + mx).max(x0 + 8.0);
-            }
-            if top {
-                y0 = (y0 + my).min(y1 - 8.0);
-            }
-            if bottom {
-                y1 = (y1 + my).max(y0 + 8.0);
-            }
-            let ratio = match orig.ratio {
-                1 => Some(self.doc.w as f32 / self.doc.h as f32),
-                2 => Some(1.0),
-                3 => Some(0.8),
-                4 => Some(9.0 / 16.0),
-                5 => Some(16.0 / 9.0),
-                _ => None,
-            };
-            if let Some(r) = ratio {
-                let (w, hh) = (x1 - x0, y1 - y0);
-                if left || right {
-                    let nh = w / r;
-                    if top {
-                        y0 = y1 - nh;
-                    } else if bottom {
-                        y1 = y0 + nh;
-                    } else {
-                        y0 = -nh / 2.0;
-                        y1 = nh / 2.0;
-                    }
-                } else {
-                    let nw = hh * r;
-                    x0 = -nw / 2.0;
-                    x1 = nw / 2.0;
-                }
-            }
-            let (s, co) = orig.angle.to_radians().sin_cos();
-            let (fx, fy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-            c.cx = orig.cx + fx * co - fy * s;
-            c.cy = orig.cy + fx * s + fy * co;
-            c.w = x1 - x0;
-            c.h = y1 - y0;
-        }
-        self.crop = Some(c);
+        self.crop = Some(crop_pulled(orig, h, mx, my, self.doc.w as f32 / self.doc.h as f32));
     }
 
     pub fn canvas_up(&mut self, mods: Mods, cx: &mut Cx) {
@@ -993,5 +1000,44 @@ impl App {
         if let Some(before) = self.field_before.take() {
             self.commit(before, "change");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(w: f32, h: f32, ratio: usize) -> CropState {
+        CropState { cx: w / 2.0, cy: h / 2.0, w, h, angle: 0.0, ratio }
+    }
+
+    /// Dragged far out, a crop frame stops at the largest canvas; the side opposite the handle has not moved.
+    #[test]
+    fn a_crop_frame_stops_at_the_largest_canvas() {
+        let most = MAX_CANVAS as f32;
+        let c = crop_pulled(frame(12_000.0, 900.0, 0), 3, 50_000.0, 0.0, 1.0);
+        assert_eq!((c.w, c.h, c.cx - c.w / 2.0, c.cy), (most, 900.0, 0.0, 450.0));
+        let c = crop_pulled(frame(12_000.0, 900.0, 0), 0, -50_000.0, -40_000.0, 1.0);
+        assert_eq!((c.w, c.h, c.cx + c.w / 2.0, c.cy + c.h / 2.0), (most, most, 12_000.0, 900.0));
+        // 9:16: the height follows the width past the limit, both come back
+        let c = crop_pulled(frame(4_608.0, 8_192.0, 4), 4, 9_000.0, 0.0, 1.0);
+        assert_eq!((c.w, c.h, c.cx - c.w / 2.0, c.cy - c.h / 2.0), (9_000.0, most, 0.0, 0.0));
+        let c = crop_pulled(frame(4_608.0, 8_192.0, 4), 5, 0.0, 20_000.0, 1.0);
+        assert_eq!((c.w, c.h, c.cx, c.cy - c.h / 2.0), (9_000.0, most, 2_304.0, 0.0));
+    }
+
+    #[test]
+    fn a_crop_frame_follows_its_handles() {
+        // a side: the other one stays; a ratio: the height follows, around the middle
+        let c = crop_pulled(frame(400.0, 300.0, 0), 7, 100.0, 7.0, 1.0);
+        assert_eq!((c.w, c.h, c.cx, c.cy), (300.0, 300.0, 250.0, 150.0));
+        let c = crop_pulled(frame(400.0, 400.0, 2), 3, -100.0, 0.0, 1.0);
+        assert_eq!((c.w, c.h, c.cx, c.cy), (300.0, 300.0, 150.0, 200.0));
+        let c = crop_pulled(frame(400.0, 300.0, 1), 0, 200.0, 0.0, 4.0 / 3.0);
+        assert_eq!((c.w, c.h.round(), c.cx, c.cy.round()), (200.0, 150.0, 300.0, 225.0));
+        // never less than 8 pixels, and the frame moves whole
+        assert_eq!(crop_pulled(frame(400.0, 300.0, 0), 3, -900.0, 0.0, 1.0).w, 8.0);
+        let c = crop_pulled(frame(400.0, 300.0, 0), 9, 10.0, -20.0, 1.0);
+        assert_eq!((c.cx, c.cy, c.w, c.h), (210.0, 130.0, 400.0, 300.0));
     }
 }

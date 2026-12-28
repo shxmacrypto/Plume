@@ -265,6 +265,8 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
     let told = Cell::new(std::time::Instant::now() - std::time::Duration::from_secs(5));
     // a change came right after another one: told a moment later
     let late = Cell::new(false);
+    // nobody was watching for a while: what came in meanwhile is told once the watch is on again
+    let mut missed = false;
     while !stopped() {
         let inbox = store.folders(&account.id).into_iter().find(|f| f.role == Role::Inbox).map_or("INBOX".to_string(), |f| f.raw);
         let mut imap = match keys.imap() {
@@ -273,6 +275,7 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
             Err(why) if why.needs_the_person() => return,
             Err(_) => {
                 // pas de réseau : le fil du compte le dira ; on réessaie plus tard
+                missed = true;
                 pause(backoff);
                 backoff = (backoff * 2).min(300);
                 continue;
@@ -283,6 +286,7 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
             return;
         }
         if imap.select(&inbox).is_err() {
+            missed = true;
             pause(backoff);
             backoff = (backoff * 2).min(300);
             continue;
@@ -305,6 +309,10 @@ fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) {
             }
             stopped()
         };
+        // (IDLE only says what comes after it)
+        if std::mem::replace(&mut missed, true) && !stopped() {
+            changed();
+        }
         let result = imap.idle(&quiet, &mut || changed());
         if result.is_ok() {
             imap.logout();
@@ -620,7 +628,9 @@ impl Worker {
                 // it has left: whatever happens now is not a failed send. The connection to the incoming server may have
                 // fallen while the message was going (a large file, a slow line): both steps have a second try
                 if let Err(why) = self.twice(|worker, again| worker.keep_copy(draft, again)) {
-                    self.hang_up();
+                    if why != Trouble::NoSent {
+                        self.hang_up();
+                    }
                     self.tell(News::NoCopy { account: self.account.id.clone(), why });
                 }
                 // le brouillon qu'il remplace n'a plus lieu d'être
@@ -647,7 +657,7 @@ impl Worker {
     fn save_draft(&mut self, draft: &Draft, replace: Option<&(String, u32)>, again: bool) -> Done {
         self.working(Work::Sending);
         let id = self.account.id.clone();
-        let Some(drafts) = self.store.folders(&id).into_iter().find(|f| f.role == Role::Drafts) else {
+        let Some(drafts) = imap::folder_of(&self.store.folders(&id), Role::Drafts).cloned() else {
             return Err(Trouble::NoDrafts);
         };
         let raw = message::build_kept(draft, self.stamp.1, self.stamp.0);
@@ -679,7 +689,7 @@ impl Worker {
             // an account that sends before its first check
             folders = self.ask(|imap| imap.folders())?;
         }
-        let Some(sent) = folders.into_iter().find(|f| f.role == Role::Sent) else { return Ok(()) };
+        let sent = imap::folder_of(&folders, Role::Sent).ok_or(Trouble::NoSent)?;
         // (la copie gardée se souvient de la copie cachée)
         let raw = message::build_kept(draft, self.stamp.1, self.stamp.0);
         if again && self.look_for(&sent.raw, &message::summary(&raw).message_id)?.is_some() {
@@ -812,12 +822,12 @@ impl Worker {
         parsed.summary.flags.seen = true;
         self.tell(News::Message { account: id, folder: folder.to_string(), uid, message: Box::new(parsed) });
         if listed != Some(true) {
-            // la liste change tout de suite ; le serveur l'apprend ensuite
+            // le serveur d'abord : la liste gardée ne dit « lu » que ce qu'il sait (la fenêtre le montre déjà)
+            self.open(folder)?;
+            self.ask(|imap| imap.set_flag(&[uid], "\\Seen", true))?;
             if listed.is_some() {
                 self.update(folder, |list| list.iter_mut().filter(|m| m.uid == uid).for_each(|m| m.flags.seen = true));
             }
-            self.open(folder)?;
-            self.ask(|imap| imap.set_flag(&[uid], "\\Seen", true))?;
         }
         Ok(())
     }
@@ -965,7 +975,8 @@ mod tests {
         (account.id, account.user, account.imap_host, account.imap_port, account.imap_security) =
             ("a1".into(), "sam".into(), "127.0.0.1".into(), port, Security::Plain);
         store.set_password("a1", "sam", "pw");
-        let drafts = Folder { raw: "Drafts".into(), name: "Drafts".into(), path: "Drafts".into(), role: Role::Drafts, no_select: false, depth: 0 };
+        let drafts =
+            Folder { raw: "Drafts".into(), name: "Drafts".into(), path: "Drafts".into(), role: Role::Drafts, no_select: false, depth: 0, chosen: false };
         store.save_folders("a1", &[drafts]);
         let (tx, rx) = mpsc::channel();
         let engine = Engine::start(account, store, false, move |news| {
@@ -1013,7 +1024,7 @@ mod tests {
             (account.imap_host, account.imap_port, account.imap_security) = ("127.0.0.1".into(), imap, Security::Plain);
             (account.smtp_host, account.smtp_port, account.smtp_security) = ("127.0.0.1".into(), smtp, Security::Plain);
             store.set_password("a1", "sam", "pw");
-            let folder = |raw: &str, role| Folder { raw: raw.into(), name: raw.into(), path: raw.into(), role, no_select: false, depth: 0 };
+            let folder = |raw: &str, role| Folder { raw: raw.into(), name: raw.into(), path: raw.into(), role, no_select: false, depth: 0, chosen: false };
             store.save_folders("a1", &[folder("INBOX", Role::Inbox), folder("Sent", Role::Sent), folder("Drafts", Role::Drafts)]);
             before(&store);
             let (tx, news) = mpsc::channel();
@@ -1071,6 +1082,53 @@ mod tests {
         assert!(desk.news.recv_timeout(Duration::from_secs(3)).is_err(), "twice, not more");
     }
 
+    /// The watch fell and is on again: what came in while nobody watched is told, though the server does not announce it.
+    #[test]
+    fn what_came_while_the_watch_was_down_is_told() {
+        let script = |idle: Script| {
+            let hello = || ("CAPABILITY", "* CAPABILITY IMAP4rev1 IDLE\r\n{tag} OK\r\n".to_string());
+            [vec![hello(), ("LOGIN", "{tag} OK\r\n".into()), hello(), ("SELECT \"INBOX\"", "* 1 EXISTS\r\n{tag} OK\r\n".into())], idle].concat()
+        };
+        // (the first falls as soon as it waits, the second waits)
+        let port = stages(
+            "* OK ready\r\n",
+            vec![script(vec![("IDLE", "+ idling\r\n".into())]), script(vec![("IDLE", "+ idling\r\n".into()), ("DONE", "{tag} OK\r\n".into())])],
+        );
+        let desk = Desk::open("watch", port, 1, true, |_| {});
+        let changed = |secs| matches!(desk.news.recv_timeout(Duration::from_secs(secs)), Ok(News::Changed { folder, .. }) if folder == "INBOX");
+        assert!(changed(10), "it fell");
+        assert!(changed(20), "it is on again");
+        assert!(desk.news.recv_timeout(Duration::from_secs(3)).is_err(), "twice, not more");
+    }
+
+    /// The connection fell while a message already on this PC was opened: the second try tells the server that it is read,
+    /// and the kept list says so once the server knows.
+    #[test]
+    fn a_message_read_as_the_connection_falls_is_read_on_the_server() {
+        let select = || ("SELECT \"INBOX\"", "* 1 EXISTS\r\n{tag} OK\r\n".to_string());
+        // (the connection has served, then falls instead of answering)
+        let first = signed(vec![select(), ("UID STORE 2 +FLAGS", "{tag} OK\r\n".into()), ("UID STORE 1 +FLAGS.SILENT (\\Seen)", String::new())]);
+        let second = signed(vec![select(), ("UID STORE 1 +FLAGS.SILENT (\\Seen)", "{tag} OK\r\n".into())]);
+        let third = signed(vec![select(), ("UID STORE 3 +FLAGS.SILENT (\\Seen)", "{tag} NO [LIMIT] later\r\n".into())]);
+        let desk = Desk::new("seen", stages("* OK hi\r\n", vec![first, second, third]), 1, |store| {
+            store.save_listing("a1", "INBOX", &Listing { uid_validity: 0, messages: vec![line(3, false), line(2, true), line(1, false)], older: 0 });
+            store.save_body("a1", "INBOX", 1, b"Subject: m\r\n\r\nx\r\n");
+            store.save_body("a1", "INBOX", 3, b"Subject: n\r\n\r\ny\r\n");
+        });
+        let seen = |uid: u32| desk.store.listing("a1", "INBOX").messages.iter().find(|m| m.uid == uid).unwrap().flags.seen;
+        desk.ask(Command::Flag { folder: "INBOX".into(), uids: vec![2], flag: "\\Flagged", on: true });
+        desk.until_idle();
+        desk.ask(Command::Read { folder: "INBOX".into(), uid: 1 });
+        let news = desk.until_idle();
+        assert!(matches!(news.last(), Some(News::Messages { messages, .. }) if messages.iter().any(|m| m.uid == 1 && m.flags.seen)), "{news:?}");
+        assert!(seen(1) && !seen(3));
+        // the server does not take it: the message is shown, and the kept list does not pretend
+        desk.ask(Command::Read { folder: "INBOX".into(), uid: 3 });
+        let news = desk.until_idle();
+        assert!(matches!(&news[0], News::Message { uid: 3, .. }) && matches!(news.last(), Some(News::Failed { .. })), "{news:?}");
+        assert!(!news.iter().any(|n| matches!(n, News::Messages { .. })) && !seen(3), "{news:?}");
+    }
+
     /// The incoming server hung up while the message was leaving: the copy goes to "Sent" on a new connection, the draft it
     /// replaces goes away, and the message left once.
     #[test]
@@ -1109,6 +1167,37 @@ mod tests {
             "{news:?}"
         );
         assert_eq!(seen.recv().unwrap().iter().filter(|l| *l == "DATA").count(), 1);
+    }
+
+    /// No folder is known as the one of sent messages: the message leaves once, its draft goes away, and the missing copy is
+    /// told. A folder with the name another language gives it is one, and Gmail files its copies itself.
+    #[test]
+    fn no_sent_folder_is_told() {
+        let folder = |raw: &str, role| Folder { raw: raw.into(), name: raw.into(), path: raw.into(), role, no_select: false, depth: 0, chosen: false };
+        let (smtp, seen) = crate::smtp::tests::stage("AUTH PLAIN");
+        let script = signed(vec![
+            ("SELECT \"Drafts\"", "* 1 EXISTS\r\n{tag} OK\r\n".into()),
+            ("UID STORE 9 +FLAGS.SILENT (\\Deleted)", "{tag} OK\r\n".into()),
+            ("UID EXPUNGE 9", "{tag} OK\r\n".into()),
+        ]);
+        let desk = Desk::new("nosent", stage("* OK hi\r\n", script), smtp, |store| {
+            store.save_folders("a1", &[folder("INBOX", Role::Inbox), folder("Skickat", Role::Other), folder("Drafts", Role::Drafts)]);
+        });
+        desk.ask(Command::Send { draft: hello(), drop_draft: Some(("Drafts".into(), 9)) });
+        let news = desk.until_idle();
+        assert!(matches!(&news[..], [News::Sent { result: Ok(()), .. }, News::NoCopy { why: Trouble::NoSent, .. }]), "{news:?}");
+        assert_eq!(seen.recv().unwrap().iter().filter(|l| *l == "DATA").count(), 1);
+        drop(desk);
+        // (an account that sends before its first check: the server is asked for its folders)
+        let (smtp, _seen) = crate::smtp::tests::stage("AUTH PLAIN");
+        let script = signed(vec![
+            ("LIST", "* LIST () \"/\" INBOX\r\n* LIST () \"/\" Gesendet\r\n{tag} OK\r\n".into()),
+            ("APPEND \"Gesendet\" (\\Seen)", "{tag} OK\r\n".into()),
+        ]);
+        let desk = Desk::new("gesendet", stage("* OK hi\r\n", script), smtp, |store| store.save_folders("a1", &[]));
+        desk.ask(Command::Send { draft: hello(), drop_draft: None });
+        let news = desk.until_idle();
+        assert!(matches!(&news[..], [News::Sent { result: Ok(()), .. }]), "{news:?}");
     }
 
     /// The server took the draft, then its answer was lost: the second try finds it there instead of leaving it twice.

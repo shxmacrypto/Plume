@@ -29,7 +29,7 @@ Window mark `PlumeClipboardWindow`; texts `open`, `panel`, `quit` via `plume_ui:
 | pictures | WIC |
 | text of a picture | `Windows.Media.Ocr.OcrEngine` (the languages of the person's Windows) |
 | name and icon of an app | `App Paths` (read), `GetFileVersionInfoW`, `IShellItemImageFactory` |
-| opening a link, a folder | `ShellExecuteW` (`Window::open`), `plume_ui::folder::show` |
+| opening a link, a folder | `ShellExecuteExW` on a thread, `plume_ui::folder::show` (`sys::Open`) |
 | tray | `Shell_NotifyIconW`, `WM_TRAY` = `WM_APP + 60`, `TaskbarCreated` |
 
 No network.
@@ -44,6 +44,7 @@ No network.
 | `PLUME_CLIPBOARD_FAKE_INPUT` | test-hook | clipboard writes, Ctrl+V and what would be opened logged to this file instead |
 | `PLUME_CLIPBOARD_RUN_KEY` | test-hook | registry key for start with Windows |
 | `PLUME_CLIPBOARD_NOACTIVATE` | all | window and panel never take the focus |
+| `PLUME_CLIPBOARD_OPEN` | test-hook | with the fake input: how opening a link or a folder ends, `2000` (after that many milliseconds) or `2000 fails` |
 | `PLUME_CLIPBOARD_OCR` | test-hook | `none`: as if Windows could read no language |
 | `PLUME_CLIPBOARD_LISTEN` | all | `0`: do not watch the clipboard |
 | `PLUME_SUITE_THEME`, `PLUME_SUITE_LANG` | all (plume-ui) | theme/language when "system" |

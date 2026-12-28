@@ -11,7 +11,7 @@ are closed by WM_CLOSE to this run's own process id (killed by process id only i
     python ubol_e2e.py <plume.exe> [scenario,scenario...] [--real <uBOLite.chromium.zip>] [--base <plume.exe of 1.9.0>]
     -> %TEMP%\\plume-ubol-e2e\\result.txt (and screenshots in %TEMP%\\plume-ubol-e2e\\shots)
 
-Scenarios: new existing removed disabled already other extoff offline damaged twowin update startup shots real
+Scenarios: new sites existing removed disabled already other extoff offline damaged twowin update moved startup shots real
 """
 import ctypes, hashlib, http.server, io, json, os, shutil, subprocess, sys, threading, time, zipfile
 from ctypes import wintypes
@@ -58,11 +58,15 @@ def fake_zip(version, name="uBlock Origin Lite", extra=None):
     with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", json.dumps({"manifest_version": 3, "name": name, "version": version,
                                                 "description": "Plume test extension (fake uBOL)",
-                                                "permissions": ["declarativeNetRequest"],
+                                                "permissions": ["declarativeNetRequest"], "background": {"service_worker": "bg.js"},
                                                 "declarative_net_request": {"rule_resources": [{"id": "r", "enabled": True, "path": "rules.json"}]}}))
         z.writestr("rules.json", json.dumps([{"id": 1, "priority": 1, "action": {"type": "block"},
                                               "condition": {"requestDomains": ["fake-ad.plume-test.example"]}}]))
         z.writestr("LICENSE.txt", "test")
+        z.writestr("popup.html", "<!doctype html><title>popup</title>")
+        # the two messages of uBOL that Plume sends: what it is told is written down here (/mode)
+        z.writestr("bg.js", "chrome.runtime.onMessage.addListener((m, s, answer) => { if (m.what === 'getDefaultFilteringMode') answer(2); else "
+                            "fetch('http://127.0.0.1:%d/mode?' + m.hostname + '=' + m.level, {mode: 'no-cors'}).then(() => answer(m.level)); return true; });" % PPAGE)
         for k, v in (extra or {}).items():
             z.writestr(k, v)
     return b.getvalue()
@@ -323,6 +327,39 @@ def sc_new():
         p.stop()
 
 
+def sc_sites():
+    """Plume's shield switched off or on for a site, from anywhere: uBOL is told, once, and only of what changed."""
+    p = Plume("sites").fresh({"mode": "full", "allow": ["old.plume-test.example"]})
+    p.start()
+    told = lambda n=0: sorted(h[2] for h in hits(PPAGE, "/mode")[n:])
+    try:
+        p.connect()
+        p.wait_state(lambda s: s.get("done"))
+        time.sleep(5)
+        check("sites: a site already in the list", told() == ["old.plume-test.example=0"], json.dumps(told()))
+        n = len(told())
+        p.U("send('set', {k: 'allow', v: ['old.plume-test.example', 'a.plume-test.example']})")
+        time.sleep(4)
+        check("sites: switched off in Settings or plume://sites", told(n) == ["a.plume-test.example=0"], json.dumps(told(n)))
+        n = len(told())
+        p.U("send('set', {k: 'allow', v: ['a.plume-test.example']})")
+        time.sleep(4)
+        check("sites: taken out of the list", told(n) == ["old.plume-test.example=2"], json.dumps(told(n)))
+        p.U("send('go', {u: 'http://b.plume-test.example:%d/shield'})" % PPAGE)
+        time.sleep(4)
+        n, loads = len(told()), len(hits(PPAGE, "/shield"))
+        p.U("send('ab-site')")
+        time.sleep(5)
+        check("sites: the shield of the page, told once, one reload", [t.split("=")[1] for t in told(n)] == ["0"] and len(hits(PPAGE, "/shield")) == loads + 1,
+              json.dumps([told(n), len(hits(PPAGE, "/shield")) - loads]))
+        n = len(told())
+        p.U("send('set', {k: 'bmbar', v: true})")
+        time.sleep(3)
+        check("sites: another setting tells it nothing", told(n) == [], json.dumps(told(n)))
+    finally:
+        p.stop()
+
+
 def sc_existing():
     """A profile of 1.9.0 (onboarded, extensions on, no uBOL): added once; a restart downloads nothing more."""
     HITS.clear()
@@ -538,6 +575,124 @@ def sc_update(p=None, eid=None):
         p.stop()
 
 
+DARK, OFF, BAD = "eimadpbcbfnmbkopoojfekhnkhdbieeh", "nngceckbapebfimnlniiiahkandclblb", "mnjggcdmjocbbbhaepdhchncahnbgone"
+
+
+def from_another_pc(p, entries, ubol):
+    """extensions\\ as Plume Suite's move file brings it: the ids and the paths are those of the other PC."""
+    there = "C:\\Users\\someone else\\AppData\\Local\\Plume\\extensions\\"
+    os.makedirs(p.ext, exist_ok=True)
+    json.dump({i: dict({"dir": there + folder, "popup": "", "options": "", "side": "", "icon": ""}, **e) for i, folder, e in entries},
+              open(os.path.join(p.ext, "meta.json"), "w"))
+    if ubol:
+        json.dump({"done": True, "auto": True, "id": ubol, "v": "9.9.9", "note": False}, open(os.path.join(p.ext, "ubol.json"), "w"))
+
+
+def sc_moved():
+    """The data of Plume Web on another PC (another user, an empty WebView2 profile): its extensions are added again."""
+    HITS.clear()
+    first = {"u": "http://plain.plume-test.example:%d/c0" % PPAGE, "t": "c0", "c": 1}
+    p = Plume("moved").fresh({"mode": "full", "containers": True, "contList": [{"id": 1, "name": "Work", "color": "blue"}],
+                              "pinExt": ["olddark", "oldubol", "oldgone"], "allow": ["old.plume-test.example"]}, {"session": [first], "active": 0})
+    from_another_pc(p, [("oldubol", "ubol-lite", {"store": "ddkjiahejlhfcafbddmgiahcphecmpfh", "auto": True}), ("olddark", DARK, {"store": DARK}),
+                        ("oldoff", OFF, {"store": OFF, "on": False}), ("oldgone", "a" * 32, {"store": "a" * 32}), ("oldbad", BAD, {"store": BAD}),
+                        ("oldup", "..", {"store": "x"})], "oldubol")
+    zipfile.ZipFile(io.BytesIO(FILES["/ubol.zip"])).extractall(os.path.join(p.ext, "ubol-lite"))
+    for folder, name in ((DARK, "Dark"), (OFF, "Off")):
+        os.makedirs(os.path.join(p.ext, folder))
+        for f, body in (("manifest.json", json.dumps({"manifest_version": 3, "name": name, "version": "1.0", "background": {"service_worker": "bg.js"},
+                                                      "content_scripts": [{"matches": ["http://*/*"], "js": ["cs.js"]}]})),
+                        ("bg.js", "chrome.runtime.onInstalled.addListener(() => fetch('http://127.0.0.1:%d/added?%s', {mode: 'no-cors'}));" % (PPAGE, name)),
+                        ("cs.js", "new Image().src = '/cs?%s' + location.pathname;" % name)):
+            open(os.path.join(p.ext, folder, f), "w").write(body)
+    os.makedirs(os.path.join(p.ext, BAD))
+    open(os.path.join(p.ext, BAD, "manifest.json"), "w").write("{}")  # refused by WebView2
+    seen = lambda path: sorted(h[2] for h in hits(PPAGE, path))
+    # (ids are made from the path: the same on the next starts)
+    names = lambda: {e["name"]: e for e in p.ext_list() or []}
+    p.start()
+    try:
+        p.connect()
+        time.sleep(4)
+        l, m, st = names(), p.meta(), p.state()
+        check("moved: the three extensions are there, the one switched off still is",
+              {n: e["on"] for n, e in l.items()} == {"uBlock Origin Lite": True, "Dark": True, "Off": False}, json.dumps(l))
+        ids = {n: e["id"] for n, e in l.items()}
+        ub, dark = ids.get("uBlock Origin Lite"), ids.get("Dark")
+        check("moved: meta.json has the ids and the folders of this PC, and nothing left of what could not come", sorted(m) == sorted([*ids.values(), "oldbad"])
+              and all(m[i]["dir"].lower().startswith(p.ext.lower()) for i in ids.values()) and m["oldbad"].get("tries") == 1
+              and all("tries" not in m[i] for i in ids.values()), json.dumps(m))
+        check("moved: uBlock Origin Lite is still the one Plume added, not downloaded", (st or {}).get("id") == ub and l.get("uBlock Origin Lite", {}).get("auto") is True
+              and not hits(path="/ubol.zip"), json.dumps(st))
+        check("moved: it is told of the sites where the shield is off", seen("/mode") == ["old.plume-test.example=0"], json.dumps(seen("/mode")))
+        check("moved: the pinned buttons", p.U("JSON.stringify(C().pinExt)") == json.dumps([dark, ub], separators=(",", ":")), p.U("JSON.stringify(C().pinExt)"))
+        p.U("send('go', {u: 'http://plain.plume-test.example:%d/c1'})" % PPAGE)
+        time.sleep(3)
+        p.U("send('new')")
+        time.sleep(1)
+        p.U("send('go', {u: 'http://plain.plume-test.example:%d/n1'})" % PPAGE)
+        time.sleep(3)
+        got = [x for x in seen("/cs") if x.endswith("1")]
+        check("moved: they run in a normal tab and in the container that was open at the start", got == ["Dark/c1", "Dark/n1"]
+              and p.U("JSON.stringify(S.tabs.map(t=>[t.u.split('/').pop(),t.c]))") == '[["c1",1],["n1",0]]', json.dumps(seen("/cs")) + p.U("JSON.stringify(S.tabs.map(t=>[t.u,t.c]))"))
+    finally:
+        p.stop()
+    n = len(seen("/added"))
+    p.start()
+    try:
+        p.connect()
+        time.sleep(3)
+        l = names()
+        check("moved: restarted, the same, and nothing was added a second time", {k: (e["id"], e["on"]) for k, e in l.items()} == {k: (i, k != "Off") for k, i in ids.items()}
+              and len(ids) == 3 and len([a for a in seen("/added")[n:] if a == "Dark"]) == 0 and p.meta().get("oldbad", {}).get("tries") == 2, "%s %s" % (json.dumps(l), seen("/added")))
+        p.U("send('ext-remove', {id: %s})" % json.dumps(dark))
+        time.sleep(4)
+    finally:
+        p.stop()
+    for k in range(2):
+        p.start()
+        try:
+            p.connect()
+            time.sleep(3)
+            l = names()
+        finally:
+            p.stop()
+    check("moved: one that was removed does not come back, one that WebView2 refuses is given up", sorted(l) == ["Off", "uBlock Origin Lite"] and "oldbad" not in p.meta()
+          and len(p.meta()) == 2, json.dumps([l, p.meta()]))
+
+    # its folder did not come: downloaded again, once
+    HITS.clear()
+    p = Plume("moved-nofolder").fresh({"mode": "full"})
+    from_another_pc(p, [("oldubol", "ubol-lite", {"store": "ddkjiahejlhfcafbddmgiahcphecmpfh", "auto": True})], "oldubol")
+    p.start()
+    try:
+        p.connect()
+        st = p.wait_state(lambda s: s.get("done"), 30) or {}
+        l = names()
+        check("moved: uBlock Origin Lite without its folder is downloaded again, once", st.get("id") not in (None, "oldubol") and len(hits(path="/ubol.zip")) == 1
+              and [e["id"] for e in l.values()] == [st.get("id")] and "oldubol" not in p.meta(), json.dumps([st, l]))
+        here = st.get("id")
+    finally:
+        p.stop()
+
+    # this PC had its own uBlock Origin Lite: one copy, known as Plume's
+    HITS.clear()
+    d = json.load(open(os.path.join(p.data, "plume.json"), encoding="utf-8"))
+    d["cfg"]["pinExt"] = ["oldubol"]
+    json.dump(d, open(os.path.join(p.data, "plume.json"), "w", encoding="utf-8"))
+    from_another_pc(p, [("oldubol", "ubol-lite", {"store": "ddkjiahejlhfcafbddmgiahcphecmpfh", "auto": True})], "oldubol")
+    p.start()
+    try:
+        p.connect()
+        time.sleep(3)
+        l, st = names(), p.state()
+        check("moved: a PC that had its own keeps one, known as the one Plume added", [(e["id"], e["on"], e["auto"]) for e in l.values()] == [(here, True, True)]
+              and list(p.meta()) == [here] and st.get("id") == here and p.U("JSON.stringify(C().pinExt)") == json.dumps([here]) and not hits(path="/ubol.zip"),
+              json.dumps([l, st, p.meta()]))
+    finally:
+        p.stop()
+
+
 def sc_startup():
     """Time from launch to the first window, 7 rounds, the three cases taking turns: 1.9.0 (--base) on a 1.9.0
     profile, this build on a 1.9.0 profile (it then adds uBOL in the background), this build on a profile that already
@@ -690,6 +845,8 @@ try:
     log("==== ubol_e2e", time.strftime("%Y-%m-%d %H:%M:%S"), EXE, "only=%s" % ONLY)
     if run("new"):
         sc_new()
+    if run("sites"):
+        sc_sites()
     if run("existing"):
         sc_existing()
     if run("removed"):
@@ -709,6 +866,8 @@ try:
         sc_twowin()
     if run("update"):
         sc_update(*(upd or (None, None)))
+    if run("moved"):
+        sc_moved()
     if run("startup"):
         sc_startup()
     if run("shots"):

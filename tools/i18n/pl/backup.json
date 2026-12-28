@@ -212,5 +212,6 @@
  "210": "Znikają najstarsze wersje, po jednej, nigdy ostatnie {}.",
  "211": "Miejsce docelowe było pełne. Usunięte najstarsze wersje: {}.",
  "212": "Żaden plan nie obejmuje tego folderu.",
- "213": "Kopie jeszcze go nie zawierają."
+ "213": "Kopie jeszcze go nie zawierają.",
+ "214": "Za duży dla tego dysku."
 }

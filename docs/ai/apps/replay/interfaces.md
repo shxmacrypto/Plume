@@ -95,7 +95,7 @@ In test builds (`test-hook`), what keeps the PC out of it:
 | `PLUME_REPLAY_SCREEN` | lets it capture the **real** screen. Without it, made-up pictures |
 | `PLUME_REPLAY_WATCH=off` | does not look at the windows of the PC |
 | `PLUME_REPLAY_KEYS=none` | asks Windows for no key |
-| `PLUME_REPLAY_CLIPBOARD=off` | copies, drags and programs to open are only remembered |
+| `PLUME_REPLAY_CLIPBOARD=off` | copies, drags, programs and folders to open are only remembered (the folder of the clips is still made) |
 | `PLUME_REPLAY_TRAY=off` | no icon |
 | `PLUME_REPLAY_SILENT` | nothing is played; `device`: silence is given to the real device |
 | `PLUME_REPLAY_RUN_KEY` | another registry key for the start with Windows |
@@ -109,13 +109,14 @@ To try one situation (test builds):
 | Variable | Effect |
 |---|---|
 | `PLUME_REPLAY_FRONT` | whatever its value: begins with the screen way, and the watch takes the highest window (a hidden desktop has none in front); `top`: it also looks ten times a second |
+| `PLUME_REPLAY_WIDER` | the made-up game is on a screen that shows it so many times wider |
 | `PLUME_REPLAY_HDR` | as on an HDR screen |
 | `PLUME_REPLAY_FALLS` | as if the card had stopped answering so many times because of this program |
 | `PLUME_REPLAY_HELD` | as if Windows' capture did not answer for so many seconds, each time it is asked; with a `!` after the number, nor the screen |
 | `PLUME_REPLAY_OLD_SOUND` | sound as before Windows 11 24H2 |
 | `PLUME_REPLAY_MUTE`, `PLUME_REPLAY_GIVES_UP` | so many encoders, the first ones, take pictures and give none back; so many tries of an export stop after 359 pictures |
 | `PLUME_REPLAY_DUMB`, `PLUME_REPLAY_DUMB_PC` | `<from>-<until>`: as if the microphone, or the sound of the PC, did not answer between these seconds, counted since a sound was first asked for (`0-`: never) |
-| `PLUME_REPLAY_SLOW` | the disk takes that many seconds before each clip |
+| `PLUME_REPLAY_SLOW` | the disk takes that many seconds before each clip, and before the folder of the clips is opened |
 | `PLUME_REPLAY_FILLS` | as if the made-up game had a window, in front, that fills its screen |
 | `PLUME_REPLAY_BLACK`, `PLUME_REPLAY_STILL`, `PLUME_REPLAY_FLASH`, `PLUME_REPLAY_BUSY` | the made-up game is black; stops moving after that many pictures; flashes and beeps each second; is full of moving squares, so that its clips weigh as much as real ones |
 | `PLUME_REPLAY_EXCLUSIVE` | the words over the game believe that a game holds the whole screen for itself (`toast::exclusive`): none is shown, a question waits, a yes is answered by a sound. The capture does not read it (`grab::exclusive` asks Windows) |

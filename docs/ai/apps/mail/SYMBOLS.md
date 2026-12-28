@@ -25,74 +25,85 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 147: const PAD: f32 = 24.0; — Le bord des boîtes de dialogue.
 150: pub fn sheet_color(t: &Theme) -> Color — La couleur d'une boîte de dialogue du kit : celle sous ses champs de saisie.
 155: fn address_field(active: usize) -> usize — Le champ d'adresses où vont les adresses proposées : celui que l'on remplit (À, Cc ou Cci).
-160: pub type Mark = ([String; 5], u64, bool, usize, Option<(String, u32)>); — What is on the disk of the message being written: its words, its files, "it may have left", its account, its draft.
-163: pub fn new_rev() -> u64 — A number that no other list of attached files has, in this run or a former one.
-170: pub struct ComposeForm
-200: pub enum Confirm
-213: pub enum Sheet
-232: pub struct SheetLay — Les rectangles de la boîte ouverte, les mêmes pour le dessin et pour le champ de saisie.
-250: fn server(text: &str) -> Option<(String, u16)> — « hôte:port » : le serveur et son port.
-259: fn security(port: u16, encrypted: u16) -> Security — La protection d'une connexion d'après son port : chiffrée dès le début sur le port prévu pour, sinon chiffrée avant de s'identifie
-271: App::pub fn ask_account(&mut self, editing: Option<usize>) — La boîte « Ajouter un compte », ou les réglages du compte `editing`.
-305: App::pub fn compose(&mut self, start: Start) — La boîte « Nouveau message » : vide, ou préparée pour répondre au message ouvert ou le transférer.
-353: App::pub fn compose_to(&mut self, link: &str) — Un autre programme (ou un autre lancement) demande d'écrire à quelqu'un : « mailto:ann@example.com?subject=...
-377: App::fn sender_menu(&mut self) — Le menu des comptes qui peuvent écrire ce message.
-393: App::pub fn set_sender(&mut self, new: usize) — Change le compte qui écrit, sa signature à la place de l'autre.
-418: App::pub fn keep_unsent(&mut self) -> bool — Garde sur ce PC le message en cours d'écriture ou d'envoi (la fenêtre se ferme, ou un peu de temps a passé).
-453: App::fn forget_behind(&mut self) — The message being written is kept (or no longer to be): the place it came back from is not needed.
-460: App::pub fn bring_back_unsent(&mut self) — Au lancement : un message gardé la dernière fois revient dans sa boîte.
-476: App::pub fn what_is_wrong(&self, f: &ComposeForm) -> Option<String> — What the person must know of a message that comes back from the disk: it may have left, a file of it is missing.
-486: App::fn sign_in(&mut self, cx: &mut Cx) — Ouvre la page de Microsoft dans le navigateur et attend qu'il revienne (sur un autre fil) ;
-521: App::fn signed_in(&mut self, result: Result<oauth::Tokens, String>) — Le navigateur est revenu (ou la connexion a échoué, ou a été annulée).
-549: App::pub fn close_sheet(&mut self) — Ferme la boîte ouverte.
-583: App::fn signature_block(&self, account: usize) -> String — Le bloc de signature d'un compte, à mettre sous le texte (vide : pas de signature).
-589: App::pub fn edit_draft(&mut self) — Reprend le brouillon ouvert (dans le dossier « Brouillons ») dans la boîte « Nouveau message ».
-618: App::pub fn open_compose(&mut self, form: ComposeForm, select: Option<(usize, usize)>) — Ouvre la boîte « Nouveau message » préparée, le curseur dans son champ actif.
-631: App::pub fn ask_signature(&mut self, account: usize) — La boîte de la signature d'un compte.
-641: App::pub fn save_draft(&mut self, close: bool) — Garde le message en cours dans les brouillons du serveur.
-659: App::pub fn on_draft_saved(&mut self, account: usize, result: Result<(String, Option<u32>), Trouble>) — Le serveur a gardé le brouillon (ou pas).
-698: App::fn update_suggestions(&mut self, i: usize) — Les adresses connues qui commencent comme ce que l'on tape dans le champ d'adresse `i`.
-721: App::fn accept_suggestion(&mut self, k: usize) — Met l'adresse proposée `k` à la place de ce qui était en train d'être tapé.
-736: App::pub fn sheet_lay(&self) -> Option<SheetLay>
-833: App::fn field_box(&self, i: usize) -> Option<(Rect, EditStyle, String)> — La zone où se pose le champ de saisie pour le champ `i` de la boîte ouverte, et son style.
-867: App::pub fn open_field(&mut self, i: usize, select: Option<(usize, usize)>) — Pose le champ de saisie sur le champ `i`.
-903: App::pub fn place_edit(&mut self) — La fenêtre a changé de taille : le champ ouvert suit sa case.
-915: App::pub fn field_changed(&mut self, i: usize, text: String)
-953: App::pub fn field_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) — Une touche que le champ de saisie laisse à la boîte : Tab, Entrée, Échap.
-987: App::pub fn sheet_click(&mut self, id: Id, cx: &mut Cx)
-1044: App::fn attach(&mut self, paths: &[std::path::PathBuf]) — Joint des fichiers, lus tout de suite : le message part avec ce qu'ils contiennent maintenant.
-1068: App::fn enter_is_enough(&self, active: usize) -> bool — Entrée sur le mot de passe suffit quand les serveurs sont déjà là.
-1076: App::fn ask_domain(&mut self) — Demande au DNS (sur un autre fil) qui reçoit le courrier du domaine de l'adresse, quand on ne le connaît pas : une entreprise chez
-1095: App::fn domain_answered(&mut self, domain: String, kind: Kind)
-1110: App::fn refresh_fields(&mut self) — Les champs ont changé d'eux-mêmes, ou la boîte de taille : le champ ouvert suit.
-1119: App::fn look_up(&mut self) — Cherche les réglages que le domaine publie à sa propre adresse, en HTTPS (sur un autre fil).
-1144: App::fn use_found(&mut self) — Les réglages trouvés conviennent : ils remplissent les deux champs.
-1156: App::pub fn sheet_error(&mut self, text: &str)
-1168: App::fn account_written(&mut self) -> Option<(Account, String, Option<usize>)> — Les réglages écrits dans la boîte du compte, et son mot de passe (vide : celui déjà gardé).
-1237: App::fn account_ok(&mut self) — « Ajouter » : les deux serveurs sont essayés (sur un autre fil), et le compte n'est ajouté que s'ils acceptent.
-1266: App::fn account_checked(&mut self, id: u64, mut account: Account, secret: String, editing: Option<usize>, result: Result<Checked, (Step, Trouble)>)
-1296: App::fn add_anyway(&mut self) — Sans réseau, le compte s'ajoute sans avoir été essayé.
-1303: App::fn account_done(&mut self, account: Account, secret: String, editing: Option<usize>) — Le compte est bon : son mot de passe va à Windows, et il se met au travail.
-1329: App::pub fn sheet_ok(&mut self, cx: &mut Cx)
-1418: App::pub fn on_sent(&mut self, account: usize, result: Result<(), Trouble>) — Le serveur a répondu à l'envoi : la boîte se ferme, ou dit ce qui n'a pas été.
-1444: App::fn measure(&mut self, text: String, width: f32, height: f32) — Le texte d'une boîte, tel qu'il vient d'être mesuré : elle prend exactement sa place au dessin suivant, et le champ ouvert suit.
-1457: App::pub fn paint_sheet(&mut self, c: &mut Canvas, t: &Theme)
-1491: App::fn sheet_title(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, icon: &icons::Icon, title: &str, sub: &str) — En haut d'une boîte : un dessin dans un rond doux, son titre, une ligne.
-1501: App::fn foot(&mut self, c: &mut Canvas, l: &SheetLay, buttons: &[(Id, Btn, bool)]) -> f32 — Les boutons en bas d'une boîte, à droite, dans cet ordre ;
-1514: App::fn text_box(&mut self, c: &mut Canvas, t: &Theme, i: usize, r: Rect, name: &str, text: &str, dim: bool) — Un champ sur plusieurs lignes : son cadre, et son texte quand on n'y écrit pas.
-1525: App::fn paint_account(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, f: &AccountForm)
-1635: App::fn sheet_says(&mut self, c: &mut Canvas, t: &Theme, text: &str, r: Rect) — Ce qui ne va pas, en rouge lisible (deux lignes).
-1644: App::fn paint_compose(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, f: &ComposeForm)
-1720: App::fn paint_suggestions(&mut self, c: &mut Canvas, l: &SheetLay, f: &ComposeForm) — Les adresses proposées, sous le champ que l'on remplit.
-1736: fn foot_of(card: Rect) -> Rect — La rangée de boutons en bas d'une boîte.
-1742: ComposeForm::pub fn empty(account: usize) -> ComposeForm — Un message vide, écrit par ce compte.
-1765: ComposeForm::pub fn to_send(&self, account: &Account) -> Draft — Le message tel qu'il part, écrit par ce compte.
-1782: ComposeForm::pub fn changed(&self) -> bool — Il y a du neuf à garder depuis l'ouverture (ou le dernier brouillon gardé).
-1789: pub fn keep_form(dir: &Path, account: &str, f: &ComposeForm, sending: bool) -> bool — Garde un message dans ce dossier du disque.
-1825: pub fn kept_form(dir: &Path, find: impl Fn(&str) -> Option<usize>) -> Option<(ComposeForm, bool)> — Relit un message gardé (et s'il était en train de partir).
-1863: pub fn short_name(name: &str, most: usize) -> String — Un nom de fichier qui tient en `most` caractères : c'est le milieu qui disparaît, jamais l'extension.
-1875: pub fn size_text(bytes: usize) -> String — Une taille lisible : « 12 KB » en anglais, « 12 Ko » en français.
-1879: fn size_english(bytes: usize) -> String
+161: pub type Mark = ([String; 5], u64, bool, usize, Option<(String, u32)>, Option<u64>); — What is on the disk of the message being written: its words, its files, "it may have left", its account, its draft, the files it w
+164: enum Unread — Why a file was not attached.
+170: pub fn new_rev() -> u64 — A number that no other list of attached files has, in this run or a former one.
+177: pub struct ComposeForm
+210: pub enum Confirm
+223: pub enum Sheet
+242: pub struct SheetLay — Les rectangles de la boîte ouverte, les mêmes pour le dessin et pour le champ de saisie.
+260: fn server(text: &str) -> Option<(String, u16)> — « hôte:port » : le serveur et son port.
+269: fn security(port: u16, encrypted: u16) -> Security — La protection d'une connexion d'après son port : chiffrée dès le début sur le port prévu pour, sinon chiffrée avant de s'identifie
+281: App::pub fn ask_account(&mut self, editing: Option<usize>) — La boîte « Ajouter un compte », ou les réglages du compte `editing`.
+315: App::pub fn compose(&mut self, start: Start) — La boîte « Nouveau message » : vide, ou préparée pour répondre au message ouvert ou le transférer.
+369: App::pub fn compose_to(&mut self, link: &str) — Un autre programme (ou un autre lancement) demande d'écrire à quelqu'un : « mailto:ann@example.com?subject=...
+393: App::fn sender_menu(&mut self) — Le menu des comptes qui peuvent écrire ce message.
+409: App::pub fn set_sender(&mut self, new: usize) — Change le compte qui écrit, sa signature à la place de l'autre.
+434: App::pub fn keep_unsent(&mut self) -> bool — Garde sur ce PC le message en cours d'écriture ou d'envoi (la fenêtre se ferme, ou un peu de temps a passé).
+470: App::fn forget_behind(&mut self) — The message being written is kept (or no longer to be): the place it came back from is not needed.
+477: App::pub fn bring_back_unsent(&mut self) — Au lancement : un message gardé la dernière fois revient dans sa boîte.
+495: App::pub fn what_is_wrong(&self, f: &ComposeForm) -> Option<String> — What the person must know of a message that comes back from the disk: it may have left, a file of it is missing.
+507: App::fn not_read(&self, names: &[String]) -> String — These files could not be read.
+513: App::fn sign_in(&mut self, cx: &mut Cx) — Ouvre la page de Microsoft dans le navigateur et attend qu'il revienne (sur un autre fil) ;
+548: App::fn signed_in(&mut self, result: Result<oauth::Tokens, String>) — Le navigateur est revenu (ou la connexion a échoué, ou a été annulée).
+576: App::pub fn close_sheet(&mut self) — Ferme la boîte ouverte.
+617: App::fn signature_block(&self, account: usize) -> String — Le bloc de signature d'un compte, à mettre sous le texte (vide : pas de signature).
+623: App::pub fn edit_draft(&mut self) — Reprend le brouillon ouvert (dans le dossier « Brouillons ») dans la boîte « Nouveau message ».
+656: App::pub fn open_compose(&mut self, form: ComposeForm, select: Option<(usize, usize)>) — Ouvre la boîte « Nouveau message » préparée, le curseur dans son champ actif.
+669: App::pub fn ask_signature(&mut self, account: usize) — La boîte de la signature d'un compte.
+679: App::pub fn save_draft(&mut self, close: bool) — Garde le message en cours dans les brouillons du serveur.
+697: App::pub fn on_draft_saved(&mut self, account: usize, result: Result<(String, Option<u32>), Trouble>) — Le serveur a gardé le brouillon (ou pas).
+736: App::fn update_suggestions(&mut self, i: usize) — Les adresses connues qui commencent comme ce que l'on tape dans le champ d'adresse `i`.
+759: App::fn accept_suggestion(&mut self, k: usize) — Met l'adresse proposée `k` à la place de ce qui était en train d'être tapé.
+773: App::pub fn sheet_lay(&self) -> Option<SheetLay>
+870: App::fn field_box(&self, i: usize) -> Option<(Rect, EditStyle, String)> — La zone où se pose le champ de saisie pour le champ `i` de la boîte ouverte, et son style.
+904: App::pub fn open_field(&mut self, i: usize, select: Option<(usize, usize)>) — Pose le champ de saisie sur le champ `i`.
+940: App::pub fn place_edit(&mut self) — La fenêtre a changé de taille : le champ ouvert suit sa case.
+952: App::pub fn field_changed(&mut self, i: usize, text: String)
+990: App::pub fn field_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) — Une touche que le champ de saisie laisse à la boîte : Tab, Entrée, Échap.
+1024: App::pub fn sheet_click(&mut self, id: Id, cx: &mut Cx)
+1082: App::fn attach(&mut self, paths: Vec<PathBuf>) — Joint des fichiers, lus tout de suite : le message part avec ce qu'ils contiennent maintenant.
+1105: App::fn attached(&mut self, number: u64, read: Vec<(String, Result<Vec<u8>, Unread>)>) — The files asked for are read, or not.
+1126: App::fn enter_is_enough(&self, active: usize) -> bool — Entrée sur le mot de passe suffit quand les serveurs sont déjà là.
+1134: App::fn ask_domain(&mut self) — Demande au DNS (sur un autre fil) qui reçoit le courrier du domaine de l'adresse, quand on ne le connaît pas : une entreprise chez
+1153: App::fn domain_answered(&mut self, domain: String, kind: Kind)
+1168: App::fn refresh_fields(&mut self) — Les champs ont changé d'eux-mêmes, ou la boîte de taille : le champ ouvert suit.
+1177: App::fn look_up(&mut self) — Cherche les réglages que le domaine publie à sa propre adresse, en HTTPS (sur un autre fil).
+1202: App::fn use_found(&mut self) — Les réglages trouvés conviennent : ils remplissent les deux champs.
+1214: App::pub fn sheet_error(&mut self, text: &str)
+1226: App::fn account_written(&mut self) -> Option<(Account, String, Option<usize>)> — Les réglages écrits dans la boîte du compte, et son mot de passe (vide : celui déjà gardé).
+1295: App::fn account_ok(&mut self) — « Ajouter » : les deux serveurs sont essayés (sur un autre fil), et le compte n'est ajouté que s'ils acceptent.
+1324: App::fn account_checked(&mut self, id: u64, mut account: Account, secret: String, editing: Option<usize>, result: Result<Checked, (Step, Trouble)>)
+1354: App::fn add_anyway(&mut self) — Sans réseau, le compte s'ajoute sans avoir été essayé.
+1361: App::fn account_done(&mut self, account: Account, secret: String, editing: Option<usize>) — Le compte est bon : son mot de passe va à Windows, et il se met au travail.
+1392: App::pub fn sheet_ok(&mut self, cx: &mut Cx)
+1461: App::pub fn on_sent(&mut self, account: usize, result: Result<(), Trouble>) — Le serveur a répondu à l'envoi : la boîte se ferme, ou dit ce qui n'a pas été.
+1491: App::fn measure(&mut self, text: String, width: f32, height: f32) — Le texte d'une boîte, tel qu'il vient d'être mesuré : elle prend exactement sa place au dessin suivant, et le champ ouvert suit.
+1504: App::pub fn paint_sheet(&mut self, c: &mut Canvas, t: &Theme)
+1538: App::fn sheet_title(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, icon: &icons::Icon, title: &str, sub: &str) — En haut d'une boîte : un dessin dans un rond doux, son titre, une ligne.
+1548: App::fn foot(&mut self, c: &mut Canvas, l: &SheetLay, buttons: &[(Id, Btn, bool)]) -> f32 — Les boutons en bas d'une boîte, à droite, dans cet ordre ;
+1561: App::fn text_box(&mut self, c: &mut Canvas, t: &Theme, i: usize, r: Rect, name: &str, text: &str, dim: bool) — Un champ sur plusieurs lignes : son cadre, et son texte quand on n'y écrit pas.
+1572: App::fn paint_account(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, f: &AccountForm)
+1682: App::fn sheet_says(&mut self, c: &mut Canvas, t: &Theme, text: &str, r: Rect) — Ce qui ne va pas, en rouge lisible (deux lignes).
+1691: App::fn paint_compose(&mut self, c: &mut Canvas, t: &Theme, l: &SheetLay, f: &ComposeForm)
+1768: App::fn paint_suggestions(&mut self, c: &mut Canvas, l: &SheetLay, f: &ComposeForm) — Les adresses proposées, sous le champ que l'on remplit.
+1784: fn foot_of(card: Rect) -> Rect — La rangée de boutons en bas d'une boîte.
+1789: fn same_mailbox(a: &Account, b: &Account) -> bool — The same mailbox, whatever its other settings: what this PC keeps of it is still right.
+1793: fn file_name(path: &Path) -> String
+1798: fn read_files(paths: &[PathBuf], already: u64) -> Vec<(String, Result<Vec<u8>, Unread>)> — Reads files to attach, each with its name.
+1820: fn files_of(raw: Option<&[u8]>, list: &[message::Attachment]) -> (Vec<(String, Vec<u8>)>, Vec<String>) — The files of a message kept on this PC, and the names of those that cannot be read (all of them, when its text was not kept: `raw`
+1833: ComposeForm::pub fn empty(account: usize) -> ComposeForm — Un message vide, écrit par ce compte.
+1857: ComposeForm::pub fn to_send(&self, account: &Account) -> Draft — Le message tel qu'il part, écrit par ce compte.
+1874: ComposeForm::pub fn changed(&self) -> bool — Il y a du neuf à garder depuis l'ouverture (ou le dernier brouillon gardé).
+1879: ComposeForm::pub fn count_as_written(&mut self) — Whatever it was when it was opened, it is worth keeping: the person has already sent it, or left it unfinished.
+1885: ComposeForm::fn settled(&self) -> bool — Nothing is under way with it: it can leave, be kept as a draft, take files.
+1890: ComposeForm::fn size(&self) -> u64 — The size of its files.
+1897: pub fn keep_form(dir: &Path, account: &str, f: &ComposeForm, sending: bool) -> bool — Garde un message dans ce dossier du disque.
+1936: pub fn kept_form(dir: &Path, find: impl Fn(&str) -> Option<usize>) -> std::io::Result<Option<(ComposeForm, bool)>> — Relit un message gardé (et s'il était en train de partir).
+1944: fn form_kept(dir: &Path, data: &[u8], left: bool, find: impl Fn(&str) -> Option<usize>) -> Option<(ComposeForm, bool)>
+1978: pub fn short_name(name: &str, most: usize) -> String — Un nom de fichier qui tient en `most` caractères : c'est le milieu qui disparaît, jamais l'extension.
+1990: pub fn size_text(bytes: usize) -> String — Une taille lisible : « 12 KB » en anglais, « 12 Ko » en français.
+1994: fn size_english(bytes: usize) -> String
 
 ## apps/mail/src/app/i18n.rs
 4: pub enum Lang
@@ -168,91 +179,94 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 316: pub struct RowInfo — Ce qu'une ligne de la liste montre de sa conversation.
 329: pub struct Lay — Les rectangles de la fenêtre, calculés à chaque image.
 340: pub struct App
-445: fn links_in(text: &str) -> Vec<String> — Les adresses web d'un texte, dans l'ordre, sans doublon (les vingt premières).
-464: pub fn real_address(url: &str) -> Option<(String, String)> — Le serveur où mène une adresse web, tel que le navigateur l'appellera (« xn--...
-489: fn needs_a_look(url: &str, host: &str) -> bool — Une adresse web à relire avant de l'ouvrir : elle cache son serveur derrière autre chose, ou elle est très longue.
-500: App::pub fn open_url(&mut self, url: String, cx: &mut Cx) — Ouvre une adresse web dans le navigateur.
-517: App::fn open_link(&mut self, url: &str, cx: &mut Cx) — Ouvre un lien d'un message : une adresse de courrier, c'est écrire ;
-535: App::fn watch_updates(&self) — Installée, l'application regarde s'il existe une version plus récente de la suite : un bouton l'annonce dans la barre de titre, et
-552: App::pub fn new(win: Window, set: Settings, store: Store, wic: windows::Win32::Graphics::Imaging::IWICImagingFactory) -> App
-632: App::fn start_accounts(&mut self) — Puts the accounts of this PC to work.
-653: App::pub fn keep_accounts(&mut self) -> bool — Writes the accounts.
-665: App::pub fn ready(&mut self) — La fenêtre est là : les boîtes qui ont un champ de saisie peuvent s'ouvrir (il se pose sur elle).
-680: App::pub fn start_box(&mut self, account: Account) -> usize — Met un compte au travail : son fil, et ce qu'on gardait de lui sur le disque.
-709: App::pub fn hint_of(&self, id: Id) -> String — Ce que fait un bouton sans mot, et son raccourci : dit quand la souris reste dessus, et par un lecteur d'écran.
-727: App::pub fn inbox_of(&self, b: usize) -> String — Le nom, pour le serveur, de la boîte de réception d'un compte.
-732: App::pub fn folder_label(&self, f: &Folder) -> String — Le nom affiché d'un dossier : les dossiers habituels dans la langue de l'interface.
-747: App::fn update_title(&self)
-762: App::pub fn open_folder(&mut self, b: usize, raw: String) — Affiche un dossier : d'abord ce qu'on en gardait, puis ce que le serveur en dit.
-791: App::fn find_previews(&self) — Les premiers mots des messages du dossier affiché, d'après ceux qui sont déjà gardés sur ce PC (sur un autre fil) : rien n'est dem
-824: App::pub fn refilter(&mut self) — Recalcule les messages affichés d'après le texte cherché (tous ses mots, dans l'objet ou les personnes, ou dans le texte des messa
-836: App::pub fn sort_messages(&mut self)
-842: App::fn join_extras(&mut self) — The account gave its list again: the messages found further down join it anew while the search lasts, and the one being read in an
-853: App::pub fn count_unread(&mut self) — Counts again the unread messages of the folder shown, without those that are leaving it.
-866: App::pub fn regroup(&mut self) — Comme `refilter`, sans bouger la liste.
-921: App::pub fn fold_thread(&mut self, row: usize, open: Option<bool>) — Ouvre ou ferme une conversation de la liste (`open` : None pour basculer).
-938: App::fn search_text(&mut self) — La recherche dans le texte des messages, auprès du compte (ce qui est gardé ici, puis le serveur).
-949: App::pub fn selected(&self) -> Option<&Summary> — Le message sélectionné, dans la liste.
-955: App::pub fn select(&mut self, row: usize) — Sélectionne la ligne `row` de la liste affichée et ouvre son message.
-986: App::pub fn reveal(&mut self, row: usize) — Fait défiler la liste pour que la ligne `row` soit visible.
-995: App::pub fn toast(&mut self, text: String)
-1003: App::pub fn on_news(&mut self, serial: u64, news: News, cx: &mut Cx)
-1135: App::pub fn sync(&mut self, asked: bool) — Relève le courrier : le dossier affiché et la boîte de réception de chaque compte.
-1153: App::fn toggle(&mut self, uids: Vec<u32>, flag: &'static str) — Lu ou non lu (`\\Seen`), suivi ou non (`\\Flagged`) : ces messages de la liste.
-1170: App::pub fn archive_of(&self) -> Option<String> — Le dossier d'archives du compte affiché (chez Gmail, « Tous les messages »), quand il y en a un et qu'on n'y est pas.
-1177: App::fn archive(&mut self, uids: Vec<u32>)
-1184: App::fn delete(&mut self, uids: Vec<u32>) — Supprime ces messages : à la corbeille ;
-1208: App::pub fn links(&self) -> &[String] — Les adresses web du message ouvert.
-1214: App::pub fn edit_style(&self, placeholder: &str, password: bool, multiline: bool) -> EditStyle
-1226: App::pub fn start_search(&mut self)
-1238: App::pub fn end_edit(&mut self) — Ferme le champ de saisie ouvert (ce qui y était tapé est déjà pris en compte).
-1247: App::fn click(&mut self, id: Id, cx: &mut Cx)
-1358: App::fn act(&mut self, action: Action, cx: &mut Cx)
-1409: App::fn close_menu(&mut self) — Ferme le menu ;
-1421: App::pub fn under(&self, id: Id) -> Pt — Juste sous un bouton : là où son menu s'ouvre.
-1426: App::fn message_menu(&mut self, uids: Vec<u32>, at: Pt) — Ce que l'on peut faire de ces messages : celui qui est ouvert se transmet aussi ;
-1452: App::fn ask_older(&mut self) — List older messages: `mail_core::engine::LIMIT` more of them.
-1460: App::fn move_menu(&mut self, uids: Vec<u32>, at: Pt) — Les dossiers du compte où déplacer des messages (tous, sauf celui où ils sont).
-1473: App::fn account_items(&self, b: usize) -> Vec<Item> — Ce que l'on peut faire d'un compte.
-1485: App::fn links_menu(&mut self) — Le menu des liens du message ouvert : le vrai serveur de chacun d'abord, puis l'adresse entière.
-1504: App::pub fn save_attachment(&mut self, index: usize, cx: &mut Cx) — Enregistre une pièce jointe du message ouvert, là où l'utilisateur le demande.
-1536: App::fn ask_attachment(&mut self, index: usize, cx: &mut Cx) — Enregistrer une pièce jointe ;
-1553: App::fn hit(&self, p: Pt) -> Option<Id>
-1557: App::fn mouse_down(&mut self, p: Pt, button: Button, mods: Mods, cx: &mut Cx)
-1595: App::fn pull(&mut self, y: f32) — La barre de défilement tirée suit la souris : son milieu vient à la hauteur `y`.
-1615: App::fn mouse_up(&mut self, p: Pt, button: Button, cx: &mut Cx)
-1635: App::fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx)
-1653: App::fn scroll_reading(&mut self, by: f32)
-1660: App::fn step(&mut self, by: i32) — Déplace la sélection dans la liste.
-1675: App::fn step_to(&mut self, row: usize) — Choisit la ligne `row` de la liste.
-1681: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool
-1796: App::fn edit_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-1818: App::pub fn shown_account(&self) -> Option<usize> — Le compte affiché.
-1823: App::pub fn kind_of(&self, b: usize) -> Kind — Le fournisseur du compte affiché, pour expliquer ce qui ne va pas.
-1828: App::pub fn on_close(&mut self) — The window goes away, for good or for a while: what is being written, and where the window was, stay.
-1836: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1840: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1967: App::fn area(&self, p: Pt) -> Area
-1978: App::fn cursor(&self, _p: Pt) -> Cursor
-1982: App::fn as_any(&mut self) -> &mut dyn Any
-1988: pub fn text_of(field: Rect) -> Rect — La zone de texte d'un champ dessiné : un peu en retrait de son cadre.
-1993: pub fn unquote(line: &str) -> (usize, &str) — Un paragraphe cité : combien de fois (« > > » : deux), et ce qu'il dit sans ses « > ».
-2004: fn quotes(lines: &[String]) -> Vec<Quote> — Les passages cités d'un message, avec la ligne qui les annonce (« Ann a écrit : »).
-2031: fn preview(text: &str) -> String — Les premiers mots d'un message, sur une ligne : sans ce qu'il cite, ni les adresses web entières.
-2051: fn paragraphs(text: &str) -> (Vec<String>, bool) — Le texte d'un message, ligne par ligne, prêt à dessiner : une ligne immense se coupe, un texte immense s'arrête (vrai : il a été c
+449: fn links_in(text: &str) -> Vec<String> — Les adresses web d'un texte, dans l'ordre, sans doublon (les vingt premières).
+468: pub fn real_address(url: &str) -> Option<(String, String)> — Le serveur où mène une adresse web, tel que le navigateur l'appellera (« xn--...
+493: fn needs_a_look(url: &str, host: &str) -> bool — Une adresse web à relire avant de l'ouvrir : elle cache son serveur derrière autre chose, ou elle est très longue.
+504: App::pub fn open_url(&mut self, url: String, cx: &mut Cx) — Ouvre une adresse web dans le navigateur.
+521: App::fn open_link(&mut self, url: &str, cx: &mut Cx) — Ouvre un lien d'un message : une adresse de courrier, c'est écrire ;
+539: App::fn watch_updates(&self) — Installée, l'application regarde s'il existe une version plus récente de la suite : un bouton l'annonce dans la barre de titre, et
+556: App::pub fn new(win: Window, set: Settings, store: Store, wic: windows::Win32::Graphics::Imaging::IWICImagingFactory) -> App
+638: App::fn start_accounts(&mut self) — Puts the accounts of this PC to work.
+659: App::pub fn keep_accounts(&mut self) -> bool — Writes the accounts.
+671: App::pub fn ready(&mut self) — La fenêtre est là : les boîtes qui ont un champ de saisie peuvent s'ouvrir (il se pose sur elle).
+686: App::pub fn start_box(&mut self, account: Account) -> usize — Met un compte au travail : son fil, et ce qu'on gardait de lui sur le disque.
+715: App::pub fn hint_of(&self, id: Id) -> String — Ce que fait un bouton sans mot, et son raccourci : dit quand la souris reste dessus, et par un lecteur d'écran.
+733: App::pub fn inbox_of(&self, b: usize) -> String — Le nom, pour le serveur, de la boîte de réception d'un compte.
+738: App::pub fn folder_label(&self, f: &Folder) -> String — Le nom affiché d'un dossier : les dossiers habituels dans la langue de l'interface.
+753: App::fn update_title(&self)
+768: App::pub fn open_folder(&mut self, b: usize, raw: String) — Affiche un dossier : d'abord ce qu'on en gardait, puis ce que le serveur en dit.
+797: App::fn find_previews(&self) — Les premiers mots des messages du dossier affiché, d'après ceux qui sont déjà gardés sur ce PC (sur un autre fil) : rien n'est dem
+830: App::pub fn refilter(&mut self) — Recalcule les messages affichés d'après le texte cherché (tous ses mots, dans l'objet ou les personnes, ou dans le texte des messa
+842: App::pub fn sort_messages(&mut self)
+848: App::fn join_extras(&mut self) — The account gave its list again: the messages found further down join it anew while the search lasts, and the one being read in an
+859: App::pub fn count_unread(&mut self) — Counts again the unread messages of the folder shown, without those that are leaving it.
+872: App::pub fn regroup(&mut self) — Comme `refilter`, sans bouger la liste.
+927: App::pub fn fold_thread(&mut self, row: usize, open: Option<bool>) — Ouvre ou ferme une conversation de la liste (`open` : None pour basculer).
+944: App::fn search_text(&mut self) — La recherche dans le texte des messages, auprès du compte (ce qui est gardé ici, puis le serveur).
+955: App::pub fn selected(&self) -> Option<&Summary> — Le message sélectionné, dans la liste.
+961: App::pub fn select(&mut self, row: usize) — Sélectionne la ligne `row` de la liste affichée et ouvre son message.
+992: App::pub fn reveal(&mut self, row: usize) — Fait défiler la liste pour que la ligne `row` soit visible.
+1001: App::pub fn toast(&mut self, text: String)
+1009: App::pub fn on_news(&mut self, serial: u64, news: News, cx: &mut Cx)
+1142: App::pub fn sync(&mut self, asked: bool) — Relève le courrier : le dossier affiché et la boîte de réception de chaque compte.
+1160: App::fn toggle(&mut self, uids: Vec<u32>, flag: &'static str) — Lu ou non lu (`\\Seen`), suivi ou non (`\\Flagged`) : ces messages de la liste.
+1177: App::pub fn archive_of(&self) -> Option<String> — Le dossier d'archives du compte affiché (chez Gmail, « Tous les messages »), quand il y en a un et qu'on n'y est pas.
+1184: App::fn archive(&mut self, uids: Vec<u32>)
+1191: App::fn delete(&mut self, uids: Vec<u32>) — Supprime ces messages : à la corbeille ;
+1215: App::pub fn links(&self) -> &[String] — Les adresses web du message ouvert.
+1221: App::pub fn edit_style(&self, placeholder: &str, password: bool, multiline: bool) -> EditStyle
+1233: App::pub fn start_search(&mut self)
+1245: App::pub fn end_edit(&mut self) — Ferme le champ de saisie ouvert (ce qui y était tapé est déjà pris en compte).
+1254: App::fn click(&mut self, id: Id, cx: &mut Cx)
+1365: App::fn act(&mut self, action: Action, cx: &mut Cx)
+1416: App::fn close_menu(&mut self) — Ferme le menu ;
+1428: App::pub fn under(&self, id: Id) -> Pt — Juste sous un bouton : là où son menu s'ouvre.
+1433: App::fn message_menu(&mut self, uids: Vec<u32>, at: Pt) — Ce que l'on peut faire de ces messages : celui qui est ouvert se transmet aussi ;
+1459: App::fn ask_older(&mut self) — List older messages: `mail_core::engine::LIMIT` more of them.
+1467: App::fn move_menu(&mut self, uids: Vec<u32>, at: Pt) — Les dossiers du compte où déplacer des messages (tous, sauf celui où ils sont).
+1480: App::fn account_items(&self, b: usize) -> Vec<Item> — Ce que l'on peut faire d'un compte.
+1492: App::fn links_menu(&mut self) — Le menu des liens du message ouvert : le vrai serveur de chacun d'abord, puis l'adresse entière.
+1511: App::pub fn save_attachment(&mut self, index: usize, cx: &mut Cx) — Enregistre une pièce jointe du message ouvert, là où l'utilisateur le demande.
+1543: App::fn ask_attachment(&mut self, index: usize, cx: &mut Cx) — Enregistrer une pièce jointe ;
+1560: App::fn hit(&self, p: Pt) -> Option<Id>
+1564: App::fn mouse_down(&mut self, p: Pt, button: Button, mods: Mods, cx: &mut Cx)
+1602: App::fn pull(&mut self, y: f32) — La barre de défilement tirée suit la souris : son milieu vient à la hauteur `y`.
+1622: App::fn mouse_up(&mut self, p: Pt, button: Button, cx: &mut Cx)
+1642: App::fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx)
+1660: App::fn scroll_reading(&mut self, by: f32)
+1667: App::fn step(&mut self, by: i32) — Déplace la sélection dans la liste.
+1682: App::fn step_to(&mut self, row: usize) — Choisit la ligne `row` de la liste.
+1688: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool
+1805: App::fn edit_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+1827: App::pub fn shown_account(&self) -> Option<usize> — Le compte affiché.
+1832: App::pub fn kind_of(&self, b: usize) -> Kind — Le fournisseur du compte affiché, pour expliquer ce qui ne va pas.
+1837: App::pub fn on_close(&mut self) — The window goes away, for good or for a while: what is being written, and where the window was, stay.
+1845: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1849: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1983: App::fn area(&self, p: Pt) -> Area
+1994: App::fn cursor(&self, _p: Pt) -> Cursor
+1998: App::fn as_any(&mut self) -> &mut dyn Any
+2004: pub fn text_of(field: Rect) -> Rect — La zone de texte d'un champ dessiné : un peu en retrait de son cadre.
+2009: pub fn unquote(line: &str) -> (usize, &str) — Un paragraphe cité : combien de fois (« > > » : deux), et ce qu'il dit sans ses « > ».
+2020: fn quotes(lines: &[String]) -> Vec<Quote> — Les passages cités d'un message, avec la ligne qui les annonce (« Ann a écrit : »).
+2047: fn preview(text: &str) -> String — Les premiers mots d'un message, sur une ligne : sans ce qu'il cite, ni les adresses web entières.
+2067: fn paragraphs(text: &str) -> (Vec<String>, bool) — Le texte d'un message, ligne par ligne, prêt à dessiner : une ligne immense se coupe, un texte immense s'arrête (vrai : il a été c
 
 ## apps/mail/src/app/notices.rs
-10: pub struct Notice — The message a click on the notification opens (None: several came, their folder).
-18: App::fn tip(&self) -> String — The words of the icon: how many unread messages the inboxes have.
-24: App::pub fn place_icon(&mut self) — Puts the icon where it should be, with its words of now.
-35: App::pub fn drop_icon(&mut self) — The program ends: no icon stays behind.
-42: App::pub fn seen_notice(&mut self) — The window is in front: what the notification had to say is seen.
-49: App::pub fn look_for_new(&mut self, b: usize, folder: &str, messages: &[Summary]) — The inbox of account `b` was just checked: are there messages that were never there, and not read elsewhere?
-87: App::pub fn open_notice(&mut self) — The notification was clicked: the window comes back, on the message.
-100: App::pub fn icon_menu(&self) -> [&'static str; 3] — The menu of the icon: open, write, quit.
-104: App::pub fn come_back_to_write(&mut self)
-112: App::pub fn quit(&mut self) — "Quit": closing ends the program this time.
-118: App::pub fn come_back(&mut self) — The window, closed or hidden, is wanted again.
+10: pub struct Notice — What a click on the notification opens, besides the window.
+19: App::fn tip(&self) -> String — The words of the icon: how many unread messages the inboxes have.
+25: App::pub fn place_icon(&mut self) — Puts the icon where it should be, with its words of now.
+36: App::pub fn drop_icon(&mut self) — The program ends: no icon stays behind.
+43: App::pub fn seen_notice(&mut self) — The window is in front: what the notification had to say is seen.
+50: App::pub fn look_for_new(&mut self, b: usize, folder: &str, messages: &[Summary]) — The inbox of account `b` was just checked: are there messages that were never there, and not read elsewhere?
+85: App::pub fn tell_not_sent(&mut self, account: &str, why: &Trouble, text: &str) — A message was refused (`why`, in the words of `text`), or may have left: the window has it open again, but the person may not be l
+102: App::fn in_front(&self) -> bool — The person has the window in front of them: no notification is needed.
+106: App::fn tell(&mut self, notice: Notice, title: String, text: String)
+115: App::pub fn open_notice(&mut self) — The notification was clicked: the window comes back, on the message.
+129: App::pub fn icon_menu(&self) -> [&'static str; 3] — The menu of the icon: open, write, quit.
+133: App::pub fn come_back_to_write(&mut self)
+141: App::pub fn quit(&mut self) — "Quit": closing ends the program this time.
+147: App::pub fn come_back(&mut self) — The window, closed or hidden, is wanted again.
 
 ## apps/mail/src/app/outbox.rs
 21: const LEAVE_MOST: Duration = Duration::from_secs(20); — A closed window waits for what it has asked of the servers as long as bytes of a message still go, then at most this long;
@@ -262,18 +276,23 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 46: fn kept_dirs(dir: &std::path::Path) -> Vec<PathBuf> — Les dossiers où des messages en route ont été gardés, du plus ancien au plus récent.
 56: App::pub fn pending(&self) -> bool — Un message attend encore ici : on peut l'annuler.
 61: App::pub fn queue(&mut self, mut form: ComposeForm) — Met un message en route : il part dans quelques secondes.
-77: App::pub fn release(&mut self) — Le délai est passé (ou la fenêtre se ferme) : ce qui attendait part au serveur.
-90: App::pub fn undo_send(&mut self) — « Annuler » : le dernier message envoyé revient dans sa boîte, comme il était.
-102: App::fn give_back(&mut self, o: Outgoing, error: Option<String>) — Un message en route revient à la personne ;
-113: App::pub fn bring_next(&mut self) — Ouvre le prochain message revenu, dès qu'aucune boîte n'est ouverte.
-128: App::pub fn bring_back_outgoing(&mut self) — Au lancement : les messages qui étaient en route quand Plume Mail s'est arrêté reviennent.
-144: App::pub fn on_sent_out(&mut self, account: &str, result: &Result<(), Trouble>) -> bool — Le serveur a répondu pour un message en route.
-168: App::pub fn forget_outgoing(&mut self, account: &str) — Le compte est retiré : ce qui attendait part encore, mais plus rien ne revient ici.
-179: App::pub fn leaving(&mut self) -> Leaving — La fenêtre se ferme : tout de suite, ou une fois que les serveurs ont fait ce qu'on leur a demandé.
-202: App::fn busy(&self) -> bool — A server has not done yet what was asked of it: a message to send, its copy, a move, a mark, a draft.
-207: App::pub fn check_leave(&mut self) — The window waits, hidden: does it still have something to wait for?
-213: App::pub fn wait_to_leave(&mut self)
-225: App::pub fn stay(&mut self) — Un autre lancement rouvre la fenêtre qui se fermait : elle reste.
+76: App::fn next_dir(&self) -> PathBuf — A free place for one more message on its way.
+83: App::pub fn set_aside(&mut self) -> bool — The message kept by the last session that could not be read ([`App::unread`]) goes with those on their way: they are read again at
+91: App::pub fn forget_mailbox(&mut self, account: &str, place: usize) — The account leads to another mailbox now: what is known of the former one goes.
+111: App::pub fn release(&mut self) — Le délai est passé (ou la fenêtre se ferme) : ce qui attendait part au serveur.
+124: App::pub fn undo_send(&mut self) — « Annuler » : le dernier message envoyé revient dans sa boîte, comme il était.
+136: App::fn give_back(&mut self, o: Outgoing, error: Option<String>) — Un message en route revient à la personne ;
+147: App::pub fn bring_next(&mut self) — Ouvre le prochain message revenu, dès qu'aucune boîte n'est ouverte.
+162: App::pub fn bring_back_outgoing(&mut self) — Au lancement : les messages qui étaient en route quand Plume Mail s'est arrêté reviennent.
+179: App::pub fn on_sent_out(&mut self, account: &str, result: &Result<(), Trouble>) -> bool — Le serveur a répondu pour un message en route.
+207: App::pub fn remove_account(&mut self, b: usize) — « Retirer » : the account goes once it has done what was asked of it (a message still leaving needs its password, and comes back h
+225: App::pub fn part_ways(&mut self, now: bool) — Removes the accounts that wait for it and owe nothing any more.
+247: App::fn forget_account(&mut self, b: usize, now: bool) — Takes an account out of the window and of this PC.
+286: App::pub fn leaving(&mut self) -> Leaving — La fenêtre se ferme : tout de suite, ou une fois que les serveurs ont fait ce qu'on leur a demandé.
+310: App::fn busy(&self) -> bool — A server has not done yet what was asked of it: a message to send, its copy, a move, a mark, a draft.
+315: App::pub fn check_leave(&mut self) — The window waits, hidden: does it still have something to wait for?
+321: App::pub fn wait_to_leave(&mut self)
+333: App::pub fn stay(&mut self) — Un autre lancement rouvre la fenêtre qui se fermait : elle reste.
 
 ## apps/mail/src/app/picks.rs
 10: App::pub fn targets(&self) -> Vec<u32> — The messages that a command is for, from the top of the list to its bottom.
@@ -321,42 +340,43 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 48: struct Moment — Un moment à l'heure d'ici.
 59: fn local(ts: i64) -> Option<Moment> — Un instant (secondes depuis 1970) à l'heure d'ici.
 73: fn days_ago(ts: i64) -> Option<i64> — Combien de jours séparent ce moment d'aujourd'hui (0 : aujourd'hui, 1 : hier ;
-79: const STEP: f32 = 36.0; — La place d'un bouton rond au-dessus du message.
-81: const QUOTE_H: f32 = 40.0; — La place du bouton qui montre ou cache un texte cité.
-83: const SAFE: Icon =
-85: pub const WARN: Icon
-86: pub const MOVE: Icon = Icon
-91: pub const LINK: Icon = Icon
-98: const STAR: Color = Color::hex(0xf5a50b); — Le jaune d'une étoile, le même en clair et en sombre.
-101: const SOFT: [u32; 8] — Les couleurs douces des ronds d'initiales : toujours la même pour la même adresse.
-104: fn soft_color(address: &str) -> Color — La couleur d'une personne, d'après son adresse.
-110: fn initial(name: &str) -> String — L'initiale d'une personne : la première lettre (ou le premier chiffre) de son nom.
-115: pub fn folder_icon(role: Role) -> &'static Icon — Le dessin d'un dossier d'après son rôle.
-128: fn no_stop(text: &str) -> &str — Une phrase courte sans son point : le titre d'une page vide.
-135: App::pub fn date_text(&self, ts: i64, long: bool) -> String — La date d'un message.
-152: App::fn full_date(&self, ts: i64) -> String — La date entière d'un message ouvert, écrite comme on la dit : « Dimanche 20 décembre 2026, 11:05 ».
-164: App::fn dates(&self) -> plume_ui::lang::Lang — La langue des dates.
-171: App::pub fn st(&self, id: Id) -> St — Où en est une commande, pour le kit.
-176: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, off: bool, id: Id) — Un bouton du kit ;
-184: App::fn avatar(&self, c: &mut Canvas, r: Rect, name: &str, address: &str) — Le rond d'une personne : son initiale sur une couleur douce.
-195: App::pub fn bar(&mut self, c: &mut Canvas, area: Rect, content: f32, top: f32, id: Id) — Une barre de défilement du kit, que l'on peut tirer.
-205: App::pub fn field(&mut self, c: &mut Canvas, i: usize, r: Rect, name: &str, text: &str, hint: &str, masked: bool) — Le cadre d'un champ de saisie et ce qui y est écrit, quand le champ de Windows n'est pas posé dessus.
-221: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-263: App::fn paint_caption(&mut self, c: &mut Canvas, cx: &PaintCx) -> Vec<(Rect, Id)>
-275: App::fn paint_nav(&mut self, c: &mut Canvas, t: &Theme, active: bool)
-360: App::fn paint_list(&mut self, c: &mut Canvas, t: &Theme, search: Rect)
-461: App::fn paint_row(&mut self, c: &mut Canvas, t: &Theme, row: usize, r: Rect, outgoing: bool, stop: bool, place: &(String, String)) — Un message de la liste : qui (son initiale), quand, l'objet, les premiers mots s'ils sont connus.
-546: App::fn paint_actions(&mut self, c: &mut Canvas, t: &Theme) — Ce que l'on fait du message choisi : au-dessus de lui, dans la barre de titre.
-596: App::fn paint_reading(&mut self, c: &mut Canvas, t: &Theme)
-634: App::fn paint_message(&mut self, c: &mut Canvas, t: &Theme, r: &mut Reading, draft: bool)
-717: App::fn paint_people(&mut self, c: &mut Canvas, t: &Theme, msg: &message::Parsed, r: Rect) — Qui a écrit, à qui, quand.
-751: App::fn paint_foot(&mut self, c: &mut Canvas, t: &Theme, msg: &message::Parsed, r: Rect, draft: bool, links: usize) — Sous le texte : reprendre un brouillon, les liens, copier ;
-783: App::fn file_w(&self, c: &mut Canvas, a: &message::Attachment, width: f32) -> f32 — La largeur d'une carte de pièce jointe.
-789: App::fn files_height(&self, c: &mut Canvas, msg: &message::Parsed, width: f32) -> f32 — La hauteur que prennent les pièces jointes : autant de rangées qu'il en faut.
-806: App::fn paint_files(&mut self, c: &mut Canvas, t: &Theme, msg: &message::Parsed, r: Rect) — Les pièces jointes : un clic les enregistre.
-834: App::fn paint_menu(&mut self, c: &mut Canvas)
-849: App::fn paint_toast(&mut self, c: &mut Canvas)
-872: fn quote_dx(depth: usize) -> f32 — Le retrait d'un texte cité `depth` fois.
+79: fn days_between(then: (u16, u16, u16), today: (u16, u16, u16)) -> Option<i64> — The same between two dates of here.
+85: const STEP: f32 = 36.0; — La place d'un bouton rond au-dessus du message.
+87: const QUOTE_H: f32 = 40.0; — La place du bouton qui montre ou cache un texte cité.
+89: const SAFE: Icon =
+91: pub const WARN: Icon
+92: pub const MOVE: Icon = Icon
+97: pub const LINK: Icon = Icon
+104: const STAR: Color = Color::hex(0xf5a50b); — Le jaune d'une étoile, le même en clair et en sombre.
+107: const SOFT: [u32; 8] — Les couleurs douces des ronds d'initiales : toujours la même pour la même adresse.
+110: fn soft_color(address: &str) -> Color — La couleur d'une personne, d'après son adresse.
+116: fn initial(name: &str) -> String — L'initiale d'une personne : la première lettre (ou le premier chiffre) de son nom.
+121: pub fn folder_icon(role: Role) -> &'static Icon — Le dessin d'un dossier d'après son rôle.
+134: fn no_stop(text: &str) -> &str — Une phrase courte sans son point : le titre d'une page vide.
+141: App::pub fn date_text(&self, ts: i64, long: bool) -> String — La date d'un message.
+158: App::fn full_date(&self, ts: i64) -> String — La date entière d'un message ouvert, écrite comme on la dit : « Dimanche 20 décembre 2026, 11:05 ».
+170: App::fn dates(&self) -> plume_ui::lang::Lang — La langue des dates.
+177: App::pub fn st(&self, id: Id) -> St — Où en est une commande, pour le kit.
+182: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, off: bool, id: Id) — Un bouton du kit ;
+190: App::fn avatar(&self, c: &mut Canvas, r: Rect, name: &str, address: &str) — Le rond d'une personne : son initiale sur une couleur douce.
+201: App::pub fn bar(&mut self, c: &mut Canvas, area: Rect, content: f32, top: f32, id: Id) — Une barre de défilement du kit, que l'on peut tirer.
+211: App::pub fn field(&mut self, c: &mut Canvas, i: usize, r: Rect, name: &str, text: &str, hint: &str, masked: bool) — Le cadre d'un champ de saisie et ce qui y est écrit, quand le champ de Windows n'est pas posé dessus.
+227: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+269: App::fn paint_caption(&mut self, c: &mut Canvas, cx: &PaintCx) -> Vec<(Rect, Id)>
+281: App::fn paint_nav(&mut self, c: &mut Canvas, t: &Theme, active: bool)
+366: App::fn paint_list(&mut self, c: &mut Canvas, t: &Theme, search: Rect)
+467: App::fn paint_row(&mut self, c: &mut Canvas, t: &Theme, row: usize, r: Rect, outgoing: bool, stop: bool, place: &(String, String)) — Un message de la liste : qui (son initiale), quand, l'objet, les premiers mots s'ils sont connus.
+552: App::fn paint_actions(&mut self, c: &mut Canvas, t: &Theme) — Ce que l'on fait du message choisi : au-dessus de lui, dans la barre de titre.
+602: App::fn paint_reading(&mut self, c: &mut Canvas, t: &Theme)
+640: App::fn paint_message(&mut self, c: &mut Canvas, t: &Theme, r: &mut Reading, draft: bool)
+723: App::fn paint_people(&mut self, c: &mut Canvas, t: &Theme, msg: &message::Parsed, r: Rect) — Qui a écrit, à qui, quand.
+757: App::fn paint_foot(&mut self, c: &mut Canvas, t: &Theme, msg: &message::Parsed, r: Rect, draft: bool, links: usize) — Sous le texte : reprendre un brouillon, les liens, copier ;
+789: App::fn file_w(&self, c: &mut Canvas, a: &message::Attachment, width: f32) -> f32 — La largeur d'une carte de pièce jointe.
+795: App::fn files_height(&self, c: &mut Canvas, msg: &message::Parsed, width: f32) -> f32 — La hauteur que prennent les pièces jointes : autant de rangées qu'il en faut.
+812: App::fn paint_files(&mut self, c: &mut Canvas, t: &Theme, msg: &message::Parsed, r: Rect) — Les pièces jointes : un clic les enregistre.
+840: App::fn paint_menu(&mut self, c: &mut Canvas)
+855: App::fn paint_toast(&mut self, c: &mut Canvas)
+878: fn quote_dx(depth: usize) -> f32 — Le retrait d'un texte cité `depth` fois.
 
 ## apps/mail/src/app/words.rs
 9: fn pair(fr: bool, en: &'static str, f: &'static str) -> &'static str — A text written in English and French where it is used;
@@ -364,43 +384,44 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 29: pub struct Advice — Ce qu'il faut savoir (et faire) avant de taper le mot de passe.
 40: pub fn advice(lang: Lang, kind: Kind, host: Option<&str>) -> Option<Advice> — Le conseil d'un fournisseur.
 171: pub fn trouble(s: &Strings, t: &Trouble, kind: Kind) -> String — Pourquoi cela n'a pas marché.
-299: pub fn bcc(s: &Strings) -> &'static str — Le nom du champ de la copie cachée, dans la boîte « Nouveau message ».
-306: pub fn cc_bad(s: &Strings) -> &'static str — Une adresse mal écrite dans la copie (Cc).
-312: pub fn bcc_bad(s: &Strings) -> &'static str — Une adresse mal écrite dans la copie cachée.
-318: pub fn undo(s: &Strings) -> &'static str — « Annuler » un envoi qui n'est pas encore parti.
-324: pub fn show_quote(s: &Strings) -> &'static str — Le texte cité d'un message : le montrer, le cacher.
-329: pub fn hide_quote(s: &Strings) -> &'static str
-335: pub fn as_text(s: &Strings) -> &'static str — Comment un message écrit en page web est affiché, en deux mots.
-341: pub fn archive(s: &Strings) -> &'static str — Ranger un message dans les archives.
-347: pub fn move_to(s: &Strings) -> &'static str — Déplacer un message dans un autre dossier.
-352: pub fn moved(s: &Strings) -> &'static str
-358: pub fn accounts(s: &Strings) -> &'static str — Les titres et les lignes de la page des réglages.
-363: pub fn appearance(s: &Strings) -> &'static str
-368: pub fn messages(s: &Strings) -> &'static str
-373: pub fn undo_send(s: &Strings) -> &'static str
-378: pub fn undo_send_sub(s: &Strings) -> &'static str
-383: pub fn no_delay(s: &Strings) -> &'static str
-389: pub fn change(s: &Strings) -> &'static str — Changer les serveurs d'un compte, remplis d'après son adresse.
-395: pub fn from(s: &Strings) -> &'static str — L'adresse qui écrit.
-401: pub fn not_saved(s: &Strings) -> &'static str — A file could not be written on this PC.
-411: pub fn lost_if_closed(s: &Strings) -> &'static str — Closing the window while the message being written cannot be kept.
-421: pub fn no_copy(s: &Strings) -> &'static str — The message has left, its copy has not been kept (the reason follows).
-427: pub fn accounts_unread(s: &Strings) -> &'static str — The accounts file is held or damaged: nothing is written over it.
-437: pub fn not_copied(s: &Strings) -> &'static str — The clipboard of Windows did not take the text.
-443: pub fn delete_many(s: &Strings) -> &'static str — Several messages, removed for good.
-449: pub fn older(s: &Strings) -> &'static str — The button under the last message of the list.
-455: pub fn picked_hint(s: &Strings) -> &'static str — What several chosen messages are for.
-461: pub fn new_message(s: &Strings) -> &'static str — A notification that does not say who wrote.
-467: pub fn new_messages(s: &Strings) -> &'static str — A notification for several messages.
-473: pub fn new_mail(s: &Strings) -> &'static str — The settings of notifications.
-478: pub fn notices(s: &Strings) -> &'static str
-483: pub fn notices_sub(s: &Strings) -> &'static str
-488: pub fn notice_names(s: &Strings) -> &'static str
-493: pub fn keep_running(s: &Strings) -> &'static str
-498: pub fn keep_running_sub(s: &Strings) -> &'static str
-504: pub fn open(s: &Strings) -> &'static str — The menu of the icon near the clock.
-509: pub fn quit(s: &Strings) -> &'static str
-515: fn refused(s: &Strings, words: &str, kind: Kind) -> String — Un mot de passe refusé : l'explication du fournisseur, plutôt que les mots de son serveur.
+300: pub fn bcc(s: &Strings) -> &'static str — Le nom du champ de la copie cachée, dans la boîte « Nouveau message ».
+307: pub fn cc_bad(s: &Strings) -> &'static str — Une adresse mal écrite dans la copie (Cc).
+313: pub fn bcc_bad(s: &Strings) -> &'static str — Une adresse mal écrite dans la copie cachée.
+319: pub fn undo(s: &Strings) -> &'static str — « Annuler » un envoi qui n'est pas encore parti.
+325: pub fn show_quote(s: &Strings) -> &'static str — Le texte cité d'un message : le montrer, le cacher.
+330: pub fn hide_quote(s: &Strings) -> &'static str
+336: pub fn as_text(s: &Strings) -> &'static str — Comment un message écrit en page web est affiché, en deux mots.
+342: pub fn archive(s: &Strings) -> &'static str — Ranger un message dans les archives.
+348: pub fn move_to(s: &Strings) -> &'static str — Déplacer un message dans un autre dossier.
+353: pub fn moved(s: &Strings) -> &'static str
+359: pub fn accounts(s: &Strings) -> &'static str — Les titres et les lignes de la page des réglages.
+364: pub fn appearance(s: &Strings) -> &'static str
+369: pub fn messages(s: &Strings) -> &'static str
+374: pub fn undo_send(s: &Strings) -> &'static str
+379: pub fn undo_send_sub(s: &Strings) -> &'static str
+384: pub fn no_delay(s: &Strings) -> &'static str
+390: pub fn change(s: &Strings) -> &'static str — Changer les serveurs d'un compte, remplis d'après son adresse.
+396: pub fn from(s: &Strings) -> &'static str — L'adresse qui écrit.
+402: pub fn not_saved(s: &Strings) -> &'static str — A file could not be written on this PC.
+412: pub fn lost_if_closed(s: &Strings) -> &'static str — Closing the window while the message being written cannot be kept.
+422: pub fn no_copy(s: &Strings) -> &'static str — The message has left, its copy has not been kept (the reason follows).
+428: pub fn accounts_unread(s: &Strings) -> &'static str — The accounts file is held or damaged: nothing is written over it.
+438: pub fn not_copied(s: &Strings) -> &'static str — The clipboard of Windows did not take the text.
+444: pub fn delete_many(s: &Strings) -> &'static str — Several messages, removed for good.
+450: pub fn older(s: &Strings) -> &'static str — The button under the last message of the list.
+456: pub fn picked_hint(s: &Strings) -> &'static str — What several chosen messages are for.
+462: pub fn new_message(s: &Strings) -> &'static str — A notification that does not say who wrote.
+468: pub fn new_messages(s: &Strings) -> &'static str — A notification for several messages.
+474: pub fn not_sent(s: &Strings) -> &'static str — A notification: a message was refused while the window was not in front.
+480: pub fn new_mail(s: &Strings) -> &'static str — The settings of notifications.
+485: pub fn notices(s: &Strings) -> &'static str
+490: pub fn notices_sub(s: &Strings) -> &'static str
+495: pub fn notice_names(s: &Strings) -> &'static str
+500: pub fn keep_running(s: &Strings) -> &'static str
+505: pub fn keep_running_sub(s: &Strings) -> &'static str
+511: pub fn open(s: &Strings) -> &'static str — The menu of the icon near the clock.
+516: pub fn quit(s: &Strings) -> &'static str
+522: fn refused(s: &Strings, words: &str, kind: Kind) -> String — Un mot de passe refusé : l'explication du fournisseur, plutôt que les mots de son serveur.
 
 ## apps/mail/src/main.rs
 37: fn already_open(mark: &str, link: &str) -> bool — Une seule fenêtre par dossier de courrier : un second lancement passe la main à la première (avec le lien « mailto: » qu'il a reçu
@@ -430,8 +451,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 60: fn mods(cmd: &Value) -> Mods
 66: fn point(app: &App, cmd: &Value) -> Option<Pt> — Le point visé : le milieu de la zone `id` (« Row(2) », « SheetOk »…), ou des coordonnées.
 73: fn state(app: &App) -> Value
-174: fn resize(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32) -> bool — Change la taille de la fenêtre (en pixels), sans l'activer.
-179: fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value
+176: fn resize(hwnd: windows::Win32::Foundation::HWND, w: i32, h: i32) -> bool — Change la taille de la fenêtre (en pixels), sans l'activer.
+181: fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value
 
 ## apps/mail/tests/ui/fake_server.py
 10: class Message:
@@ -459,23 +480,23 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 59: def state(self):
 62: def wait(self, pred=None, timeout=15.0, what="ready"):
 72: def click(self, id, **kw):
-79: def wheel(self, id, dy):
-82: def key(self, vk, **kw):
-85: def edit(self, text):
-88: def editkey(self, vk, **kw):
-91: def field(self, i, text=None):
-97: def resize(self, w, h):
-101: def menu(self, button, label):
-113: def bring(self, id):
-123: def setting(self, label):
-144: def shot(self, name):
-151: def crashed(self):
-159: def add_account(self, server, rows=None):
-167: def close(self):
-185: class Checks:
-186: def __init__(self):
-189: def __call__(self, label, cond, extra=""):
-197: def done(self):
+82: def wheel(self, id, dy):
+85: def key(self, vk, **kw):
+88: def edit(self, text):
+91: def editkey(self, vk, **kw):
+94: def field(self, i, text=None):
+100: def resize(self, w, h):
+104: def menu(self, button, label):
+116: def bring(self, id):
+126: def setting(self, label):
+147: def shot(self, name):
+154: def crashed(self):
+162: def add_account(self, server, rows=None):
+170: def close(self):
+188: class Checks:
+189: def __init__(self):
+192: def __call__(self, label, cond, extra=""):
+200: def done(self):
 
 ## apps/mail/tests/ui/test_first.py
 24: def filled(server, n=3, who="Ann <ann@example.test>"):
@@ -483,9 +504,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 34: def fill(x, server, host="127.0.0.1", address="sam@example.test", password="pw-test", name="Sam Élan"):
 39: def sheet(x):
 43: def add(x, server, **kw):
-125: class Site(http.server.BaseHTTPRequestHandler):
-477: class Same(FakeMail):
-509: def in_vault():
+127: class Site(http.server.BaseHTTPRequestHandler):
+479: class Same(FakeMail):
+511: def in_vault():
 
 ## apps/mail/tests/ui/test_mail.py
 58: def fresh_server(tls=None):
@@ -500,17 +521,25 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 28: def do_POST(self):
 
 ## apps/mail/tests/ui/test_safe.py
-21: def raw(k, who="Ann", text="Text"):
-26: def idle(s):
-30: def subjects(box):
-34: def write(x, subject, to="ann@example.test"):
-41: def end(x):
-269: class CopyData(ctypes.Structure):
-279: def window_of(pid):
-290: def hand_over(h):
-321: def launch(p):
-325: def reach(p, proc, most=20.0):
-338: def ask(c, **kw):
+29: def class_of(h):
+35: def window_of(pid):
+37: def each(h, _):
+48: def held(path):
+53: def raw(k, who="Ann", text="Text"):
+58: def idle(s):
+62: def subjects(box):
+66: def write(x, subject, to="ann@example.test"):
+73: def end(x):
+120: def second(x, server, email="joe@example.test"):
+130: def remove(x, email="sam@example.test"):
+136: def kept(x):
+293: class ThreadInfo(ctypes.Structure):
+358: def forget_text():
+693: class CopyData(ctypes.Structure):
+698: def hand_over(h):
+729: def launch(p):
+733: def reach(p, proc, most=20.0):
+746: def ask(c, **kw):
 
 ## apps/mail/tests/ui/test_undo.py
 34: def idle(s):

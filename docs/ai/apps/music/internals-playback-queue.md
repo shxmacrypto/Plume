@@ -39,7 +39,8 @@ Also: `resume: Option<(key, place)>` (the song ready to go on when Play is press
 
 - `yt::reachable(track)` asks the song's own service (any answer counts). **No answer: the network is away.** `trouble.wait` keeps the song and its place, the bar says "Waiting for the connection…", the queue does not move; the service is asked again every `AGAIN` = 5 s, then `play_from(qpos, place)`. Play/Pause while waiting stops it (`stop_waiting`: the song stays in `resume`). Asking for any other song cancels it.
 - A song that breaks off while it plays (`song_broke`): the same, at its place; if the network is there it is fetched again once per place (`worth_a_retry`).
-- The song itself fails: the next one, `IN_A_ROW` = 3 songs at most (`FILES_IN_A_ROW` = 25 for files), then it stops with one message. `song_sounds` (engine `Ready`) resets the count.
+- The song itself fails: the next one, `IN_A_ROW` = 3 songs at most (`FILES_IN_A_ROW` = 25 for files), then it stops with one message. `song_sounds` (engine `Ready`) resets the count. With nothing after it in the queue, the song stays in `resume` at its place (`wait_for_play`): Play tries it again (a file another program held, a drive that was away).
+- No output to play on (`output_tick`: `device_ok` false for `NO_OUTPUT` = 3 s while a song plays, and no Bluetooth device being connected): said once, and the song is paused at its place, so that Windows, Discord and the history do not go on. In a Jam it is only said. The sound does not start again by itself when the output is back: the person presses Play.
 
 ## Last time's song
 
@@ -55,10 +56,11 @@ Also: `resume: Option<(key, place)>` (the song ready to go on when Play is press
 
 - `autoplay` setting (default true). `autoplay_more`: when the queue's end is near (no next index), not in a Jam, repeat off: `yt::radio(<last song's video id>)` → up to 15 new songs appended (`versions_in`: preferred version, no explicit when not allowed).
 - Playing a search result (`play_search`, autoplay on): that song alone, then its radio (seed: its id, or `find_match`); up to 30 songs not the same song again (`again`: same title and main artist); context "Radio · <title>". No radio: the rest of the results.
+- "Song radio" and the radio cards of Home (`start_radio`): the song asked for, whatever its version, then its radio through `versions_in`.
 
 ## Queue persistence (`queue.json`)
 
-`{ queue, pos, context, from, at, unshuffled }`, written at close and when `queue_dirty` (each song start, edits) while nothing animates. During a Jam the person's own queue is saved instead (`jam_saved`). Written with `library::write_atomic`. `restore_queue` ignores a damaged file (empty queue, nothing else changes) and keeps only keys still in the library and prepares the cover/lyrics of the song at `pos` (not started, see "Last time's song").
+`{ queue, pos, context, from, at, unshuffled }`, written at close and when `queue_dirty` (each song start, edits) while nothing animates. During a Jam the person's own queue is saved instead (`jam_saved`). Written with `library::write_atomic`. Its songs stay in the library at the next launch even when they were only seen (`library::queued`). `restore_queue` ignores a damaged file (empty queue, nothing else changes), keeps only keys still in the library (`still_known`: `pos` follows its song; when that one is gone, the next, from its start) and prepares the cover/lyrics of the song at `pos` (not started, see "Last time's song").
 
 ## Sleep timer
 
@@ -82,7 +84,7 @@ The picture follows the sound: `Status.fade.t` from the engine drives everything
 
 ## Windows' media overlay (`smtc.rs`)
 
-Setting `notify` (default true) creates `Smtc` (`SystemMediaTransportControls` for the window): title, artist, album, cover file from the cover cache, play/pause state; media keys and overlay buttons (play, pause, next, previous) work while the app is in the background. Play is ignored while a song is still loading. Switching `notify` off drops it (disabled at once).
+Setting `notify` (default true) creates `Smtc` (`SystemMediaTransportControls` for the window): title, artist, album, cover file from the cover cache, play/pause state (without a cover: no picture); media keys and overlay buttons (play, pause, next, previous) work while the app is in the background. Play is ignored while a song is still loading. Switching `notify` off drops it (disabled at once). The song is told on one thread (`follow`), in order, only the last of several waiting: Windows opens the cover's file.
 
 ## Taskbar buttons (`taskbar.rs`)
 

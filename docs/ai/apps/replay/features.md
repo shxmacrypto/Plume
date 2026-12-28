@@ -11,7 +11,8 @@ Read this when you need to know what Plume Replay can do, its limits and its def
 | Saves them on a key | `App::key` | Alt+F8; also from the sidebar, the icon near the clock, `--save` |
 | A game that closes can still be saved | `Seen::Gone`, `App::gone` | for 3 minutes, unless another game takes its place |
 | Quality | `encode::bits` | Lighter, Normal, Best (12, 20, 35 Mbit/s at 1080p 60); Normal |
-| Height at most | `convert::size_for` | 720, 1080, 1440, as the game; 1080. Never enlarged |
+| Height at most | `convert::size_for` | 720, 1080, 1440, as the game; 1080. Never larger than seen on the screen |
+| Same shape as on the screen | `card::wider`, `convert::seen` | on, off; on. A desktop in 1440 × 1080 on a screen of 1920 × 1080 gives clips in 1920 × 1080 |
 | Frames per second | `Settings::fps` | 30 or 60; 60 |
 | Sound of the PC | `sound::Pc` | everything, the game only, nothing; everything |
 | Microphone | `Settings::mic` | off by default; which one, how loud, also on a track of its own |

@@ -21,7 +21,7 @@ use std::{
     collections::{HashMap, VecDeque},
     io::Read,
     path::PathBuf,
-    process::{Child, Stdio},
+    process::{Child, ChildStdout, Stdio},
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -132,6 +132,8 @@ impl Cache {
                 bytes -= f.data.len();
             }
         }
+        // (the last frame of a media goes with the others: a project may have hundreds of photos)
+        self.last.retain(|id, f| *id == k.media || Arc::strong_count(f) > 1);
     }
     pub fn clear(&mut self) {
         self.map.clear();
@@ -166,7 +168,8 @@ impl Cache {
     }
 }
 
-/// A picture that stands for a project: a frame of the first video or photo of its main track (else of another one).
+/// A picture that stands for a project, ready to be drawn: a frame of the first video or photo of its main track (else of
+/// another one).
 pub fn cover(p: &Project) -> Option<Frame> {
     let tracks = p.tracks.iter().filter(|t| t.kind == TrackKind::Video).chain(p.tracks.iter().filter(|t| t.kind == TrackKind::Overlay));
     let (clip, m) = tracks.flat_map(|t| &t.clips).find_map(|c| p.media_of(c).filter(|m| m.visual() && !m.missing).map(|m| (c, m)))?;
@@ -174,7 +177,9 @@ pub fn cover(p: &Project) -> Option<Frame> {
     let _ = source::look(&m.path);
     let (mw, mh) = m.size();
     let (w, h) = fit_box(mw, mh, 480);
-    ffmpeg::grab(&m.path, secs, w, h)
+    let mut f = ffmpeg::grab(&m.path, secs, w, h)?;
+    f.multiply();
+    Some(f)
 }
 
 /// Brightness, contrast and saturation on a BGRA picture (the preview's version of FFmpeg's `eq`).
@@ -302,10 +307,7 @@ impl Player {
     }
 
     pub fn stop(&mut self) {
-        if let Some(mut c) = self.video.lock().unwrap().take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
+        end(&self.video);
         if let Some(s) = self.sound.take() {
             s.stop();
         }
@@ -321,9 +323,21 @@ impl Drop for Player {
     }
 }
 
+/// Ends a program that plays, if it is still there: what reads its output finds the end at once.
+fn end(child: &Mutex<Option<Child>>) {
+    // (taken first: nobody waits for the lock while the program ends)
+    let c = child.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut c) = c {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
 /// The edit's sound through waveOut, fed from FFmpeg on a thread of its own.
 struct Sound {
     stop: Arc<AtomicBool>,
+    /// The program that gives the sound: ended by `stop`, else by the thread.
+    child: Arc<Mutex<Option<Child>>>,
     /// Bytes the speakers have played.
     played: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
@@ -334,21 +348,24 @@ struct Sound {
 
 impl Sound {
     fn start(args: &[String], dir: &std::path::Path) -> Option<Sound> {
-        let mut child = spawn(args, dir)?;
+        Sound::of(spawn(args, dir)?, wave::play)
+    }
+    /// `play` gives what a program writes to the speakers (`wave::play`).
+    fn of(mut child: Child, play: impl FnOnce(ChildStdout, &AtomicBool, &AtomicU64, &AtomicBool) -> Option<()> + Send + 'static) -> Option<Sound> {
         let out = child.stdout.take()?;
+        let child = Arc::new(Mutex::new(Some(child)));
         let stop = Arc::new(AtomicBool::new(false));
         let played = Arc::new(AtomicU64::new(0));
         let running = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
-        let (s, p, r, f) = (stop.clone(), played.clone(), running.clone(), failed.clone());
+        let (s, c, p, r, f) = (stop.clone(), child.clone(), played.clone(), running.clone(), failed.clone());
         let thread = std::thread::spawn(move || {
-            if wave::play(out, &s, &p, &r).is_none() {
+            if play(out, &s, &p, &r).is_none() {
                 f.store(true, Ordering::Relaxed);
             }
-            let _ = child.kill();
-            let _ = child.wait();
+            end(&c);
         });
-        Some(Sound { stop, played, running, failed, thread: Some(thread) })
+        Some(Sound { stop, child, played, running, failed, thread: Some(thread) })
     }
     fn failed(&self) -> bool {
         self.failed.load(Ordering::Relaxed)
@@ -359,8 +376,10 @@ impl Sound {
     fn seconds(&self) -> f64 {
         self.played.load(Ordering::Relaxed) as f64 / (48_000.0 * 4.0)
     }
+    /// (the program first: the thread may be waiting for what it writes, as long as a disk takes to answer)
     fn stop(mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        end(&self.child);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -523,6 +542,7 @@ mod tests {
     fn the_pictures_go_on_when_the_speakers_cannot_be_used() {
         let sound = |failed| Sound {
             stop: Arc::default(),
+            child: Arc::default(),
             played: Arc::new(AtomicU64::new(48_000 * 4 * 2)),
             running: Arc::new(AtomicBool::new(true)),
             failed: Arc::new(AtomicBool::new(failed)),
@@ -551,6 +571,61 @@ mod tests {
         assert!((60..63).contains(&p.elapsed()), "two seconds were played: {}", p.elapsed());
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(p.tick().1, "it went on to the end");
+    }
+
+    /// Stopping does not wait for a program that writes nothing (a disk that no longer answers), and ends it.
+    #[test]
+    fn the_sound_stops_while_its_program_says_nothing() {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{Foundation::HANDLE, System::Threading::WaitForSingleObject};
+        let child = ffmpeg::command(std::path::Path::new("powershell"))
+            .args(["-NoProfile", "-Command", "Start-Sleep 30"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut own = HANDLE::default();
+        unsafe {
+            use windows::Win32::{
+                Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle},
+                System::Threading::GetCurrentProcess,
+            };
+            DuplicateHandle(GetCurrentProcess(), HANDLE(child.as_raw_handle()), GetCurrentProcess(), &mut own, 0, false, DUPLICATE_SAME_ACCESS).unwrap();
+        }
+        let (tx, reading) = std::sync::mpsc::channel();
+        let s = Sound::of(child, move |mut out, stop, _, _| {
+            tx.send(()).unwrap();
+            let _ = out.read(&mut [0; 16]);
+            assert!(stop.load(Ordering::Relaxed), "it is still waiting for the first sound");
+            Some(())
+        })
+        .unwrap();
+        let failed = s.failed.clone();
+        reading.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let t = Instant::now();
+        s.stop();
+        assert!(t.elapsed().as_secs_f64() < 1.0, "it took {:?}", t.elapsed());
+        assert!(!failed.load(Ordering::Relaxed), "stopped is not without speakers");
+        assert_eq!(unsafe { WaitForSingleObject(own, 0) }.0, 0, "the program is gone");
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(own) };
+    }
+
+    /// Hundreds of photos looked at one after the other: only what the cache counts stays.
+    #[test]
+    fn the_last_frames_are_in_the_same_limit() {
+        let mut c = Cache::default();
+        let (w, h) = (960, 540);
+        for id in 1..=100 {
+            let k = Key { media: id, ms: 0, w, h };
+            c.put(k, Frame { w, h, data: vec![0; (w * h * 4) as usize] });
+            assert!(c.last.contains_key(&id), "the one just shown");
+            let kept: HashMap<*const Frame, usize> = c.map.values().chain(c.last.values()).map(|f| (Arc::as_ptr(f), f.data.len())).collect();
+            assert!(kept.values().sum::<usize>() <= 50_000_000, "{} pictures are kept", kept.len());
+        }
+        // a picture larger than the limit is shown all the same
+        c.put(Key { media: 7, ms: 1, w: 4000, h: 4000 }, Frame { w: 4000, h: 4000, data: vec![0; 64_000_000] });
+        assert!(c.last.contains_key(&7) && c.last.len() == 1);
     }
 
     #[test]

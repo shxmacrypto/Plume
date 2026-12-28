@@ -27,7 +27,7 @@ Read this when you need the start-up order, which thread owns what, how a change
 2. `--user <SID>` (real PC only): `backend::real::adopt_user` (see "Administrator rights"). Failure → exit 1 (a message box first when a window was asked for).
 3. `settings::init_dir(fake_dir.or(other))`: data folder = `PLUME_BOOST_DIR`, else the fake folder, else the other account's folder, else `%LOCALAPPDATA%\Plume\Boost`.
 4. `--undo-all` → `undo_all_headless`, exit. `--apply-gpu-profile` → `flows::apply_profile_headless`, exit. Both set the language first.
-5. Not `--elevated` and no `PLUME_BOOST_TEST_PORT`: an existing window marked `PlumeBoostWindow` gets an empty `send_text` (it comes forward, `Event::Opened`) and this process ends.
+5. Not `--elevated` and no `PLUME_BOOST_TEST_PORT`: an existing window marked `PlumeBoostWindow` gets an empty string from `launch::start` (it comes forward, `Event::Opened`) and this process ends.
 6. Per-monitor DPI v2, `OleInitialize`, COM STA, `Gfx`, window (`activate` false when `PLUME_BOOST_NOACTIVATE`), `App::new`, mark, test hook, message loop.
 
 `App::new`: loads settings and language, theme; starts the live thread; creates `Engine` (loads `undo.json`); restores ticks (unknown ids dropped); `refresh()`, `reload_gpu()`, snapshot list.

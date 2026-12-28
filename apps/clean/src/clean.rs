@@ -550,8 +550,7 @@ fn old_temp(folders: &[PathBuf], now: u64) -> Vec<Item> {
 /// out of an archive keeps the date it had in it).
 fn temp_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) {
     let (size, newest) = download_measure(path, meta);
-    let own = [meta.modified(), meta.created()].into_iter().flatten().map(filetime_of).max().unwrap_or(0);
-    (size, newest.max(own))
+    (size, newest.max(written_or_put(meta)))
 }
 
 /// Names of the programs running now (lowercase). In the sandbox, PLUME_CLEAN_SANDBOX_RUNNING (comma list) can
@@ -699,16 +698,22 @@ pub fn old_downloads(dir: &Path, days: u32, now: u64) -> Vec<Item> {
     v
 }
 
-/// The size of a thing in Downloads and its newest date: a file's own; for a folder, the newest file inside (an
-/// unpacked folder gets today's date itself), or its own date when it holds no file.
+/// The size of a thing in Downloads and its newest date: for a file, written or put there (a copy keeps the date of the
+/// original); for a folder, the newest file inside (an unpacked folder gets today's date itself), or its own date when it
+/// holds no file.
 fn download_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) {
     if meta.is_dir() {
         let tree = scan::scan(path, 2, &scan::Progress::default());
         let inside = tree.node(0).mtime;
         (tree.node(0).size, if inside > 0 { inside } else { meta.modified().map(filetime_of).unwrap_or(0) })
     } else {
-        (meta.len(), meta.modified().map(filetime_of).unwrap_or(0))
+        (meta.len(), written_or_put(meta))
     }
+}
+
+/// When a file was last written, or put where it is if that came later.
+fn written_or_put(meta: &std::fs::Metadata) -> u64 {
+    [meta.modified(), meta.created()].into_iter().flatten().map(filetime_of).max().unwrap_or(0)
 }
 
 /// Whether an old download is still as it was when listed: same size, same newest date (nothing saved in it since).
@@ -909,13 +914,24 @@ fn delete(paths: &[&Path], recycle: bool, only_bin: bool) -> bool {
 }
 
 /// The ticked suggestions "Clean selected" works on: those whose content is picked one by one when at least one
-/// item is ticked, whatever its size (empty folders weigh 0 bytes), the others when they hold something.
+/// item is ticked, whatever its size (empty folders weigh 0 bytes), the others when they hold something. The Recycle Bin
+/// comes first: what the others send there afterwards can still be got back.
 pub fn to_clean(sugg: &[Suggestion]) -> Vec<Suggestion> {
-    sugg.iter()
+    let mut jobs: Vec<Suggestion> = sugg
+        .iter()
         .filter(|s| s.selected && s.blocked.is_none())
         .filter(|s| if s.kind.review() { s.items.iter().any(|i| i.selected) } else { s.selected_size() > 0 })
         .cloned()
-        .collect()
+        .collect();
+    jobs.sort_by_key(|s| s.kind != Kind::RecycleBin);
+    jobs
+}
+
+/// Where the list looked at (`was`, its place in `old`) is once everything is measured again: the places change with what
+/// each one holds. None: it holds nothing any more.
+pub fn place_after(old: &[Suggestion], was: usize, new: &[Suggestion]) -> Option<usize> {
+    let kind = old.get(was)?.kind;
+    new.iter().position(|s| s.kind == kind && s.count > 0)
 }
 
 /// How many items are ticked in a suggestion picked one by one (its whole count otherwise).
@@ -997,6 +1013,8 @@ pub fn clean(s: &Suggestion, recycle: bool, places: &Places) -> Outcome {
             out.failed += changed.len() as u64;
             out
         }
+        // opened since the measure: its cache stays, as when it was already open then
+        Kind::Browser(b) if running().iter().any(|r| r == b.exe()) => Outcome { failed: s.count, ..Default::default() },
         _ => remove(&s.to_remove(), recycle, places),
     }
 }
@@ -1195,11 +1213,8 @@ pub fn human(bytes: u64) -> String {
         format!("{v:.2}")
     };
     let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s };
-    let s = if crate::i18n::french() { s.replace('.', ",") } else { s };
-    format!("{s} {}", if crate::i18n::french() { U_FR[u] } else { U[u] })
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &format!("{s} {}", U[u]))
 }
-
-const U_FR: [&str; 5] = ["o", "Ko", "Mo", "Go", "To"];
 
 #[cfg(test)]
 mod tests {
@@ -1211,10 +1226,108 @@ mod tests {
         Rules { old_days, large_bytes: 1000, running: vec![], elevated: false, now: now_filetime() + 2 * 86_400 * 10_000_000 }
     }
 
+    /// Written, and put there, `days` ago.
     fn set_old(p: &Path, days: u64) {
+        use std::os::windows::fs::FileTimesExt;
         let t = SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
         let f = std::fs::File::options().write(true).open(p).unwrap();
-        f.set_modified(t).unwrap();
+        f.set_times(std::fs::FileTimes::new().set_modified(t).set_created(t)).unwrap();
+    }
+
+    /// Written `days` ago, but put there today (a copy keeps the date of the original).
+    fn set_written(p: &Path, days: u64) {
+        let t = SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+        std::fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    }
+
+    fn ticked(kind: Kind) -> Suggestion {
+        let i = Item { path: PathBuf::from(r"C:\sandbox-x\a"), size: 10, mtime: 1, dir: false, selected: true, group: 0, id: None };
+        Suggestion { kind, items: vec![i], size: 10, count: 1, blocked: None, selected: true }
+    }
+
+    /// The Recycle Bin is emptied before anything is sent there: what a cleanup sends can always be got back.
+    #[test]
+    fn the_bin_is_emptied_before_it_receives() {
+        let page = [Kind::Temp, Kind::RecycleBin, Kind::Thumbnails, Kind::OldDownloads].map(ticked);
+        let kinds = |s: &[Suggestion]| s.iter().map(|s| s.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(&to_clean(&page)), [Kind::RecycleBin, Kind::Temp, Kind::Thumbnails, Kind::OldDownloads]);
+        // (the order of the page does not matter)
+        let other = [Kind::OldDownloads, Kind::Temp, Kind::RecycleBin].map(ticked);
+        assert_eq!(kinds(&to_clean(&other)), [Kind::RecycleBin, Kind::OldDownloads, Kind::Temp]);
+    }
+
+    /// The list being looked at stays the same one when a measure moves the others.
+    #[test]
+    fn the_list_looked_at_is_followed_by_its_kind() {
+        let empty = |kind| Suggestion { items: vec![], size: 0, count: 0, ..ticked(kind) };
+        let old = [Kind::Temp, Kind::OldDownloads, Kind::Large].map(ticked);
+        let new = [ticked(Kind::OldDownloads), ticked(Kind::Large), empty(Kind::Temp)];
+        assert_eq!(place_after(&old, 1, &new), Some(0));
+        assert_eq!(place_after(&old, 2, &new), Some(1));
+        assert_eq!(place_after(&old, 0, &new), None, "it holds nothing any more");
+        assert_eq!(place_after(&old, 9, &new), None);
+        assert_eq!(place_after(&old, 1, &[]), None);
+    }
+
+    /// A file copied into Downloads today keeps the date of the original: it is not an old download.
+    #[test]
+    fn a_file_put_in_downloads_today_is_not_old() {
+        let t = TempDir::new("olddl-copied");
+        let places = Places::sandbox(&t.0);
+        set_written(&t.file(r"Downloads\from-a-usb-stick.exe", 2000), 200);
+        let old = t.file(r"Downloads\really-old.exe", 1000);
+        set_old(&old, 200);
+        // (one put there long ago and written today is not old either)
+        let edited = t.file(r"Downloads\edited.docx", 500);
+        set_old(&edited, 200);
+        std::fs::write(&edited, b"today").unwrap();
+        let today = Rules { now: now_filetime(), ..rules(90) };
+        let mut s = suggest(Kind::OldDownloads, &places, None, &today);
+        assert_eq!(s.items.iter().map(|i| &i.path).collect::<Vec<_>>(), [&old]);
+        // and the check made just before the removal reads the same dates
+        s.items[0].selected = true;
+        s.selected = true;
+        let out = clean(&s, false, &places);
+        assert_eq!((out.removed, out.failed), (1, 0));
+        assert!(!old.exists() && edited.is_file());
+    }
+
+    /// A browser opened since the measure keeps its cache, and the result says so. (The variables are those of the whole
+    /// program, so the test starts itself again, alone, with them.)
+    #[test]
+    fn a_browser_opened_since_the_measure_keeps_its_cache() {
+        const ALONE: &str = "PLUME_CLEAN_TEST_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let t = TempDir::new("browser-opened");
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "clean::tests::a_browser_opened_since_the_measure_keeps_its_cache", "--nocapture"])
+                .env(ALONE, "1")
+                .env("PLUME_CLEAN_SANDBOX", &t.0)
+                .env("PLUME_CLEAN_SANDBOX_RUNNING", "chrome.exe")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let places = Places::current();
+        let sandbox = places.sandbox.clone().unwrap();
+        let put = |rel: &str| {
+            let p = sandbox.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, [0u8; 100]).unwrap();
+            p
+        };
+        let chrome = put(r"LocalAppData\Google\Chrome\User Data\Default\Cache\f_0001");
+        let edge = put(r"LocalAppData\Microsoft\Edge\User Data\Default\Cache\f_0001");
+        // measured while both were closed
+        let closed = |b| Suggestion { selected: true, ..suggest(Kind::Browser(b), &places, None, &rules(90)) };
+        let (c, e) = (closed(Browser::Chrome), closed(Browser::Edge));
+        assert!(c.blocked.is_none() && c.count == 1 && e.count == 1);
+        assert_eq!(clean(&c, false, &places), Outcome { failed: 1, ..Default::default() });
+        assert!(chrome.is_file());
+        assert_eq!(clean(&e, false, &places).removed, 1);
+        assert!(!edge.exists());
     }
 
     /// By hand only (it uses the real Recycle Bin): PLUME_CLEAN_BIN_TEST holds two folders of a test, "with a bin;without".
@@ -1246,7 +1359,7 @@ mod tests {
         let old = t.file(r"LocalAppData\Temp\old.tmp", 10);
         t.file(r"LocalAppData\Temp\unpacked\setup.dll", 20);
         // its own date is old: it was put there today all the same
-        set_old(&old, 400);
+        set_written(&old, 400);
         assert_eq!(suggest(Kind::Temp, &places, None, &days(0)).count, 0);
         assert_eq!(suggest(Kind::Temp, &places, None, &days(2)).count, 2);
         // a file written today deep in a folder keeps the whole folder

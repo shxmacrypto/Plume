@@ -20,7 +20,7 @@ Registered commands call `"<exe>" "%1"` (folders, drives) or `"<exe>" "%V"` (fol
 
 ## Single window
 
-Mutex and window mark `PlumeFEx-<hash of data folder>`. A second launch sends its absolute paths, one per line, through `plume-ui`'s `send_text` to the marked window and exits. The window receives `Event::Opened(text)`: each line that `parse_given` accepts opens a new active tab (`open_path_tab`); if none, a This PC tab opens; the window comes to the front unless `PLUME_FEX_NOACTIVATE`.
+Mutex and window mark `PlumeFEx-<hash of data folder>`. A second launch sends its absolute paths, one per line, through `plume-ui`'s `send_text` to the marked window and exits. The window receives `Event::Opened(text)`: each line that `parse_given` accepts opens a new active tab once a thread has found it on the disk (`open_given`); if none exists, a This PC tab opens; the window comes to the front unless `PLUME_FEX_NOACTIVATE`.
 
 ## Processes started
 
@@ -57,7 +57,9 @@ Nothing by itself except: the update check (`plume_update::should_check` / `newe
 | `PLUME_FEX_NO_HOOK` | `hotkey::run` | watcher without keyboard hook |
 | `PLUME_FEX_ASKPASS` (`ASKPASS_ENV`) | `main` | run as the ssh question helper on this pipe |
 | `PLUME_FEX_SFTP_DIRECT` | `remote::open` (test-hook) | talk to a local SFTP server program |
+| `PLUME_FEX_TEST_OPEN` | `shell::open` (test-hook) | a text file: what would open is written there, one path per line, and no program starts |
 | `PLUME_FEX_SSH_KNOWN_HOSTS` | `Session::open` (test or test-hook) | separate known-hosts file, no user config |
+| `PLUME_FEX_TEST_SLOW` | `test_hook::slow` (test-hook) | a text file of lines `milliseconds\|path`, read at each call: the disk takes that long to answer about this path and what it contains |
 | `PLUME_FEX_TEST_PORT` | `test_hook::start` | port of the test hook |
 | `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`, `DISPLAY`, `SSH_ASKPASS_PROMPT` | set for / read from ssh | askpass protocol |
 | `LOCALAPPDATA`, `USERPROFILE`, `SystemRoot`, `ProgramFiles`, `ProgramW6432`, `ProgramFiles(x86)` | various | data folder, `~`, tools |
@@ -66,4 +68,4 @@ The UI tests also use `PLUME_TEST_SAVE`, `PLUME_TEST_FOLDER`, `PLUME_TEST_FILES`
 
 ## Test hook (`src/test_hook.rs`, feature `test-hook`)
 
-TCP on `127.0.0.1:<PLUME_FEX_TEST_PORT>`; one JSON object per line, one JSON answer per line; the command name is the `cmd` field. Commands: `state` (the whole window state: tabs, location, rows, selection, sort, columns, views, preview, search options, index state, side bar, panels, undo, toast, sheet, edit, hover, drag, theme, language, layout...), `hits`, `names`, `mouse` (`button`: left, right, middle, back, forward; `type`: move, down, up, dblclick, wheel with `dy`; any other type is a click), `key`, `char`, `edit`, `editkey`, `nav`, `active`, `menu` (pick an entry by its text instead of showing the menu), `drop_at`, `drop_files`, `last_drag`, `menu_last`, `shell_labels`, `close`. In test builds menus are not displayed (`shell::menu::test::TEST` records entries and picks one) and drags are only recorded (`dnd::LAST_DRAG`). Python client: `tests/ui/fex.py`.
+TCP on `127.0.0.1:<PLUME_FEX_TEST_PORT>`; one JSON object per line, one JSON answer per line; the command name is the `cmd` field. Commands: `state` (the whole window state: tabs, location, rows, selection, sort, columns, views, preview, search options, index state, side bar, panels, undo, toast, sheet, edit, hover, drag, theme, language, layout...), `hits`, `names`, `mouse` (`button`: left, right, middle, back, forward; `type`: move, down, up, dblclick, wheel with `dy`; any other type is a click), `key`, `char`, `edit`, `editkey`, `nav`, `active`, `forget_free` (the free space shown becomes 0 until it is read again), `menu` (pick an entry by its text instead of showing the menu), `drop_at`, `drop_files`, `last_drag`, `menu_last`, `shell_labels`, `close`. Counters of `state`: `generation` (of the tab), `most_reading` (reads of slow folders at the same time, at most), `previews` (files read for the preview), `thumbs_received`; `free` is the free space of the open drive. In test builds menus are not displayed (`shell::menu::test::TEST` records entries and picks one) and drags are only recorded (`dnd::LAST_DRAG`). Python client: `tests/ui/fex.py`.

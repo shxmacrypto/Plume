@@ -306,7 +306,7 @@
    "id": 6,
    "key": "wx.setCity",
    "en": "Add your city in Settings › Appearance to see the weather.",
-   "fr": "Ajoutez votre ville dans Paramètres › Apparence pour voir la météo."
+   "fr": "Ajoutez votre ville dans Réglages › Apparence pour voir la météo."
   },
   {
    "id": 7,
@@ -318,7 +318,7 @@
    "id": 8,
    "key": "wx.noCity",
    "en": "City not found. Check its name in Settings › Appearance.",
-   "fr": "Ville introuvable. Vérifiez son nom dans Paramètres › Apparence."
+   "fr": "Ville introuvable. Vérifiez son nom dans Réglages › Apparence."
   },
   {
    "id": 9,
@@ -594,7 +594,7 @@
    "id": 54,
    "key": "pl.set",
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 55,
@@ -618,7 +618,7 @@
    "id": 58,
    "key": "pl.open",
    "en": "Open in Settings",
-   "fr": "Ouvrir dans les paramètres"
+   "fr": "Ouvrir dans les réglages"
   },
   {
    "id": 59,
@@ -666,7 +666,7 @@
    "id": 66,
    "key": "a.settings",
    "en": "Settings",
-   "fr": "Paramètres"
+   "fr": "Réglages"
   },
   {
    "id": 67,
@@ -1254,7 +1254,7 @@
    "id": 164,
    "key": "pf.stOff",
    "en": "Statistics are turned off (Settings › Performance).",
-   "fr": "Les statistiques sont désactivées (Paramètres › Performance)."
+   "fr": "Les statistiques sont désactivées (Réglages › Performance)."
   },
   {
    "id": 166,
@@ -1410,7 +1410,7 @@
    "id": 191,
    "key": "pr.abOff",
    "en": "Tracker blocking is off in Settings.",
-   "fr": "Le blocage des traqueurs est coupé dans les paramètres."
+   "fr": "Le blocage des traqueurs est coupé dans les réglages."
   },
   {
    "id": 1160,
@@ -1500,7 +1500,7 @@
    "id": 205,
    "key": "pr.detail",
    "en": "Settings › Privacy › Privacy report shows the full lists.",
-   "fr": "Paramètres › Confidentialité › Rapport de confidentialité affiche les listes complètes."
+   "fr": "Réglages › Confidentialité › Rapport de confidentialité affiche les listes complètes."
   },
   {
    "id": 206,
@@ -1524,7 +1524,7 @@
    "id": 209,
    "key": "pg2.opts",
    "en": "Length, symbols and passphrase are in Settings › Privacy.",
-   "fr": "Longueur, symboles et phrase de passe : Paramètres › Confidentialité."
+   "fr": "Longueur, symboles et phrase de passe : Réglages › Confidentialité."
   },
   {
    "id": 210,
@@ -1669,6 +1669,12 @@
    "key": "toast.pw-copied",
    "en": "Password copied",
    "fr": "Mot de passe copié"
+  },
+  {
+   "id": 1279,
+   "key": "toast.pw-csv-bad",
+   "en": "No passwords were found in this file",
+   "fr": "Aucun mot de passe n'a été trouvé dans ce fichier"
   },
   {
    "id": 1161,
@@ -2016,7 +2022,7 @@
    "id": 258,
    "key": "si.x.ext.d",
    "en": "This page belongs to an extension you installed. Its permissions are in Settings › Extensions.",
-   "fr": "Cette page appartient à une extension que vous avez installée. Ses autorisations sont dans Paramètres › Extensions."
+   "fr": "Cette page appartient à une extension que vous avez installée. Ses autorisations sont dans Réglages › Extensions."
   },
   {
    "id": 259,
@@ -2322,7 +2328,7 @@
    "id": 309,
    "key": "si.set",
    "en": "Site settings",
-   "fr": "Paramètres du site"
+   "fr": "Réglages du site"
   },
   {
    "id": 310,
@@ -2406,7 +2412,7 @@
    "id": 323,
    "key": "si.pg.title",
    "en": "Site settings",
-   "fr": "Paramètres du site"
+   "fr": "Réglages du site"
   },
   {
    "id": 324,
@@ -2454,7 +2460,7 @@
    "id": 331,
    "key": "si.pg.abOff",
    "en": "Tracker blocking is off in Settings.",
-   "fr": "Le blocage des traqueurs est coupé dans les paramètres."
+   "fr": "Le blocage des traqueurs est coupé dans les réglages."
   },
   {
    "id": 332,
@@ -2634,7 +2640,7 @@
    "id": 361,
    "key": "ar.never",
    "en": "Inactive tabs are not closed automatically (Settings › Tabs).",
-   "fr": "Les onglets inactifs ne sont pas fermés automatiquement (Paramètres › Onglets)."
+   "fr": "Les onglets inactifs ne sont pas fermés automatiquement (Réglages › Onglets)."
   },
   {
    "id": 362,

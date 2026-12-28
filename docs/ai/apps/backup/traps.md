@@ -12,9 +12,11 @@ Read this before changing Plume Backup: the rules that keep backups safe, and ch
 6. **No link or junction is followed or written through** at the destination: checked on the fixed folders at run start, on a resumed `.partial` folder, on `current`, on a reused `deleted` folder, and on every component of a restored path (`Fail::Link`).
 7. **A restore never overwrites**: identical files are left, different ones renamed aside, once the restored one is whole on the disk.
 8. **The snapshot meta is untrusted**: it only feeds what is shown and a choice among this PC's own sources (`origins`); a restore never writes where the meta says.
-9. **`Plan::folder` does not follow the plan's name**: renaming a plan must not orphan its backups. A plan folder belongs to one PC (`.plume-backup-owner.json`); another PC's folder is never written: the plan takes a folder of its own before the run (`own_folder`).
+9. **`Plan::folder` does not follow the plan's name**: renaming a plan must not orphan its backups. A plan folder belongs to one PC (`.plume-backup-owner.json`); another PC's folder is never written: the plan takes a folder of its own before the run (`own_folder`). Nor is a deleted plan's folder taken by a new plan with other sources (`mine`): its files would count as removed.
 10. **One run at a time** in a window (`running`, `queue`), and one per plan folder whoever starts it (window, command line): the lock file `.plume-backup.lock`.
-11. **A copy is on the disk (`sync_all`) before it takes its real name.**
+11. **A copy is on the disk (`sync_all`) before it takes its real name.** So are `settings.json` and `plans.json`.
+12. **A `plans.json` that cannot be read now is not "no plans"** (`Store::held`): nothing is written over it.
+13. **A mirror is a good backup only once its meta says `complete: true`**: a drive that goes away midway is a failed run, not one error per file.
 
 ## Decisions and their source
 
@@ -40,6 +42,10 @@ Read this before changing Plume Backup: the rules that keep backups safe, and ch
 - A versions run with an unreadable source file links the previous copy into the new version so the version stays complete.
 - `YesButDate` changes the modification time of a file shared by hard link with older versions: they hold the same content.
 - A failed `--ensure-plan` for an existing plan keeps its destination: the overlap is checked against the plan's real destination.
+- `prune` keeps for ever a folder of `deleted` without a meta (mirror runs cut short before 2.3.1): its age is not known for sure.
+- `find` reads older versions only when the counts of the metas say something is missing, or when nothing matched: each one is a whole walk on a slow drive.
+- The newest version is the one with the latest date, even one made while the PC's clock was ahead: dates are never corrected against `now` (a clock gone back would make every good version "the future").
+- Folders of the destination are listed with `entries`, which ends at the first error: Windows gives the same error to every further question about a drive pulled out, and `flatten()` on `read_dir` would ask for ever.
 - The aside name of a restore uses the backup's date (`sys::stamp(snap.time)`), not the restore time.
 - `Event::Close` hides the window unless quitting: the hook in `main` intercepts `WM_CLOSE`.
 

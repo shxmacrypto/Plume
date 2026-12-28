@@ -10,7 +10,7 @@ All in `src/ffmpeg.rs`. `ffmpeg::plan(preset, opts, ctx) -> Vec<Pass>` builds th
 
 ## Probe (`ffmpeg::probe`, `ffmpeg::parse_probe`)
 
-`ffprobe -v error -print_format json -show_format -show_streams <file>`. Non-zero exit → last stderr line, or `"Not a video or audio file"`. Parsed into `Info { duration, width, height, fps, has_video, has_audio, vcodec, acodec, size }`:
+`ffprobe -format_whitelist <FORMATS> -v error -print_format json -show_format -show_streams <file>`. Non-zero exit → last stderr line, or `"Not a video or audio file"` (also for a kind that is not in the list, like a playlist). Parsed into `Info { duration, width, height, fps, has_video, has_audio, vcodec, acodec, size }`:
 - first video stream that is not `disposition.attached_pic == 1` (a cover in a song is not a video); `fps` from `avg_frame_rate`, else `r_frame_rate` (`"30000/1001"` form);
 - rotation from `tags.rotate` or any `side_data_list[].rotation`; ±90 or ±270 swaps width and height (sizes "as shown");
 - first audio stream; duration from the format, else from the streams.
@@ -18,7 +18,7 @@ All in `src/ffmpeg.rs`. `ffmpeg::plan(preset, opts, ctx) -> Vec<Pass>` builds th
 
 ## Common head (`head`)
 
-`-hide_banner -nostdin -y -v error -progress pipe:1 -nostats -i <input>`. Metadata (`meta`): kept → `-map_metadata 0`; stripped → `-map_metadata -1 -map_chapters -1`. `maps`: `-map 0:v:0` (if video) and `-map 0:a:0?` (if audio). Scaling (`scale_filter`) only when the size changes: `scale=W:H`.
+`-hide_banner -nostdin -y -v error -progress pipe:1 -nostats -format_whitelist <FORMATS> -i <input>` (`MEDIA`: the names of FFmpeg's readers of films, sounds and pictures). Metadata (`meta`): kept → `-map_metadata 0`; stripped → `-map_metadata -1 -map_chapters -1`. `maps`: `-map 0:v:0` (if video) and `-map 0:a:0?` (if audio). Scaling (`scale_filter`) only when the size changes: `scale=W:H`.
 
 Sizes: `fit_short(w, h, max)` caps the shorter side ("1080p" for portrait and landscape), sides rounded to even numbers (≥ 2), and makes odd sizes even even when not scaling. `fit_long(w, h, max)` caps the longer side, any parity (pictures, GIF).
 
@@ -44,11 +44,11 @@ Audio (`aenc`): `none` → `-an`; `copy`; `mp3` → `libmp3lame -b:a`; `opus` �
 | `Smaller` | mp4 | as Phone with CRF 28 (30 on hardware), AAC 128k, no profile |
 | `Discord` | mp4 | two passes, software x264 only (exact bitrate). Pass 1 (weight 0.4): `-map 0:v:0 [-vf …] libx264 -b:v Vk -pass 1 -passlogfile <log> -an -f null NUL`. Pass 2 (0.6): maps, same filters, `-b:v Vk -pass 2 -passlogfile <log>`, AAC `Ak`, meta, faststart. Filters: scale to `Budget.short`; `fps=30` when source > 30.5 fps and video < 2500 kbps |
 | `Audio` | mp3, m4a, wav, flac, ogg (else mp3) | `-map 0:a:0`, the cover (`ffmpeg::cover`: `-map 0:<its stream> -c:v copy -disposition:v:0 attached_pic`) for mp3, m4a and flac when metadata is kept, then mp3: `libmp3lame -q:a 2 -id3v2_version 3`; m4a: AAC 192k; wav: `pcm_s16le`; flac; ogg: `libvorbis -q:a 5`; meta. No audio → `"This file has no sound"` |
-| `Gif` (video) | gif | `-filter_complex "[0:v:0]fps=F,scale=W:H:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle[gif]" -map [gif] -loop 0`; F = `gif_fps` clamped 1..50; longer side `gif_width` (≥ 16) |
-| `Frames` | a folder | `-map 0:v:0 [-vf fps=1/N] -fps_mode vfr [-q:v 2 for jpeg] <folder>\frame_%05d.png` (or `.jpg`); `N` = `frames_every` (0 = every frame) |
-| `Trim` | fast: source ext; exact audio-only: same ext if mp3/m4a/wav/flac/ogg/opus else m4a; exact video: same ext if mp4/mov/m4v/mkv/webm else mp4 | `-ss START` inserted before `-i` (fast seek, exact when re-encoding); `-t LEN` when an end is set; maps; fast: `-c copy -avoid_negative_ts make_zero`; audio only: codec by extension (`audio_codec_for_ext`) 192k; webm: vp9 CRF 20 + opus 160k; else h264 CRF 18 (hardware allowed) + AAC 192k; meta; faststart for mp4-like. Errors: start after the end of the file, end not after start; a FLAC file is always made again (lossless): a copy keeps the old length written at its start |
+| `Gif` (video) | gif | `-filter_complex "[0:v:0]fps=F,scale=W:H:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle[gif]" -map [gif] -loop 0 -f gif`; F = `gif_fps` clamped 1..50; longer side `gif_width` (≥ 16) |
+| `Frames` | a folder | `-map 0:v:0 [-vf fps=fps=1/N:eof_action=pass] -fps_mode vfr [-q:v 2 for jpeg] <folder>\frame_%05d.png` (or `.jpg`); `N` = `frames_every` (0 = every frame); `pass` keeps the last picture due, and the first of a film shorter than N |
+| `Trim` | fast: source ext; exact audio-only: same ext if mp3/m4a/wav/flac/ogg/opus else m4a; exact video: same ext if mp4/mov/m4v/mkv/webm else mp4 | `-ss START` inserted before `-i` (fast seek, exact when re-encoding); `-t LEN` when an end is set; maps; fast: `-c copy -avoid_negative_ts make_zero`; audio only: codec by extension (`audio_codec_for_ext`) 192k; webm: vp9 CRF 20 + opus 160k; else `scale_filter` to even sides, h264 CRF 18 (hardware allowed) + AAC 192k; meta; faststart for mp4-like. Errors: start after the end of the file, end not after start; a FLAC file is always made again (lossless): a copy keeps the old length written at its start |
 | `Mute` | source ext | `-map 0:v:0 -c:v copy -an`, meta |
-| `Rotate` | mkv/mov kept, else mp4 | maps; `-vf transpose=1` (90), `hflip,vflip` (180), `transpose=2` (270); h264 CRF 18 (hardware allowed); audio copied in mkv, `audio_for_mp4` 192k otherwise; meta; faststart for mp4-like |
+| `Rotate` | mkv/mov kept, else mp4 | maps; `scale_filter` to even sides, then `-vf transpose=1` (90), `hflip,vflip` (180), `transpose=2` (270); h264 CRF 18 (hardware allowed); audio copied in mkv, `audio_for_mp4` 192k otherwise; meta; faststart for mp4-like |
 | `Custom` | `container` mp4/mkv/webm/mov (else mp4) | maps; if video and not copy: scale to `height` (shorter side), `fps=N` when set and different; `Q::Kbps(vbitrate)` if > 0 else `Q::Crf(crf clamped 0..51)`; `venc(vcodec)`; video copy otherwise; audio `aenc(acodec, max(abitrate, 32), sample_rate)`; meta; faststart for mp4-like. Refused: webm without vp9/av1 (`"WebM needs VP9 or AV1"`), webm audio not opus/none (`"WebM needs Opus sound"`), mov with opus (`"MOV cannot hold Opus sound"`) |
 | `Images` | webp, jpg, png, bmp, tif, ico | not FFmpeg (WIC), see [internals-images.md](internals-images.md) |
 
@@ -66,14 +66,14 @@ Input `frame_%04d.png` from a temp folder with `-framerate 100/CS -start_number 
 
 ## WebP (`webp_args`)
 
-Head without `-progress pipe:1`, `-frames:v 1 -c:v libwebp`, `-lossless 1` when quality ≥ 100, else `-quality Q` (1..100).
+Head without `-progress pipe:1`, `-frames:v 1 -c:v libwebp`, `-lossless 1` when quality ≥ 100, else `-quality Q` (1..100), `-f webp` (the name alone could be read as a numbered series).
 
 ## Size target ("For Discord")
 
 - `target_bytes(mb) = mb × 1_000_000` (decimal MB, what upload limits count).
 - `budget(bytes, duration, has_audio, squeeze)`: total kbps = `floor(bytes × 8 / duration / 1000 × 0.95 × squeeze)` (5 % for the container). Audio 128k if total ≥ 1500, 96k if ≥ 500, else 64k (0 without audio). Video = rest, refused under 80 kbps (`"Too long to fit in that size"`), capped 12 000. Shorter side 480 if video < 700, 720 if < 1800, else 1080. Unknown duration → `"The video's length is unknown"`.
 - After the passes, `queue::encode` checks the file size; if over the target, `squeeze *= 0.85 × target / size` and both passes run again; after 3 attempts → `"Still <size> after 3 tries"`.
-- Choices offered: 10, 25, 50 MB (default 10).
+- Choices offered: 10, 20, 50 MB (default 20).
 
 ## Hardware detection (`detect_hw`, `hw_cached`)
 

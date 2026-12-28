@@ -12,6 +12,7 @@ The installer keeps no settings: what is installed is simply which programs exis
 | `plume-suite.exe` | `write_suite` (always), `--repair suite` | the hub |
 | `InterVariable.ttf`, `InterVariable-OFL.txt` | `write_suite`, `--repair font` | the shared font (SIL OFL) and its licence |
 | `PlumeSetup.exe` | `write_suite` | copy of the running installer, unless it already runs from there |
+| `PlumeSetup.previous.exe`, and `%LOCALAPPDATA%\Plume\Suite\previous.json` (`{"version","sha256"}`) | `keep_before` | the `PlumeSetup.exe` that was there, when it is older than this one; for "Go back" in Plume Suite |
 | `plume.exe`, `WebView2Loader.dll` | `App::Web.write` | Plume Web |
 | `plume-<app>.exe` | `App::One.write` | one per app of `ONES`; `music` also writes `WebView2Loader.dll` |
 | `%LOCALAPPDATA%\Plume\Suite\last-update.json` | `report::write` | what a run did (not `--install`, `--repair`): `{"format":1,"version","finished":bool,"time":unix,"plan":[keys],"apps":[{"key","state":"same\|updated\|open\|failed","was","now","why":"in_use\|disk_full\|damaged\|other","error"}]}`; written before the work (`finished` false, `plan`) and after it; read by Plume Suite (`outcome.rs`) |
@@ -54,6 +55,7 @@ All under HKCU. Details and conditions in [internals-uninstall.md](internals-uni
 | `Software\Classes\CLSID\{52205fd8-…}\shell\opennewwindow` (and empty parents) | removing FEx, command is FEx's |
 | tree `Software\Classes\*\shell\PlumeConvert` | removing Convert |
 | Plume Web's browser registration (`Software\Classes\PlumeHTML`, `Software\Clients\StartMenuInternet\Plume`, `RegisteredApplications\Plume`, `PlumeHTML` in `OpenWithProgids`, its own Uninstall entry) | removing Web when `plume.exe` is already gone (`web_cleanup`) |
+| the Uninstall entry named `Plume Suite`, the Run value `Plume Suite` | `--uninstall-all` when `plume-suite.exe --unregister` could not run (`suite_cleanup`; the shortcuts go too) |
 | `Software\RegisteredApplications` value `<app>`; tree `Software\Plume\<Key>\Capabilities`; trees `Software\Classes\<ProgID>` | removing media, music, pdf, notepad, cut, create (`DEFAULTS`) |
 
 ## Registry written

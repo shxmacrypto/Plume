@@ -22,7 +22,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -223,6 +223,11 @@ pub struct State {
     pub gpu_stuck: bool,
     /// Tests: the PC stops in the middle of a change of a card.
     pub gpu_stops: bool,
+    /// When the last restore point was made (seconds since 1970).
+    pub point_at: u64,
+    /// Tests: how long Windows takes to make a restore point, and to search its log for driver resets (ms).
+    pub slow_point: u64,
+    pub slow_log: u64,
 }
 
 impl Default for State {
@@ -254,6 +259,9 @@ impl Default for State {
             gpu_refuses: String::new(),
             gpu_stuck: false,
             gpu_stops: false,
+            point_at: 0,
+            slow_point: 0,
+            slow_log: 0,
             keys: BTreeSet::new(),
             fail: Vec::new(),
         };
@@ -346,9 +354,17 @@ fn pkey(plan: &str, setting: &str, ac: bool) -> String {
     format!("{}|{}|{}", plan.to_lowercase(), setting.to_lowercase(), if ac { "ac" } else { "dc" })
 }
 
+/// What the drivers know of a program that has just started: nothing of what an earlier one accepted.
+fn new_run(mut s: State) -> State {
+    s.gpus.iter_mut().for_each(|g| g.waiver = false);
+    s
+}
+
 pub struct Fake {
     pub dir: PathBuf,
     state: Mutex<State>,
+    /// How many times the readings of a card were taken.
+    pub readings: AtomicU64,
 }
 
 impl Fake {
@@ -367,7 +383,7 @@ impl Fake {
             s.gpus = kinds.split(',').filter_map(|k| fake_gpu(k.trim())).collect();
             s
         });
-        let f = Fake { dir, state: Mutex::new(state) };
+        let f = Fake { dir, state: Mutex::new(new_run(state)), readings: AtomicU64::new(0) };
         f.save();
         f
     }
@@ -375,7 +391,7 @@ impl Fake {
     /// An imaginary PC that is never saved (unit tests).
     #[cfg(test)]
     pub fn memory(state: State) -> Fake {
-        Fake { dir: PathBuf::new(), state: Mutex::new(state) }
+        Fake { dir: PathBuf::new(), state: Mutex::new(new_run(state)), readings: AtomicU64::new(0) }
     }
 
     #[cfg(test)]
@@ -427,6 +443,12 @@ impl Fake {
         }
         self.save();
         Ok(())
+    }
+
+    /// Something of Windows' that takes its time (ms). The rest of the imaginary PC goes on.
+    fn wait(&self, ms: impl Fn(&State) -> u64) {
+        let ms = ms(&self.state.lock().unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 
     fn gpu_index(s: &State, card: &str) -> Option<usize> {
@@ -613,12 +635,19 @@ impl Backend for Fake {
         true
     }
 
-    fn restore_point(&self, desc: &str) -> Res {
-        let d = desc.to_string();
-        self.change(true, format!("restore point \"{desc}\""), move |s| {
-            s.restore_points.push(d);
+    fn restore_point(&self, desc: &str) -> Res<bool> {
+        self.wait(|s| s.slow_point);
+        let (d, now, mut new) = (desc.to_string(), crate::engine::now(), true);
+        self.change(true, format!("restore point \"{desc}\""), |s| {
+            // like Windows: one a day, and no word about it
+            new = now >= s.point_at + 24 * 3600;
+            if new {
+                s.restore_points.push(d);
+                s.point_at = now;
+            }
             Ok(())
-        })
+        })?;
+        Ok(new)
     }
 
     // ── snapshots ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -674,6 +703,7 @@ impl Backend for Fake {
         self.state.lock().unwrap().gpus.iter().map(|g| g.card.clone()).collect()
     }
     fn gpu_telemetry(&self, card: &str) -> Option<Telemetry> {
+        self.readings.fetch_add(1, Ordering::Relaxed);
         let s = self.state.lock().unwrap();
         let g = &s.gpus[Self::gpu_index(&s, card)?];
         Some(g.telemetry(LOADS.get(card), crate::engine::now_f64()))
@@ -803,6 +833,7 @@ impl Backend for Fake {
         self.state.lock().unwrap().facts.clone()
     }
     fn driver_resets(&self, from: u64, to: u64) -> u32 {
+        self.wait(|s| s.slow_log);
         self.state.lock().unwrap().resets.iter().filter(|t| **t >= from && **t <= to).count() as u32
     }
 }

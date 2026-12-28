@@ -46,13 +46,13 @@ App +60, Window +40, Setting and Command +10, Folder −10, File −30, Calc and
 - `boost(q, key, now)` = min(frecency × 18, 320); + 450 if `queries[q]` is this key; else + 180 if q ≥ 2 bytes and some remembered query that starts with q points to it.
 - `forget(key)`: used when a file, a folder or an app's shortcut no longer exists.
 - `rename(key, title)`: an app picked under a name it no longer shows (Windows changed language).
-- `recent(n, now)`: what is pinned (`Pick::pinned`, the moment it was), then by frecency, then last. `pin`, `is_pinned`; `clear` keeps the pinned ones; the pinned ones are never evicted.
+- `recent(n, now, keep)`: of the kinds that `keep` accepts, what is pinned (`Pick::pinned`, the moment it was), then by frecency, then last. `pin`, `is_pinned`; `clear` keeps the pinned ones; the pinned ones are never evicted.
 
 ## `ui::results(q, set, from, hist, fr, now)`
 
 `from: Sources { apps, found, open }`: the apps, the files found, the open windows.
 
-1. Empty query → `hist.recent(8)` filtered by enabled sources.
+1. Empty query → `hist.recent(8)` of the enabled sources: those turned off take no line. Here and in 3, a settings page of the history has its name in the language in use (`named_now`), not the one it was picked with.
 2. Each candidate: total = source score + `kind_bonus` + `hist.boost`; a key is added once (`seen`).
 3. Order of addition (matters only for duplicates): calculator (1,000,000), a place typed whole (900,000), apps (their other name −30), open windows, commands, settings pages, files, last changed first (+25 when changed in the last 7 days), then history picks whose title matches (so a remembered file shows before the file search answers).
 4. Sort by total, descending (stable).
@@ -66,4 +66,4 @@ App +60, Window +40, Setting and Command +10, Folder −10, File −30, Calc and
 
 ## Tests
 
-`rank.rs`: `match_order`, `accents_and_case`, `no_match`, `several_words`, `frecency_and_queries`, `history_stays_small`. `ui.rs`: `sources_together`, `windows_and_commands`, `the_newest_file_first`, `calculation_first`, `picks_come_first`, `sources_can_be_turned_off`, `folder_shown_from_the_user_folder`.
+`rank.rs`: `match_order`, `accents_and_case`, `no_match`, `several_words`, `frecency_and_queries`, `history_stays_small`. `ui.rs`: `sources_together`, `windows_and_commands`, `the_newest_file_first`, `the_empty_box_is_full_of_what_is_searched`, `pages_are_named_in_the_language_in_use`, `calculation_first`, `picks_come_first`, `sources_can_be_turned_off`, `folder_shown_from_the_user_folder`.

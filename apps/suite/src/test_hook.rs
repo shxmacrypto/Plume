@@ -411,6 +411,7 @@ fn state(hub: &Hub) -> Value {
     v["queue"] = json!(hub.queue);
     v["fresh"] = json!((0..crate::apps::COUNT).filter(|&i| hub.fresh[i]).collect::<Vec<_>>());
     v["query"] = json!(hub.query);
+    v["retired_open"] = json!(hub.retired_open);
     // the first-launch screen and the report dialog are open
     v["welcome"] = Value::from(hub.welcome.is_some());
     v["report"] = Value::from(hub.report.is_some());

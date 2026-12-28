@@ -358,15 +358,39 @@ impl Doc {
         list.len()
     }
 
-    /// Replaces the whole text (reload from disk): one undo step.
+    /// Replaces the whole text (reload from disk): one undo step, that holds only the lines that differ (a log that grows
+    /// is read again and again: its whole text each time would fill the memory). The same text: nothing changes.
     pub fn set_text(&mut self, text: &str) {
-        let end = self.end();
         self.seal = true;
+        let new: Vec<&str> = text.split('\n').collect();
+        let (was, now) = (self.lines.len(), new.len());
+        let least = was.min(now);
+        let first = self.lines.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let last = self.lines[first..].iter().rev().zip(new[first..].iter().rev()).take(least - first).take_while(|(a, b)| a == b).count();
+        if first == was && first == now {
+            return;
+        }
+        // lines `first..old` become `new[first..upto]`; when there are none on one side, a line break goes with the others
+        let (old, upto) = (was - last, now - last);
+        let mut inserted = new[first..upto].join("\n");
+        let (a, b) = if first < old && first < upto {
+            (pos(first, 0), pos(old - 1, self.lines[old - 1].len()))
+        } else if last > 0 {
+            if first < upto {
+                inserted.push('\n');
+            }
+            (pos(first, 0), pos(old, 0))
+        } else {
+            if first < upto {
+                inserted.insert(0, '\n');
+            }
+            (pos(first - 1, self.lines[first - 1].len()), self.end())
+        };
         let before = self.sel;
-        let removed = self.text();
-        self.raw_replace(pos(0, 0), end, text);
+        let removed = self.slice(a, b);
+        self.raw_replace(a, b, &inserted);
         self.sel = Sel::at(self.clamp(before.caret));
-        self.push(vec![Change { start: pos(0, 0), removed, inserted: text.to_string() }], before, Kind::Other);
+        self.push(vec![Change { start: a, removed, inserted }], before, Kind::Other);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -923,5 +947,47 @@ mod tests {
         assert_eq!(d.text(), "new\ntext");
         d.undo();
         assert_eq!(d.text(), "old");
+    }
+
+    /// A file read again keeps in the history only what changed in it, and undo and redo give both texts exactly.
+    #[test]
+    fn a_text_read_again_keeps_only_the_lines_that_differ() {
+        let texts =
+            "|\n|a|a\nb|a\nb\n|a\nb\nc|a\nb\nc\n|b\nc|x\nb\nc|a\nb\nx|a\nx\nc|a\na\na|a\na|a\n\n\na|\n\n|\u{e9}t\u{e9}\nb|\u{e8}t\u{e9}\nb|a\nb\n\u{e9}"
+                .split('|')
+                .collect::<Vec<_>>();
+        for &old in &texts {
+            for &new in &texts {
+                let mut d = doc(old);
+                d.sel = Sel::at(d.end());
+                let (sel, version) = (d.sel, d.version);
+                d.set_text(new);
+                let what = format!("{old:?} -> {new:?}");
+                assert_eq!(d.text(), new, "{what}");
+                assert_eq!(d.chars(), new.chars().count(), "{what}");
+                assert_eq!(d.sel, Sel::at(d.clamp(sel.caret)), "{what}");
+                assert_eq!((d.can_undo(), d.version != version), (old != new, old != new), "{what}");
+                d.mark_saved();
+                assert!(!d.dirty(), "{what}");
+                if old != new {
+                    d.undo();
+                    assert_eq!((d.text().as_str(), d.sel, d.chars()), (old, sel, old.chars().count()), "{what}");
+                    d.redo();
+                    assert_eq!((d.text().as_str(), d.chars(), d.dirty()), (new, new.chars().count(), false), "{what}");
+                }
+            }
+        }
+        // a log that grows
+        let mut log = "a line of the log\n".repeat(10_000);
+        let mut d = doc(&log);
+        for i in 0..50 {
+            log.push_str(&format!("line {i}\n"));
+            d.set_text(&log);
+            d.mark_saved();
+        }
+        let kept: usize = d.undo.iter().flat_map(|s| &s.changes).map(|c| c.removed.len() + c.inserted.len()).sum();
+        assert!(kept < 1000, "{kept} bytes kept");
+        while d.undo() {}
+        assert_eq!(d.text(), "a line of the log\n".repeat(10_000));
     }
 }

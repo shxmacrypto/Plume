@@ -139,6 +139,7 @@ fn fr(en: &'static str) -> &'static str {
         "Sleep" => "Mettre en veille",
         "Switch to it" => "Aller à la fenêtre",
         "These keys write “{c}” on your keyboard: try others." => "Ces touches écrivent « {c} » sur votre clavier : essayez-en d'autres.",
+        "This key cannot be used: try another one." => "Cette touche ne peut pas servir : essayez-en une autre.",
         "This window is closed" => "Cette fenêtre est fermée",
         "Turn off the screen" => "Éteindre l'écran",
         "Window" => "Fenêtre",

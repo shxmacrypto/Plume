@@ -31,8 +31,21 @@ pub enum Pasted {
     Nothing,
 }
 
+/// A build driven by a test has a clipboard of its own, in memory: the person's is neither read nor written.
+#[cfg(feature = "test-hook")]
+static PRETEND: std::sync::Mutex<(u32, Option<Img>)> = std::sync::Mutex::new((1, None));
+
+#[cfg(feature = "test-hook")]
+fn pretend() -> Option<std::sync::MutexGuard<'static, (u32, Option<Img>)>> {
+    std::env::var_os("PLUME_CREATE_TEST_PORT").map(|_| PRETEND.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// The clipboard's change counter: a copy of ours is still there while it has not moved.
 pub fn sequence() -> u32 {
+    #[cfg(feature = "test-hook")]
+    if let Some(p) = pretend() {
+        return p.0;
+    }
     unsafe { GetClipboardSequenceNumber() }
 }
 
@@ -163,6 +176,11 @@ fn put(format: u32, data: &[u8]) -> bool {
 /// Puts a picture on the clipboard (PNG and DIB). Returns the clipboard's change counter after it, or None when the
 /// clipboard could not be had.
 pub fn copy(hwnd: HWND, img: &Img) -> Option<u32> {
+    #[cfg(feature = "test-hook")]
+    if let Some(mut p) = pretend() {
+        *p = (p.0 + 1, Some(img.clone()));
+        return Some(p.0);
+    }
     let png_bytes = png::encode_rgba(img);
     let dib = to_dib(img);
     let _open = Open::new(hwnd)?;
@@ -223,6 +241,10 @@ fn files() -> Option<Vec<PathBuf>> {
 /// What the clipboard holds that Plume Create can use (pictures at most `max` pixels on the long side). None when the
 /// clipboard could not be had.
 pub fn paste(hwnd: HWND, max: u32) -> Option<Pasted> {
+    #[cfg(feature = "test-hook")]
+    if let Some(p) = pretend() {
+        return Some(p.1.clone().map_or(Pasted::Nothing, Pasted::Picture));
+    }
     let open = Open::new(hwnd)?;
     let png_bytes = get(png_format());
     // (also when there is a PNG: it may be one WIC cannot read)

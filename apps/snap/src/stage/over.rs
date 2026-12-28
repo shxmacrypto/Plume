@@ -322,7 +322,7 @@ pub fn perform(d: Do) {
             let pic = if d == Do::Record { Default::default() } else { l.stage.board.export(area).map(Arc::new) };
             msg::post(match pic {
                 None if d != Do::Record => Msg::Failed(msg::Fail::Picture),
-                pic => Msg::Did(d, Shot { pic: pic.unwrap_or_default(), area, title, app, window }),
+                pic => Msg::Did(d, Shot { pic: pic.unwrap_or_default(), area, title, app, window, editor: None }),
             });
         }
     }

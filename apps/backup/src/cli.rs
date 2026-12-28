@@ -16,7 +16,7 @@
 use crate::{
     engine::{self, Fail, Mode, Plan, Report, Schedule},
     i18n::{fill, tr},
-    settings::{Last, Store, fail_code},
+    settings::Store,
     sys,
 };
 use serde::{Deserialize, Serialize};
@@ -83,9 +83,31 @@ fn find<'a>(store: &'a Store, name: &str) -> Option<&'a Plan> {
     store.plans.iter().find(|p| p.name.trim().eq_ignore_ascii_case(name.trim()))
 }
 
+/// What is said when plans.json is there but cannot be read, or written: nothing is done on an empty list.
+pub fn held_text() -> String {
+    fill(tr("Error: {}"), &[&Store::file().display().to_string()])
+}
+
+/// The folders the plans of this PC use at their destinations.
+pub fn folders(store: &Store) -> Vec<String> {
+    store.plans.iter().map(|p| p.folder.clone()).collect()
+}
+
 /// Creates or updates the plan in `store` (not saved). Returns its id and whether anything changed. The source must
 /// exist; the destination folder is created when missing (never inside the source: that is checked first).
 pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool), String> {
+    if let Some(done) = ensure_known(store, a)? {
+        return Ok(done);
+    }
+    let plan = new_plan(a, new_id, &folders(store))?;
+    let id = plan.id;
+    store.plans.push(plan);
+    Ok((id, true))
+}
+
+/// The first half of `ensure`: the plan of that name, if there is one, backs up that folder. Its destination is not
+/// looked at (it may be a share that does not answer, and the window waits). None: there is no such plan.
+pub fn ensure_known(store: &mut Store, a: &Ensure) -> Result<Option<(u64, bool)>, String> {
     let name = a.name.trim();
     if name.is_empty() {
         return Err(tr("The plan needs a name.").into());
@@ -100,16 +122,19 @@ pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool),
         let mut plan = store.plans[i].clone();
         plan.sources = vec![a.source.clone()];
         // the safety rules hold for the destination the plan really has (perhaps moved by the user)
-        if let Err(f @ (Fail::Overlap | Fail::NoDest)) = engine::check(&plan, &plan.dest) {
-            return Err(fail_text(&f));
-        }
+        engine::check_paths(&plan, &plan.dest).map_err(|f| fail_text(&f))?;
         let changed = plan != store.plans[i];
         store.plans[i] = plan;
-        return Ok((store.plans[i].id, changed));
+        return Ok(Some((store.plans[i].id, changed)));
     }
+    Ok(None)
+}
+
+/// The second half: the new plan. Reads and prepares its destination. `taken`: the folders of the other plans.
+pub fn new_plan(a: &Ensure, new_id: u64, taken: &[String]) -> Result<Plan, String> {
     let mut plan = Plan {
         id: new_id,
-        name: name.to_string(),
+        name: a.name.trim().to_string(),
         sources: vec![a.source.clone()],
         dest: a.dest.clone(),
         schedule: Schedule::Manual,
@@ -127,11 +152,9 @@ pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool),
         Err(f) => return Err(fail_text(&f)),
     }
     let base = engine::safe_name(&plan.name);
-    plan.folder = engine::free_folder(&plan.dest, &base, &plan.sources, &engine::machine(), |f| store.plans.iter().any(|p| p.folder.eq_ignore_ascii_case(f)));
+    plan.folder = engine::free_folder(&plan.dest, &base, &plan.sources, &engine::machine(), |f| taken.iter().any(|t| t.eq_ignore_ascii_case(f)));
     plan.dest_serial = sys::serial_of(&plan.dest);
-    let id = plan.id;
-    store.plans.push(plan);
-    Ok((id, true))
+    Ok(plan)
 }
 
 /// The plan a `--run-plan` names, ready to run: its id and copy. Paused plans are refused (the user paused them).
@@ -145,11 +168,12 @@ pub fn runnable(store: &Store, name: &str) -> Result<Plan, String> {
     Ok(plan.clone())
 }
 
-/// Runs a plan once, here, and returns how it went (nothing saved). A folder another PC owns there is left to it:
-/// the plan gets one of its own (`engine::own_folder`), put into `plan.folder` for the caller to save.
-pub fn run_once(plan: &mut Plan, now: u64, others: &[String]) -> Result<Report, Fail> {
+/// Runs a plan once, here, and returns how it went (nothing saved). A folder there that is another PC's, or a deleted
+/// plan's, is left as it is: the plan gets one of its own (`engine::own_folder`, with `others` and `runs`), put into
+/// `plan.folder` for the caller to save.
+pub fn run_once(plan: &mut Plan, now: u64, others: &[String], runs: &[u64]) -> Result<Report, Fail> {
     let dest = sys::resolve(&plan.dest, plan.dest_serial).ok_or(Fail::DestMissing)?;
-    if let Some(folder) = engine::own_folder(plan, &dest, &engine::machine(), others) {
+    if let Some(folder) = engine::own_folder(plan, &dest, &engine::machine(), others, runs) {
         plan.folder = folder;
     }
     let stop = AtomicBool::new(false);
@@ -157,17 +181,10 @@ pub fn run_once(plan: &mut Plan, now: u64, others: &[String]) -> Result<Report, 
     engine::run(plan, &dest, &sys::stamp(now), now, &stop, &mut |_| {})
 }
 
-/// Writes how a run went into the store (the window does the same in `on_done`).
-pub fn record(store: &mut Store, id: u64, now: u64, result: &Result<Report, Fail>) {
-    let st = store.states.entry(id).or_default();
-    st.last_try = now;
-    match result {
-        Ok(r) => {
-            st.last_ok = now;
-            st.last = Some(Last { time: now, ok: true, report: r.clone(), fail: String::new() });
-        }
-        Err(f) => st.last = Some(Last { time: now, ok: false, report: Report::default(), fail: fail_code(f) }),
-    }
+/// Writes how a run that began at `start` and has just ended went into the store (the window does the same in
+/// `on_done`).
+pub fn record(store: &mut Store, id: u64, start: u64, result: &Result<Report, Fail>) {
+    store.states.entry(id).or_default().record(start, engine::now(), result);
 }
 
 pub fn report_text(r: &Report) -> String {
@@ -248,21 +265,24 @@ pub fn main(cli: Result<Cli, String>, window: Option<plume_ui::Window>) -> i32 {
 }
 
 fn here(cli: &Cli) -> Result<String, String> {
+    let mut store = Store::load();
+    if store.held {
+        return Err(held_text());
+    }
     match cli {
         Cli::Ensure(e) => {
-            let mut store = Store::load();
             let (_, changed) = ensure(&mut store, e, new_id())?;
-            if changed {
-                store.save();
+            if changed && !store.save() {
+                return Err(held_text());
             }
             Ok(ensure_text(changed))
         }
         Cli::Run(name) => {
-            let store = Store::load();
             let mut plan = runnable(&store, name)?;
             let others: Vec<String> = store.plans.iter().filter(|p| p.id != plan.id).map(|p| p.folder.clone()).collect();
             let now = engine::now();
-            let result = run_once(&mut plan, now, &others);
+            let runs = store.state(plan.id).runs();
+            let result = run_once(&mut plan, now, &others, &runs);
             // read again: the file may have changed during the run; only this plan's state (and folder) is written
             let mut store = Store::load();
             if let Some(p) = store.plans.iter_mut().find(|p| p.id == plan.id) {
@@ -373,8 +393,8 @@ mod tests {
         ensure(&mut store, &Ensure { name: "P".into(), source: src, dest: d.join("Backups"), keep: None }, 1).unwrap();
         let mut plan = runnable(&store, "P").unwrap();
         let now = engine::now();
-        run_once(&mut plan, now, &[]).unwrap();
-        let r = run_once(&mut plan, now + 1, &[]).unwrap();
+        run_once(&mut plan, now, &[], &[]).unwrap();
+        let r = run_once(&mut plan, now + 1, &[], &[]).unwrap();
         let numbers: Vec<u64> = report_text(&r).split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect();
         assert_eq!(numbers, vec![3, 0, 3, 0], "files, copied, unchanged, errors: {}", report_text(&r));
         let _ = std::fs::remove_dir_all(&d);
@@ -458,7 +478,7 @@ mod tests {
         assert!(runnable(&store, "nope").is_err());
         let mut plan = runnable(&store, "plume boost SETTINGS").unwrap();
         let now = engine::now();
-        let r = run_once(&mut plan, now, &[]);
+        let r = run_once(&mut plan, now, &[], &[]);
         let rep = r.clone().unwrap();
         assert_eq!((rep.files, rep.copied), (1, 1));
         record(&mut store, id, now, &r);
@@ -467,7 +487,7 @@ mod tests {
         assert_eq!(snaps.len(), 1, "one dated version at the destination");
         // a run whose destination vanished fails with a message, recorded as such
         std::fs::remove_dir_all(d.join("Backups")).unwrap();
-        let r = run_once(&mut plan, now + 1, &[]);
+        let r = run_once(&mut plan, now + 1, &[], &[]);
         assert_eq!(r, Err(Fail::DestMissing));
         record(&mut store, id, now + 1, &r);
         assert!(!store.state(id).last.unwrap().ok);

@@ -20,6 +20,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 const MAGIC: &[u8; 4] = b"PPW1";
 const HEAD: usize = 4 + 12 + 16 + 12 + 48;
+/// Goes with the seal of `Vault::set_aside`: such bytes are never taken for a vault's items.
+const ASIDE: &[u8] = b"PPW1 aside";
 
 /// Argon2id: 64 MiB, 3 passes, 1 lane (about a third of a second on a usual PC). Tests use a light setting.
 #[cfg(not(test))]
@@ -118,6 +120,11 @@ impl Entry {
     /// Everything a search can match (never the secrets).
     pub fn haystack(&self) -> String {
         format!("{} {} {} {} {} {}", self.title, self.username, self.url, self.folder, self.tags.join(" "), self.card_holder).to_lowercase()
+    }
+
+    /// Does its 2FA key give codes here?
+    pub fn has_code(&self) -> bool {
+        crate::totp::Totp::parse(&self.totp).is_some()
     }
 
     pub fn wipe(&mut self) {
@@ -458,6 +465,19 @@ impl Vault {
         self.file().ok().and_then(|f| Header::parse(&f).ok()).is_some_and(|h| h.data_key(pw).is_ok())
     }
 
+    /// Something being written when the vault is locked, sealed with the data key: only the open vault reads it back.
+    pub fn set_aside(&self, plain: &[u8]) -> Option<Vec<u8>> {
+        let nonce = random(12);
+        let ct = seal(self.key.as_ref()?, &nonce, ASIDE, plain);
+        Some([nonce, ct].concat())
+    }
+
+    /// What `set_aside` sealed. None: it was with another key (another vault, a new master password).
+    pub fn read_aside(&self, sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        let (nonce, ct) = sealed.split_at_checked(12)?;
+        open(self.key.as_ref()?, nonce, ASIDE, ct)
+    }
+
     pub fn lock(&mut self) {
         self.key = None;
         self.header = None;
@@ -660,6 +680,10 @@ fn read_unsaved(vault: &Path) -> Option<Vec<u8>> {
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    write_atomic_by(path, |f| std::io::Write::write_all(f, bytes))
+}
+
+fn write_atomic_by(path: &Path, fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Result<(), Error> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| Error::Io(e.to_string()))?;
     }
@@ -668,13 +692,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
     let write = || -> std::io::Result<()> {
-        use std::io::Write;
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
+        fill(&mut f)?;
         // on the disk before it replaces the vault: a power cut right after must not leave an empty vault
         f.sync_all()
     };
-    write().map_err(|e| Error::Io(e.to_string()))?;
+    write().map_err(|e| {
+        // (a full disk: what was written of it would only take more room)
+        let _ = std::fs::remove_file(&tmp);
+        Error::Io(e.to_string())
+    })?;
     // (a backup or sync program reading the file holds it for a moment)
     let mut tries = 0;
     while let Err(e) = std::fs::rename(&tmp, path) {
@@ -739,6 +766,27 @@ mod tests {
         x.unlock("test master two").unwrap();
         assert_eq!(x.data.entries, vec![e]);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// What a lock sets aside opens again with the same vault, and with no other.
+    #[test]
+    fn set_aside_and_read_again() {
+        let (path, other) = (temp("aside"), temp("aside-other"));
+        let mut v = Vault::new(path.clone());
+        v.create("test master one").unwrap();
+        let sealed = v.set_aside(b"half a login").unwrap();
+        v.lock();
+        let locked = (v.set_aside(b"x"), v.read_aside(&sealed));
+        v.unlock("test master one").unwrap();
+        let again = v.read_aside(&sealed);
+        let mut w = Vault::new(other.clone());
+        w.create("test master one").unwrap();
+        let elsewhere = (w.read_aside(&sealed), w.read_aside(b"short"));
+        for p in [path, other] {
+            let _ = std::fs::remove_dir_all(p.parent().unwrap());
+        }
+        assert!(!sealed.windows(4).any(|w| w == b"half"));
+        assert_eq!((locked, again.as_deref().map(Vec::as_slice), elsewhere), ((None, None), Some(&b"half a login"[..]), (None, None)));
     }
 
     #[test]
@@ -1053,6 +1101,22 @@ mod tests {
         assert_eq!(a.entries.len(), 2);
         assert_eq!(a.entries[0].title, "one, newer");
         assert_eq!(a.folders, vec!["Work".to_string()]);
+    }
+
+    /// A write that stops in the middle (a full disk) leaves the file as it was, and nothing beside it.
+    #[test]
+    fn a_write_that_fails_leaves_nothing_behind() {
+        let path = temp("halfway");
+        write_atomic(&path, b"before").unwrap();
+        let r = write_atomic_by(&path, |f| {
+            std::io::Write::write_all(f, b"half of i")?;
+            Err(std::io::Error::other("the disk is full"))
+        });
+        let kept = std::fs::read(&path).unwrap();
+        let files = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!(r, Err(Error::Io("the disk is full".into())));
+        assert_eq!((kept.as_slice(), files), (&b"before"[..], 1));
     }
 
     /// A backup saved as "backup.ppw" must not take the place of the person's own "backup.tmp" next to it.

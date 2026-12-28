@@ -3,7 +3,11 @@
 //! a text file, both in the data folder.
 
 use plume_ui::recycle_bin;
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    os::windows::ffi::OsStringExt,
+    path::{Component, Path, PathBuf, Prefix},
+};
 use windows::{
     Win32::{
         System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx},
@@ -114,6 +118,29 @@ pub fn copy(hwnd: windows::Win32::Foundation::HWND, paths: &[PathBuf]) -> bool {
     }
 }
 
+/// A path as Windows' older interfaces take it when it is long (a folder of more than 260 characters): in its raw form.
+/// Only to open a file: what is kept, shown or compared is the plain path.
+pub fn long(p: &Path) -> Cow<'_, Path> {
+    use std::os::windows::ffi::OsStrExt;
+    if p.as_os_str().encode_wide().count() < LONG {
+        return Cow::Borrowed(p);
+    }
+    // (the raw form knows neither "/" nor "..")
+    let Ok(whole) = std::path::absolute(p) else { return Cow::Borrowed(p) };
+    let mut raw = std::ffi::OsString::from(match whole.components().next() {
+        Some(Component::Prefix(d)) if matches!(d.kind(), Prefix::Disk(_)) => r"\\?\",
+        Some(Component::Prefix(d)) if matches!(d.kind(), Prefix::UNC(..)) => r"\\?\UNC",
+        _ => return Cow::Owned(whole),
+    });
+    let text: Vec<u16> = whole.as_os_str().encode_wide().collect();
+    // (`\\server\share` becomes `\\?\UNC\server\share`)
+    raw.push(std::ffi::OsString::from_wide(if text.starts_with(&[92, 92]) { &text[1..] } else { &text }));
+    Cow::Owned(raw.into())
+}
+
+/// From this length on, a path is given in its raw form (a folder may not be longer than 248 characters without it).
+const LONG: usize = 248;
+
 /// The name of a file, for the interface.
 pub fn name(p: &Path) -> String {
     p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
@@ -129,6 +156,18 @@ mod tests {
         assert_eq!((b[0], b[16]), (20, 1));
         let u: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16(&u).unwrap(), "C:\\é.jpg\0D:\\b.png\0\0");
+    }
+
+    #[test]
+    fn long_paths_in_their_raw_form() {
+        let short = Path::new(r"C:\Photos\a.jpg");
+        assert_eq!(long(short), short);
+        let deep = "x".repeat(250);
+        assert_eq!(long(Path::new(&format!(r"C:\{deep}\a.jpg"))), PathBuf::from(format!(r"\\?\C:\{deep}\a.jpg")));
+        assert_eq!(long(Path::new(&format!(r"C:/p/../{deep}/a.jpg"))), PathBuf::from(format!(r"\\?\C:\{deep}\a.jpg")));
+        assert_eq!(long(Path::new(&format!(r"\\nas\share\{deep}\a.jpg"))), PathBuf::from(format!(r"\\?\UNC\nas\share\{deep}\a.jpg")));
+        let raw = format!(r"\\?\C:\{deep}\a.jpg");
+        assert_eq!(long(Path::new(&raw)), Path::new(&raw));
     }
 
     /// By hand only (it uses the real Recycle Bin): PLUME_MEDIA_BIN_TEST holds two folders of a test, "with a bin;without".

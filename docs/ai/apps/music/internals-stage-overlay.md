@@ -17,11 +17,11 @@ Files: `src/ui/stage.rs` (`Stage`, `paint_stage`, `shake_of`, `rows`, `letters`)
 ## Lyrics over games (`ui/overlay.rs`)
 
 - A separate top-most, layered (`UpdateLayeredWindow` with per-pixel alpha), click-through window drawn with Direct2D into a DIB. Not activated.
-- Toggle: global hotkey **Ctrl+Shift+L** (`RegisterHotKey`, id `HOTKEY` = 0x504c, `MOD_NOREPEAT`), or the lyrics menu. Showing it minimises Plume Music when `overlay_minimize` is on (default true).
+- Toggle: global hotkey **Ctrl+Shift+L** (`RegisterHotKey`, id `HOTKEY` = 0x504c, `MOD_NOREPEAT`), or the lyrics menu. While another program has the keys (`Overlay::keys` = `Some(false)`), the settings say so and `overlay_keys_tick` asks for them again every 5 s; a test (`PLUME_MUSIC_TEST_PORT`) never asks. Showing it minimises Plume Music when `overlay_minimize` is on (default true).
 - Themes `THEMES` (name, default width, height in DIP): `shadow` 900×170 (default), `karaoke` 900×150, `line` 620×84, `veil` 900×150, `column` 400×340, `card` 340×430, `glass` 420×300. Default place: low and centred; `line` bottom-left; `column`/`card`/`glass` on the right.
-- Settings: `overlay_theme`, `overlay_color` (`COLORS`: `cover`, `white`, `rose`, `blue`, `green`, `orange`, `violet`), `overlay_size` (0/1/2), `overlay_bg` (0..1 darkness behind), `overlay_rects` (per theme `[x, y, w, h]` in pixels, saved when moved).
+- Settings: `overlay_theme`, `overlay_color` (`COLORS`: `cover`, `white`, `rose`, `blue`, `green`, `orange`, `violet`), `overlay_size` (0/1/2), `overlay_bg` (0..1 darkness behind), `overlay_rects` (per theme `[x, y, w, h]` in pixels, saved when moved; a place that is no longer on a screen, 80 × 40 pixels of it at least, is kept but not used: the default place then, `on_a_screen`).
 - "Move and resize" (`overlay_edit`, `Hit::Action("overlay_edit")`): the window catches the mouse (drag, corner) until "Done" or a right click; sample lines are shown when no timed lyrics.
-- Timer `TIMER` id 5: 16 ms for `karaoke` (fills word by word), else 33 ms; stops when hidden and faded out.
+- Timer `TIMER` id 5: 16 ms for `karaoke` (fills word by word), else 33 ms; stops when hidden and faded out. Nothing is drawn while everything an image is made of (`Image`: words, place in them, colours, settings, screen scale) is the same as for the last one: a song paused, between two lines, no timed words. `glass` moves by itself (still with fewer animations). A cover not on the disk yet is looked for at each tick. `EndDraw` failing (the graphics driver started again): everything is made anew at the next tick.
 - What it shows (`sung`): the current line (shown 0.25 s early), progress and word fill; during a crossfade the coming song once the mix passed half. Untimed lyrics: "These lyrics are not timed."; none: "No lyrics for this song.".
 
 ## Liquid glass (`ui/liquid.rs`)

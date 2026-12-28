@@ -34,6 +34,9 @@ Whole project (`docs/ai/global/`): [how the parts fit together](docs/ai/global/a
 [new app](docs/ai/global/new-app.md), [dependencies](docs/ai/global/dependencies.md), [what's new](docs/ai/global/whatsnew.md),
 [pictures and logos](docs/ai/global/assets.md), [website](docs/ai/global/website.md).
 
+Plume PDF, Media, Calendar, Notepad and Task get **no more updates** since 2.3.1 (`RETIRED` in `tools/versions.py` and
+`apps/suite/src/apps.rs`): do not change them, do not raise their version.
+
 ## Commands
 
 ```powershell

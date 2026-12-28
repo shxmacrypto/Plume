@@ -2,7 +2,7 @@
 in tools/i18n/<code>/<app>.json. A text that is missing or fails the checks of check.py is left out: the app then shows
 the English one. Run after extract.py whenever a translation or a text changes:  python tools/i18n/generate.py"""
 import json, os, re, sys
-from common import HERE, LANGS, LIT, ROOT, STRUCT_APPS, TR_APPS, TR_OUT, escape, load, read, struct_body
+from common import HERE, LANGS, LIT, ROOT, STRUCT_APPS, TR_APPS, TR_OUT, escape, load, read, space_separator, struct_body
 
 # (a console that cannot show a language's own name must not stop the run)
 sys.stdout.reconfigure(errors="replace")
@@ -23,7 +23,7 @@ use plume_ui::lang::Lang;
 
 def good(it, t):
     en, fr = it["en"], it["fr"]
-    return (
+    return space_separator(it, t) or (
         isinstance(t, str)
         and (t.strip() or not en.strip())
         and sorted(HOLE.findall(t)) == sorted(HOLE.findall(en))

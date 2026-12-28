@@ -34,8 +34,8 @@ Read this when you need to know whether Plume Music does something, which file a
 | Songs, Albums, Artists, Liked, Downloads, Recently played/added | `Library::songs`, `albums`, `artists`, `liked`, `downloaded` | |
 | Playlists: create, rename, delete, add from menus, reorder (drag, Alt+arrows, top/bottom), undo of moves and removals (30) | `library.rs`, `ui/order.rs`, `order.rs` | |
 | Find in a list, sort it (kept per list), "Undo" on the message after a removal | `ui/order.rs`, `order::arrange`, `order::put_back` | Songs, Liked, Downloads, playlists; the playlist's own order never changes |
-| Likes, play counts, last played | `Library::played`, `toggle_like` | |
-| Missing files handled (drive unplugged = away, not gone) | `Library::forget_missing` | |
+| Likes, play counts, last played | `Library::played`, `toggle_like` | not for a song of a Jam only known by its name |
+| Missing files handled (drive unplugged = away, not gone) | `library::missing`, `Library::changed` | |
 | Download a song / album / playlist (M4A as served, or MP3 320 kbps) with tags and cover | `App::download`, `yt::download`, `yt::write_tags` | 2 at a time; MP3 needs FFmpeg (else M4A); folder `download_dir` |
 | Explicit / clean version preference; replace songs in playlists by the preferred version (undoable) | `yt::prefer`, `ui/keep.rs` | `explicit` on, `version` ""; rechecked after 30 days; 350 ms between searches |
 | Local search of the library | `Library::search` | 50 results |

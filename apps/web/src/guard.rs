@@ -86,6 +86,103 @@ pub fn login_scheme(item: &Value) -> &str {
     }
 }
 
+/// Hosts that give each of their customers a name of its own below theirs, sometimes with the name of a region between.
+const SHARED: &[&str] = &[
+    "github.io",
+    "gitlab.io",
+    "bitbucket.io",
+    "codeberg.page",
+    "pages.dev",
+    "workers.dev",
+    "r2.dev",
+    "web.app",
+    "firebaseapp.com",
+    "appspot.com",
+    "run.app",
+    "googleusercontent.com",
+    "netlify.app",
+    "vercel.app",
+    "now.sh",
+    "onrender.com",
+    "fly.dev",
+    "herokuapp.com",
+    "railway.app",
+    "deno.dev",
+    "deno.net",
+    "surge.sh",
+    "glitch.me",
+    "replit.app",
+    "replit.dev",
+    "repl.co",
+    "streamlit.app",
+    "hf.space",
+    "lovable.app",
+    "azurewebsites.net",
+    "azurestaticapps.net",
+    "azurecontainerapps.io",
+    "cloudapp.azure.com",
+    "cloudapp.net",
+    "cloudfront.net",
+    "amazonaws.com",
+    "myshopify.com",
+    "wixsite.com",
+    "wixstudio.com",
+    "webflow.io",
+    "framer.app",
+    "framer.website",
+    "weebly.com",
+    "ghost.io",
+    "blogspot.com",
+    "wordpress.com",
+    "altervista.org",
+    "neocities.org",
+    "synology.me",
+    "myqnapcloud.com",
+    "duckdns.org",
+    "ddns.net",
+    "hopto.org",
+    "zapto.org",
+    "ngrok.io",
+    "ngrok.app",
+    "ngrok.dev",
+    "ngrok-free.app",
+    "ngrok-free.dev",
+    "trycloudflare.com",
+];
+
+/// The part of a host that says whose site it is: its registrable domain (`popups::site`), one label more below the
+/// national names such as gouv.fr.
+fn owner(h: &str) -> String {
+    let site = crate::popups::site(h);
+    let national = matches!(site.split_once('.'), Some(("asso" | "gouv" | "govt", land)) if land.len() == 2) || site.starts_with("blogspot.");
+    let below = h.strip_suffix(site.as_str()).unwrap_or("").trim_end_matches('.');
+    match below.rsplit('.').next() {
+        Some(name) if national && !name.is_empty() => format!("{name}.{site}"),
+        _ => site,
+    }
+}
+
+/// Two hosts (port left aside) of one owner: where the logins of one are offered on the other.
+pub fn same_owner(a: &str, b: &str) -> bool {
+    let bare = |h: &str| {
+        let h = match h.strip_prefix('[') {
+            Some(v6) => v6.split(']').next().unwrap_or(""),
+            None => h.split(':').next().unwrap_or(""),
+        };
+        h.trim_end_matches('.').to_ascii_lowercase()
+    };
+    let below = |h: &str, top: &str| h.strip_suffix(top).is_some_and(|r| r.ends_with('.'));
+    let (a, b) = (bare(a), bare(b));
+    if a == b {
+        return true;
+    }
+    match SHARED.iter().find(|s| [&a, &b].into_iter().any(|h| h == *s || below(h, s))) {
+        // a site there, and the names below its own
+        Some(top) => (below(&a, top) && below(&b, &a)) || (below(&b, top) && below(&a, &b)),
+        None => owner(&a) == owner(&b),
+    }
+}
+
 /// Saved login (`o` = host[:port] without www., `s` = scheme) against the page's address.
 pub fn login_fit(item: &Value, page_url: &str) -> Fit {
     let Some((ps, ph)) = origin_parts(page_url) else { return Fit::No };
@@ -109,8 +206,8 @@ pub fn login_fit(item: &Value, page_url: &str) -> Fit {
         }
     };
     let port = |h: &str| h.strip_prefix('[').map_or(h, |v| v.split_once(']').map_or("", |x| x.1)).split_once(':').map(|x| x.1.to_string());
-    // same site (registrable domain) and same port: offered only
-    if port(o) == port(&ph) && crate::popups::site(&bare(o)) == crate::popups::site(&bare(&ph)) && bare(o).parse::<std::net::IpAddr>().is_err() {
+    // same site (one owner) and same port: offered only
+    if port(o) == port(&ph) && same_owner(o, &ph) && bare(o).parse::<std::net::IpAddr>().is_err() {
         return Fit::Offer;
     }
     Fit::No
@@ -159,6 +256,12 @@ pub fn reader_pref(v: &Value) -> Option<(u64, &'static str)> {
     Some((size, theme))
 }
 
+/// What `of` has for `host`: its own entry, else the one of the nearest domain above it.
+pub fn nearest<K: AsRef<str>, T>(host: &str, of: impl IntoIterator<Item = (K, T)>) -> Option<T> {
+    let fits = |d: &str| !d.is_empty() && host.strip_suffix(d).is_some_and(|r| r.is_empty() || r.ends_with('.'));
+    of.into_iter().filter(|x| fits(x.0.as_ref())).max_by_key(|x| x.0.as_ref().len()).map(|x| x.1)
+}
+
 /// What a page is told about Plume's settings: only what concerns its own host (never the user's lists of sites).
 /// `full` is the whole page configuration (cfg_script), `host` the page's host (location.host without "www.").
 pub fn page_cfg_for(full: &Value, host: &str) -> Value {
@@ -170,12 +273,45 @@ pub fn page_cfg_for(full: &Value, host: &str) -> Value {
     let na = &full["noAuto"];
     let has_na = |h: &str| na.as_array().is_some_and(|l| l.iter().any(|x| x == h));
     let auto = has_na(&bare) || (has_na("*") && !has_na(&format!("-{bare}")));
-    let key = |m: &Value| -> Option<String> { m.as_object()?.keys().find(|d| host == **d || host.ends_with(&format!(".{d}"))).cloned() };
-    let css = key(&full["cc"]).and_then(|k| full["cc"][&k].as_str().map(String::from)).unwrap_or_default();
-    let ccjs = full["ccjs"].as_array().is_some_and(|l| l.iter().filter_map(|x| x.as_str()).any(|d| host == d || host.ends_with(&format!(".{d}"))));
+    let css = nearest(&host, full["cc"].as_object().into_iter().flatten()).and_then(Value::as_str).unwrap_or_default();
+    let ccjs = nearest(&host, full["ccjs"].as_array().into_iter().flatten().filter_map(|x| Some((x.as_str()?, ())))).is_some();
     json!({"v": 2, "ab": ab, "dark": dark, "auto": auto, "css": css, "ccjs": ccjs, "peekSite": has("peekSites", &bare),
         "tint": full["tint"], "pf": full["pf"], "pfd": full["pfd"], "pwo": full["pwo"], "form": full["form"], "call": full["call"],
         "peek": full["peek"], "gest": full["gest"], "navSide": full["navSide"]})
+}
+
+/// The same thing for the pages to come: the script every document starts with (page_cfg.js), which works out by itself what
+/// concerns its own site.
+pub fn page_cfg_code(full: &Value) -> String {
+    // (a JSON text is a JavaScript text too)
+    fn cases<'a>(l: impl Iterator<Item = &'a str>) -> String {
+        l.map(|h| format!("case {}:", json!(h))).collect()
+    }
+    let list = |k: &str| cases(full[k].as_array().into_iter().flatten().filter_map(Value::as_str));
+    let dark_all = full["darkAll"] == true;
+    let na: Vec<&str> = full["noAuto"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let auto_all = na.contains(&"*");
+    // on everywhere: the sites it is off for; else the sites it is on for
+    let auto = cases(na.iter().filter_map(|h| if auto_all { h.strip_prefix('-').filter(|h| !na.contains(h)) } else { Some(*h) }));
+    let css: String = full["cc"].as_object().into_iter().flatten().map(|(h, c)| format!("case {}:css={c};break;", json!(h))).collect();
+    let rest: String = ["tint", "pf", "pfd", "pwo", "form", "call", "peek", "gest", "navSide"].iter().map(|k| format!("{k}:{},", full[k])).collect();
+    let code = include_str!("page_cfg.js");
+    let mut out = code[code.find("'use strict'").unwrap_or(0)..].to_string();
+    for (mark, by) in [
+        ("AB", (full["ab"] == true).to_string()),
+        ("DARKALL", dark_all.to_string()),
+        ("AUTOALL", auto_all.to_string()),
+        ("ALLOW", list("allow")),
+        ("DARK", list(if dark_all { "light" } else { "dark" })),
+        ("AUTO", auto),
+        ("PEEK", list("peekSites")),
+        ("CCJS", list("ccjs")),
+        ("REST", rest),
+        ("CSS", css), // (last: a style is the person's own text)
+    ] {
+        out = out.replacen(&format!("/*{mark}*/"), &by, 1);
+    }
+    out
 }
 
 /// Answers Plume asked a page for (Markdown export, Read later, colour picker, privacy report): a page's own message
@@ -342,6 +478,40 @@ mod tests {
     }
 
     #[test]
+    fn sites_of_a_shared_host_have_different_owners() {
+        let fit = |o: &str, page: &str| login_fit(&json!({"o": o, "s": "https"}), &format!("https://{page}/login"));
+        for (a, b) in [
+            ("alice.github.io", "evil.github.io"),
+            ("one.myshopify.com", "two.myshopify.com"),
+            ("a.pages.dev", "b.a2.pages.dev"),
+            ("one.r.appspot.com", "two.r.appspot.com"),
+            ("one.2.azurestaticapps.net", "two.2.azurestaticapps.net"),
+            ("one.blogspot.co.uk", "two.blogspot.co.uk"),
+            ("x.web.app", "y.web.app"),
+            ("impots.gouv.fr", "ants.gouv.fr"),
+            ("club.asso.fr", "other.asso.fr"),
+            ("bucket.s3.amazonaws.com", "other.s3.amazonaws.com"),
+            ("alice.github.io", "github.io"),
+            ("one.co.uk", "two.co.uk"),
+        ] {
+            assert_eq!((fit(a, b), fit(b, a)), (Fit::No, Fit::No), "{a} {b}");
+            assert_eq!((fit(a, a), fit(b, b)), (Fit::Exact, Fit::Exact));
+        }
+        // the hosts of one owner still share their logins, as a choice
+        for (a, b) in [
+            ("alice.github.io", "shop.alice.github.io"),
+            ("impots.gouv.fr", "cfspart.impots.gouv.fr"),
+            ("a.impots.gouv.fr", "b.impots.gouv.fr"),
+            ("accounts.google.com", "mail.google.com"),
+            ("shop.one.co.uk", "one.co.uk"),
+            ("notgithub.io", "a.notgithub.io"),
+        ] {
+            assert_eq!((fit(a, b), fit(b, a)), (Fit::Offer, Fit::Offer), "{a} {b}");
+        }
+        assert!(same_owner("a.example.com:8443", "b.example.com") && !same_owner("10.0.0.1", "1.0.0.1") && same_owner("[::1]:80", "[::1]"));
+    }
+
+    #[test]
     fn saved_logins_fit_their_own_origin_only() {
         let https = json!({"o": "bank.com", "u": "a", "p": "x", "s": "https"});
         let legacy = json!({"o": "bank.com", "u": "a", "p": "x"});
@@ -430,6 +600,40 @@ mod tests {
             assert!(!text.contains(secret), "{secret} leaked in {text}");
         }
         assert_eq!(page_cfg_for(&full, "m.news.example")["css"], "body{x}", "custom CSS of a site applies to its subdomains, as before");
+    }
+
+    #[test]
+    fn the_nearest_domain_gives_its_customization() {
+        let full = json!({"cc": {"example.com": "parent", "zoo.example.com": "zoo"}, "ccjs": []});
+        let css = |h: &str| page_cfg_for(&full, h)["css"].clone();
+        assert_eq!((css("zoo.example.com"), css("a.zoo.example.com")), (json!("zoo"), json!("zoo")));
+        assert_eq!((css("blog.example.com"), css("www.example.com")), (json!("parent"), json!("parent")));
+        assert_eq!((css("badexample.com"), css("com")), (json!(""), json!("")));
+    }
+
+    /// The script every document starts with (its logic: tests/page_cfg.test.js).
+    #[test]
+    fn the_page_script_is_filled() {
+        let mut full = json!({"ab": true, "allow": ["a.example", "\"b"], "dark": ["d.example"], "light": ["l.example"], "darkAll": false,
+            "cc": {"c.example": "body{/*REST*/}</script>"}, "ccjs": ["j.example"], "noAuto": ["*", "-n.example"], "peekSites": [], "tint": true, "pf": "off", "gest": null});
+        let code = page_cfg_code(&full);
+        assert!(code.starts_with("'use strict'"));
+        for part in [
+            "ab = true, dark = false, auto = true",
+            "case \"a.example\":case \"\\\"b\": ab = false",
+            "case \"d.example\": dark",
+            "case \"n.example\": auto",
+            "case \"c.example\":css=\"body{/*REST*/}</script>\";break; default",
+            "case \"j.example\": ccjs",
+            "peekSite, tint:true,pf:\"off\",",
+            "gest:null,",
+        ] {
+            assert!(code.contains(part), "{part} in {code}");
+        }
+        full["darkAll"] = json!(true);
+        full["noAuto"] = json!(["n.example"]);
+        let code = page_cfg_code(&full);
+        assert!(code.contains("dark = true, auto = false") && code.contains("case \"l.example\": dark") && code.contains("case \"n.example\": auto"));
     }
 
     #[test]

@@ -24,14 +24,14 @@ Kinds (`vault::Kind`): `Login` (name, user name, password, website, 2FA key, fol
 |---|---|---|
 | New item menu ("+" button) | `Hit::New`, `Hit::NewKind`, `App::new_entry` | Ctrl+N = new login. A new login gets a generated password; in a folder view the folder is preset; in Favorites it is a favorite |
 | Change kind of a new item | `Hit::Kind` (only while `Form.new`) | leaving Login clears the password; back to Login generates one |
-| Edit | `App::edit_selected`, `App::save_form` | empty name falls back to the site host (login) or the issuer (2FA); else "Give it a name."; tags split at commas; `modified` updated |
+| Edit | `App::edit_selected`, `App::save_form` | empty name falls back to the site host (login) or the issuer (2FA); else "Give it a name."; tags split at commas; `modified` updated. What is typed survives the shortcut's list and a lock (`App.aside`, `App.sealed`); leaving the form or quitting says "Save or cancel your changes first." |
 | Delete | `Modal::Delete` → `App::delete` | to the bin ("It goes to the bin and stays there 30 days."); next visible item selected |
 | Bin | `View::Bin`, `Data::throw`, `take_back`, `purge_old` | Put back, Delete for good, Empty the bin (both ask first); emptied of what is older than 30 days (`BIN_DAYS`); its items are in no list, search, report or auto-type |
 | Earlier passwords | `Entry::remember`, `Hit::CopyOld` | the last 10 (`HISTORY`) of a login, with until when; hidden, copied one by one |
 | Favorite | `Hit::Fav`, `App::toggle_fav` | favorites sort first |
-| Folders | `Modal::NewFolder`, `Modal::DeleteFolder` (right click a folder) | removing a folder keeps its items, without folder; folders named by items appear even if not created |
+| Folders | `Modal::NewFolder`, `Modal::DeleteFolder` (right click a folder) | removing a folder keeps its items, without folder; folders named by items appear even if not created; the list scrolls when it is long |
 | Search | `F::Search`, `App::visible` | every word must be in title, user name, URL, folder, tags or cardholder (never secrets); first match auto-selected; Ctrl+F; Esc clears; Up/Down choose in the list; Enter copies the selected password |
-| Views | `View` | All, Favorites, Logins, 2FA codes (also logins with a key), Secure notes, Cards, each folder, with counts |
+| Views | `View` | All, Favorites, Logins, 2FA codes (also logins whose key gives codes), Secure notes, Cards, each folder, with counts |
 | Show secrets | `Hit::Show` | password, card number, CVV hidden by default (card shows last 4 digits) |
 | Copy any field | `Hit::Copy` | [clipboard](internals-memory-and-clipboard.md); in the list Ctrl+C or Enter copies what the item is kept for (`App::copy_main`: password, card number, 2FA code), Ctrl+B the user name, Ctrl+T the 2FA code |
 | Open website | `Hit::OpenUrl` | only http(s) |

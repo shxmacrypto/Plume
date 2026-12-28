@@ -19,11 +19,12 @@ Engine items (`Command::Sync`, `message::build`...) are in `crates/mail-core`; s
 | Both servers tried before saving | `App::account_ok` → `check::check` on a thread | refused: error under the form, focus on the password (sign-in) or the faulty server |
 | "Add anyway" without network | `App::add_anyway` | offered only when the failure `is_network` |
 | Duplicate address refused | `App::account_written` (`account_twice`) | case-insensitive |
+| Another address, user or IMAP server given to an account | `account_done` (`same_mailbox`), `App::forget_mailbox` | what this PC kept of the former mailbox is erased, and read again from the new one |
 | Editing keeps password when the field is empty | `App::account_written` | name-only change skips the check (`same`) |
 | Certificate of a local server remembered | `account_checked` copies `Checked` pins; `account_written` keeps pins while host and port stay the same | `127.0.0.1` / `::1` only |
 | Sign in with Microsoft | `App::sign_in`, `App::signed_in` (`OAuth`) | only if the build has `PLUME_MAIL_MS_CLIENT_ID`; otherwise the form says Microsoft is not supported and blocks the password fields (`AccountForm::blocked`); waits up to 600 s; second click cancels |
 | Signature per account | `App::ask_signature`, `sheet_ok` (`Sheet::Signature`) | added as `\n\n-- \n<sig>` (`signature_block`) |
-| Remove an account | `Action::RemoveAccount` → `Confirm::RemoveAccount` | deletes local folder and secret; server untouched |
+| Remove an account | `Action::RemoveAccount` → `Confirm::RemoveAccount` | what was asked of the account is done first: `App::remove_account`, `part_ways` (`src/app/outbox.rs`); then deletes local folder and secret; server untouched |
 | Error: dot in the sidebar, card above the messages opening the account settings | `paint_nav`, `paint_list`, `Id::StatusError` | toasted once, and only when that account is not the one shown |
 
 ## Mailbox
@@ -61,11 +62,11 @@ Engine items (`Command::Sync`, `message::build`...) are in `crates/mail-core`; s
 
 | Feature | Where | Limits |
 |---|---|---|
-| New, reply, reply all, forward | `App::compose` (`Start`) | quote of the first 60,000 chars; reply uses `Reply-To` if any; reply-all removes your own and the sender's address |
-| Forward carries attachments | `App::compose` (`Start::Forward`) | from the kept `.eml` |
+| New, reply, reply all, forward | `App::compose` (`Start`) | quote of the first 60,000 chars; reply uses `Reply-To` if any; reply-all removes your own and the sender's address, and leaves out what has no address |
+| Forward carries attachments | `App::compose` (`Start::Forward`) | from the kept `.eml`; one that cannot be read is named |
 | From: choose the account | `App::sender_menu`, `set_sender` (`Id::From`) | only with 2+ accounts, not for a draft, swaps the signature |
 | To, Cc, Bcc with suggestions | `update_suggestions`, `accept_suggestion` | from 2 typed chars; 5 shown (from 12 matched) |
-| Attachments | `App::attach` | 25 MB in all (`FILES_MOST`); read at once |
+| Attachments | `App::attach` | 25 MB in all (`FILES_MOST`); read as soon as chosen, on a thread; the message waits for them to leave |
 | Address checks before sending | `sheet_ok` (`Sheet::Compose`) | To required; a badly written Cc or Bcc refused |
 | Send, with time to undo | `App::queue` (`src/app/outbox.rs`) | waits `Settings::undo_send` seconds (0, 5, 10, 20; default 5) on this PC, then `Command::Send`; a refusal reopens the message with the reason; closing the window sends first. With 0 the dialog stays (`sending`) until `News::Sent` |
 | Copy in Sent | engine `Worker::keep_copy` | tried again on a new connection; if it still fails, a toast says that the message left without a copy (`News::NoCopy`) |
@@ -97,6 +98,7 @@ Engine items (`Command::Sync`, `message::build`...) are in `crates/mail-core`; s
 | Feature | Where | Default |
 |---|---|---|
 | New mail told by Windows | `src/app/notices.rs` (`look_for_new`), `src/sys.rs` (`notify`) | on; inboxes only, only while the window is not in front; sender and subject (can be hidden); a click opens the message |
+| A refused message told by Windows | `App::tell_not_sent` | only while the window is not in front, whatever the setting of new mail; the reason, or only the account's address when names are hidden; a message that may have left is told as such, not as refused; a click brings the window back, where the message is open again |
 | Keep running with its icon near the clock | `Settings::tray`, `App::place_icon` | off: closing ends the program; on: closing hides the window, the icon opens it, writes or quits |
 | Settings page | `paint_settings` (sidebar, Ctrl+,) | accounts, new mail, conversations, undo delay, language, theme |
 | Theme system/dark/light | `Action::Theme`, `Settings::dark` | follows Plume Suite, the browser, then Windows |

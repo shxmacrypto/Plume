@@ -30,5 +30,8 @@
  "28": "Reintentar",
  "29": "¿Cerrar estas aplicaciones para desinstalarlas?",
  "30": "Abiertas ahora: {apps}.\n\nUna aplicación con trabajo sin guardar te pregunta primero.",
- "31": "Plume Suite está instalada, pero estas aplicaciones conservan la versión que tenían: {apps}.\n\n{error}"
+ "31": "Plume Suite está instalada, pero estas aplicaciones conservan la versión que tenían: {apps}.\n\n{error}",
+ "32": "Algunos ajustes de Windows siguen modificados",
+ "33": "Plume Boost no pudo deshacer todos los cambios en Windows. Es posible que necesite permisos de administrador. Si Windows te pide confirmación, acepta la solicitud.\n\nSi desinstalas Plume Boost, estos ajustes quedarán como están. Para restaurarlos más adelante, vuelve a instalar Plume Boost.",
+ "34": "Desinstalar de todos modos"
 }

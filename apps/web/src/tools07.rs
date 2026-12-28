@@ -356,12 +356,32 @@ pub unsafe fn hook_reading(v: &WebView) {
 
 const READER_CSS: &str = ":root{color-scheme:light dark;--bg:#fbfaf7;--fg:#1d1d1f;--mut:#6e6e73;--link:#0066cc}@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#e8e8ed;--mut:#98989d;--link:#64a8ff}}html{background:var(--bg);color:var(--fg)}main{max-width:68ch;margin:0 auto;padding:28px 28px 120px;font:20px/1.65 Georgia,'Iowan Old Style',serif}h1{font:700 1.7em/1.2 system-ui,'Segoe UI',sans-serif;margin:.2em 0 .3em}.src{font:14px system-ui;color:var(--mut)}.src a{color:var(--mut)}img,figure{max-width:100%;height:auto;border-radius:10px}a{color:var(--link)}pre{white-space:pre-wrap;font-size:.8em}blockquote{border-left:3px solid var(--mut);margin-left:0;padding-left:1em;color:var(--mut)}";
 
+/// Each mark `__PLUME_IMG_<n>__` that page.js left in the article becomes the address `srcs[n]`.
+fn rl_images(html: &str, srcs: &[String]) -> String {
+    const MARK: &str = "__PLUME_IMG_";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find(MARK) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + MARK.len()..];
+        let src = rest.split_once("__").and_then(|(n, after)| Some((srcs.get(n.parse::<usize>().ok()?)?, after)));
+        match src {
+            Some((src, after)) => {
+                out.push_str(src);
+                rest = after;
+            }
+            None => out.push_str(MARK),
+        }
+    }
+    out + rest
+}
+
 /// Enregistrement d'un article pour plus tard (#38), hors du fil de l'interface : images téléchargées puis page autonome.
 fn rl_write(dir: std::path::PathBuf, id: u64, v: Value, imgs_on: bool, date: String) -> std::result::Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let mut html = str_of(&v["html"]);
     let imgs: Vec<String> = v["imgs"].as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-    for (n, u) in imgs.iter().enumerate().take(60) {
+    let mut srcs = Vec::with_capacity(imgs.len());
+    for (n, u) in imgs.iter().enumerate() {
         let mut src = html_esc(u);
         if imgs_on
             && n < 40
@@ -381,9 +401,9 @@ fn rl_write(dir: std::path::PathBuf, id: u64, v: Value, imgs_on: bool, date: Str
                 src = format!("{id}/{n}.{ext}");
             }
         }
-        html = html.replace(&format!("__PLUME_IMG_{n}__"), &src);
+        srcs.push(src);
     }
-    let html = rl_clean(&html);
+    let html = rl_clean(&rl_images(&str_of(&v["html"]), &srcs));
     let (t, u) = (str_of(&v["t"]), str_of(&v["u"]));
     let site = import::host_of(&u);
     let page = format!(
@@ -419,8 +439,8 @@ impl App {
             eval_gesture(&w, &format!("window.__plume&&__plume.pipAuto&&__plume.pipAuto({sound})"), move |r| {
                 if r != "on" {
                     let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| {
-                        if let Some(k) = app.idx(id) {
-                            app.tabs[k].pip = false;
+                        if let Some(t) = app.tab_mut(id) {
+                            t.pip = false;
                         }
                     })));
                 }
@@ -458,8 +478,7 @@ impl App {
 
     /// Son qui démarre ou s'arrête : 1 = en lecture, 2 = en pause après avoir joué (reste dans le contrôle média).
     pub fn on_audio(&mut self, id: u32, on: bool) {
-        let Some(i) = self.idx(id) else { return };
-        let t = &mut self.tabs[i];
+        let Some(t) = self.tab_mut(id) else { return };
         let a = if on {
             1
         } else if t.audio != 0 {
@@ -469,7 +488,7 @@ impl App {
         };
         if a != t.audio {
             t.audio = a;
-            if self.cfg["mediaCtl"] == true {
+            if self.cfg["mediaCtl"] == true && self.idx(id).is_some() {
                 self.push();
             }
         }
@@ -739,7 +758,20 @@ impl App {
         self.toast("rl-saving");
         std::thread::spawn(move || {
             let ok = rl_write(Self::rl_dir(), id, v, imgs, date).is_ok();
-            let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| app.toast(if ok { "rl-saved" } else { "rl-fail" }))));
+            let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| {
+                let mut l = app.rl_index();
+                let listed = l.iter().any(|x| x["id"] == id);
+                if !ok && listed {
+                    // not there: its line would only stand in the way of a second try
+                    l.retain(|x| x["id"] != id);
+                    tabs07::save_json("reading.json", &json!(l));
+                    app.rl_list();
+                }
+                if !ok || !listed {
+                    app.rl_files_rm(id); // (removed from the list while it was being saved)
+                }
+                app.toast(if ok { "rl-saved" } else { "rl-fail" })
+            })));
         });
     }
 
@@ -836,8 +868,9 @@ impl App {
         match c {
             // la page ne peut que rendre la main (vidéo revenue dans la page) ; Plume met lui-même `pip` à vrai
             "pip" if v["on"] == false => {
-                self.tabs[i].pip = false;
-                if i != self.active && self.tabs[i].audio != 1 {
+                let was = std::mem::take(&mut self.tabs[i].pip);
+                let shown = i == self.active || self.x.split.is_some_and(|sp| sp.a == id || sp.b == id);
+                if was && !shown && self.tabs[i].audio != 1 {
                     self.sleep(i); // la vidéo est revenue dans un onglet caché : il peut dormir
                 }
             }
@@ -942,6 +975,24 @@ mod tests {
         assert_eq!(rl_page("https://reading.plume/1734.html"), Some("1734.html".into()));
         assert_eq!(rl_page("https://reading.plume/1734/0.png"), None);
         assert_eq!(rl_page("https://reading.plume/..%2Fx.html"), None);
+    }
+
+    #[test]
+    fn a_saved_article_keeps_every_image() {
+        let n = 80;
+        let html: String = (0..n).map(|i| format!("<img src=\"__PLUME_IMG_{i}__\">")).collect::<String>() + "<p>__PLUME_IMG_99__ __PLUME_IMG_x</p>";
+        let imgs: Vec<String> = (0..n).map(|i| format!("https://a.test/{i}.png?a=1&b=2")).collect();
+        let dir = std::env::temp_dir().join(format!("plume-rl-img-{}", std::process::id()));
+        rl_write(dir.clone(), 8, json!({"html": html, "imgs": imgs, "t": "T", "u": "https://a.test/x"}), false, "2026-12-16".into()).unwrap();
+        let page = std::fs::read_to_string(dir.join(format!("{}.html", 8))).unwrap();
+        for i in 0..n {
+            assert!(page.contains(&format!("<img src=\"https://a.test/{i}.png?a=1&amp;b=2\">")), "{i}");
+        }
+        assert!(page.contains("<p>__PLUME_IMG_99__ __PLUME_IMG_x</p>"), "a text that only looks like a mark stays");
+        // a folder that cannot be written is an error, told to the caller
+        let file = dir.join(format!("{}.html", 8));
+        assert!(rl_write(file, 9, json!({"html": "x", "imgs": [], "t": "T", "u": "https://a.test/x"}), false, String::new()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

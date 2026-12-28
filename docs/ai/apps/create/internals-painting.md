@@ -11,7 +11,7 @@ A stroke keeps `base` (the target as it was when the stroke began) and `cov` (pe
 - `to_px`: document → target pixels = inverse of (picture px → box scale, then `xf.to_doc()`) (`App::target_px`). `ppd` = √|det| (target px per doc px). Brush radius in target px = size/2 × ppd (≥ 0.5).
 - `Stroke::to(x, y)`: dabs every `max(r × 0.2, 0.5)` doc px along the segment from the last point; the remainder is carried.
 - Dab profile: d = distance / r; t = clamp((d − hardness)/(1 − hardness)) with hardness ≤ 0.98; alpha = 1 − smoothstep(t).
-- `dirty` = union of dab rectangles (target px); used by `Renderer::refresh` to update mip levels.
+- `dirty` = union of dab rectangles (target px) since it was last taken; `stroke_to` takes it at each move for `Renderer::painted`, which updates the smaller copies over it.
 
 Per-pixel result (k = coverage × opacity × selection coverage at the doc point):
 
@@ -45,7 +45,7 @@ Scanline fill from the seed pixel; a pixel matches when each of R, G, B, A diffe
 Marquee smaller than 2 DIP on either side → no selection. Lasso needs ≥ 3 points. Ctrl+A = rectangle of the canvas.
 
 Using a selection:
-- Copy limits the picture to it; masks from it (`mask_from_selection`) sample its coverage over the layer box; To layer (`selection_to_layer`) copies the primary image layer with alpha × coverage, named "<name> (copy)"; Crop to selection = `ops::crop` on its bounds (rotation 0).
+- Copy limits the picture to it; masks from it (`mask_from_selection`) sample its coverage over the layer box; To layer (`selection_to_layer`) copies the primary image layer with alpha × coverage, its mask kept, named "<name> (copy)"; Crop to selection = `ops::crop` on its bounds (rotation 0).
 - Delete on an image layer with a selection clears inside the selection.
 
 ## Background remover (`cutout::remove_background(img, tolerance) -> Gray`)

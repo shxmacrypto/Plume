@@ -12,7 +12,10 @@ use crate::ui::{
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use windows::{
     Win32::{
@@ -23,7 +26,7 @@ use windows::{
             WICBitmapInterpolationModeFant, WICBitmapPaletteTypeMedianCut, WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical,
             WICBitmapTransformOptions, WICBitmapTransformRotate90, WICBitmapTransformRotate180, WICBitmapTransformRotate270, WICDecodeMetadataCacheOnDemand,
         },
-        System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, StructuredStorage::PROPVARIANT},
+        System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, StructuredStorage::PROPVARIANT},
     },
     core::{HSTRING, Interface, PCWSTR, w},
 };
@@ -59,11 +62,54 @@ pub struct Preview {
     generation: u64,
     /// Image du canevas à oublier au prochain dessin (l'aperçu précédent).
     forget: Option<u64>,
+    /// What the readers have to do (None: they are not started yet).
+    desk: Option<Arc<Desk>>,
+}
+
+/// The threads that read. Two, so that a video whose thumbnail takes seconds does not hold back the text file after it.
+const READERS: usize = 2;
+
+/// Where the interface leaves what is to be read. The place is for one element: when the keyboard runs down a folder of
+/// large photos, those that were passed over before a reader was free are never opened.
+#[derive(Default)]
+struct Desk {
+    next: Mutex<Option<(u64, PathBuf)>>,
+    ready: Condvar,
+    /// Number of the last request: the answer to an older one is of no use.
+    last: AtomicU64,
+}
+
+impl Desk {
+    fn ask(&self, generation: u64, path: PathBuf) {
+        self.last.store(generation, Ordering::Relaxed);
+        *self.next.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, path));
+        self.ready.notify_one();
+    }
+
+    /// The focus is on nothing to read: what was waiting is dropped.
+    fn clear(&self, generation: u64) {
+        self.last.store(generation, Ordering::Relaxed);
+        *self.next.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn take(&self) -> (u64, PathBuf) {
+        let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            match next.take() {
+                Some(job) => return job,
+                None => next = self.ready.wait(next).unwrap_or_else(|e| e.into_inner()),
+            }
+        }
+    }
+
+    fn current(&self, generation: u64) -> bool {
+        self.last.load(Ordering::Relaxed) == generation
+    }
 }
 
 impl Preview {
     pub fn new(gfx: Rc<Gfx>) -> Preview {
-        Preview { gfx, path: None, stamp: (0, 0), content: Content::Info, dims: None, generation: 0, forget: None }
+        Preview { gfx, path: None, stamp: (0, 0), content: Content::Info, dims: None, generation: 0, forget: None, desk: None }
     }
 }
 
@@ -104,10 +150,10 @@ fn upright(frame: &IWICBitmapFrameDecode) -> Option<(WICBitmapTransformOptions, 
     }
 }
 
-/// Décode une image, réduite pour l'aperçu : ses pixels, leur taille, celle de l'image. Sur ce fil-ci (COM en multi-fils, sa propre fabrique WIC).
+/// Décode une image, réduite pour l'aperçu : ses pixels, leur taille, celle de l'image. Sur ce fil-ci (COM en appartement, comme les miniatures ; sa propre fabrique WIC).
 fn decode(path: &Path) -> Option<Decoded> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let decoder = wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
         let frame = decoder.GetFrame(0).ok()?;
@@ -172,6 +218,8 @@ pub fn read_text(path: &Path) -> Option<String> {
 }
 
 fn load(path: &Path) -> (Content, Option<(u32, u32)>) {
+    #[cfg(feature = "test-hook")]
+    crate::test_hook::slow_preview(path);
     if path.is_dir() {
         return (Content::Folder(std::fs::read_dir(path).ok().map(|r| r.take(100_000).count())), None);
     }
@@ -234,28 +282,58 @@ impl App {
             self.preview.path = want.clone();
             self.preview.content = Content::Loading;
         }
+        let generation = self.preview.generation;
         let Some(path) = want else {
             self.preview.content = Content::Info;
+            if let Some(desk) = &self.preview.desk {
+                desk.clear(generation);
+            }
             return;
         };
-        let generation = self.preview.generation;
-        let sender = self.win.sender();
-        std::thread::spawn(move || {
-            let (content, dims) = load(&path);
-            sender.send(move |h, cx| {
-                if let Some(app) = h.as_any().downcast_mut::<App>()
-                    && app.preview.generation == generation
-                {
-                    app.preview_forget();
-                    app.preview.dims = dims;
-                    app.preview.content = match content {
-                        Content::Image(px, w, h, _) => Content::Image(px, w, h, 0x7072_6576_0000_0000 | generation),
-                        other => other,
-                    };
-                    cx.repaint();
+        if self.preview.desk.is_none() {
+            self.preview.desk = Some(self.start_readers());
+        }
+        if let Some(desk) = &self.preview.desk {
+            desk.ask(generation, path);
+        }
+    }
+
+    fn start_readers(&self) -> Arc<Desk> {
+        let desk = Arc::new(Desk::default());
+        for _ in 0..READERS {
+            let (desk, sender) = (desk.clone(), self.win.sender());
+            std::thread::spawn(move || {
+                loop {
+                    let (generation, path) = desk.take();
+                    let (content, dims) = load(&path);
+                    if !desk.current(generation) {
+                        continue;
+                    }
+                    let open = sender.send(move |h, cx| {
+                        if let Some(app) = h.as_any().downcast_mut::<App>() {
+                            app.on_preview(generation, content, dims);
+                            cx.repaint();
+                        }
+                    });
+                    if !open {
+                        break;
+                    }
                 }
             });
-        });
+        }
+        desk
+    }
+
+    fn on_preview(&mut self, generation: u64, content: Content, dims: Option<(u32, u32)>) {
+        if self.preview.generation != generation {
+            return;
+        }
+        self.preview_forget();
+        self.preview.dims = dims;
+        self.preview.content = match content {
+            Content::Image(px, w, h, _) => Content::Image(px, w, h, 0x7072_6576_0000_0000 | generation),
+            other => other,
+        };
     }
 
     /// L'image montrée ne servira plus au canevas.
@@ -499,6 +577,21 @@ mod tests {
     use super::*;
     use std::os::windows::process::CommandExt;
 
+    /// The keyboard runs down a folder while the readers are busy: what was passed over is never read.
+    #[test]
+    fn only_the_last_request_waits() {
+        let desk = Desk::default();
+        (1..=50).for_each(|n| desk.ask(n, PathBuf::from(format!("{n}.jpg"))));
+        assert_eq!(desk.take(), (50, PathBuf::from("50.jpg")));
+        assert!(desk.next.lock().unwrap().is_none() && desk.current(50));
+        // the focus moved again during the read: its answer is of no use
+        desk.ask(51, PathBuf::from("51.jpg"));
+        assert!(!desk.current(50));
+        // and nothing is left to read once the focus is on nothing
+        desk.clear(52);
+        assert!(desk.next.lock().unwrap().is_none() && !desk.current(51));
+    }
+
     /// A 2 x 1 BMP (red, blue) turned into a JPEG of 32 x 16 with the direction a phone writes for a photo held upright.
     fn phone_photo(dir: &Path, orientation: u8) -> PathBuf {
         use windows::Win32::{
@@ -507,7 +600,7 @@ mod tests {
         };
         let file = dir.join(format!("photo{orientation}.jpg"));
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
             let out = wic.CreateStream().unwrap();
             out.InitializeFromFilename(&HSTRING::from(file.as_path()), GENERIC_WRITE.0).unwrap();

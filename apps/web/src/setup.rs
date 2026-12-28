@@ -12,7 +12,7 @@ use windows::{
         Foundation::CloseHandle,
         System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile},
-            Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW},
+            Registry::{HKEY, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW},
             Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
         },
         UI::{
@@ -122,7 +122,35 @@ pub fn exe() -> PathBuf {
 /// Plume Suite est installée à côté : c'est elle qui tient l'entrée de Paramètres › Applications, et le dossier
 /// contient d'autres applications. Plume Web ne s'occupe alors que de ses propres fichiers.
 pub fn in_suite() -> bool {
-    install_dir().join("plume-suite.exe").is_file()
+    suite_in(&install_dir())
+}
+
+fn suite_in(dir: &Path) -> bool {
+    // An update can replace the hub last. Other programs still share this folder and the entry in Settings.
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        (name == "plumesetup.exe" || (name.starts_with("plume-") && name.ends_with(".exe"))) && entry.path().is_file()
+    })
+}
+
+/// The entry `key` of Settings › Apps is the browser's own. With Plume Suite the same key is the suite's.
+fn web_entry(root: HKEY, key: &str) -> bool {
+    let mut name = [0u16; 64];
+    let mut bytes = std::mem::size_of_val(&name) as u32;
+    let ok = unsafe {
+        RegGetValueW(root, &HSTRING::from(key), &HSTRING::from("DisplayName"), RRF_RT_REG_SZ, None, Some(name.as_mut_ptr().cast()), Some(&mut bytes))
+    }
+    .is_ok();
+    ok && name.iter().copied().take_while(|&c| c != 0).eq("Plume Web".encode_utf16())
+}
+
+/// The browser is gone: its own entry goes, the one of Plume Suite stays.
+fn remove_entry(root: HKEY, key: &str) {
+    if web_entry(root, key) {
+        unsafe {
+            let _ = RegDeleteTreeW(root, &HSTRING::from(key));
+        }
+    }
 }
 
 fn start_menu() -> PathBuf {
@@ -155,8 +183,21 @@ pub fn mark_running() {
 }
 
 pub fn running() -> bool {
+    mutex_exists(&mutex_name())
+}
+
+/// A Plume Web whose windows are closed may still be at work (clearing at exit, last save): its end, 15 s at most.
+/// To call before `mark_running`.
+pub fn wait_for_the_one_closing() {
+    let t0 = std::time::Instant::now();
+    while running() && t0.elapsed().as_secs() < 15 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn mutex_exists(name: &str) -> bool {
     unsafe {
-        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(mutex_name())) {
+        match OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)) {
             Ok(h) => {
                 let _ = CloseHandle(h);
                 true
@@ -290,33 +331,49 @@ pub fn uninstall(quiet: bool) -> i32 {
             let _ = std::fs::remove_file(d.join(name));
         }
     }
-    let suite = in_suite();
-    if !suite && !sandbox {
-        unsafe {
-            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY));
-        }
-    }
     if !sandbox {
+        remove_entry(HKEY_CURRENT_USER, UNINSTALL_KEY);
         crate::defbrowser::unregister();
     }
+    crate::media::sweep(&data_dir().join(crate::media::PARTS));
     remove_own(&data_dir(), &install_dir(), wipe);
     // Un exe en cours d'exécution ne peut pas s'effacer : cmd le fera une fois Plume fermé. Avec Plume Suite, seuls
     // les fichiers du navigateur partent ; le dossier garde les autres applications.
     let dir = install_dir();
-    let clean = if suite && dir.join("plume-music.exe").is_file() {
-        // (Plume Music uses the same loader: it stays while Music is installed)
-        format!("del /f /q \"{}\"", dir.join("plume.exe").display())
-    } else if suite {
-        format!("del /f /q \"{}\" \"{}\"", dir.join("plume.exe").display(), dir.join("WebView2Loader.dll").display())
-    } else {
-        format!("rmdir /s /q \"{}\"", dir.display())
-    };
+    let mut clean = clean_programs(&dir);
     // (after the message: while it is open this program still runs, and its file cannot go)
     if !quiet {
         dialog(tr("Plume Web has been uninstalled."), MB_ICONINFORMATION);
     }
-    let _ = Command::new("cmd").raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & {clean}")).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW).spawn();
+    let _ = clean.spawn();
     0
+}
+
+/// Removes the update files of the browser from the programs folder, and gives the command that deletes its program two
+/// seconds later. Plume Music uses the same loader. The folder itself goes only when nothing else is in it. The path is
+/// given in the environment: `cmd` would read a `%` written in the command.
+fn clean_programs(dir: &Path) -> Command {
+    let music = dir.join("plume-music.exe").is_file();
+    for stem in ["plume", "WebView2Loader"] {
+        if music && stem == "WebView2Loader" {
+            continue;
+        }
+        let file = dir.join(stem);
+        for ext in ["new", "old", "old1", "old2", "old3", "old4", "old5", "old6", "old7", "old8", "old9"] {
+            let _ = std::fs::remove_file(file.with_extension(ext));
+        }
+    }
+    let del = if music {
+        r#"del /f /q "%PLUME_PROGRAMS%\plume.exe""#
+    } else {
+        r#"del /f /q "%PLUME_PROGRAMS%\plume.exe" "%PLUME_PROGRAMS%\WebView2Loader.dll" & rmdir "%PLUME_PROGRAMS%""#
+    };
+    let mut cmd = Command::new("cmd");
+    cmd.env("PLUME_PROGRAMS", dir)
+        .raw_arg(format!("/d /v:off /c ping -n 3 127.0.0.1 >nul & {del}"))
+        .current_dir(std::env::temp_dir())
+        .creation_flags(NO_WINDOW);
+    cmd
 }
 
 /// The browser's own data in the Plume folder (%LOCALAPPDATA%\Plume), which also holds every other Plume app's
@@ -357,6 +414,10 @@ const OWN_FILES: &[&str] = &[
     "ntp-daily.tmp",
     "clear-pending.json",
     "clear-pending.tmp",
+    "clear-sites.json",
+    "clear-sites.tmp",
+    "media-parts.json",
+    "media-parts.tmp",
     // the copies (store.rs, vault.rs) and the mark of a Plume Web that is running (recover.rs)
     "plume.bak",
     "plume.open",
@@ -406,17 +467,28 @@ pub fn cleanup() {
     let start = std::time::SystemTime::now();
     // après un redémarrage, l'ancienne version met un instant à se fermer
     std::thread::sleep(std::time::Duration::from_secs(5));
-    if let Ok(r) = std::fs::read_dir(install_dir()) {
-        for e in r.flatten() {
-            let p = e.path();
-            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
-            if ext.starts_with("old") || ext == "new" {
-                let _ = std::fs::remove_file(&p);
-            }
-        }
+    if !installing(&install_dir()) {
+        remove_replaced(&install_dir());
     }
     let _ = std::fs::remove_dir_all(data_dir().join("app"));
     remove_older(&data_dir().join("updates"), start);
+}
+
+/// An installer is writing in the programs folder `dir` (it holds a mutex while it works).
+fn installing(dir: &Path) -> bool {
+    mutex_exists(&plume_update::place::lock_name(dir))
+}
+
+/// Removes from the programs folder `dir` the browser's own files that an update set aside while they ran. The files of
+/// the other apps are Plume Suite's to tidy, and what an update cut half way still needs stays (plume_update::place).
+fn remove_replaced(dir: &Path) {
+    for p in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
+        let part = |x: Option<&std::ffi::OsStr>| x.and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
+        let own = matches!(part(p.file_stem()).as_str(), "plume" | "webview2loader");
+        if own && part(p.extension()).starts_with("old") && !plume_update::place::needed(&p) {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
 }
 
 /// Removes what was in `dir` before `start` (an update may be downloading there already), then `dir` if it is empty.
@@ -433,6 +505,80 @@ fn remove_older(dir: &Path, start: std::time::SystemTime) {
 
 #[cfg(test)]
 mod tests {
+    /// The real command, in folders of a test whose names hold what `cmd` could read as its own.
+    #[test]
+    fn uninstalling_leaves_every_file_that_is_not_the_browsers() {
+        let root = std::env::temp_dir().join(format!("plume-web-programs-{} 100%TEMP% & (é) !x! ^", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let files = ["plume.exe", "plume.new", "plume.old3", "plume.older", "WebView2Loader.dll", "WebView2Loader.old"];
+        let left = |d: &Path| {
+            let mut l: Vec<String> = fs::read_dir(d).into_iter().flatten().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            l.sort();
+            l
+        };
+        // what else is in the folder, is that the suite, what stays
+        type Case = (&'static [&'static str], bool, &'static [&'static str]);
+        let cases: [Case; 6] = [
+            (&[], false, &["plume.older"]),
+            (&["notes.txt", r"mine\a.txt"], false, &["mine", "notes.txt", "plume.older"]),
+            (&["plume-suite.exe"], true, &["plume-suite.exe", "plume.older"]),
+            (&["PlumeSetup.exe"], true, &["PlumeSetup.exe", "plume.older"]),
+            (&["plume-boost.exe", "plume-boost.old"], true, &["plume-boost.exe", "plume-boost.old", "plume.older"]),
+            (&["plume-music.exe"], true, &["WebView2Loader.dll", "WebView2Loader.old", "plume-music.exe", "plume.older"]),
+        ];
+        let mut started = vec![];
+        for (i, (others, suite, _)) in cases.iter().enumerate() {
+            let dir = root.join(i.to_string());
+            files.iter().chain(*others).for_each(|f| put(&dir.join(f)));
+            assert_eq!(super::suite_in(&dir), *suite, "{others:?}");
+            started.push(super::clean_programs(&dir).spawn().unwrap());
+        }
+        // Plume Web alone: the folder goes too
+        let alone = root.join("alone");
+        files.iter().filter(|f| **f != "plume.older").for_each(|f| put(&alone.join(f)));
+        started.push(super::clean_programs(&alone).spawn().unwrap());
+        started.iter_mut().for_each(|c| assert!(c.wait().is_ok()));
+        for (i, (others, _, stays)) in cases.iter().enumerate() {
+            assert_eq!(left(&root.join(i.to_string())), *stays, "{others:?}");
+        }
+        assert!(!alone.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// In a registry of the test's own (a file it loads), never the person's.
+    #[test]
+    fn only_the_entry_of_the_browser_alone_is_removed() {
+        use windows::Win32::System::Registry::{HKEY, KEY_ALL_ACCESS, REG_SZ, RegCloseKey, RegLoadAppKeyW, RegSetKeyValueW};
+        let dir = std::env::temp_dir().join(format!("plume-web-entry-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut root = HKEY::default();
+        unsafe { RegLoadAppKeyW(&windows::core::HSTRING::from(dir.join("test.hiv").as_path()), &mut root, KEY_ALL_ACCESS.0, 0, None) }.ok().unwrap();
+        let named = |name: &str| {
+            let w: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+            let (key, value) = (windows::core::HSTRING::from(super::UNINSTALL_KEY), windows::core::HSTRING::from("DisplayName"));
+            unsafe { RegSetKeyValueW(root, &key, &value, REG_SZ.0, Some(w.as_ptr() as _), (w.len() * 2) as u32) }.ok().unwrap();
+        };
+        assert!(!super::web_entry(root, super::UNINSTALL_KEY), "no entry at all");
+        named("Plume Web");
+        assert!(super::web_entry(root, super::UNINSTALL_KEY));
+        super::remove_entry(root, super::UNINSTALL_KEY);
+        assert!(!super::web_entry(root, super::UNINSTALL_KEY));
+        // the suite's, one that only begins the same, one that is longer than what is read: they stay
+        for name in ["Plume Suite", "Plume Web Beta", &"Plume Web".repeat(20)] {
+            named(name);
+            super::remove_entry(root, super::UNINSTALL_KEY);
+            let mut bytes = 0u32;
+            let (key, value) = (windows::core::HSTRING::from(super::UNINSTALL_KEY), windows::core::HSTRING::from("DisplayName"));
+            let there = unsafe { super::RegGetValueW(root, &key, &value, super::RRF_RT_REG_SZ, None, None, Some(&mut bytes)) };
+            assert!(there.is_ok() && bytes as usize >= name.len() * 2, "{name}");
+        }
+        unsafe {
+            let _ = RegCloseKey(root);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn an_update_being_downloaded_is_kept() {
         let d = std::env::temp_dir().join(format!("plume-updates-{}", std::process::id()));
@@ -446,6 +592,45 @@ mod tests {
         assert!(!d.join("old.exe").exists() && d.join("new.part").exists());
         super::remove_older(&d, std::time::SystemTime::now() + std::time::Duration::from_secs(5));
         assert!(!d.exists());
+    }
+
+    #[test]
+    fn only_the_browsers_replaced_files_are_removed() {
+        let d = std::env::temp_dir().join(format!("plume-replaced-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let all = [
+            "plume.exe",
+            "plume.old",
+            "plume.old3",
+            "plume.new",
+            "WebView2Loader.dll",
+            "WebView2Loader.old",
+            "plume-cut.new",
+            "plume-cut.old",
+            "plume-fex.exe",
+            "plume-fex.old",
+        ];
+        all.iter().for_each(|f| fs::write(d.join(f), "x").unwrap());
+        let left = || {
+            let mut l: Vec<String> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            l.sort();
+            l
+        };
+        super::remove_replaced(&d);
+        assert_eq!(left(), ["WebView2Loader.dll", "plume-cut.new", "plume-cut.old", "plume-fex.exe", "plume-fex.old", "plume.exe", "plume.new"]);
+        // cut between its two renames: the only copies of the program
+        fs::rename(d.join("plume.exe"), d.join("plume.old")).unwrap();
+        super::remove_replaced(&d);
+        assert!(d.join("plume.old").is_file() && d.join("plume.new").is_file());
+        // an installer at work holds the mutex of the folder
+        assert!(!super::installing(&d));
+        let name = windows::core::HSTRING::from(plume_update::place::lock_name(&d));
+        let held = unsafe { windows::Win32::System::Threading::CreateMutexW(None, true, &name) }.unwrap();
+        assert!(super::installing(&d));
+        unsafe { windows::Win32::Foundation::CloseHandle(held) }.unwrap();
+        assert!(!super::installing(&d));
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

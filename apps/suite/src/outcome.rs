@@ -180,12 +180,17 @@ pub fn forget() {
 /// Runs an update (`run`: the installer) and reads what it did. Ok when Plume Suite itself is in place, even if an
 /// app was not written (the list says which); the installer's result in words otherwise.
 pub fn after(run: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-    forget();
+    after_in(&file(), run)
+}
+
+/// [`after`], with the result written in `file`.
+pub fn after_in(file: &Path, run: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let _ = std::fs::remove_file(file);
     let e = match run() {
         Ok(()) => return Ok(()),
         Err(e) => e,
     };
-    match load() {
+    match load_from(file) {
         Some(o) if o.finished => match o.suite_failed() {
             Some(w) => Err(why(w).to_string()),
             None => Ok(()),
@@ -252,6 +257,7 @@ impl Hub {
         cx.repaint();
         let sender = self.win.sender();
         std::thread::spawn(move || {
+            let Some(_hold) = apps::must_finish() else { return };
             let args: Vec<&str> = std::iter::once("--update").chain(left).collect();
             let r = after(|| match apps::run_setup(&args)? {
                 0 | plume_update::EXIT_REGISTRATION => Ok(()),

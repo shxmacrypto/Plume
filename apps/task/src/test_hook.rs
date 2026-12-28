@@ -12,7 +12,8 @@
 //!   {"cmd":"set","key":"interval","value":500}   a setting
 //!   {"cmd":"scroll","y":300}                the page's scroll
 //!   {"cmd":"pretend_blocked","pid":1234,"why":"elevated"}   the End dialog treats that process as out of reach
-//!                                           (elevated, system, service, gone): nothing is asked of Windows
+//!                                           (elevated, system, service, own, gone): nothing is asked of Windows
+//!   {"cmd":"pretend_slow","ms":2000}        "Run new task" takes that long to look for each file, as on a server that is off
 //!   {"cmd":"pretend_refuse","on":true}      turning a startup entry on or off is refused for lack of rights
 //! Restarting Windows Explorer never happens in a test build: the request goes to `explorer.txt` in the data folder; a
 //! task run with administrator rights goes to `run.txt`.
@@ -147,6 +148,7 @@ fn run(sender: &Sender, line: &str) -> String {
                         "elevated" => Some(Why::Elevated),
                         "system" => Some(Why::System),
                         "service" => Some(Why::Service),
+                        "own" => Some(Why::Own),
                         "gone" => Some(Why::Gone),
                         _ => None,
                     };
@@ -155,8 +157,12 @@ fn run(sender: &Sender, line: &str) -> String {
                             app.pretend.insert(pid, w);
                             json!({ "ok": true })
                         }
-                        None => json!({ "error": "why: elevated, system, service or gone" }),
+                        None => json!({ "error": "why: elevated, system, service, own or gone" }),
                     }
+                }
+                "pretend_slow" => {
+                    app.pretend_slow = cmd["ms"].as_u64().unwrap_or(0);
+                    json!({ "ok": true })
                 }
                 "pretend_refuse" => {
                     app.pretend_refuse = cmd["on"].as_bool().unwrap_or(true);
@@ -214,8 +220,10 @@ fn state(app: &mut App) -> Value {
         "disks": s.disks.iter().map(|d| json!({ "name": d.name, "active": d.active, "read": d.read, "write": d.write, "free": d.free, "total": d.total })).collect::<Vec<_>>(),
         "hist_ms": app.hist_ms,
         "run_text": app.run_text,
+        "run_busy": app.run_busy.is_some(),
         "own_cpu_avg": app.own_cpu_avg(),
         "hist_len": app.hist.cpu.len(),
+        "hist_gpu": app.hist.gpu,
         "startup": app.startup.as_ref().map(|l| l.iter().map(|e| json!({ "name": e.name, "id": e.id, "kind": format!("{:?}", e.kind), "enabled": e.enabled, "exe": e.exe })).collect::<Vec<_>>()),
         "startup_test": app.startup_src.is_test(),
         "modal": app.modal.as_ref().map(|m| format!("{m:?}")),

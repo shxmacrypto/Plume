@@ -3,7 +3,7 @@
 
 use super::{
     App,
-    model::{Item, Location, sort_items},
+    model::{Item, Location, open_target, sort_items},
 };
 use crate::{
     shell::{self, places},
@@ -17,7 +17,7 @@ use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -47,6 +47,8 @@ pub struct Loaded {
     pub generation: u64,
     pub result: Result<Listing, LoadError>,
     pub took_ms: f32,
+    /// The drive of the folder: its size and its free space, now (None: not a folder of this PC, or no answer).
+    pub space: Option<(u64, u64)>,
     /// Vérification de fond : rien ne doit bouger à l'écran si le dossier n'a pas changé.
     pub silent: bool,
 }
@@ -64,6 +66,20 @@ pub fn com_init() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+}
+
+/// Is there a folder at `p`? Asks the disk: a server that does not answer makes it wait, so never on the window's thread.
+pub fn is_dir(p: &Path) -> bool {
+    #[cfg(feature = "test-hook")]
+    crate::test_hook::slow(p);
+    p.is_dir()
+}
+
+/// What a path leads to (see `open_target`). Never on the window's thread either.
+pub fn target(p: &Path) -> Option<(PathBuf, Option<String>)> {
+    #[cfg(feature = "test-hook")]
+    crate::test_hook::slow(p);
+    open_target(p)
 }
 
 /// Faut-il montrer un élément portant ces attributs ?
@@ -93,6 +109,8 @@ pub fn list(loc: &Location, o: &ListOpts, cancel: &AtomicBool, prev: Option<u64>
             drives.into_iter().map(Item::from_drive).collect()
         }
         Location::Path(p) => {
+            #[cfg(feature = "test-hook")]
+            crate::test_hook::slow_list(p);
             let mut items = Vec::new();
             listing::read_dir(p, Some(cancel), &mut |raw| {
                 if visible(raw.attrs, o) {
@@ -130,7 +148,9 @@ pub fn spawn_list(sender: Sender, tab: u64, generation: u64, loc: Location, opts
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let loaded = Loaded { tab, generation, result, took_ms: t0.elapsed().as_secs_f32() * 1000.0, silent: silent.is_some() };
+        let took_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        let space = if result.is_ok() { loc.path().and_then(|p| p.ancestors().last()).and_then(places::space) } else { None };
+        let loaded = Loaded { tab, generation, result, took_ms, space, silent: silent.is_some() };
         sender.send(move |h, cx| {
             if let Some(app) = h.as_any().downcast_mut::<App>() {
                 app.on_loaded(loaded, cx);

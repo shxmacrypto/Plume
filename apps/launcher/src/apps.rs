@@ -169,6 +169,33 @@ fn merge(links: Vec<(String, String, PathBuf)>, store: Vec<(String, String)>) ->
     apps
 }
 
+/// Where something picked before is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whereabouts {
+    /// It is there, or nothing says that it is not.
+    Here,
+    /// Its disk is there, and it is not on it any more.
+    Gone,
+    /// Its disk is not there: a USB key that is not plugged in, a network drive that is not connected.
+    Away,
+}
+
+/// Looks for a file, a folder or a shortcut on a drive ("D:\Photos"); anything else (a settings page, an app of Windows'
+/// Apps folder) is `Here`.
+pub fn whereabouts(target: &str) -> Whereabouts {
+    let missing = |p: &str| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    match target.get(..3) {
+        Some(root) if root.ends_with(":\\") && missing(target) => {
+            if std::fs::metadata(root).is_ok() {
+                Whereabouts::Gone
+            } else {
+                Whereabouts::Away
+            }
+        }
+        _ => Whereabouts::Here,
+    }
+}
+
 /// Of the results picked before (kind, target), those which exist no more. An app of Windows' Apps folder is gone when
 /// the list `apps`, just read, has some of them and not that one; a file or a shortcut when its disk is there and it is
 /// not (a disk of the PC: a USB key not plugged in or a server away say nothing).
@@ -240,6 +267,20 @@ mod tests {
         // the Apps folder could not be read: its apps are not taken for removed
         assert_eq!(gone(picks, &[]).len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder of a USB key that is not plugged in is not a folder that was deleted.
+    #[test]
+    fn a_disk_that_is_not_there_is_not_a_file_that_is_gone() {
+        let here = std::env::temp_dir().display().to_string();
+        assert_eq!(whereabouts(&here), Whereabouts::Here);
+        assert_eq!(whereabouts(&format!("{here}\\plume-launcher-never-there\\a.txt")), Whereabouts::Gone);
+        let free = (b'A'..=b'Z').rev().map(|c| format!("{}:\\", c as char)).find(|r| std::fs::metadata(r).is_err()).expect("a letter without a disk");
+        assert_eq!(whereabouts(&format!("{free}Photos")), Whereabouts::Away);
+        assert_eq!(whereabouts(&free), Whereabouts::Away);
+        for t in ["ms-settings:display", r"shell:AppsFolder\x!App", r"\\nowhere\share\a.txt", "é", ""] {
+            assert_eq!(whereabouts(t), Whereabouts::Here, "{t}");
+        }
     }
 
     #[test]

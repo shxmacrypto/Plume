@@ -343,7 +343,14 @@ fn run(sender: &Sender, line: &str) -> String {
                             o.place([v[0], v[1], v[2], v[3]]);
                         }
                     }
-                    app.overlay_paint();
+                    // the next surfaces and images that fail (the graphics driver started again)
+                    if let (Some(f), Some(o)) = (cmd["fail"].as_array(), &mut app.overlay) {
+                        let n = |i: usize| f.get(i).and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+                        o.fail = (n(0), n(1));
+                    }
+                    if cmd["look"].as_bool() != Some(true) {
+                        app.overlay_paint();
+                    }
                     // the picture, for the script to lay over a game of its own
                     if let Some(path) = cmd["save"].as_str()
                         && let Some((w, h, px)) = app.overlay.as_ref().and_then(|o| o.pixels())
@@ -360,6 +367,8 @@ fn run(sender: &Sender, line: &str) -> String {
                             "minimized": app.win.is_minimized(),
                             "theme": app.set.overlay_theme,
                             "sung": app.overlay_sung(),
+                            "images": o.map(|o| o.images),
+                            "kept_rect": app.set.overlay_rects.get(&app.set.overlay_theme),
                         })
                     }
                 }
@@ -508,6 +517,7 @@ fn outputs(app: &mut App, cmd: &Value) -> Value {
         "engine": st.output,
         "following": st.following,
         "device_ok": st.device_ok,
+        "resting": st.resting,
         "setting": app.set.output,
         "connecting": app.outs.connecting,
         "failed": app.outs.failed,

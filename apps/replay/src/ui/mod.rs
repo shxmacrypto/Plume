@@ -239,6 +239,11 @@ impl Core {
         self.win.repaint();
     }
 
+    /// The last words said, when they tell what went wrong.
+    pub fn trouble(&self) -> Option<&str> {
+        self.said.as_ref().filter(|s| s.bad).map(|s| s.words.as_str())
+    }
+
     /// Writes the settings. False: they could not be.
     pub fn save(&self) -> bool {
         self.set.save(&self.dir)
@@ -699,13 +704,7 @@ impl App {
                     });
                 }
             }),
-            Do::OpenFolder => {
-                let d = self.core.set.save_dir();
-                let _ = std::fs::create_dir_all(&d);
-                if !self.core.win.open(&d.display().to_string()) {
-                    self.core.complain(tr("The folder of the clips cannot be opened."));
-                }
-            }
+            Do::OpenFolder => crate::ops::open_folder(&self.core),
             d => self.go_on(d, cx),
         }
     }

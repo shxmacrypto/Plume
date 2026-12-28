@@ -62,4 +62,5 @@ One JSON line in, one out, on `127.0.0.1:<PLUME_CONVERT_TEST_PORT>`; runs on the
 | `go` | `view` (`settings`/`main`) | switch view |
 | `type` | `text` | text into the edit box (`EditChanged`) |
 | `scroll` | `y` (queue) or `left` | scroll |
+| `shot` | `file` | a .bmp of the window, taken where it is drawn (`test_hook::shoot`): also on a desktop that no screen shows |
 | `repaint` | – | – |

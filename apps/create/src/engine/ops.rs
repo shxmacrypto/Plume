@@ -1,30 +1,66 @@
 //! Changes to the document as a whole: crop and straighten, order of layers, groups, align and distribute, and the
 //! snapping of a moved layer to the canvas, the other layers and the grid.
 
-use super::doc::{Doc, Id, Kind, Layer, Xf};
+use super::{
+    doc::{Doc, Id, Kind, Layer, Xf},
+    project::MAX_CANVAS,
+};
 
 /// Crops the canvas to a `w` × `h` rectangle centred on (`cx`, `cy`), the picture first turned by `-angle`
 /// degrees around that centre (straighten). Layers keep their pixels: nothing is lost outside the frame.
 pub fn crop(doc: &mut Doc, cx: f32, cy: f32, w: f32, h: f32, angle: f32) {
-    let (nw, nh) = (w.round().max(1.0), h.round().max(1.0));
+    let ((x, nw), (y, nh)) = (crop_side(cx, w, angle), crop_side(cy, h, angle));
     for l in &mut doc.layers {
         if angle != 0.0 {
             l.rotate_about(cx, cy, -angle);
         }
-        l.translate(-(cx - nw / 2.0), -(cy - nh / 2.0));
+        l.translate(-x, -y);
     }
     doc.w = nw as u32;
     doc.h = nh as u32;
 }
 
-/// Changes the canvas size keeping the layers centred.
+/// The size of the canvas once cropped so.
+pub fn crop_size(c: (f32, f32), w: f32, h: f32, angle: f32) -> (u32, u32) {
+    (crop_side(c.0, w, angle).1 as u32, crop_side(c.1, h, angle).1 as u32)
+}
+
+/// One side of a crop frame: where it starts and its length. Not turned, both its ends go to whole pixels: a photo
+/// moved by a part of a pixel would be softened all over.
+fn crop_side(c: f32, len: f32, angle: f32) -> (f32, f32) {
+    let len = len.min(MAX_CANVAS as f32);
+    if angle != 0.0 {
+        let n = len.round().max(1.0);
+        return (c - n / 2.0, n);
+    }
+    let a = (c - len / 2.0).round();
+    (a, ((c + len / 2.0).round() - a).clamp(1.0, MAX_CANVAS as f32))
+}
+
+/// Changes the canvas size keeping the layers centred (to the whole pixel: they stay sharp, and the size before puts
+/// them back where they were).
 pub fn resize_canvas(doc: &mut Doc, w: u32, h: u32) {
-    let (dx, dy) = ((w as f32 - doc.w as f32) / 2.0, (h as f32 - doc.h as f32) / 2.0);
+    let (dx, dy) = (((w as f32 - doc.w as f32) / 2.0).trunc(), ((h as f32 - doc.h as f32) / 2.0).trunc());
     for l in &mut doc.layers {
         l.translate(dx, dy);
     }
     doc.w = w.max(1);
     doc.h = h.max(1);
+}
+
+/// Layers about to be pasted that would fall wholly outside a `w` × `h` canvas: brought together to its middle, by
+/// whole pixels. Those that touch it stay where they are.
+pub fn onto_canvas(layers: &mut [Layer], w: u32, h: u32) {
+    let (w, h) = (w as f32, h as f32);
+    let all = layers.iter().map(|l| l.frame().bounds(0.0)).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
+    let Some((x0, y0, x1, y1)) = all else { return };
+    if x1 > 0.0 && y1 > 0.0 && x0 < w && y0 < h {
+        return;
+    }
+    let (dx, dy) = (((w - x0 - x1) / 2.0).round(), ((h - y0 - y1) / 2.0).round());
+    for l in layers {
+        l.translate(dx, dy);
+    }
 }
 
 /// Moves a layer one place up (towards the top, `up`) or down in its list. False if it cannot.
@@ -146,7 +182,8 @@ fn bounds_of(doc: &Doc, id: Id) -> Option<(f32, f32, f32, f32)> {
     doc.find(id).and_then(|l| l.frame().bounds(0.0).into())
 }
 
-/// Aligns layers: to each other when there are several, to the canvas when there is one.
+/// Aligns layers: to each other when there are several, to the canvas when there is one. A locked one counts but
+/// does not move.
 pub fn align(doc: &mut Doc, ids: &[Id], to: AlignTo) {
     let boxes: Vec<(Id, (f32, f32, f32, f32))> = ids.iter().filter_map(|i| bounds_of(doc, *i).map(|b| (*i, b))).collect();
     if boxes.is_empty() {
@@ -166,13 +203,14 @@ pub fn align(doc: &mut Doc, ids: &[Id], to: AlignTo) {
             AlignTo::Bottom => (0.0, target.3 - b.3),
             AlignTo::VCenter => (0.0, (target.1 + target.3) / 2.0 - (b.1 + b.3) / 2.0),
         };
-        if let Some(l) = doc.find_mut(id) {
+        if let Some(l) = doc.find_mut(id).filter(|l| !l.locked) {
             l.translate(dx, dy);
         }
     }
 }
 
-/// Spreads three or more layers so the gaps between them are equal, across (`horizontal`) or down.
+/// Spreads three or more layers so the gaps between them are equal, across (`horizontal`) or down. A locked one
+/// counts but does not move.
 pub fn distribute(doc: &mut Doc, ids: &[Id], horizontal: bool) {
     let mut boxes: Vec<(Id, (f32, f32, f32, f32))> = ids.iter().filter_map(|i| bounds_of(doc, *i).map(|b| (*i, b))).collect();
     if boxes.len() < 3 {
@@ -188,7 +226,7 @@ pub fn distribute(doc: &mut Doc, ids: &[Id], horizontal: bool) {
     let mut at = start;
     for (id, b) in boxes {
         let d = at - lo(&b);
-        if let Some(l) = doc.find_mut(id) {
+        if let Some(l) = doc.find_mut(id).filter(|l| !l.locked) {
             if horizontal {
                 l.translate(d, 0.0);
             } else {
@@ -331,5 +369,119 @@ mod tests {
         assert_eq!((far.dx, far.dy), (0.0, 0.0));
         let grid = snap(&d, &[a], (31.0, 33.0, 37.0, 37.0), 2.0, 16.0);
         assert!((grid.dx - 1.0).abs() < 1e-3 || (grid.dx + 1.0).abs() < 1e-3);
+    }
+
+    /// A crop frame ends on any part of a pixel: the photo still moves by whole pixels, sharp, and stays opaque up to
+    /// its edge.
+    #[test]
+    fn a_cropped_photo_keeps_its_exact_pixels() {
+        use crate::engine::{
+            doc::ImageL,
+            img::{IRect, Img},
+            render::{NoText, Renderer},
+        };
+        let mut img = Img::new(4032, 3024);
+        let mut seed = 7u32;
+        for v in img.data.as_chunks_mut::<4>().0 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            *v = [(seed >> 16) as u8, (seed >> 8) as u8, (seed >> 24) as u8, 255];
+        }
+        let img = std::sync::Arc::new(img);
+        // the frame's ends: 9:16, 4:5, a side dragged by hand
+        let ends = [(1165.5, 2866.5, 1701), (806.4, 3225.6, 2420), (100.3, 4032.0, 3932), (100.5, 4032.0, 3931), (100.7, 4032.0, 3931), (0.0, 4032.0, 4032)];
+        for (x0, x1, w) in ends {
+            let mut d = Doc::new(4032, 3024);
+            d.layers.push(Layer::new(1, "photo", Xf::new(2016.0, 1512.0, 4032.0, 3024.0), Kind::Image(ImageL { px: img.clone(), key: 0 })));
+            let (c, len) = (((x0 + x1) / 2.0, 1512.0), x1 - x0);
+            assert_eq!(crop_size(c, len, 3024.0, 0.0), (w, 3024));
+            crop(&mut d, c.0, c.1, len, 3024.0, 0.0);
+            assert_eq!((d.w, d.h), (w, 3024));
+            let off = x0.round() as u32;
+            // (the two ends of a few rows)
+            for (x, y) in [(0, 0), (w - 40, 0), (0, 3014), (w - 40, 3014)] {
+                let part = Renderer::new(Box::new(NoText)).render(&d, 1.0, IRect::new(x as i32, y as i32, 40, 10)).to_img();
+                for j in 0..10 {
+                    for i in 0..40 {
+                        assert_eq!(part.get(i, j), img.get(off + x + i, y + j), "{x0}..{x1}: {},{}", x + i, y + j);
+                    }
+                }
+            }
+        }
+        // one pixel more on a side: the photo does not go to half a pixel
+        let mut d = Doc::new(4032, 3024);
+        sq(&mut d, 10.0, 10.0, 20.0);
+        resize_canvas(&mut d, 4033, 3023);
+        assert_eq!((d.layers[0].xf.cx, d.layers[0].xf.cy), (20.0, 20.0));
+        resize_canvas(&mut d, 5000, 2000);
+        assert_eq!((d.layers[0].xf.cx, d.layers[0].xf.cy), (503.0, -491.0));
+        resize_canvas(&mut d, 4033, 3023);
+        resize_canvas(&mut d, 4032, 3024);
+        assert_eq!((d.layers[0].xf.cx, d.layers[0].xf.cy), (20.0, 20.0));
+    }
+
+    /// Whatever the frame, the canvas stays one that Create opens again.
+    #[test]
+    fn a_crop_stays_within_the_largest_canvas() {
+        for angle in [0.0, 5.0] {
+            let mut d = Doc::new(12_000, 900);
+            let a = sq(&mut d, 5990.0, 440.0, 20.0);
+            crop(&mut d, 6000.0, 450.0, 20_000.0, 35_000.0, angle);
+            assert_eq!((d.w, d.h), (MAX_CANVAS, MAX_CANVAS));
+            let l = d.find(a).unwrap();
+            assert!((l.xf.cx - 8000.0).abs() < 0.01 && (l.xf.cy - 8000.0).abs() < 0.01, "{:?}", l.xf);
+            let back = crate::engine::project::from_str(&crate::engine::project::to_string(&d)).unwrap();
+            assert_eq!((back.w, back.h), (MAX_CANVAS, MAX_CANVAS));
+        }
+    }
+
+    #[test]
+    fn locked_layers_count_but_do_not_move() {
+        let mut d = Doc::new(200, 100);
+        let a = sq(&mut d, 10.0, 0.0, 10.0);
+        let b = sq(&mut d, 50.0, 30.0, 20.0);
+        let c = sq(&mut d, 150.0, 60.0, 10.0);
+        d.find_mut(a).unwrap().locked = true;
+        let locked = d.find(a).unwrap().clone();
+        align(&mut d, &[a, b], AlignTo::Left);
+        assert_eq!((d.find(a).unwrap(), d.find(b).unwrap().xf.cx), (&locked, 20.0));
+        align(&mut d, &[a, b], AlignTo::Right);
+        assert_eq!((d.find(a).unwrap(), d.find(b).unwrap().xf.cx), (&locked, 20.0));
+        // alone: nothing to do
+        align(&mut d, &[a], AlignTo::HCenter);
+        assert_eq!(d.find(a).unwrap(), &locked);
+        d.find_mut(b).unwrap().locked = true;
+        let mid = d.find(b).unwrap().clone();
+        distribute(&mut d, &[a, b, c], true);
+        assert_eq!((d.find(a).unwrap(), d.find(b).unwrap()), (&locked, &mid));
+        d.find_mut(b).unwrap().locked = false;
+        distribute(&mut d, &[a, b, c], true);
+        assert_eq!(d.find(b).unwrap().xf.cx, 85.0);
+    }
+
+    #[test]
+    fn pasted_layers_come_onto_the_canvas() {
+        let mut from = Doc::new(4000, 3000);
+        sq(&mut from, 3400.0, 2600.0, 200.0);
+        sq(&mut from, 3700.0, 2650.0, 100.0);
+        let mut one = vec![from.layers[0].clone()];
+        onto_canvas(&mut one, 1080, 1080);
+        assert_eq!((one[0].xf.cx, one[0].xf.cy), (540.0, 540.0));
+        // two keep their distance
+        let mut two = from.layers.clone();
+        onto_canvas(&mut two, 1080, 1080);
+        assert_eq!((two[1].xf.cx - two[0].xf.cx, two[1].xf.cy - two[0].xf.cy), (250.0, 0.0));
+        assert_eq!((two[0].xf.cx, two[0].xf.cy), (440.0, 540.0));
+        // a group goes with what is in it
+        let g = group(&mut from, &[1, 2], "g").unwrap();
+        let mut whole = vec![from.find(g).unwrap().clone()];
+        onto_canvas(&mut whole, 1080, 1080);
+        assert_eq!(whole[0].children()[0].xf.cx, 440.0);
+        // hanging over the edge, even by most of it: left where it is
+        let mut out = vec![from.find(1).unwrap().clone()];
+        out[0].translate(-3490.0 + 70.0, 0.0);
+        out[0].translate(-100.0 - 70.0, -2600.0);
+        let was = out.clone();
+        onto_canvas(&mut out, 1080, 1080);
+        assert_eq!(out, was);
     }
 }

@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """Plume Drop end to end: a phone lets itself in, its connection is cut in the middle of a file, the window says it waits,
-the phone goes on from there; the folder for received files cannot be opened. The phone is this script.
+the phone goes on from there; a question comes while a text is being written; pictures leave the memory with their lines;
+the folder for received files cannot be opened; the window closes in the middle of a file. The phone is this script.
 
     cargo build --profile fast -p plume-drop --features test-hook
     python apps/drop/tests/e2e.py <plume-drop.exe> [--port 47791] [--shots <folder>] [--lang en] [--theme dark]
 
 Everything in a temporary folder, on 127.0.0.1 only (no firewall question), no focus."""
-import ctypes, ctypes.wintypes as wt, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
+import ctypes, ctypes.wintypes as wt, http.client, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 
 sys.stdout.reconfigure(encoding="utf-8")
 
@@ -121,6 +122,13 @@ def part(port, name, up, at, data, stop):
     return s
 
 
+def png(shade):
+    """A picture of 300 x 200 pixels, of one colour."""
+    piece = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + bytes([shade, 80, 160]) * 300) * 200
+    return b"\x89PNG\r\n\x1a\n" + piece(b"IHDR", struct.pack(">IIBBBBB", 300, 200, 8, 2, 0, 0, 0)) + piece(b"IDAT", zlib.compress(rows)) + piece(b"IEND", b"")
+
+
 a = None
 try:
     a = App()
@@ -167,6 +175,49 @@ try:
     code, body = ask(port, "GET", "/api/file/%d" % offer["id"], ranges="bytes=1000000-1000099")
     check("a part of a file of the PC", code == 206 and body == film[1000000:1000100], (code, len(body)))
 
+    # a text is being written when another device asks: the question can be read, and answered with Esc; the text stays
+    def someone(device):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        c.request("POST", "/api/hello", json.dumps({"name": "Tablet"}).encode(), {"X-Drop-Token": TOKEN, "X-Drop-Device": device})
+        c.getresponse().read()
+        c.close()
+
+    a.k("click", id="SendText")
+    a.wait(lambda s: s["field"] is not None)
+    words = "first line\nsecond \u00e9"
+    a.k("type", text=words)
+    a.shot("writing")
+    someone("tabletOfTheTest012345678")
+    st = a.wait(lambda s: s["asks"] and s["field"] is None)
+    check("a question: the text field leaves its place", st["asks"] == ["Tablet"] and st["field"] is None and st["composing"], (st["asks"], st["field"]))
+    a.shot("question")
+    a.k("keydown", vk=0x1B)
+    st = a.wait(lambda s: s["field"] is not None)
+    check("Esc refuses, and the text is back", not st["asks"] and st["composing"] and st["field"] == words, (st["asks"], st["field"]))
+    someone("laptopOfTheTest012345678")
+    a.wait(lambda s: s["asks"] and s["field"] is None)
+    a.k("click", id="Allow")
+    st = a.wait(lambda s: s["field"] is not None)
+    check("allowed: the text is back too", st["field"] == words, st["field"])
+    a.k("click", id="ComposeCancel")
+    a.wait(lambda s: not s["composing"])
+    a.k("click", id="SendText")
+    st = a.wait(lambda s: s["field"] is not None)
+    check("cancelled, then a new text: empty", st["field"] == "", st["field"])
+    a.k("click", id="ComposeCancel")
+
+    # the pictures of what arrives leave the memory with the lines
+    for n in range(5):
+        ask(port, "POST", "/api/upload?name=photo%d.png" % n, png(40 * n))
+    st = a.wait(lambda s: s["pictures"] >= 5)
+    check("five photos, five pictures", st["pictures"] == 5, st["pictures"])
+    a.shot("photos")
+    a.k("click", id="ClearHistory")
+    now = a.k("state")["pictures"]
+    time.sleep(1.2)
+    st = a.k("state")
+    check("cleared: no picture left, only what is offered", (now, st["pictures"], [h["state"] for h in st["history"]]) == (0, 0, ["Shared"]), (now, st["pictures"], st["history"]))
+
     # the folder cannot be opened
     lost = os.path.join(ROOT, "a file", "in")
     open(os.path.join(ROOT, "a file"), "w").close()
@@ -175,6 +226,19 @@ try:
     st = a.wait(lambda s: s["toast"])
     check("a folder that cannot be opened: the phone and the PC say so", code >= 400 and st["toast"], (code, body, st["toast"]))
     a.shot("no-folder")
+
+    # the window closes in the middle of a file
+    a.k("set", key="folder", value=inbox)
+    there = sorted(os.listdir(inbox))
+    s = part(port, "late.mp4", "fedcba9876543210fedcba9876543210", 0, film, 5 << 20)
+    a.wait(lambda s: s["awake"])
+    check("a file on its way", len(os.listdir(inbox)) == len(there) + 1, os.listdir(inbox))
+    begun = time.time()
+    a.close()
+    s.close()
+    check("closed at once, and nothing of it stays", time.time() - begun < 5 and sorted(os.listdir(inbox)) == there, (time.time() - begun, os.listdir(inbox)))
+    last = json.load(open(os.path.join(ROOT, "data", "history.json"), encoding="utf-8"))[0]
+    check("the history says it failed", (last["name"], last["state"]) == ("late.mp4", "Failed"), last)
 finally:
     if a and a.p.poll() is None:
         a.close()

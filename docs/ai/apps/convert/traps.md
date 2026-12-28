@@ -9,7 +9,7 @@ Read this when something looks odd in Plume Convert, or before changing naming, 
 5. **Four apps pin the same FFmpeg** (Convert, Cut, Music, Web share the tools folder): change all four constants together (test `every_app_pins_the_same_ffmpeg`).
 6. **Size targets never use the graphics card**: hardware encoders do not hit an exact bitrate (`plan` Discord branch uses `None` for `hw`; test `discord_two_pass`).
 7. **Hardware failure is not an error**: the job reruns in software once (`queue::encode`). A test that forces hardware must expect two runs.
-8. **`%` in a folder name must be doubled** in numbered image patterns, or FFmpeg treats it as a placeholder (`numbered`, test `percent_in_folder_names`). Plain input and output file names are not patterns.
+8. **`%` in a folder name must be doubled** in numbered image patterns, or FFmpeg treats it as a placeholder (`numbered`, test `percent_in_folder_names`). Plain names are not patterns, except for a single picture written without `-f`: FFmpeg then reads a `%20d` in it as a number, so `webp_args` says `-f webp` (e2e `e2e_pictures`).
 9. **A cover picture in a song is not a video** (`attached_pic` skipped in `parse_probe`); rotation metadata swaps width and height, so sizes are "as shown". The cover is carried along only by the audio preset (`Info.cover`).
 10. **Animated GIF input is a video**, not a picture (`is_picture` has no `gif`).
 11. **Pictures go through WIC, not FFmpeg**, except WebP output (FFmpeg from a temp PNG). Images to PNG/JPEG/BMP/TIFF/ICO work without FFmpeg installed.
@@ -19,4 +19,8 @@ Read this when something looks odd in Plume Convert, or before changing naming, 
 15. **Discord MB are decimal** (`target_bytes`: 1 MB = 1 000 000 bytes), with 5 % kept for the container.
 16. **The x264 pass log lives in `%TEMP%`** with a per-process counter; `clean_passlog` deletes only files starting with that exact name followed by `-`.
 17. **Every road that encodes a picture needs the tone mapping of `Hdr::filter`**: a new preset that forgets it gives grey films from an iPhone.
-18. **A file's place in its folder is fixed when it is added** (`Item.sub`): it only matters when a results folder is chosen.
+18. **H.264 wants even sides**: every road that encodes goes through `fit_short` and `scale_filter`, even when the size is to be kept (test `trim_and_rotate_take_odd_sides`).
+19. **FFmpeg can end well with nothing made**: an empty WebP and a frames folder without a picture are failures (`queue::run_picture`, `run_in`).
+20. **A person's file is read as media only** (`ffmpeg::MEDIA`, before every `-i` and for ffprobe): a playlist is refused with "Not a video or audio file". A kind missing from the list is added to `FORMATS`.
+21. **WIC refuses a path over 260 characters** unless it is in its raw form (`image::long`); FFmpeg and Rust's `std` take it as it is.
+22. **A file's place in its folder is fixed when it is added** (`Item.sub`): it only matters when a results folder is chosen.

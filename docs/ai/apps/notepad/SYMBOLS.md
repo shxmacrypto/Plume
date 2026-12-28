@@ -9,7 +9,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/notepad/src/clip.rs
 12: fn fake() -> bool
 17: pub fn set(win: Window, text: &str) -> bool — Puts text on the clipboard (with Windows line endings).
-28: pub fn get(win: Window) -> Option<String> — The text on the clipboard, if any.
+29: fn patiently(mut open: impl FnMut() -> bool) -> bool — Opens the clipboard, tried again for a moment: another program, a clipboard history for example, may be reading it at this very in
+42: pub fn get(win: Window) -> Option<String> — The text on the clipboard, if any.
 
 ## apps/notepad/src/codec.rs
 14: pub enum Encoding
@@ -52,51 +53,51 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 44: enum Drag
 59: type RowCache = HashMap<usize, Rc<Vec<usize>>>;
 61: pub struct Editor
-91: fn col(c: Color) -> D2D1_COLOR_F
-96: Editor::pub fn new(doc: Doc, m: Rc<Measure>) -> Editor
-123: Editor::pub fn gutter_w(&self) -> f32
-132: Editor::pub fn text_rect(&self) -> Rect — Where the text goes (without the gutter and the scroll bars).
-139: Editor::fn wrap_w(&self) -> f32
-143: Editor::pub fn visible_rows(&self) -> usize
-148: Editor::pub fn rows(&self, line: usize) -> Rc<Vec<usize>> — Where the rows of a line start (cached until the text, the width or the font change).
-170: Editor::fn line_width(&self, line: usize) -> f32
-180: Editor::fn row_in(rows: &[usize], col: usize) -> usize — The row of a line that holds `col`.
-185: Editor::pub fn vpos(&self, p: Pos) -> (usize, usize) — (line, row) of a position.
-189: Editor::fn next_row(&self, (l, r): (usize, usize)) -> Option<(usize, usize)>
-199: Editor::fn prev_row(&self, (l, r): (usize, usize)) -> Option<(usize, usize)>
-210: Editor::pub fn offset_rows(&self, mut at: (usize, usize), n: isize) -> (usize, usize) — `n` rows further (or back), stopping at the ends.
-229: Editor::fn last_row(&self) -> (usize, usize)
-235: Editor::fn max_top(&self) -> (usize, usize) — The furthest the first row can go: the end of the text on the last row of the screen.
-239: Editor::pub fn clamp_top(&mut self)
-258: Editor::pub fn x_of(&self, p: Pos) -> f32 — The x of a position from the start of its row.
-268: Editor::pub fn point_of(&self, p: Pos) -> Pt — A point just inside the character at a position on screen.
-282: Editor::pub fn ensure_visible(&mut self) — Scrolls so that the caret is on screen.
-315: Editor::pub fn hit(&self, p: Pt) -> Pos — The position under a point of the window.
-330: Editor::fn col_on(&self, l: usize, s: usize, e: usize, more: bool, x: f32) -> Pos — The position nearest to `x` on the row `s..e` of line `l`.
-335: Editor::fn vbar(&self) -> Rect
-340: Editor::fn hbar(&self) -> Rect
-347: Editor::fn vthumb(&self) -> Option<Rect> — The thumb of the vertical bar, if the text is taller than the screen.
-360: Editor::fn content_w(&self) -> f32
-364: Editor::fn hthumb(&self) -> Option<Rect>
-380: Editor::fn go(&mut self, p: Pos, extend: bool)
-391: Editor::fn vertical(&mut self, n: isize, extend: bool) — One row up or down, keeping the caret's x.
-407: Editor::pub fn select_all(&mut self)
-413: Editor::pub fn type_text(&mut self, s: &str, kind: Kind) — Inserts text where the caret is (typing, pasting, the date…).
-419: Editor::pub fn copy(&self, win: Window) -> bool
-426: Editor::pub fn paste(&mut self, win: Window) -> bool
-439: Editor::pub fn key(&mut self, vk: u16, m: Mods, win: Window) -> bool — A key for the text.
-564: Editor::pub fn char(&mut self, ch: char) — A typed character.
-572: Editor::pub fn on_bar(&self, p: Pt) -> bool
-576: Editor::pub fn mouse_down(&mut self, p: Pt, clicks: u8, m: Mods) -> bool
-632: Editor::pub fn mouse_move(&mut self, p: Pt) -> bool — Returns true if something changed on screen.
-684: Editor::pub fn mouse_up(&mut self) -> bool
-690: Editor::pub fn dragging(&self) -> bool
-695: Editor::pub fn wheel(&mut self, dx: f32, dy: f32, shift: bool) — The mouse wheel (in notches): rows, or columns with Shift.
-709: Editor::pub fn check_words(&mut self) — Checks the lines on screen, for a few milliseconds at most (the rest at the next call).
-722: Editor::pub fn wrong_at(&self, p: Pos) -> Option<(Pos, Pos)> — The wrong word at a position.
-729: Editor::fn wave(rt: &ID2D1RenderTarget, brush: &ID2D1SolidColorBrush, x0: f32, x1: f32, y: f32) — The wave under a wrong word.
-745: Editor::fn draw_seg(&self, rt: &ID2D1RenderTarget, brush: &ID2D1SolidColorBrush, seg: &str, x0: f32, y: f32, from: f32, to: f32) — Draws a piece of a row from x `x0`, between the screen's `from` and `to` (x in the row).
-793: Editor::pub fn paint(&mut self, c: &mut Canvas, area: Rect, k: &Colors, found: Option<&Matcher>, current: Option<(Pos, Pos)>) — Draws the editor in `area`.
+93: fn col(c: Color) -> D2D1_COLOR_F
+98: Editor::pub fn new(doc: Doc, m: Rc<Measure>) -> Editor
+126: Editor::pub fn gutter_w(&self) -> f32
+135: Editor::pub fn text_rect(&self) -> Rect — Where the text goes (without the gutter and the scroll bars).
+142: Editor::fn wrap_w(&self) -> f32
+146: Editor::pub fn visible_rows(&self) -> usize
+151: Editor::pub fn rows(&self, line: usize) -> Rc<Vec<usize>> — Where the rows of a line start (cached until the text, the width or the font change).
+173: Editor::fn line_width(&self, line: usize) -> f32
+183: Editor::fn row_in(rows: &[usize], col: usize) -> usize — The row of a line that holds `col`.
+188: Editor::pub fn vpos(&self, p: Pos) -> (usize, usize) — (line, row) of a position.
+192: Editor::fn next_row(&self, (l, r): (usize, usize)) -> Option<(usize, usize)>
+202: Editor::fn prev_row(&self, (l, r): (usize, usize)) -> Option<(usize, usize)>
+213: Editor::pub fn offset_rows(&self, mut at: (usize, usize), n: isize) -> (usize, usize) — `n` rows further (or back), stopping at the ends.
+232: Editor::fn last_row(&self) -> (usize, usize)
+238: Editor::fn max_top(&self) -> (usize, usize) — The furthest the first row can go: the end of the text on the last row of the screen.
+242: Editor::pub fn clamp_top(&mut self)
+261: Editor::pub fn x_of(&self, p: Pos) -> f32 — The x of a position from the start of its row.
+271: Editor::pub fn point_of(&self, p: Pos) -> Pt — A point just inside the character at a position on screen.
+285: Editor::pub fn ensure_visible(&mut self) — Scrolls so that the caret is on screen.
+318: Editor::pub fn hit(&self, p: Pt) -> Pos — The position under a point of the window.
+333: Editor::fn col_on(&self, l: usize, s: usize, e: usize, more: bool, x: f32) -> Pos — The position nearest to `x` on the row `s..e` of line `l`.
+338: Editor::fn vbar(&self) -> Rect
+343: Editor::fn hbar(&self) -> Rect
+350: Editor::fn vthumb(&self) -> Option<Rect> — The thumb of the vertical bar, if the text is taller than the screen.
+363: Editor::fn content_w(&self) -> f32
+367: Editor::fn hthumb(&self) -> Option<Rect>
+383: Editor::fn go(&mut self, p: Pos, extend: bool)
+394: Editor::fn vertical(&mut self, n: isize, extend: bool) — One row up or down, keeping the caret's x.
+410: Editor::pub fn select_all(&mut self)
+416: Editor::pub fn type_text(&mut self, s: &str, kind: Kind) — Inserts text where the caret is (typing, pasting, the date…).
+422: Editor::pub fn copy(&self, win: Window) -> bool
+429: Editor::pub fn paste(&mut self, win: Window) -> bool
+442: Editor::pub fn key(&mut self, vk: u16, m: Mods, win: Window) -> bool — A key for the text.
+567: Editor::pub fn char(&mut self, ch: char) — A typed character.
+575: Editor::pub fn on_bar(&self, p: Pt) -> bool
+579: Editor::pub fn mouse_down(&mut self, p: Pt, clicks: u8, m: Mods) -> bool
+636: Editor::pub fn mouse_move(&mut self, p: Pt) -> bool — Returns true if something changed on screen.
+693: Editor::pub fn mouse_up(&mut self) -> bool
+699: Editor::pub fn dragging(&self) -> bool
+704: Editor::pub fn wheel(&mut self, dx: f32, dy: f32, shift: bool) — The mouse wheel (in notches): rows, or columns with Shift.
+718: Editor::pub fn check_words(&mut self) — Checks the lines on screen, for a few milliseconds at most (the rest at the next call).
+731: Editor::pub fn wrong_at(&self, p: Pos) -> Option<(Pos, Pos)> — The wrong word at a position.
+738: Editor::fn wave(rt: &ID2D1RenderTarget, brush: &ID2D1SolidColorBrush, x0: f32, x1: f32, y: f32) — The wave under a wrong word.
+754: Editor::fn draw_seg(&self, rt: &ID2D1RenderTarget, brush: &ID2D1SolidColorBrush, seg: &str, x0: f32, y: f32, from: f32, to: f32) — Draws a piece of a row from x `x0`, between the screen's `from` and `to` (x in the row).
+802: Editor::pub fn paint(&mut self, c: &mut Canvas, area: Rect, k: &Colors, found: Option<&Matcher>, current: Option<(Pos, Pos)>) — Draws the editor in `area`.
 
 ## apps/notepad/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -154,30 +155,34 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 247: fn sort_key(s: &str) -> Vec<u8> — What a line is compared by.
 
 ## apps/notepad/src/main.rs
-55: const MARK: &str = "PlumeNotepadWindow"; — Marks the main window: a second launch finds it.
-58: pub fn quit(sh: &Rc<RefCell<Shared>>) — Quits: everything is written, the pads and the window close.
-73: pub fn set_default_here(on: bool) -> bool — The administrator's step for Windows Notepad's replacement.
-97: pub fn set_default_elevated(on: bool) -> Option<bool> — Windows Notepad's replacement, from the settings switch: done here when this is the protected copy already running as administrato
-106: fn unregister() — `--unregister`: the uninstaller's call.
-135: fn print_files(files: &[String], to: &print::To) -> i32 — `/p` and `/pt`: the files printed without a window, as Windows Notepad does.
-163: struct Args — What the command line asks for.
-173: fn parse_args(raw: &str, args: &[String]) -> Args
-202: fn main()
+56: const MARK: &str = "PlumeNotepadWindow"; — Marks the main window: a second launch finds it.
+59: pub fn quit(sh: &Rc<RefCell<Shared>>) — Quits: everything is written, the pads and the window close.
+74: pub fn set_default_here(on: bool) -> bool — The administrator's step for Windows Notepad's replacement.
+98: pub fn set_default_elevated(on: bool) -> Option<bool> — Windows Notepad's replacement, from the settings switch: done here when this is the protected copy already running as administrato
+107: fn unregister() — `--unregister`: the uninstaller's call.
+136: fn print_files(files: &[String], to: &print::To) -> i32 — `/p` and `/pt`: the files printed without a window, as Windows Notepad does.
+164: struct Args — What the command line asks for.
+174: fn parse_args(raw: &str, args: &[String]) -> Args
+203: fn main()
 
 ## apps/notepad/src/model.rs
-13: pub const ACCENT_DARK: u32 = 0xc8894e; — Plume Notepad's accent: the sand of its icon (darker in light mode, for white text on it).
-14: pub const ACCENT_LIGHT: u32 = 0xa0652e;
-18: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-22: pub fn theme_for(set: &Settings) -> Theme
-32: pub fn machine_root() -> Root — The registry root for the machine-wide keys (Windows Notepad's replacement): a test root in a test build.
-44: pub fn user_root() -> Root — The registry root for the user's keys (Run, file types): a test root in a test build.
-55: pub fn exe() -> String
-60: pub fn mono_font(gfx: &Gfx) -> &'static str — The fixed-width font: Cascadia Mono (Windows 11), else Consolas.
-78: pub fn print_font(gfx: &Gfx, set: &Settings) -> String — The editor's font as GDI names it, for printing: the fixed-width one, or the interface's (Inter, loaded for this process by plume-
-82: pub struct Shared
-102: Shared::pub fn note(&mut self, s: impl Into<String>)
-111: Shared::pub fn arm_save(&mut self) — Tabs and pads are written soon: at most a moment after the first change not written yet (typing on does not push it back, so a cra
-121: Shared::pub fn keep_alive(&self) -> bool — Kept running when the window is closed: pads to look after, or they open at sign-in.
+18: pub const ACCENT_DARK: u32 = 0xc8894e; — Plume Notepad's accent: the sand of its icon (darker in light mode, for white text on it).
+19: pub const ACCENT_LIGHT: u32 = 0xa0652e;
+23: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+27: pub fn theme_for(set: &Settings) -> Theme
+37: pub fn machine_root() -> Root — The registry root for the machine-wide keys (Windows Notepad's replacement): a test root in a test build.
+49: pub fn user_root() -> Root — The registry root for the user's keys (Run, file types): a test root in a test build.
+60: pub fn exe() -> String
+65: pub fn mono_font(gfx: &Gfx) -> &'static str — The fixed-width font: Cascadia Mono (Windows 11), else Consolas.
+83: pub fn print_font(gfx: &Gfx, set: &Settings) -> String — The editor's font as GDI names it, for printing: the fixed-width one, or the interface's (Inter, loaded for this process by plume-
+88: pub const SAVE_MS: u32 = 1500; — How long after a change it is written.
+92: pub fn save_delay(bytes: usize, took: Duration) -> u32 — The same for a text of `bytes` that took `took` to write last time: a very big file is written less often, so that typing in it st
+100: pub fn save_in(slow: Option<(u64, u32)>, front: u64, waiting: impl Iterator<Item = u64>) -> u32 — When to write after a change made in the tab `front`: later only when the text slow to write (its tab and its delay) is the one ju
+108: pub struct Shared
+128: Shared::pub fn note(&mut self, s: impl Into<String>)
+137: Shared::pub fn arm_save(&mut self) — Tabs and pads are written soon: at most a moment after the first change not written yet (typing on does not push it back, so a cra
+142: Shared::pub fn arm_save_in(&mut self, ms: u32) — The same, `ms` later at most: the text just changed takes long to write ([`save_delay`]).
+153: Shared::pub fn keep_alive(&self) -> bool — Kept running when the window is closed: pads to look after, or they open at sign-in.
 
 ## apps/notepad/src/pads.rs
 19: pub const BAR_H: f32 = 34.0;
@@ -214,15 +219,16 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 617: fn install_hook(sh: &Rc<RefCell<Shared>>, win: Window) — The pad's window messages Plume Notepad handles itself: the input method at the caret.
 651: pub fn close_pad(sh: &Rc<RefCell<Shared>>, id: u64) — Hides a pad (it stays in the list near the clock).
 666: pub fn delete_pad(sh: &Rc<RefCell<Shared>>, id: u64)
-681: pub fn show_all(sh: &Rc<RefCell<Shared>>, activate: bool)
-692: pub fn hide_all(sh: &Rc<RefCell<Shared>>)
-700: pub fn reopen(sh: &Rc<RefCell<Shared>>) — Opens the pads that were open last time (start, sign-in).
-708: pub fn close_all_windows(sh: &Rc<RefCell<Shared>>) — Windows closed for quitting (the pads stay marked open for next time).
-728: pub fn flush(sh: &Rc<RefCell<Shared>>) -> bool — Writes pads.json if something changed (places read from the windows).
-758: pub fn retheme(sh: &Rc<RefCell<Shared>>) — The theme or the language changed.
-770: pub fn refresh_tray(sh: &Rc<RefCell<Shared>>) — The icon near the clock: there while there are pads, or while they open at sign-in.
-785: pub fn tray_items(sh: &Shared) -> Vec<sys::Item> — The menu of the icon near the clock.
-805: pub fn tray_command(sh: &Rc<RefCell<Shared>>, cmd: u32) — What a command of the tray menu does.
+694: pub fn show_all(sh: &Rc<RefCell<Shared>>, activate: bool)
+705: pub fn hide_all(sh: &Rc<RefCell<Shared>>)
+713: pub fn reopen(sh: &Rc<RefCell<Shared>>) — Opens the pads that were open last time (start, sign-in).
+721: pub fn close_all_windows(sh: &Rc<RefCell<Shared>>) — Windows closed for quitting (the pads stay marked open for next time).
+741: pub fn flush(sh: &Rc<RefCell<Shared>>) -> bool — Writes pads.json if something changed (places read from the windows).
+771: pub fn retheme(sh: &Rc<RefCell<Shared>>) — The theme or the language changed.
+783: fn wanted(sh: &Shared) -> bool — Whether the icon near the clock is there: while there are pads, or while they open at sign-in.
+788: pub fn refresh_tray(sh: &Rc<RefCell<Shared>>) — The icon near the clock, put there or taken away as `wanted` says.
+803: pub fn tray_items(sh: &Shared) -> Vec<sys::Item> — The menu of the icon near the clock.
+823: pub fn tray_command(sh: &Rc<RefCell<Shared>>, cmd: u32) — What a command of the tray menu does.
 
 ## apps/notepad/src/print.rs
 33: const MARGIN_X: f32 = 0.75; — Margins in inches, Windows Notepad's: 0.75 on the left and the right, 1 at the top and the bottom.
@@ -265,7 +271,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 54: pub fn protected_exe() -> Option<PathBuf> — Where the protected copy goes.
 59: pub fn user_exe() -> Option<PathBuf> — The person's own Plume Notepad (where Plume Suite installs it), if it is there.
 66: pub fn same_path(a: &Path, b: &Path) -> bool
-72: pub fn handoff_target(privileged: bool, user: Option<&Path>, me: &Path) -> Option<PathBuf> — The program a copy started by Windows with `--ifeo` hands over to: the person's own, in an ordinary process, when it is there and 
+72: pub fn handoff_target(privileged: bool, user: Option<&Path>, me: &Path) -> Option<PathBuf> — The program a copy started by Windows with `--ifeo` hands over to: the person's own, in an ordinary process, when it is there and
 81: fn token() -> Option<HANDLE>
 87: fn user_sid_string() -> Option<String> — The account of this process, as a SID string ("S-1-5-21-…").
 102: unsafe fn sid_string(sid: PSID) -> Option<String>
@@ -376,102 +382,105 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 9: pub fn dir() -> PathBuf
 17: pub struct Held — The data folder this Plume Notepad works in: no other one uses it as long as this lives.
 24: fn lock(dir: &Path, tries: u32) -> Result<Option<std::fs::File>, ()> — A file held open in `dir`, that no other process can open meanwhile.
-44: pub fn hold(main: &Path, tries: u32) -> Held — Two Plume Notepads at once (one as administrator, one not: neither sees nor can call the other) must not write over each other's t
-59: pub fn adopt(main: &Path) -> usize — What a second Plume Notepad left in its own folder (texts not saved in a file, pads) comes back in the main one's, so nothing wait
-73: fn adopt_tabs(main: &Path, from: &Path) -> usize
-109: fn adopt_pads(main: &Path, from: &Path) -> usize
-129: pub fn write_atomic(path: &Path, bytes: &[u8]) -> bool — Writes a file whole or not at all (a temporary file renamed over it).
-136: fn write_atomic_with(path: &Path, bytes: &[u8], flush: impl FnOnce(&std::fs::File) -> std::io::Result<()>) -> bool — `flush` sends the temporary file's bytes to the disk (tests watch it, or make it fail).
-156: pub struct Stamp — What a file on disk was when a tab last read or wrote it: its size and modification time (in 100 ns steps since 1970).
-162: pub fn stamp(path: &Path) -> Option<Stamp> — The file's stamp now;
-173: pub enum There — What Windows says of a file one wants to open.
-181: pub fn there(path: &Path) -> There
-195: pub fn there_within(path: &Path, ms: u64) -> There — The same, given up after `ms`: a server that does not answer can take most of a minute, and the window waits.
-203: fn names(path: &Path) -> u32 — How many names the file has on its disk (hard links): 1 for nearly every file.
-215: pub fn save_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> — Writes a document the user saves.
-220: fn beside(path: &Path, n: u32, ext: &str) -> PathBuf — A file name beside `path` nobody uses: "~notes.txt.1234-0.plume-tmp".
-227: fn replace_with(path: &Path, tmp: &Path) -> std::io::Result<()> — Puts `tmp` in the place of `path`, which keeps its attributes, permissions and creation date (ReplaceFileW).
-253: fn save_file_with(path: &Path, bytes: &[u8], write: impl Fn(&mut std::fs::File, &[u8]) -> std::io::Result<()>) -> std::io::Result<()> — `write` puts the bytes in an open file (tests make it fail half-way, as a full disk would).
-294: fn load<T: DeserializeOwned + Default>(path: &Path) -> T
-298: fn save<T: Serialize>(path: &Path, v: &T) -> bool
-304: pub struct Settings
-326: const RECENT: usize = 12; — How many recent files are kept.
-329: Settings::fn default() -> Self
-347: Settings::pub fn used(&mut self, path: &Path) -> bool — A file was opened or saved: first of the recent ones.
-358: Settings::pub fn load(dir: &Path) -> Settings
-363: Settings::pub fn save(&self, dir: &Path) -> bool
-371: pub struct TabInfo — A tab as it is remembered.
-394: fn is_zero(n: &u32) -> bool
-399: pub const AWAY_MAX: u32 = 30; — A saved tab whose drive is not there is kept in the list this many starts, then forgotten.
-403: pub struct Session
-409: Session::pub fn save(&self, dir: &Path) -> bool
-414: pub fn backup_path(dir: &Path, id: u64) -> PathBuf
-418: pub fn write_backup(dir: &Path, id: u64, text: &str) -> bool
-422: pub fn read_backup(dir: &Path, id: u64) -> Option<String>
-426: pub fn drop_backup(dir: &Path, id: u64)
-431: pub fn sweep_backups(dir: &Path, keep: &[u64]) — Backups no tab refers to any more (left by a crash between two writes).
-443: pub struct Restored — What the window starts from: the remembered tabs, and the backups to bring back on their own.
-453: fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> — Reads a file that may be held for a moment by an antivirus or a sync program (at sign-in above all): a few tries before giving up.
-468: pub fn keep_aside(path: &Path) -> Option<PathBuf> — Moves a file that could not be read out of the way (`session.json.bad`, `session.json.bad2`…), so the next save does not write ove
-481: pub fn backup_ids(dir: &Path) -> Vec<u64> — The ids of every tab backup on disk, in order.
-490: pub fn open_session(dir: &Path) -> Restored — The remembered tabs.
-509: pub fn end_restore(dir: &Path, keep: &[u64], r: &Restored) — After the tabs are back: removes the backups nothing uses, unless the session was lost (then they are all tabs again, or kept for 
-518: pub struct Pad — A sticky pad.
-533: Pad::pub fn title(&self) -> String — The first line, for the list near the clock.
-545: pub struct Pads
-556: Pads::pub fn load(dir: &Path) -> Pads — The pads.
-569: Pads::pub fn save(&mut self, dir: &Path) -> bool
-580: Pads::pub fn get_mut(&mut self, id: u64) -> Option<&mut Pad>
-583: Pads::pub fn get(&self, id: u64) -> Option<&Pad>
+42: pub enum Other — What to do about another Plume Notepad, that has the folder or may have it.
+55: pub fn hold(main: &Path, tries: u32, mut other: impl FnMut() -> Other) -> Option<Held> — Two Plume Notepads at once (one as administrator, one not: neither sees nor can call the other) must not write over each other's t
+75: fn apart(main: &Path) -> Held — The folder of a second Plume Notepad.
+87: pub fn adopt(main: &Path) -> usize — What a second Plume Notepad left in its own folder (texts not saved in a file, pads) comes back in the main one's, so nothing wait
+101: fn adopt_tabs(main: &Path, from: &Path) -> usize
+139: fn adopt_pads(main: &Path, from: &Path) -> usize
+159: pub fn write_atomic(path: &Path, bytes: &[u8]) -> bool — Writes a file whole or not at all (a temporary file renamed over it).
+166: fn write_atomic_with(path: &Path, bytes: &[u8], flush: impl FnOnce(&std::fs::File) -> std::io::Result<()>) -> bool — `flush` sends the temporary file's bytes to the disk (tests watch it, or make it fail).
+186: pub struct Stamp — What a file on disk was when a tab last read or wrote it: its size and modification time (in 100 ns steps since 1970).
+192: pub fn stamp(path: &Path) -> Option<Stamp> — The file's stamp now;
+203: pub enum There — What Windows says of a file one wants to open.
+211: pub fn there(path: &Path) -> There
+225: pub fn there_within(path: &Path, ms: u64) -> There — The same, given up after `ms`: a server that does not answer can take most of a minute, and the window waits.
+233: fn names(path: &Path) -> u32 — How many names the file has on its disk (hard links): 1 for nearly every file.
+245: pub fn save_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> — Writes a document the user saves.
+250: fn beside(path: &Path, n: u32, ext: &str) -> PathBuf — A file name beside `path` nobody uses: "~notes.txt.1234-0.plume-tmp".
+257: fn replace_with(path: &Path, tmp: &Path) -> std::io::Result<()> — Puts `tmp` in the place of `path`, which keeps its attributes, permissions and creation date (ReplaceFileW).
+283: fn save_file_with(path: &Path, bytes: &[u8], write: impl Fn(&mut std::fs::File, &[u8]) -> std::io::Result<()>) -> std::io::Result<()> — `write` puts the bytes in an open file (tests make it fail half-way, as a full disk would).
+324: fn load<T: DeserializeOwned + Default>(path: &Path) -> T
+328: fn save<T: Serialize>(path: &Path, v: &T) -> bool
+334: pub struct Settings
+356: const RECENT: usize = 12; — How many recent files are kept.
+359: Settings::fn default() -> Self
+377: Settings::pub fn used(&mut self, path: &Path) -> bool — A file was opened or saved: first of the recent ones.
+388: Settings::pub fn load(dir: &Path) -> Settings
+393: Settings::pub fn save(&self, dir: &Path) -> bool
+401: pub struct TabInfo — A tab as it is remembered.
+427: fn is_zero(n: &u32) -> bool
+432: pub const AWAY_MAX: u32 = 30; — A saved tab whose drive is not there is kept in the list this many starts, then forgotten.
+436: pub struct Session
+442: Session::pub fn save(&self, dir: &Path) -> bool
+447: pub fn backup_path(dir: &Path, id: u64) -> PathBuf
+451: pub fn write_backup(dir: &Path, id: u64, text: &str) -> bool
+455: pub fn read_backup(dir: &Path, id: u64) -> Option<String>
+459: pub fn drop_backup(dir: &Path, id: u64)
+464: pub fn sweep_backups(dir: &Path, keep: &[u64]) — Backups no tab refers to any more (left by a crash between two writes).
+476: pub struct Restored — What the window starts from: the remembered tabs, and the backups to bring back on their own.
+486: fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> — Reads a file that may be held for a moment by an antivirus or a sync program (at sign-in above all): a few tries before giving up.
+501: pub fn keep_aside(path: &Path) -> Option<PathBuf> — Moves a file that could not be read out of the way (`session.json.bad`, `session.json.bad2`…), so the next save does not write ove
+514: pub fn backup_ids(dir: &Path) -> Vec<u64> — The ids of every tab backup on disk, in order.
+524: pub fn open_session(dir: &Path) -> Restored — The remembered tabs.
+543: pub fn end_restore(dir: &Path, keep: &[u64], r: &Restored) — After the tabs are back: removes the backups nothing uses, unless the session was lost (then they are all tabs again, or kept for
+552: pub struct Pad — A sticky pad.
+567: Pad::pub fn title(&self) -> String — The first line, for the list near the clock.
+579: pub struct Pads
+590: Pads::pub fn load(dir: &Path) -> Pads — The pads.
+603: Pads::pub fn save(&mut self, dir: &Path) -> bool
+614: Pads::pub fn get_mut(&mut self, id: u64) -> Option<&mut Pad>
+617: Pads::pub fn get(&self, id: u64) -> Option<&Pad>
 
 ## apps/notepad/src/sys.rs
-27: pub const WM_TRAY: u32 = WM_APP + 60; — The message the icon near the clock sends to the main window.
-28: pub const WM_HOTKEY: u32 = 0x0312;
-29: pub const WM_DROPFILES: u32 = 0x0233;
-30: pub const WM_IME_STARTCOMPOSITION: u32 = 0x010D;
-31: pub const WM_IME_COMPOSITION: u32 = 0x010F;
-32: pub const HOTKEY_ID: i32 = 0x504E;
-34: fn data(hwnd: HWND, tip: &str) -> NOTIFYICONDATAW
-54: pub fn tray_add(hwnd: HWND, tip: &str)
-63: pub fn tray_remove(hwnd: HWND)
-70: pub struct Item — An entry of a menu: a command id (0: separator), its label, checked, greyed.
-77: pub fn item(id: u32, label: impl Into<String>) -> Item
-81: pub fn sep() -> Item
-86: pub fn press_tab(hwnd: HWND) — Presses Tab in the window (after the key being handled): the kit goes to its first control.
-93: pub fn popup(hwnd: HWND, items: &[Item], at: Option<(i32, i32)>, tray: bool) -> u32 — Shows a menu at a point of the screen (pixels);
-127: pub fn show(hwnd: HWND, on: bool, activate: bool)
-144: pub fn visible(hwnd: HWND) -> bool
-149: pub fn accept_files(hwnd: HWND) — Files can be dropped on the window (they arrive as WM_DROPFILES).
-154: pub fn dropped(wp: WPARAM) -> Vec<String> — The files of a WM_DROPFILES.
-171: pub fn ime_at(hwnd: HWND, caret: Rect, scale: f32, family: &str, size: f32) — Puts the input method's window (Chinese, Japanese, Korean…) at the caret, in the text's size.
-199: fn hotkey() -> (u16, &'static str) — The shortcut of a new pad, anywhere in Windows: its key and its name.
-204: fn pick_hotkey(writes: impl Fn(u16) -> bool) -> (u16, &'static str)
-211: pub fn hotkey_name() -> &'static str
-216: pub fn register_hotkey(hwnd: HWND) -> bool — The shortcut anywhere: a new pad.
-221: pub fn window_elevated(hwnd: HWND) -> bool — Whether the program a window belongs to runs as administrator.
-246: pub fn block_shutdown(hwnd: HWND, why: Option<&str>) — While Windows is shutting down: `why` this program asks it to wait.
-257: pub fn set_on_top(hwnd: HWND, on: bool) — Over every other window, or not.
-264: pub fn make_pad_window(hwnd: HWND) — A pad: not in the taskbar or Alt+Tab, square-ish Windows 11 corners.
-282: pub fn window_rect(hwnd: HWND) -> (i32, i32, i32, i32)
-290: pub fn place(hwnd: HWND, r: (i32, i32, i32, i32))
-297: pub fn work_area() -> (i32, i32, i32, i32) — The work area of the screen the cursor is on (pixels).
-306: pub fn work_areas() -> Vec<(i32, i32, i32, i32)> — The work areas of every screen (pixels).
-331: pub fn run_elevated(args: &str) -> Option<bool> — Runs this exe again as administrator (Windows asks first) with `args`, and waits for it.
-357: pub fn assoc_changed() — Explorer reads the file associations again.
-362: pub fn raw_args() -> String — The command line as Windows gave it (the arguments after the exe name, untouched).
+30: pub const WM_TRAY: u32 = WM_APP + 60; — The message the icon near the clock sends to the main window.
+31: pub const WM_HOTKEY: u32 = 0x0312;
+32: pub const WM_DROPFILES: u32 = 0x0233;
+33: pub const WM_IME_STARTCOMPOSITION: u32 = 0x010D;
+34: pub const WM_IME_COMPOSITION: u32 = 0x010F;
+35: pub const HOTKEY_ID: i32 = 0x504E;
+37: fn data(hwnd: HWND, tip: &str) -> NOTIFYICONDATAW
+57: pub fn tray_add(hwnd: HWND, tip: &str)
+66: pub fn tray_remove(hwnd: HWND)
+73: pub struct Item — An entry of a menu: a command id (0: separator), its label, checked, greyed.
+80: pub fn item(id: u32, label: impl Into<String>) -> Item
+84: pub fn sep() -> Item
+89: pub fn press_tab(hwnd: HWND) — Presses Tab in the window (after the key being handled): the kit goes to its first control.
+96: pub fn popup(hwnd: HWND, items: &[Item], at: Option<(i32, i32)>, tray: bool) -> u32 — Shows a menu at a point of the screen (pixels);
+130: pub fn show(hwnd: HWND, on: bool, activate: bool)
+147: pub fn visible(hwnd: HWND) -> bool
+152: pub fn accept_files(hwnd: HWND) — Files can be dropped on the window (they arrive as WM_DROPFILES).
+157: pub fn dropped(wp: WPARAM) -> Vec<String> — The files of a WM_DROPFILES.
+174: pub fn ime_at(hwnd: HWND, caret: Rect, scale: f32, family: &str, size: f32) — Puts the input method's window (Chinese, Japanese, Korean…) at the caret, in the text's size.
+202: fn hotkey() -> (u16, &'static str) — The shortcut of a new pad, anywhere in Windows: its key and its name.
+207: fn pick_hotkey(writes: impl Fn(u16) -> bool) -> (u16, &'static str)
+214: pub fn hotkey_name() -> &'static str
+219: pub fn register_hotkey(hwnd: HWND) -> bool — The shortcut anywhere: a new pad.
+224: pub fn window_elevated(hwnd: HWND) -> bool — Whether the program a window belongs to runs as administrator.
+249: pub fn block_shutdown(hwnd: HWND, why: Option<&str>) — While Windows is shutting down: `why` this program asks it to wait.
+260: pub fn set_on_top(hwnd: HWND, on: bool) — Over every other window, or not.
+267: pub fn make_pad_window(hwnd: HWND) — A pad: not in the taskbar or Alt+Tab, square-ish Windows 11 corners.
+285: pub fn window_rect(hwnd: HWND) -> (i32, i32, i32, i32)
+293: pub fn place(hwnd: HWND, r: (i32, i32, i32, i32))
+300: pub fn work_area() -> (i32, i32, i32, i32) — The work area of the screen the cursor is on (pixels).
+309: pub fn work_areas() -> Vec<(i32, i32, i32, i32)> — The work areas of every screen (pixels).
+334: pub fn run_elevated(args: &str) -> Option<bool> — Runs this exe again as administrator (Windows asks first) with `args`, and waits for it.
+360: pub fn assoc_changed() — Explorer reads the file associations again.
+366: pub fn no_window(next: u32) — This process has no window, it only waits for `next`, which it started: Windows no longer shows that a program is starting, whoeve
+381: pub fn raw_args() -> String — The command line as Windows gave it (the arguments after the exe name, untouched;
 
 ## apps/notepad/src/test_hook.rs
-49: pub fn start(main: Window, sh: Rc<RefCell<Shared>>)
-86: fn mods(cmd: &Value) -> Mods
-90: fn click_at(h: &mut dyn Handler, r: Option<plume_ui::Rect>, m: Mods, cx: &mut Cx) -> Value
-100: fn type_into(h: &mut dyn Handler, text: &str, cx: &mut Cx) — Text typed as keys: line breaks and tabs are keys, the rest characters.
-110: fn shared() -> Option<Rc<RefCell<Shared>>>
-114: fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value
-368: fn sel(app: &App) -> Value
-373: fn topmost(w: Window) -> bool
-378: fn pads_state(sh: &Shared) -> Value
-394: fn pad_cmd(app: &mut App, cmd: &Value) -> Value
-435: fn state(app: &mut App) -> Value
+50: pub fn start(main: Window, sh: Rc<RefCell<Shared>>)
+87: fn mods(cmd: &Value) -> Mods
+91: fn click_at(h: &mut dyn Handler, r: Option<plume_ui::Rect>, m: Mods, cx: &mut Cx) -> Value
+101: fn type_into(h: &mut dyn Handler, text: &str, cx: &mut Cx) — Text typed as keys: line breaks and tabs are keys, the rest characters.
+111: fn shared() -> Option<Rc<RefCell<Shared>>>
+115: fn run(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value
+380: fn sel(app: &App) -> Value
+385: fn topmost(w: Window) -> bool
+390: fn pads_state(sh: &Shared) -> Value
+406: fn pad_cmd(app: &mut App, cmd: &Value) -> Value
+447: fn state(app: &mut App) -> Value
 
 ## apps/notepad/src/text.rs
 10: pub struct Pos
@@ -509,31 +518,31 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 284: Doc::pub fn replace(&mut self, a: Pos, b: Pos, text: &str, kind: Kind) — Replaces `a..b` with `text` as one change of the history, and puts the caret after it.
 301: Doc::pub fn insert(&mut self, text: &str, kind: Kind) — Typing or pasting: the selection is replaced.
 323: Doc::pub fn replace_many(&mut self, list: &[(Pos, Pos, String)], after: Option<Sel>) -> usize — Several replacements in one undo step (replace all).
-362: Doc::pub fn set_text(&mut self, text: &str) — Replaces the whole text (reload from disk): one undo step.
-372: Doc::pub fn can_undo(&self) -> bool
-375: Doc::pub fn can_redo(&self) -> bool
-379: Doc::pub fn undo(&mut self) -> bool
-390: Doc::pub fn redo(&mut self) -> bool
-402: Doc::pub fn seal(&mut self) — The next typing starts its own undo step (the caret was moved by the user).
-407: Doc::pub fn mark_saved(&mut self) — The text now matches the file.
-413: Doc::pub fn dirty(&self) -> bool — The text has changes that are not in the file.
-418: Doc::pub fn mark_unsaved(&mut self) — Marks the text as changed (restored from a backup of unsaved work).
-425: Doc::pub fn prev(&self, p: Pos) -> Pos — The position before: what is read as one character goes in one step (a letter and its accents, a joined emoji).
-438: Doc::pub fn next(&self, p: Pos) -> Pos
-453: Doc::pub fn snap(&self, p: Pos) -> Pos — `p`, or the start of the character it falls in the middle of (between two parts of a joined emoji).
-464: Doc::fn erase_from(&self, p: Pos) -> Pos — Where Backspace deletes from: a joined emoji goes whole, an accent (or a vowel sign) typed after its letter goes alone.
-477: Doc::fn char_before(&self, p: Pos) -> Option<char>
-481: Doc::fn char_after(&self, p: Pos) -> Option<char>
-493: Doc::pub fn word_left(&self, mut p: Pos) -> Pos — Ctrl+Left: the start of the word before (spaces skipped first).
-519: Doc::pub fn word_right(&self, mut p: Pos) -> Pos — Ctrl+Right: past the word, then past the spaces after it.
-544: Doc::pub fn word_at(&self, p: Pos) -> (Pos, Pos) — The word (or run of spaces, or of signs) under a position: double-click.
-577: Doc::pub fn indent_of(&self, line: usize) -> &str — The spaces and tabs at the start of a line (kept on the next line when Enter is pressed).
-584: Doc::pub fn delete_back(&mut self, word: bool) — Backspace (or Ctrl+Backspace): the selection, or what is before the caret.
-600: Doc::pub fn delete_fwd(&mut self, word: bool) — Delete (or Ctrl+Delete).
-620: Doc::pub fn indent_lines(&mut self, out: bool, unit: &str) — Tab or Shift+Tab on several lines: each selected line gets (or loses) one indent.
-646: Doc::pub fn settle(&mut self, sel: Sel) — The selection after the change just made: `redo` comes back to it.
-654: Doc::pub fn move_lines(&mut self, down: bool) -> bool — Moves the selected lines one line up or down (one undo step).
-674: Doc::pub fn words(&self, limit: usize) -> Option<usize> — How many words.
+363: Doc::pub fn set_text(&mut self, text: &str) — Replaces the whole text (reload from disk): one undo step, that holds only the lines that differ (a log that grows is read again a
+396: Doc::pub fn can_undo(&self) -> bool
+399: Doc::pub fn can_redo(&self) -> bool
+403: Doc::pub fn undo(&mut self) -> bool
+414: Doc::pub fn redo(&mut self) -> bool
+426: Doc::pub fn seal(&mut self) — The next typing starts its own undo step (the caret was moved by the user).
+431: Doc::pub fn mark_saved(&mut self) — The text now matches the file.
+437: Doc::pub fn dirty(&self) -> bool — The text has changes that are not in the file.
+442: Doc::pub fn mark_unsaved(&mut self) — Marks the text as changed (restored from a backup of unsaved work).
+449: Doc::pub fn prev(&self, p: Pos) -> Pos — The position before: what is read as one character goes in one step (a letter and its accents, a joined emoji).
+462: Doc::pub fn next(&self, p: Pos) -> Pos
+477: Doc::pub fn snap(&self, p: Pos) -> Pos — `p`, or the start of the character it falls in the middle of (between two parts of a joined emoji).
+488: Doc::fn erase_from(&self, p: Pos) -> Pos — Where Backspace deletes from: a joined emoji goes whole, an accent (or a vowel sign) typed after its letter goes alone.
+501: Doc::fn char_before(&self, p: Pos) -> Option<char>
+505: Doc::fn char_after(&self, p: Pos) -> Option<char>
+517: Doc::pub fn word_left(&self, mut p: Pos) -> Pos — Ctrl+Left: the start of the word before (spaces skipped first).
+543: Doc::pub fn word_right(&self, mut p: Pos) -> Pos — Ctrl+Right: past the word, then past the spaces after it.
+568: Doc::pub fn word_at(&self, p: Pos) -> (Pos, Pos) — The word (or run of spaces, or of signs) under a position: double-click.
+601: Doc::pub fn indent_of(&self, line: usize) -> &str — The spaces and tabs at the start of a line (kept on the next line when Enter is pressed).
+608: Doc::pub fn delete_back(&mut self, word: bool) — Backspace (or Ctrl+Backspace): the selection, or what is before the caret.
+624: Doc::pub fn delete_fwd(&mut self, word: bool) — Delete (or Ctrl+Delete).
+644: Doc::pub fn indent_lines(&mut self, out: bool, unit: &str) — Tab or Shift+Tab on several lines: each selected line gets (or loses) one indent.
+670: Doc::pub fn settle(&mut self, sel: Sel) — The selection after the change just made: `redo` comes back to it.
+678: Doc::pub fn move_lines(&mut self, down: bool) -> bool — Moves the selected lines one line up or down (one undo step).
+698: Doc::pub fn words(&self, limit: usize) -> Option<usize> — How many words.
 
 ## apps/notepad/src/ui/draw.rs
 15: pub const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-notepad-256.png");
@@ -542,167 +551,174 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 35: pub fn accent_ink(t: &Theme) -> Color — The accent as text or a small icon, readable on the window's background.
 
 ## apps/notepad/src/ui/mod.rs
-31: pub const TITLE_H: f32 = plume_ui::parts::TITLE_H;
-32: pub const TOOL_H: f32 = 44.0;
-33: pub const FIND_H: f32 = 44.0;
-34: pub const STATUS_H: f32 = 32.0;
-35: pub const TOAST_SECS: f32 = 4.5;
-37: pub const BLINK: usize = 1;
-38: pub const SAVE: usize = 2;
-39: pub const TOAST: usize = 3;
-40: pub const SPELL: usize = 4;
-43: pub const MAX_FILE: u64 = 512 << 20; — Files bigger than this are not opened (they would not fit in memory comfortably).
-46: pub enum Tool
-65: pub enum FindPart
-80: pub enum Field
-87: pub enum Status
-95: pub enum Hit
-125: pub struct Menu — The open menu of the window.
-136: const RECENT_MENU: u32 = 500; — The commands of the menus: "…" (1 to 13), the lines (`LINE_CMDS`), the encoding (100, 200), the line endings (300), the languages 
-137: const REOPEN: u32 = 598;
-138: const FORGET_RECENT: u32 = 599;
-140: const LINES_MENU: u32 = 40; — The menu "Lines": its commands (from `LINES_MENU` on) and their shortcuts, a separator before those marked.
-141: const LINE_CMDS: [(LineCmd, &str, &str, bool); 9] = [
-153: const MEANT: u32 = 80; — The menu of a right click in the text: the words that could have been meant, then the commands.
-154: const LEARN: u32 = 90;
-155: const IGNORE: u32 = 91;
-156: const CUT: u32 = 92;
-157: const COPY: u32 = 93;
-158: const PASTE: u32 = 94;
-159: const SELECT_ALL: u32 = 95;
-161: const MOVE_UP: u32 = 60; — "Move up" and "Move down", in the same menu.
-162: const MOVE_DOWN: u32 = 61;
-165: const WORDS_MAX: usize = 5_000_000; — Words are counted up to this many characters, at once up to the second number (else a moment after typing stops).
-166: const WORDS_NOW: usize = 50_000;
-169: pub enum DialogKind
-187: pub struct Dialog
-195: pub struct Tab
-221: Tab::pub fn name(&self) -> String
-228: Tab::pub fn dirty(&self) -> bool
-232: Tab::pub fn pristine(&self) -> bool — An empty new tab nobody typed in: an opened file takes its place.
-239: pub struct Find — Find and replace.
-258: Find::fn start_in(&mut self, id: u64, doc: &Doc) -> Pos — Where a search typed now starts in the tab `id`: where it started, or the caret if that was in another tab.
-267: pub fn is_prose(path: Option<&Path>) -> bool — Whether a file holds sentences (its spelling is worth checking), not code or settings: a note, .txt, .md.
-273: struct Renamed — What "Save as" changed in a tab, put back if nothing was written in the end.
-282: pub struct App
-348: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-353: pub fn read_file(path: &Path) -> Result<(codec::Decoded, Option<store::Stamp>), String> — Reads a file for a tab, and what the file was when read.
-359: fn read_bytes(path: &Path) -> Result<(Vec<u8>, Option<store::Stamp>), String> — The bytes of a file for a tab (never more than MAX_FILE), and what the file was when read.
-375: fn lossy_note(enc: Encoding) -> String — Said when a file is read with bytes not valid in its encoding.
-381: pub enum OnDisk — What another program did to a tab's file since the tab read or wrote it.
-389: App::pub fn new(win: Window, sh: Rc<RefCell<Shared>>) -> App
-453: App::pub fn read_default(&mut self) — What Windows starts in place of notepad.exe, for the switch.
-459: App::fn family(s: &Shared) -> String
-463: App::pub fn theme(&self) -> plume_ui::Theme
-467: App::pub fn tab(&self) -> &Tab
-470: App::pub fn tab_mut(&mut self) -> &mut Tab
-474: App::pub fn ed(&mut self) -> &mut Editor
-478: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-487: App::fn make_editor(&self, doc: Doc) -> Editor
-497: App::fn restore(&mut self)
-640: App::pub fn new_tab(&mut self)
-666: App::pub fn open_path(&mut self, path: &Path, cx: &mut Cx) -> bool — Opens a file in a tab (or goes to its tab).
-709: App::fn used(&mut self) — The file of the active tab is the last one used.
-719: App::pub fn recent_items(&self) -> Vec<sys::Item> — The list of the files opened last, under the arrow beside Open.
-753: App::pub fn reopen_closed(&mut self, cx: &mut Cx) — Ctrl+Shift+T: the file of the tab closed last, opened again.
-762: App::fn open_recent(&mut self, i: usize, cx: &mut Cx)
-774: App::pub fn count_words(&mut self, rest: bool) — Counts the words of the tab again if its text changed: at once in a short one, else only when `rest` says that typing stopped.
-782: App::pub fn open_dialog(&mut self, cx: &mut Cx)
-799: App::pub fn save_tab(&mut self, i: usize, force_ansi: bool, then_close: bool, cx: &mut Cx) -> bool — Writes the tab to its file.
-885: App::pub fn save_as(&mut self, i: usize, then_close: bool, cx: &mut Cx)
-903: App::pub fn save_to(&mut self, i: usize, path: PathBuf, then_close: bool, cx: &mut Cx) -> bool — Save as: the tab takes the new path and is written there.
-921: App::fn settle_name(&mut self) — "Save as" ended (no question is left to answer): not written, the tab is again the file it was.
-933: App::fn on_disk(tab: &Tab, path: &Path) -> OnDisk — What became of the tab's file since the tab read or wrote it.
-949: App::fn reload(&mut self, i: usize) -> Result<bool, String> — The tab shows its file as it is on disk now.
-972: App::fn reload_keep_mine(&mut self, i: usize, cx: &mut Cx) — "Reload" in the question about a changed file: the person's text goes to a new tab (not saved yet, kept like any unsaved tab), the
-985: App::fn keep_mine(&mut self, i: usize) -> Option<String> — The text of tab `i` copied to a new tab just after it (not saved yet, kept like any unsaved tab), before tab `i` is read again fro
-1005: App::pub fn check_disk(&mut self, cx: &mut Cx) — The window is back in front: a tab without changes whose file another program changed shows the new text (as other editors do).
-1031: App::pub fn close_tab(&mut self, i: usize, cx: &mut Cx)
-1048: App::fn remove_tab(&mut self, i: usize, cx: &mut Cx)
-1069: App::pub fn touch(&mut self, cx: &mut Cx) — Something changed: the session is written soon, the window redrawn.
-1075: App::pub fn keep_texts(&mut self, cx: &mut Cx) — [`flush`](App::flush), and what could not be written is said once, then tried again.
-1088: App::pub fn may_end(&mut self, cx: &mut Cx) -> bool — The program is about to end.
-1108: App::pub fn flush(&mut self) -> bool — Writes the text of tabs not saved yet, and the list of tabs.
-1183: App::pub fn set_encoding(&mut self, enc: Encoding, cx: &mut Cx) — Changes the encoding the tab is saved in.
-1197: App::pub fn set_eol(&mut self, eol: Eol, cx: &mut Cx)
-1211: App::pub fn reopen_as(&mut self, enc: Encoding, cx: &mut Cx) — Reads the file again as another encoding (when it was guessed wrong).
-1242: App::pub fn zoom(&self) -> f32
-1246: App::pub fn set_zoom(&mut self, z: f32, cx: &mut Cx)
-1261: App::pub fn rebuild_font(&mut self)
-1274: App::pub fn apply_view(&mut self) — Word wrap, line numbers and the status bar follow the settings.
-1289: App::pub fn change_setting(&mut self, f: impl FnOnce(&mut store::Settings), cx: &mut Cx)
-1320: App::pub fn open_find(&mut self, replace: bool, cx: &mut Cx)
-1340: App::pub fn close_find(&mut self, cx: &mut Cx)
-1350: App::pub fn compile(&mut self)
-1356: App::pub fn matcher(&self) -> Option<&Matcher>
-1361: App::pub fn find_step(&mut self, back: bool, from: Option<Pos>, cx: &mut Cx) -> bool — Selects the next (or previous) match.
-1386: App::pub fn replace_one(&mut self, cx: &mut Cx)
-1402: App::pub fn replace_all(&mut self, cx: &mut Cx)
-1416: App::pub fn match_count(&mut self) -> Option<(usize, usize)> — "3 of 12", computed again when the text, the search or the selection changed.
-1435: App::pub fn field_changed(&mut self, f: Field, s: String, cx: &mut Cx) — The text of a field changed (typing in the native field).
-1456: App::pub fn open_goto(&mut self, cx: &mut Cx)
-1472: App::pub fn goto(&mut self, text: &str, cx: &mut Cx) -> bool — "12" or "12:5" (line, column).
-1493: App::pub fn close_dialog(&mut self, cx: &mut Cx)
-1507: App::pub fn dialog_choose(&mut self, i: usize, cx: &mut Cx)
-1513: App::fn choose(&mut self, i: usize, cx: &mut Cx)
-1601: App::pub fn tool(&mut self, t: Tool, cx: &mut Cx)
-1648: App::pub fn new_pad(&mut self, cx: &mut Cx)
-1657: App::pub fn open_settings(&mut self, on: bool, cx: &mut Cx)
-1671: App::fn lines_menu(&mut self, cx: &mut Cx) — The menu of the commands on whole lines.
-1687: App::pub fn line_cmd(&mut self, cmd: LineCmd, cx: &mut Cx) — A command on the lines selected (or the caret's, or all): one undo step.
-1701: App::fn text_menu(&mut self, at: Pt, cx: &mut Cx) — The menu of the text, at a point of it: the spelling of the word there, cut, copy, paste.
-1729: App::fn text_menu_at_caret(&mut self, cx: &mut Cx) — The menu key, Shift+F10: the menu of the text at the caret.
-1736: App::fn text_menu_command(&mut self, cmd: u32, cx: &mut Cx)
-1767: App::fn more_menu(&mut self, cx: &mut Cx) — The "…" menu of the tool bar.
-1798: App::pub fn menu_command(&mut self, cmd: u32, cx: &mut Cx)
-1837: App::pub fn open_menu(&mut self, of: Hit, items: Vec<sys::Item>, cx: &mut Cx) — Opens a menu under what was pressed (above it when there is no room, as for the status bar).
-1849: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of the open menu: arrows, Home, End, Enter, Esc.
-1875: App::fn menu_pick(&mut self, i: usize, cx: &mut Cx)
-1884: App::fn command(&mut self, cmd: u32, cx: &mut Cx) — A line of any menu of the window.
-1898: App::fn thumb(&self) -> (f32, f32) — The scroll bar of the settings: its thumb's top and height.
-1904: App::fn drag_to(&mut self, y: f32)
-1911: App::pub fn go_on_saving_all(&mut self, cx: &mut Cx) — "Save all": every tab with changes and a file is saved, one after the other;
-1924: App::pub fn print(&mut self, cx: &mut Cx) — Ctrl+P: Windows' print dialog, then the tab (or its selection) printed in the background.
-1947: App::pub fn print_with(&mut self, id: u64, choice: crate::print::Choice, cx: &mut Cx) — Prints the tab `id` (or its selection) as the dialog said, in the background;
-1971: App::fn printed(&mut self, r: Result<usize, crate::print::Problem>, cx: &mut Cx) — How a print job went.
-1986: App::pub fn insert_date(&mut self) — F5: the time and date, like Windows Notepad.
-2003: App::fn enc_menu(&mut self, cx: &mut Cx) — The encoding menu of the status bar.
-2020: App::fn eol_menu(&mut self, cx: &mut Cx)
-2036: App::pub fn set_default(&mut self, on: bool, cx: &mut Cx) — The switch "Open Plume Notepad instead of Windows Notepad".
-2067: App::fn default_done(&mut self, ok: bool, on: bool, cx: &mut Cx)
-2079: App::pub fn default_apps(&mut self, cx: &mut Cx) — "Choose for text files": Plume Notepad is listed for .txt and the like, then Windows' Default apps opens (Windows lets only the us
-2092: App::pub fn set_autostart(&mut self, on: bool, cx: &mut Cx)
-2102: App::pub fn key(&mut self, vk: u16, m: Mods, cx: &mut Cx)
-2211: App::pub fn char(&mut self, ch: char, cx: &mut Cx)
-2226: App::fn place_field(&mut self) — The window's one native text field, on the field being typed in.
-2275: App::fn click(&mut self, hit: Hit, p: Pt, clicks: u8, m: Mods, cx: &mut Cx)
-2364: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-2374: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-2619: App::fn area(&self, p: Pt) -> Area
-2630: App::fn cursor(&self, p: Pt) -> Cursor
-2638: App::fn as_any(&mut self) -> &mut dyn Any
-2645: App::pub fn ibeam_at(&self, p: Pt) -> bool — The text cursor goes over the text (plume-ui has no I-beam: the window's hook sets it).
-2656: App::pub fn opened(&mut self, msg: &str, cx: &mut Cx) — A message from another launch: "open\n<file>\n<file>", "show", "pad", "pads", "quit".
-2689: fn test_region() -> Option<String> — A test build can ask for the form of another region than this PC's ("de-DE", "ja-JP"), to see it on screen.
-2695: fn regional_stamp(t: &windows::Win32::Foundation::SYSTEMTIME, region: Option<&str>) -> Option<String> — "<time without seconds> <short date>" in the formats of Windows' region on this PC (or of the region named, for the tests);
+32: pub const TITLE_H: f32 = plume_ui::parts::TITLE_H;
+33: pub const TOOL_H: f32 = 44.0;
+34: pub const FIND_H: f32 = 44.0;
+35: pub const STATUS_H: f32 = 32.0;
+36: pub const TOAST_SECS: f32 = 4.5;
+38: pub const BLINK: usize = 1;
+39: pub const SAVE: usize = 2;
+40: pub const TOAST: usize = 3;
+41: pub const SPELL: usize = 4;
+44: pub const MAX_FILE: u64 = 512 << 20; — Files bigger than this are not opened (they would not fit in memory comfortably).
+47: pub enum Tool
+66: pub enum FindPart
+81: pub enum Field
+88: pub enum Status
+96: pub enum Hit
+126: pub struct Menu — The open menu of the window.
+137: const RECENT_MENU: u32 = 500; — The commands of the menus: "…" (1 to 13), the lines (`LINE_CMDS`), the encoding (100, 200), the line endings (300), the languages
+138: const REOPEN: u32 = 598;
+139: const FORGET_RECENT: u32 = 599;
+141: const LINES_MENU: u32 = 40; — The menu "Lines": its commands (from `LINES_MENU` on) and their shortcuts, a separator before those marked.
+142: const LINE_CMDS: [(LineCmd, &str, &str, bool); 9] = [
+154: const MEANT: u32 = 80; — The menu of a right click in the text: the words that could have been meant, then the commands.
+155: const LEARN: u32 = 90;
+156: const IGNORE: u32 = 91;
+157: const CUT: u32 = 92;
+158: const COPY: u32 = 93;
+159: const PASTE: u32 = 94;
+160: const SELECT_ALL: u32 = 95;
+162: const MOVE_UP: u32 = 60; — "Move up" and "Move down", in the same menu.
+163: const MOVE_DOWN: u32 = 61;
+166: const WORDS_MAX: usize = 5_000_000; — Words are counted up to this many characters, at once up to the second number (else a moment after typing stops).
+167: const WORDS_NOW: usize = 50_000;
+170: pub enum DialogKind
+188: pub struct Dialog
+196: pub struct Tab
+222: Tab::pub fn name(&self) -> String
+229: Tab::pub fn dirty(&self) -> bool
+233: Tab::pub fn pristine(&self) -> bool — An empty new tab nobody typed in: an opened file takes its place.
+240: pub struct Find — Find and replace.
+259: Find::fn start_in(&mut self, id: u64, doc: &Doc) -> Pos — Where a search typed now starts in the tab `id`: where it started, or the caret if that was in another tab.
+268: pub fn is_prose(path: Option<&Path>) -> bool — Whether a file holds sentences (its spelling is worth checking), not code or settings: a note, .txt, .md.
+274: struct Renamed — What "Save as" (or the answer to a question about its file) changed in a tab, put back if nothing was written in the end.
+283: pub struct App
+355: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+360: pub fn read_file(path: &Path) -> Result<(codec::Decoded, Option<store::Stamp>), String> — Reads a file for a tab, and what the file was when read.
+366: fn read_bytes(path: &Path) -> Result<(Vec<u8>, Option<store::Stamp>), String> — The bytes of a file for a tab (never more than MAX_FILE), and what the file was when read.
+382: fn lossy_note(enc: Encoding) -> String — Said when a file is read with bytes not valid in its encoding.
+388: pub enum OnDisk — What another program did to a tab's file since the tab read or wrote it.
+396: App::pub fn new(win: Window, sh: Rc<RefCell<Shared>>) -> App
+463: App::pub fn read_default(&mut self) — What Windows starts in place of notepad.exe, for the switch.
+469: App::fn family(s: &Shared) -> String
+473: App::pub fn theme(&self) -> plume_ui::Theme
+477: App::pub fn tab(&self) -> &Tab
+480: App::pub fn tab_mut(&mut self) -> &mut Tab
+484: App::pub fn ed(&mut self) -> &mut Editor
+488: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+497: App::fn make_editor(&self, doc: Doc) -> Editor
+507: App::fn restore(&mut self)
+656: App::pub fn new_tab(&mut self)
+681: App::fn tab_of(&self, path: &Path) -> Option<usize> — The tab that shows this file.
+686: App::pub fn wait_for(&mut self, name: &str, path: &Path) — A program waits until this file, just opened, is closed (`name`: of `wait::Waited`).
+697: App::pub fn open_path(&mut self, path: &Path, cx: &mut Cx) -> bool — Opens a file in a tab (or goes to its tab).
+740: App::fn used(&mut self) — The file of the active tab is the last one used.
+750: App::pub fn recent_items(&self) -> Vec<sys::Item> — The list of the files opened last, under the arrow beside Open.
+784: App::pub fn reopen_closed(&mut self, cx: &mut Cx) — Ctrl+Shift+T: the file of the tab closed last, opened again.
+793: App::fn open_recent(&mut self, i: usize, cx: &mut Cx)
+805: App::pub fn count_words(&mut self, rest: bool) — Counts the words of the tab again if its text changed: at once in a short one, else only when `rest` says that typing stopped.
+813: App::pub fn open_dialog(&mut self, cx: &mut Cx)
+830: App::pub fn save_tab(&mut self, i: usize, force_ansi: bool, then_close: bool, cx: &mut Cx) -> bool — Writes the tab to its file.
+916: App::pub fn save_as(&mut self, i: usize, then_close: bool, cx: &mut Cx)
+934: App::pub fn save_to(&mut self, i: usize, path: PathBuf, then_close: bool, cx: &mut Cx) -> bool — Save as: the tab takes the new path and is written there.
+952: App::fn remember(&mut self, i: usize) — What tab `i` is before a save changes it (the first time: a save may ask several questions).
+960: App::fn settle_name(&mut self) — The save ended (no question is left to answer): not written, the tab is again the file it was.
+972: App::fn leave_question(&mut self) — The program ends on a question nobody answered: nothing was written, so the tab is remembered as it was before.
+978: App::fn on_disk(path: &Path, was: Option<store::Stamp>, fresh: bool) -> OnDisk — What became of a tab's file since the tab read or wrote it (`was`, `fresh`: the tab's own).
+994: App::fn reload(&mut self, i: usize) -> Result<bool, String> — The tab shows its file as it is on disk now.
+1017: App::fn reload_keep_mine(&mut self, i: usize, cx: &mut Cx) — "Reload" in the question about a changed file: the person's text goes to a new tab (not saved yet, kept like any unsaved tab), the
+1030: App::fn keep_mine(&mut self, i: usize) -> Option<String> — The text of tab `i` copied to a new tab just after it (not saved yet, kept like any unsaved tab), before tab `i` is read again fro
+1053: App::pub fn check_disk(&mut self, cx: &mut Cx) — The window is back in front: a tab without changes whose file another program changed shows the new text (as other editors do).
+1086: App::fn reload_changed(&mut self, changed: &[(u64, PathBuf, Option<store::Stamp>, bool)], cx: &mut Cx) — The files of these tabs were changed by another program: read again, unless the tab changed meanwhile.
+1109: App::pub fn close_tab(&mut self, i: usize, cx: &mut Cx)
+1126: App::fn remove_tab(&mut self, i: usize, cx: &mut Cx)
+1148: App::pub fn touch(&mut self, cx: &mut Cx) — Something changed: the session is written soon, the window redrawn.
+1156: App::pub fn keep_texts(&mut self, cx: &mut Cx) — [`flush`](App::flush), and what could not be written is said once, then tried again.
+1170: App::pub fn may_end(&mut self, cx: &mut Cx) -> bool — The program is about to end.
+1190: App::pub fn flush(&mut self) -> bool — Writes the text of tabs not saved yet, and the list of tabs.
+1274: App::pub fn set_encoding(&mut self, enc: Encoding, cx: &mut Cx) — Changes the encoding the tab is saved in.
+1288: App::pub fn set_eol(&mut self, eol: Eol, cx: &mut Cx)
+1302: App::pub fn reopen_as(&mut self, enc: Encoding, cx: &mut Cx) — Reads the file again as another encoding (when it was guessed wrong).
+1333: App::pub fn zoom(&self) -> f32
+1337: App::pub fn set_zoom(&mut self, z: f32, cx: &mut Cx)
+1352: App::pub fn rebuild_font(&mut self)
+1365: App::pub fn apply_view(&mut self) — Word wrap, line numbers and the status bar follow the settings.
+1380: App::pub fn change_setting(&mut self, f: impl FnOnce(&mut store::Settings), cx: &mut Cx)
+1411: App::pub fn open_find(&mut self, replace: bool, cx: &mut Cx)
+1431: App::pub fn close_find(&mut self, cx: &mut Cx)
+1441: App::pub fn compile(&mut self)
+1447: App::pub fn matcher(&self) -> Option<&Matcher>
+1452: App::pub fn find_step(&mut self, back: bool, from: Option<Pos>, cx: &mut Cx) -> bool — Selects the next (or previous) match.
+1477: App::pub fn replace_one(&mut self, cx: &mut Cx)
+1493: App::pub fn replace_all(&mut self, cx: &mut Cx)
+1507: App::pub fn match_count(&mut self) -> Option<(usize, usize)> — "3 of 12", computed again when the text, the search or the selection changed.
+1526: App::pub fn field_changed(&mut self, f: Field, s: String, cx: &mut Cx) — The text of a field changed (typing in the native field).
+1547: App::pub fn open_goto(&mut self, cx: &mut Cx)
+1563: App::pub fn goto(&mut self, text: &str, cx: &mut Cx) -> bool — "12" or "12:5" (line, column).
+1584: App::pub fn close_dialog(&mut self, cx: &mut Cx)
+1598: App::pub fn dialog_choose(&mut self, i: usize, cx: &mut Cx)
+1604: App::fn choose(&mut self, i: usize, cx: &mut Cx)
+1696: App::pub fn tool(&mut self, t: Tool, cx: &mut Cx)
+1743: App::pub fn new_pad(&mut self, cx: &mut Cx)
+1752: App::pub fn open_settings(&mut self, on: bool, cx: &mut Cx)
+1766: App::fn lines_menu(&mut self, cx: &mut Cx) — The menu of the commands on whole lines.
+1782: App::pub fn line_cmd(&mut self, cmd: LineCmd, cx: &mut Cx) — A command on the lines selected (or the caret's, or all): one undo step.
+1796: App::fn text_menu(&mut self, at: Pt, cx: &mut Cx) — The menu of the text, at a point of it: the spelling of the word there, cut, copy, paste.
+1824: App::fn text_menu_at_caret(&mut self, cx: &mut Cx) — The menu key, Shift+F10: the menu of the text at the caret.
+1831: App::fn text_menu_command(&mut self, cmd: u32, cx: &mut Cx)
+1862: App::fn more_menu(&mut self, cx: &mut Cx) — The "…" menu of the tool bar.
+1893: App::pub fn menu_command(&mut self, cmd: u32, cx: &mut Cx)
+1932: App::pub fn open_menu(&mut self, of: Hit, items: Vec<sys::Item>, cx: &mut Cx) — Opens a menu under what was pressed (above it when there is no room, as for the status bar).
+1944: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of the open menu: arrows, Home, End, Enter, Esc.
+1970: App::fn menu_pick(&mut self, i: usize, cx: &mut Cx)
+1979: App::fn command(&mut self, cmd: u32, cx: &mut Cx) — A line of any menu of the window.
+1993: App::fn thumb(&self) -> (f32, f32) — The scroll bar of the settings: its thumb's top and height.
+1999: App::fn drag_to(&mut self, y: f32)
+2006: App::pub fn go_on_saving_all(&mut self, cx: &mut Cx) — "Save all": every tab with changes and a file is saved, one after the other;
+2019: App::pub fn print(&mut self, cx: &mut Cx) — Ctrl+P: Windows' print dialog, then the tab (or its selection) printed in the background.
+2042: App::pub fn print_with(&mut self, id: u64, choice: crate::print::Choice, cx: &mut Cx) — Prints the tab `id` (or its selection) as the dialog said, in the background;
+2066: App::fn printed(&mut self, r: Result<usize, crate::print::Problem>, cx: &mut Cx) — How a print job went.
+2081: App::pub fn insert_date(&mut self) — F5: the time and date, like Windows Notepad.
+2098: App::fn enc_menu(&mut self, cx: &mut Cx) — The encoding menu of the status bar.
+2115: App::fn eol_menu(&mut self, cx: &mut Cx)
+2131: App::pub fn set_default(&mut self, on: bool, cx: &mut Cx) — The switch "Open Plume Notepad instead of Windows Notepad".
+2162: App::fn default_done(&mut self, ok: bool, on: bool, cx: &mut Cx)
+2174: App::pub fn default_apps(&mut self, cx: &mut Cx) — "Choose for text files": Plume Notepad is listed for .txt and the like, then Windows' Default apps opens (Windows lets only the us
+2187: App::pub fn set_autostart(&mut self, on: bool, cx: &mut Cx)
+2197: App::pub fn key(&mut self, vk: u16, m: Mods, cx: &mut Cx)
+2306: App::pub fn char(&mut self, ch: char, cx: &mut Cx)
+2321: App::fn place_field(&mut self) — The window's one native text field, on the field being typed in.
+2370: App::fn click(&mut self, hit: Hit, p: Pt, clicks: u8, m: Mods, cx: &mut Cx)
+2459: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+2469: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+2717: App::fn area(&self, p: Pt) -> Area
+2728: App::fn cursor(&self, p: Pt) -> Cursor
+2736: App::fn field_back(&mut self, cx: &mut Cx)
+2742: App::fn as_any(&mut self) -> &mut dyn Any
+2749: App::pub fn ibeam_at(&self, p: Pt) -> bool — The text cursor goes over the text (plume-ui has no I-beam: the window's hook sets it).
+2760: App::pub fn opened(&mut self, msg: &str, cx: &mut Cx) — A message from another launch: "open\n<file>\n<file>", "wait\n<name>\n<file>", "show", "pad", "pads", "quit".
+2798: fn test_slow_disk() — A test build can have a disk that takes its time (PLUME_NOTEPAD_TEST_SLOW_DISK, in ms).
+2807: fn test_region() -> Option<String> — A test build can ask for the form of another region than this PC's ("de-DE", "ja-JP"), to see it on screen.
+2813: fn regional_stamp(t: &windows::Win32::Foundation::SYSTEMTIME, region: Option<&str>) -> Option<String> — "<time without seconds> <short date>" in the formats of Windows' region on this PC (or of the region named, for the tests);
 
 ## apps/notepad/src/ui/paint.rs
 15: pub fn editor_colors(t: &Theme) -> Colors
-35: pub fn thousands(n: usize) -> String — "1 234" with a thin space, "1,234" in English.
-49: fn tool_words(tool: Tool) -> (String, &'static str) — What a tool of the bar does, as its tooltip says it, and its word on the bar.
-68: fn tool_icon(tool: Tool) -> &'static Icon
-88: App::pub fn st(&self, hit: &Hit) -> St — How a control is now, for the kit.
-93: App::pub fn btn(&mut self, c: &mut Canvas, r: Rect, b: &Btn, on: bool, off: bool, hit: Hit) — A button;
-100: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-161: App::fn paint_title(&mut self, c: &mut Canvas, w: f32, cx: &PaintCx)
-222: App::fn word_w(&mut self, c: &mut Canvas, word: &'static str) -> f32 — The width of a word of the bars (measured once: they are drawn at each letter typed).
-227: App::fn paint_tools(&mut self, c: &mut Canvas, w: f32) — The tool bar.
-298: App::fn field(&mut self, c: &mut Canvas, f: Field, r: Rect, name: &str, value: &str, placeholder: &str) — A text field drawn by the app (the native one sits on it while typing).
-314: App::fn paint_find(&mut self, c: &mut Canvas, r: Rect)
-429: App::fn status_item(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, tip: &str, opens: bool, hit: Status) -> f32 — Something of the status bar that can be pressed;
-448: App::fn paint_status(&mut self, c: &mut Canvas, r: Rect)
-480: App::fn paint_dialog(&mut self, c: &mut Canvas, w: f32, h: f32)
-510: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) — The open menu, over everything;
+35: pub fn thousands(n: usize) -> String — "1,234" in English, "1 234" with a thin space in French, "1.234" in German.
+40: fn tool_words(tool: Tool) -> (String, &'static str) — What a tool of the bar does, as its tooltip says it, and its word on the bar.
+59: fn tool_icon(tool: Tool) -> &'static Icon
+79: App::pub fn st(&self, hit: &Hit) -> St — How a control is now, for the kit.
+84: App::pub fn btn(&mut self, c: &mut Canvas, r: Rect, b: &Btn, on: bool, off: bool, hit: Hit) — A button;
+91: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+152: App::fn paint_title(&mut self, c: &mut Canvas, w: f32, cx: &PaintCx)
+213: App::fn word_w(&mut self, c: &mut Canvas, word: &'static str) -> f32 — The width of a word of the bars (measured once: they are drawn at each letter typed).
+218: App::fn paint_tools(&mut self, c: &mut Canvas, w: f32) — The tool bar.
+289: App::fn field(&mut self, c: &mut Canvas, f: Field, r: Rect, name: &str, value: &str, placeholder: &str) — A text field drawn by the app (the native one sits on it while typing).
+305: App::fn paint_find(&mut self, c: &mut Canvas, r: Rect)
+420: App::fn status_item(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, tip: &str, opens: bool, hit: Status) -> f32 — Something of the status bar that can be pressed;
+439: App::fn paint_status(&mut self, c: &mut Canvas, r: Rect)
+471: App::fn paint_dialog(&mut self, c: &mut Canvas, w: f32, h: f32)
+501: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) — The open menu, over everything;
 
 ## apps/notepad/src/ui/results.rs
 14: const PER_TAB: usize = 100_000; — The matches listed for one tab;
@@ -751,41 +767,73 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 234: App::pub fn lang_menu_items(&self) -> Vec<sys::Item> — The language menu's lines (for the test socket).
 239: App::pub fn lang_command(&mut self, cmd: u32, cx: &mut Cx) — A line of the language menu chosen (anything else: nothing).
 
+## apps/notepad/src/wait.rs
+23: pub const VAR: &str = "PLUME_NOTEPAD_WAIT"; — The name of the semaphore, for a Plume Notepad started by one that waits.
+24: const NAME: &str = r"Local\PlumeNotepadWait-";
+27: const TAKEN: u32 = 5000; — How long a window has to say that it took the request (one of an older version never does).
+29: struct Handle(HANDLE);
+31: Handle::fn drop(&mut self)
+40: pub fn asked() -> Option<String> — The name given by the one that started this process and waits.
+48: struct Waiter — The side that waits.
+54: Waiter::fn new() -> Option<Waiter>
+63: Waiter::fn closed(&self, process: HANDLE, taken: u32) — Until the file is closed or `process` ends.
+75: pub fn start(program: &Path, args: &str, file: bool) -> Option<i32> — `program` started with this launch's own arguments.
+92: pub fn until_closed(window: Window, file: &str) — The file was just handed over to `window`: waits until it is closed there.
+104: pub struct Waited — The side that has the window: somebody waits for the file of a tab.
+111: Waited::pub fn new(name: &str, tab: u64) -> Option<Waited> — Takes the request of the one that made the semaphore `name`.
+123: Waited::fn add(&self)
+131: Waited::fn drop(&mut self)
+
 ## apps/notepad/tests/e2e.py
 15: def option(name, other=None):
 30: def check(cond, what, found=""):
 40: def folder(name):
 47: def write(path, data):
 52: def read(path):
-57: class Np:
-60: def __init__(self, root, *args, lang="en", theme="light"):
-82: def k(self, cmd, **more):
-90: def key(self, vk, **mods):
-93: def tab(self):
-97: def text(self):
-100: def texts(self):
-108: def alive(self, secs=1.0):
-115: def post(self, msg, hwnd=None, wp=0):
-118: def ask(self, msg, wp=0):
-123: def quit(self):
-128: def kill(self):
-132: def shot(self, name, hwnd=None):
-154: def size(self, w, h):
-159: def free_letter():
-165: def two_at_once():
-189: def disk_full():
-225: def new_or_missing():
-244: def drive_away():
-287: def save_as_fails():
-310: def file_emptied():
-327: def search_other_tab():
-351: def pads():
-382: def settings_open():
-394: def two_names():
-409: def line_commands():
-414: def do(start, how, want, what):
-430: def menu(i):
-451: def find_in_tabs():
-468: def at():
-492: def spelling():
-537: def shots():
+57: def environment(root, lang="en", theme="light", **more):
+70: def launch(root, *args):
+75: def main_windows():
+79: def each(h, _):
+94: def until(cond, secs=5.0):
+104: class Np:
+107: def __init__(self, root, *args, lang="en", theme="light", **more):
+123: def k(self, cmd, **more):
+131: def key(self, vk, **mods):
+134: def tab(self):
+138: def text(self):
+141: def texts(self):
+149: def alive(self, secs=1.0):
+156: def post(self, msg, hwnd=None, wp=0):
+159: def ask(self, msg, wp=0):
+164: def quit(self):
+169: def kill(self):
+173: def shot(self, name, hwnd=None):
+195: def size(self, w, h):
+200: def free_letter():
+206: def two_at_once():
+230: def disk_full():
+266: def new_or_missing():
+285: def drive_away():
+328: def save_as_fails():
+351: def file_emptied():
+368: def search_other_tab():
+392: def pads():
+423: def settings_open():
+435: def two_names():
+450: def line_commands():
+455: def do(start, how, want, what):
+471: def menu(i):
+492: def find_in_tabs():
+509: def at():
+533: def spelling():
+575: def gone_then_back():
+643: def list_lost():
+661: def several_files():
+685: def all_ended(runs):
+689: def waited_for():
+739: def changed_outside():
+767: def last_pad():
+790: def bytes_kept():
+815: def odd_name():
+823: def drag_and_tab():
+848: def shots():

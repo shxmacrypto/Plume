@@ -21,7 +21,11 @@ mod test_hook;
 mod ui;
 mod video;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use std::{path::PathBuf, rc::Rc};
 use windows::Win32::{
     System::{
@@ -46,7 +50,7 @@ fn main() {
         Ok(p) if !a.starts_with("--") && p.is_file() => p.to_string_lossy().to_string(),
         _ => a,
     };
-    let raw: Vec<String> = std::env::args_os().skip(1).map(|a| whole(a.to_string_lossy().to_string())).collect();
+    let raw: Vec<String> = launch::args().into_iter().map(whole).collect();
     // --register-defaults / --unregister-defaults: Windows default app (run by Plume Suite and the installer)
     if let Some(code) = plume_defaults::switch(&plume_defaults::MEDIA, &raw) {
         std::process::exit(code);
@@ -65,9 +69,8 @@ fn main() {
     let file = raw.iter().map(PathBuf::from).find(|p| p.is_file());
     let testing = std::env::var_os("PLUME_MEDIA_TEST_PORT").is_some();
     // already open: it takes the file and comes forward
-    if !testing && let Some(w) = window::find(MARK) {
-        let line = raw.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
-        w.send_text(&line);
+    let line = raw.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(" ");
+    if !testing && launch::start(MARK, Some(&line)) == Start::Given {
         return;
     }
     unsafe {
@@ -80,7 +83,7 @@ fn main() {
         let max = early_size();
         std::thread::spawn(move || {
             ui::com_mta();
-            image::decode(&p, max)
+            image::read(&p, max)
         })
     });
     let set = settings::Settings::load();

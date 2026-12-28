@@ -10,7 +10,7 @@ A whole new app in the suite also needs the installer, the hub, versions and i18
 
 ```rust
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use plume_ui::{Align, Area, Canvas, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Theme, m, rect, window};
+use plume_ui::{Align, Area, Canvas, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Theme, launch::{self, Start}, m, rect, window};
 use std::{any::Any, rc::Rc};
 use windows::Win32::{System::Com::*, UI::HiDpi::*};
 
@@ -60,7 +60,7 @@ impl Handler for App {
 
 fn main() {
     const MARK: &str = "PlumeExampleWindow";
-    if let Some(w) = window::find(MARK) { w.send_text(""); return; }
+    if launch::start(MARK, Some("")) == Start::Given { return; }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

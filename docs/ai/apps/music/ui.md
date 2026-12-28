@@ -64,7 +64,7 @@ Cover (`Hit::NowOpen`), title, artists, like (`LikeNow`, beside the words); Shuf
 
 ## Menus (`MenuAct`)
 
-- Song: Play next, Add to queue, Like, Download (not for files), Song radio (YouTube songs), Go to album, Go to artist (one entry per artist when several), Show in folder (files), Copy link (streams), Move to top / Move to bottom / Remove from playlist (inside a playlist), "Add to playlist" with "+ New playlist" and as many playlists as fit (`menu_room`: 22 px lines), the rest in a further menu (`MorePlaylists`).
+- Song: Play next, Add to queue, Like, Download (not for files), Song radio (YouTube songs), Go to album, Go to artist (one entry per artist when several), Show in folder (files), Copy link (streams), Move to top / Move to bottom / Remove from playlist (inside a playlist), "Add to playlist" with "+ New playlist" and as many playlists as fit (`menu_room`: 22 px lines), the rest in a further menu (`MorePlaylists`). A song of a Jam only known by its name has no Like, Download or "Add to playlist".
 - A sorting (`MenuAct::Sort`), ticked.
 - Signs and ticks are given by `Line::of` (`ui/paint.rs`) from the `MenuAct`; labels may keep a leading `♥`, `♡`, `✓` or `+`, which is not drawn.
 - Several songs picked: move to top/bottom, remove, queue them (`many_menu`).

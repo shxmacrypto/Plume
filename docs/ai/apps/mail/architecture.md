@@ -43,7 +43,7 @@ Every background thread returns to the UI through `Window::sender()` → `Sender
 | `Folders` | `MailBox::folders`, window title |
 | `Messages` | clears `MailBox::error`; unread count; Today line; `look_for_new` (notification); `older`: how many more the server has; if it is the shown folder: `messages`, `regroup`, deselect if the open message left |
 | `Left` | the messages moved or removed are gone for good (`App::left`) |
-| `NoCopy` | toast: the message left, its copy could not be put in Sent |
+| `NoCopy` | toast: the message left, its copy could not be put in Sent (or the account has no Sent folder) |
 | `Message` | fills `Reading` (paragraphs, links) if it is still the open message |
 | `Sent` | `App::on_sent_out` (a message of the outbox, matched by account id whatever the serial), else `App::on_sent` |
 | `DraftSaved` | re-sync the folder if it is the shown one; `App::on_draft_saved` |

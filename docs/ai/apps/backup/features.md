@@ -21,7 +21,7 @@ Read this when you need the complete list of what Plume Backup does for the user
 | Safety checks | `engine::check` | missing source stops the run; destination inside a source or source inside backups refused |
 | State of a plan at a glance | `ui/status.rs`, `engine::held`, `sys::space` | last and next backup, size, free space, the problem with its remedy, the files left out and why |
 | What a backup changed | `Meta::changed`, `engine::changes` | counts written by 2.0 and later; the list compares two versions on demand |
-| Find a file | `engine::find` | by name, in the newest copy and the removed files; 2,000 results |
+| Find a file | `engine::find` | by name, in the newest copy, the removed files, and the older versions that alone still hold a file; 2,000 results |
 | Versions of a file | `engine::history` | the different contents, by size and date |
 | Restore view | `snapshots`, `list`, `restore` | to its place or another folder; never overwrites (different file renamed "(before restore …)"); progress and Stop |
 | Background and tray | `main.rs`, `sys.rs` | close hides when "Keep running near the clock" is on (default) |

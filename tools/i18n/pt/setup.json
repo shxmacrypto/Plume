@@ -30,5 +30,8 @@
  "28": "Tentar de novo",
  "29": "Fechar estes apps para desinstalá-los?",
  "30": "Abertos agora: {apps}.\n\nUm app com trabalho não salvo pergunta antes.",
- "31": "O Plume Suite está instalado, mas estes apps continuam com a versão que tinham: {apps}.\n\n{error}"
+ "31": "O Plume Suite está instalado, mas estes apps continuam com a versão que tinham: {apps}.\n\n{error}",
+ "32": "Algumas configurações do Windows continuam alteradas",
+ "33": "O Plume Boost não conseguiu desfazer todas as alterações no Windows. Talvez seja necessária a permissão de administrador. Nesse caso, aceite a solicitação do Windows.\n\nSe desinstalar o Plume Boost, essas configurações ficarão como estão. Para restaurá-las depois, reinstale o Plume Boost.",
+ "34": "Desinstalar mesmo assim"
 }

@@ -1,5 +1,7 @@
 # Plume Task
 
+> **No longer updated.** Version 2.0.1, in Plume Suite 2.3.1, is the last one. The app keeps working and can still be installed from Plume Suite (*Apps*, *No longer updated*).
+
 A clear task manager for Windows: what uses your processor, memory, disk, graphics card and battery, said in plain
 words, and the way to stop it.
 
@@ -11,7 +13,7 @@ words, and the way to stop it.
   the warmer its tint. Programs with a window come first, background processes after (can be turned off).
 - Sort by any column (click the header again to reverse), search by name, executable, publisher or PID.
 - **End task** asks first. When Windows doesn't allow it, the dialog says why: the program runs as administrator,
-  it is part of Windows, or it is a Windows service.
+  it is part of Windows, or it is a Windows service. What Windows can't do without is never ended, even as administrator.
 - **Run new task** (Ctrl+N): a program, a folder, a document or an address, as administrator if you ask. End task on the
   Explorer that draws the desktop and the taskbar restarts it, so the desktop always comes back.
 - **Not responding**: a program whose window no longer answers says so in the list and at the top of the page.
@@ -25,7 +27,8 @@ words, and the way to stop it.
 - **Startup apps**: the Run keys of the registry (your account and all accounts), the two Startup folders, and the
   scheduled tasks that run at sign-in (Windows' own, under `\Microsoft`, are left out). Each one has a switch.
   Turning one off works the way Windows does it: a `StartupApproved` value (or the task's Enabled flag); the entry
-  stays and can be turned back on. Entries of all accounts need administrator rights; the message says so.
+  stays and can be turned back on. Entries of all accounts need administrator rights; the message says so. If Windows gives
+  the rights of another account, "your account" stays yours.
 - Eleven languages (English, French, Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese,
   Simplified Chinese): Plume's language (chosen in Plume Suite, otherwise Windows'), or any of them chosen in the
   settings. Dark and light (follows Windows), refresh every ½ s, 1 s (default), 2 s, or paused.
@@ -68,7 +71,8 @@ cargo build --profile fast -p plume-task --features test-hook
 ```
 
 The test build listens on `127.0.0.1:$PLUME_TASK_TEST_PORT` (one JSON command per line: `state`, `hits`, `click`,
-`dclick`, `rclick`, `type`, `key`, `go`, `select_pid`, `set`, `scroll`, `repaint`, `pretend_blocked`, `pretend_refuse`). Environment variables for tests:
+`dclick`, `rclick`, `type`, `key`, `go`, `select_pid`, `set`, `scroll`, `repaint`, `pretend_blocked`, `pretend_refuse`,
+`pretend_slow`). Environment variables for tests:
 
 | Variable | Use |
 | --- | --- |

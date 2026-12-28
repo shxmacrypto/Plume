@@ -304,6 +304,20 @@
    "fr": " "
   },
   {
+   "id": 255,
+   "field": "local_copy_note",
+   "n": 0,
+   "en": "This is a copy on this PC: changes are not sent to the server.",
+   "fr": "Ceci est une copie sur ce PC : les modifications ne sont pas envoyées au serveur."
+  },
+  {
+   "id": 256,
+   "field": "left_out_template",
+   "n": 0,
+   "en": "Left out: {}",
+   "fr": "Laissés de côté : {}"
+  },
+  {
    "id": 43,
    "field": "open",
    "n": 0,

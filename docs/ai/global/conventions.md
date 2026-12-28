@@ -21,7 +21,7 @@ Read this before writing code in any app or crate, so it looks and behaves like 
 ## Names and layout of an app
 
 - Package `plume-<key>`, binary `plume-<key>.exe`, folder `apps/<key>`; Plume Web is package `plume`, `plume.exe`.
-- `src/main.rs`: a header comment with the command line, `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`, `mod` list (`#[cfg(feature = "test-hook")] mod test_hook;`), `const MARK: &str = "Plume<Name>Window"` for single instance, `LOGO` = `include_bytes!` of `assets/brand/plume-<key>-256.png`, then `main` (headless switches first, `window::find`, DPI awareness, COM, `Gfx::new().expect("Direct2D")`, `window::create(..).expect("window")`, `win.mark`, test hook, `window::run()`).
+- `src/main.rs`: a header comment with the command line, `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`, `mod` list (`#[cfg(feature = "test-hook")] mod test_hook;`), `const MARK: &str = "Plume<Name>Window"` for single instance, `LOGO` = `include_bytes!` of `assets/brand/plume-<key>-256.png`, then `main` (headless switches first, `launch::start`, DPI awareness, COM, `Gfx::new().expect("Direct2D")`, `window::create(..).expect("window")`, `win.mark`, test hook, `window::run()`).
 - `src/i18n.rs` (+ generated `src/i18n_more.rs`), `src/settings.rs` (`Settings` with `#[serde(default)]` and a hand-written `Default`, `data_dir()`), `src/ui/` (`App` implementing `plume_ui::Handler`, `Hit` enum, `paint.rs`/`draw.rs`), `src/test_hook.rs`.
 - Data folder `%LOCALAPPDATA%\Plume\<Name>\`, replaced by `PLUME_<KEY>_DIR` in tests; programs in `%LOCALAPPDATA%\Programs\Plume\`.
 - Settings values are strings for choices (`"system"`, `"dark"`, `"light"`; language codes), with the list of allowed values in the doc comment.

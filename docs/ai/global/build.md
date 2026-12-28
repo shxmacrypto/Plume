@@ -69,9 +69,9 @@ The installer's `launcher/build.rs` sets `CARGO_PKG_VERSION` to the workspace ve
 3. Sets `PLUME_RELEASE=1` and `RUSTFLAGS` (remapped paths).
 4. `python tools\versions.py check` (Python from `PLUME_PYTHON`, default `python`): exit 1 stops the build with "raise the version of the app named above".
 5. `python tools\versions.py plan` → JSON list `{key, package, exe, version, stored}`. Prints each app "published file <path>" (packed from the store) or "built".
-6. `cargo build --release -p plume-suite -p <every app not stored>` (through `cmd /c` so stderr progress does not stop PowerShell).
+6. `cargo build --release --target-dir target -p plume-suite -p <every app not stored>` (through `cmd /c` so stderr progress does not stop PowerShell), then stops if the version inside `plume-suite.exe` is not the workspace version (nothing packed); `CARGO_TARGET_DIR` is not used.
 7. For each app, `PLUME_<KEY>_EXE` (Plume Web: `PLUME_CORE_EXE`) = the stored file or `target\release\<exe>`; `PLUME_SUITE_EXE`; `PLUME_LOADER_DLL` = the last `WebView2Loader.dll` found under `%USERPROFILE%\.cargo\registry\src\*\webview2-com-sys-*\x64\`. With `PLUME_WITH_MAIL=0`, `PLUME_MAIL_EXE` is removed.
-8. `cargo build --release --manifest-path launcher\Cargo.toml`: `launcher/build.rs` compresses `plume-suite.exe`, `InterVariable.ttf`, `InterVariable-OFL.txt`, `plume.exe`, `WebView2Loader.dll`, then the apps in the order of its list (`fex` first, `replay`, then `mail` last), and records each exe's version.
+8. `cargo build --release --target-dir launcher\target --manifest-path launcher\Cargo.toml` (then the same version check on `PlumeSetup.exe`): `launcher/build.rs` compresses `plume-suite.exe`, `InterVariable.ttf`, `InterVariable-OFL.txt`, `plume.exe`, `WebView2Loader.dll`, then the apps in the order of its list (`fex` first, `replay`, then `mail` last), and records each exe's version.
 9. Empties `dist\` (files only), copies `launcher\target\release\PlumeSetup.exe` to `dist\PlumeSetup.exe`, writes `dist\PlumeSetup.exe.sha256` (`<hex>  PlumeSetup.exe`, lower case, LF).
 10. `python tools\versions.py apps-json dist\apps.json --exe key=path ...` (checks each program's version information against its `Cargo.toml`).
 11. Prints the path, the workspace version and the size in KB (2.2.0, with 21 apps: 13,206 KB, 12.9 MB).

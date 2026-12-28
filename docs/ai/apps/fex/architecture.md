@@ -38,7 +38,8 @@ Then the window process:
 | Export | `export_results` | CSV of all results, then a toast |
 | Background jobs | `App::job` | archive extract / compress → `job_done` |
 | Thumbnails (one, created on first need) | `thumbs` (`ask_thumb`) | shell thumbnails at the view size |
-| Preview loader | `preview_follow` | decodes the focused picture or reads text |
+| Preview readers (two, created on first need) | `App::start_readers` | COM STA; decode the focused picture or read text. `Desk` holds one request, the last: what the focus passed over is not read |
+| Questions to the disk | `commit_address`, `leave_missing`, `open_given`, `drop_gone` | a path that may not answer (a server switched off) is never asked for on the UI thread → `on_address`, `on_missing`, `open_found`, `on_gone` |
 | Mini panels listing | `load_panel` | same `load::list` as tabs |
 | One per SFTP server | `remote_job` | keeps a `sftp.exe` session; runs jobs one after another |
 | Askpass pipe server (one per session) | `Asker::start` | answers `ssh` questions by asking the window |
@@ -49,7 +50,7 @@ Workers never touch `App`. They post closures with `Sender::send(move |h, cx| ..
 ## State
 
 - `App` (`src/app/mod.rs`): window, theme, strings `s`, `Settings` `set`, `tabs: Vec<Tab>` and `cur`, side bar rows `nav_rows`, `places`, `drives`, hit zones `hits`, current gesture `drag` (`Drag`), open text field `edit` (`EditKind`), `undo` stack, `sheet` (in-window dialog), `panels`, `ix: Arc<SearchIndex>`, search options `search_opts`, `search_date`, `search_size`, `remotes`, `jobs` (`Jobs`: the work under way, `src/app/jobs.rs`), `toast`.
-- `Tab` (`src/app/model.rs`): `id`, `loc: Location` (`ThisPc`, `Path`, `Search { query, from }`, `Remote { server, path }`), history `back`/`fwd` of `Hist` (max 200 back), `items: Vec<Item>`, filtered view `shown`, `filter`, sort, `load: Load` (`Ready`, `Loading`, `Failed`), `stale`, `generation`, `cancel`, scroll `scroll`/`target`, selection `focus`/`anchor`/counts, `restore: Option<Restore>`, `sig` (hash of the listing), `checked`, `took_ms`, `total`, `search_sort`, `index_version`.
+- `Tab` (`src/app/model.rs`): `id`, `loc: Location` (`ThisPc`, `Path`, `Search { query, from }`, `Remote { server, path }`), history `back`/`fwd` of `Hist` (max 200 back), `items: Vec<Item>`, filtered view `shown`, `filter`, sort, `load: Load` (`Ready`, `Loading`, `Failed`), `stale`, `generation`, `cancel`, scroll `scroll`/`target`, selection `focus`/`anchor`/counts, `restore: Option<Restore>`, `quiet: Quiet` (the background read under way), `went` (counts where the person went: an answer about an older place is dropped), `rerun`, `in_contents`, `sig` (hash of the listing), `checked`, `took_ms`, `total`, `search_sort`, `index_version`.
 
 ## Request / result pattern
 
@@ -60,11 +61,13 @@ Each request carries the tab `id` and `generation`. Starting a new load sets the
 `App::poll` on every `TIMER_POLL` (500 ms):
 
 - keeps the index awake while a search is shown or the search field is open (`SearchIndex::touch`);
-- search tab: if `index_version` differs from the index's version, re-run the search keeping selection and scroll;
+- search tab: if `index_version` differs from the index's version, re-run the search keeping selection and scroll, at the same pace as a folder below; never for a search inside files ([internals-index-service.md](internals-index-service.md));
 - folder sizes on: ask again when the index version changed (without waking it);
 - otherwise re-list the folder silently every `took_ms × 100` ms, clamped to 500 ms (window active) or 2,000 ms (inactive) up to 60,000 ms.
 
-A silent listing passes the previous `sig`; `load::list` returns `unchanged` if the hash of names, sizes, dates and attributes is the same, and nothing is repainted. No handle stays on the folder. `NotFound` during a silent check → `leave_missing` climbs to the first existing parent. Results are not applied while the user drags or renames in that tab. Also checked at once: window re-activated (`Event::Active`), device change (`Event::Devices`), after file operations (`check_now`).
+One background read at a time for a tab or a mini panel (`Quiet`): while one is under way, `poll` starts no other, and `check_now` asks for one more after it.
+
+A silent listing passes the previous `sig`; `load::list` returns `unchanged` if the hash of names, sizes, dates and attributes is the same, and nothing is repainted. No handle stays on the folder. `NotFound` during a silent check → `leave_missing` climbs to the first existing parent (`model::first_parent`, on a thread; This PC when the drive or share itself does not answer). Each listing also brings the size and free space of its drive (`Loaded::space`) for the status bar. Results are not applied while the user drags or renames in that tab. Also checked at once: window re-activated (`Event::Active`), device change (`Event::Devices`), after file operations (`check_now`).
 
 ## Shutdown
 

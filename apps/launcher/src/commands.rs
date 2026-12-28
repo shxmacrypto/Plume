@@ -9,7 +9,7 @@ use crate::{
 use plume_ui::icons::{self, Icon, Part};
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LUID, WPARAM},
+        Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, HWND, LPARAM, LUID, WPARAM},
         Security::{
             AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES,
             TOKEN_PRIVILEGES, TOKEN_QUERY,
@@ -23,7 +23,7 @@ use windows::{
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
         UI::{
-            Shell::SHEmptyRecycleBinW,
+            Shell::{SHEmptyRecycleBinW, SHQUERYRBINFO, SHQueryRecycleBinW},
             WindowsAndMessaging::{PostMessageW, SC_MONITORPOWER, WM_SYSCOMMAND},
         },
     },
@@ -175,9 +175,21 @@ pub fn run(c: Command, win: HWND) -> bool {
             SignOut => leave(EWX_LOGOFF),
             Restart => may_stop() && leave(EWX_REBOOT),
             ShutDown => may_stop() && leave(EWX_SHUTDOWN | EWX_POWEROFF | EWX_HYBRID_SHUTDOWN),
-            EmptyBin => SHEmptyRecycleBinW(None::<HWND>, PCWSTR::null(), 0).is_ok(),
+            EmptyBin => empty_bin(in_bin(), || SHEmptyRecycleBinW(None::<HWND>, PCWSTR::null(), 0)),
         }
     }
+}
+
+/// How many things are in the Recycle Bin, all disks together (None: Windows does not say).
+fn in_bin() -> Option<i64> {
+    let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut info) }.ok().map(|_| info.i64NumItems)
+}
+
+/// Empties the bin with `empty` when there is something in it (Windows answers an error for one that is empty). False:
+/// Windows refused; the person who answered "No" to its question was not refused anything.
+fn empty_bin(inside: Option<i64>, empty: impl FnOnce() -> windows::core::Result<()>) -> bool {
+    inside == Some(0) || empty().map_or_else(|e| e.code() == ERROR_CANCELLED.to_hresult(), |_| true)
 }
 
 /// Takes up the right every person at the PC has to stop it: Windows wants a program to ask.
@@ -243,6 +255,16 @@ mod tests {
         for q in ["r", "s", "l", "notes", "slack", "restaurant", "photo"] {
             assert!(found(q).is_empty(), "{q}: {:?}", found(q));
         }
+    }
+
+    /// Nothing to empty is not a refusal, nor is the person's own "No".
+    #[test]
+    fn a_bin_already_empty_is_no_error() {
+        let error = |code: u32| windows::core::Error::from_hresult(windows::core::HRESULT(code as i32));
+        assert!(empty_bin(Some(0), || panic!("nothing to ask Windows")));
+        assert!(empty_bin(Some(3), || Ok(())) && empty_bin(None, || Ok(())));
+        assert!(empty_bin(Some(3), || Err(error(0x8007_04C7))), "No");
+        assert!(!empty_bin(Some(3), || Err(error(0x8007_0005))) && !empty_bin(None, || Err(error(0x8000_FFFF))));
     }
 
     /// What closes everything asks first; the rest has nothing to lose.

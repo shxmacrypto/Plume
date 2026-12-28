@@ -4,7 +4,7 @@
 use super::{App, Bar, Hit, ListMode, ROW_H, paint::HUES};
 use crate::{
     clean::human,
-    i18n::{count, fill, tf, tr},
+    i18n::{count, decimal, fill, filled, tf, tr},
     scan::{DENIED, Order},
 };
 use plume_ui::{
@@ -162,9 +162,9 @@ impl App {
         c.text(&title, rect(px + 4.0, top, (max_x - px - 4.0).max(40.0), 32.0), Font::Large, p.t1, Align::Left);
 
         let node = *t.node(self.cur);
-        let mut sub = format!("{}  ·  {}", fill(tr("{size} in {n} files"), &[&human(node.size), &count(node.files)]), t.path(self.cur).display());
+        let mut sub = format!("{}  ·  {}", filled("{size} in {n} files", &[&human(node.size), &count(node.files)]), t.path(self.cur).display());
         if self.cur == 0 {
-            let took = if t.millis < 1000 { format!("{} ms", t.millis) } else { format!("{:.1} s", t.millis as f32 / 1000.0) };
+            let took = if t.millis < 1000 { format!("{} ms", t.millis) } else { decimal(&format!("{:.1} s", t.millis as f32 / 1000.0)) };
             sub.push_str(&fill(tr(" · read in {t}"), &[&took]));
         }
         if node.flags & DENIED != 0 || t.node(0).flags & crate::scan::UNSURE != 0 && self.cur == 0 {

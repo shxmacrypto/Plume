@@ -19,23 +19,24 @@ Files: `apps/create/src/engine/render.rs`, `blend.rs`, `adjust.rs`, `shape.rs`, 
 3. `bb` = layer bounds × s, grown by `spread`. Work area = `bb ∩ out.r.grow(own)` (pixels around the output that its own blur/sharpen read). Skip if empty or `bb` misses the output.
 4. Draw into a fresh `Buf` of the work area: groups recurse (children composited normally inside), others `content`.
 5. Blur: `img::blur` radius `adj.blur × 40 × s` (blur slider 100 % = 40 doc px).
-6. Sharpen: unsharp mask, soft copy blurred at `sharpen_radius(s)` = clamp(1.6 s, 0.8, 3.0), amount `sharpen × 1.8`, colour clamped to alpha.
+6. Sharpen: unsharp mask, soft copy blurred at `sharpen_radius(s)` = clamp(1.6 s, 0.8, 3.0), amount `sharpen × 1.8`, colour clamped to alpha (never below 0: `box_line` keeps no rounding crumb under it, see Blur).
 7. Per output pixel in parallel (`par_rows`): skip alpha 0; un-premultiply; `Prepared::apply` (tone LUT + colour + look); vignette (darken if > 0, lighten if < 0) in the layer frame's 0..1 coordinates; mask sampled with `Gray::sample_edge` stretched over `frame()` (not for groups, only if `on`); then `blend::over(mode, dst, src, opacity)`.
 
 `content`:
-- Image: mip level k = number of halvings while picture px / output px ≥ 2 (max 12); sample bilinear at `(u × lvl.w / xf.w, v × lvl.h / xf.h)`; points more than 1 box unit outside skipped.
+- Image: mip level k = number of halvings while picture px / output px ≥ 2 (max 12); sample bilinear at `(u × lvl.w / xf.w, v × lvl.h / xf.h)`; points more than 1 box unit outside skipped. The point is kept half a picture pixel inside the edges with `min` then `max`, not `clamp`: on a level 1 pixel wide both ends are the same point and rounding may cross them.
 - Shape: `shape::shade(sh, w, h, u, v, aa = 1/s)` for points within `pad()`.
 - Text: cached `Local` raster (see [internals-text.md](internals-text.md)) sampled bilinear in box units.
 
 Caches (interior `RefCell`):
-- `mips`: key = `Arc` pointer, value (`Weak`, levels). A stale pointer (weak no longer matching) restarts. Past 64 entries, entries whose picture is gone are dropped. `Renderer::refresh(img, area)` recomputes levels over a painted area (paint modifies the same allocation through `Arc::make_mut` when it is the only owner).
-- `texts`: key = hash of the `TextL` JSON + width bits + scale bits; cleared past 200 entries.
+- `mips`: key = `Arc` pointer, value (`Weak`, levels). A stale pointer (weak no longer matching) restarts. Entries whose picture is gone are dropped each time one is added. A stroke takes the levels out before it paints (`Renderer::lend`) and gives them back after (`Renderer::painted`, which recomputes them over the painted area): while an entry holds a `Weak` to the picture, `Arc::make_mut` moves it to another allocation, even with one owner. Test `a_stroke_keeps_one_set_of_smaller_copies_up_to_date`.
+- `texts` (`Texts`): key = hash of the `TextL` JSON + width bits + bits of the scale really drawn; limited to `TEXT_BYTES` (512 MB, 16 bytes a pixel), the ones asked for the longest ago go first, the last one is always kept, and those of the picture being drawn stay up to three times that (`Texts::picture`; else two large texts in view would be drawn again at every move of the view). Tests `the_texts_kept_have_a_weight_limit`, `the_texts_of_one_picture_stay_together`.
+- `Renderer::forget` empties both: another document (`App::start`), or the start page.
 
 Export in bands: `Renderer::bands(doc, scale)` yields straight `Img` bands of `BAND_PX` / width rows (`BAND_PX` = 4 << 20 pixels), top first, each rendered on demand. Reason (comment): never hold the whole picture in floats (16 bytes a pixel). Because of step 3, bands and the whole picture match exactly even with blur and sharpen (tests `parts_match_the_whole_when_sharpened`, `an_export_in_bands_is_the_whole_picture`).
 
 ## Blur (`img.rs`)
 
-`blur::<N>(px, w, h, radius)`: three box passes each way (≈ gaussian sigma = radius/2). `box_radius` = max(√(12σ²/3 + 1)/2, 0.5); fractional radius blends the next pixel; outside counts as zero (transparent). Radius < 0.3: no-op. `blur_reach(r)` = 3 × (floor(box_radius) + 1).
+`blur::<N>(px, w, h, radius)`: three box passes each way (≈ gaussian sigma = radius/2). `box_radius` = max(√(12σ²/3 + 1)/2, 0.5); fractional radius blends the next pixel; outside counts as zero (transparent). Radius < 0.3: no-op. Results are never below 0 (the running sum can leave a rounding crumb). `blur_reach(r)` = 3 × (floor(box_radius) + 1).
 
 ## Blend modes (`blend.rs`)
 

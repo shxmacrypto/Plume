@@ -157,7 +157,7 @@ fn set_list(doc: &mut Document, page: ObjectId, all: Vec<Object>) -> Res<()> {
 }
 
 /// The objects `o` points to directly.
-fn refs(o: &Object, out: &mut Vec<ObjectId>) {
+pub fn refs(o: &Object, out: &mut Vec<ObjectId>) {
     match o {
         Object::Reference(r) => out.push(*r),
         Object::Array(a) => a.iter().for_each(|x| refs(x, out)),

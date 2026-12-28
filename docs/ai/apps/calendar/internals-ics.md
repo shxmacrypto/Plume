@@ -14,7 +14,8 @@ Hand-written, tolerant, never fails: it returns `Parsed { name, color, events, s
    - `VEVENT` directly under `VCALENDAR`: `UID`, `SUMMARY`, `LOCATION`, `DESCRIPTION` (unescaped: `\n`/`\N` newline, `\x` → x), `DTSTART`, `DTEND`, `DURATION`, `RRULE`, `EXDATE`, `RDATE` (comma lists; an RDATE period `start/end` counts by its start), `RECURRENCE-ID`, `STATUS:CANCELLED`, `COLOR`/`X-PLUME-COLOR`, `DTSTAMP`/`LAST-MODIFIED` (the later becomes `stamp`).
    - `VALARM` inside an event: `TRIGGER` as a duration (`-PT15M`, optional `RELATED=END`) or `VALUE=DATE-TIME` (absolute) becomes an alarm. The other lines of such an alarm are not kept.
    - **Kept lines** (`Event::extra`, `Draft::keep`): every other property line of the event, as it came (unfolded, with its parameters: attendees, categories, `STATUS` other than cancelled, X- lines...), an `RRULE` this program cannot parse (HOURLY...), a `VALARM` without a usable trigger or with `ACTION:NONE` (whole block), and any other component inside the event (whole block, `BEGIN` to `END`). Limit `EXTRA_MAX` = 64 KiB per event (a line or block that does not fit is dropped whole). A line is kept only if `safe_line` accepts it: a property name of letters, digits and `-`, a `:`, and no control character except tab (no CR, no LF). Changed occurrences keep their own lines.
-5. Cancelled changed occurrences (`STATUS:CANCELLED` with `RECURRENCE-ID`) become EXDATEs of their series; a cancelled event that is not an occurrence is skipped.
+5. `RECURRENCE-ID` is put in the form of its series once the whole file is read (`form_of`, the same conversion as EXDATE and RDATE; the series may come after it). Without its series in the file it keeps its value.
+6. Cancelled changed occurrences (`STATUS:CANCELLED` with `RECURRENCE-ID`) become EXDATEs of their series; a cancelled event that is not an occurrence is skipped.
 
 ### Dates (`parse_dt`)
 
@@ -70,7 +71,7 @@ Calendar menu → Export .ics: Save As dialog with `<name>.ics` (characters `\/:
 - `App::subscribe`: new calendar named after the host, `url` set, provider `ics-url`, then `refresh_cal(i, first = true)`.
 - `IcsUrl::pull` (on a thread): `file:///` URLs are read from disk (spaces as `%20`; used by tests and by calendars synced by other programs); others with `net::get_text`. Text without `BEGIN:VCALENDAR` → error `not a calendar`.
 - `App::refreshed`: success replaces all events of that calendar (`Store::replace`), sets `refreshed`, clears `error`, and on the first download takes the file's name and colour; failure stores `error` (shown in the sidebar) and toasts only on the first try. A refresh already running for that calendar is not started twice (`refreshing`).
-- `App::refresh_due` (every tick): calendars with a URL whose `refreshed` is older than `REFRESH_EVERY` (3,600 s). Before downloading, `refreshed` becomes `max(refreshed, now - 3600 + 300)` (capped at now): a download that fails is due again about 5 minutes later (a success sets `refreshed = now`, so the next one is an hour later); and the list is saved first so a crash during the download does not loop at the next start.
+- `App::refresh_due` (every tick): calendars with a URL whose `refreshed` is older than `REFRESH_EVERY` (3,600 s), or still to come (written while the PC's clock was ahead): `refresh_is_due`. Before downloading, `refreshed` becomes `now - 3600 + 300`: a download that fails is due again about 5 minutes later (a success sets `refreshed = now`, so the next one is an hour later); and the list is saved first so a crash during the download does not loop at the next start.
 - Subscribed calendars are read-only (`Calendar::read_only` through `Provider::read_only`); their file in `events\` is the last download. "Refresh" in their menu downloads now; "Remove" unsubscribes.
 
 ## HTTP (`src/net.rs`)
@@ -79,4 +80,4 @@ WinINet, `INTERNET_OPEN_TYPE_PRECONFIG` (Windows proxy settings), flags `INTERNE
 
 ## Tests
 
-`src/ics.rs`: `unknown_lines_are_written_back`, `reads_a_calendar`, `non_ascii_dates_and_rules_are_skipped`, `round_trip`, `changed_occurrences_keep_the_form_of_their_series`, `lines_and_values`. `src/net.rs`: `a_trickling_answer_ends_at_the_deadline`, `a_whole_answer_is_read`. `src/model.rs`: `a_big_import_is_merged_at_once`, `urls`.
+`src/ics.rs`: `unknown_lines_are_written_back`, `reads_a_calendar`, `non_ascii_dates_and_rules_are_skipped`, `round_trip`, `changed_occurrences_keep_the_form_of_their_series`, `changed_occurrences_in_the_other_form_find_their_own`, `lines_and_values`. `src/net.rs`: `a_trickling_answer_ends_at_the_deadline`, `a_whole_answer_is_read`. `src/model.rs`: `a_big_import_is_merged_at_once`, `urls`.

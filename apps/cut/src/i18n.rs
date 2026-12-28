@@ -374,6 +374,7 @@ mod tests {
             "A transition needs a clip right before this one",
             crate::model::MAIN_STAYS,
             crate::model::ONE_MAIN,
+            crate::ui::OTHER_KIND,
             // what FFmpeg's reading of a file can refuse (shown when an import fails)
             "No picture or sound in this file",
             "The length of this file is unknown",

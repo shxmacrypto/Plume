@@ -34,6 +34,7 @@ use windows::{
 
 const TICK: usize = 1;
 const RETRY: usize = 2;
+const PASTE: usize = 3;
 /// A new ID is taken at most this often: the relay itself says an ID is held, once is enough.
 const NEW_ID_EVERY: Duration = Duration::from_secs(60);
 /// The person at the PC has this long to answer.
@@ -109,6 +110,39 @@ pub struct Live {
 pub struct ClipAsk {
     give: Option<(String, bool)>,
     since: Instant,
+    /// The window that was in front before the question took its place: the text is for that one.
+    front: isize,
+}
+
+/// A text is on the clipboard and waits to be pasted.
+struct Paste {
+    /// The window it is for, which is coming back in front (None: whichever is in front).
+    to: Option<isize>,
+    since: Instant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PasteNow {
+    Press,
+    Wait,
+    /// Its window is gone, or did not come back: Ctrl+V would go to the wrong one.
+    No,
+}
+
+/// Whether Ctrl+V can be pressed: `to` the window the text is for, `front` the one in front, `own` this program's.
+fn paste_now(to: Option<isize>, front: isize, own: isize, waited: Duration) -> PasteNow {
+    match to {
+        _ if front == own && to.is_none_or(|w| w == own) => PasteNow::No,
+        None => PasteNow::Press,
+        Some(w) if w == front && w != 0 => PasteNow::Press,
+        Some(w) if w != 0 && w != own && waited < Duration::from_secs(1) => PasteNow::Wait,
+        Some(_) => PasteNow::No,
+    }
+}
+
+/// How many days ago `at` was, on the calendar of this PC (yesterday evening is yesterday in the morning too).
+fn days_ago(at: u64, now: u64, day: impl Fn(u64) -> u64) -> u64 {
+    if at >= now { 0 } else { day(now).saturating_sub(day(at)) }
 }
 
 pub struct App {
@@ -128,6 +162,7 @@ pub struct App {
     pub asks: Vec<Ask>,
     pub live: Option<Live>,
     pub clip_ask: Option<ClipAsk>,
+    paste: Option<Paste>,
     /// When the ID was last changed because the relay said another PC holds it.
     new_id: Option<Instant>,
     /// The person was told that the settings could not be written.
@@ -226,6 +261,7 @@ impl App {
             asks: Vec::new(),
             live: None,
             clip_ask: None,
+            paste: None,
             new_id: None,
             told_unsaved: false,
             runs: 0,
@@ -443,6 +479,7 @@ impl App {
     /// A session is over: a new code if it used one, and a line in the list of the last connections.
     fn closed(&mut self, l: Live) {
         self.clip_ask = None;
+        self.paste = None;
         if l.mode == Mode::Code {
             // a one-time code
             self.code = crypto::new_code();
@@ -461,12 +498,14 @@ impl App {
     fn clip_wanted(&mut self, give: Option<(String, bool)>, cx: &mut Cx) {
         let Some(l) = self.live.as_ref().filter(|l| l.linked) else { return };
         match l.clip.or(self.store.clipboard.then_some(true)) {
-            Some(true) => self.clip_do(give),
+            Some(true) => self.clip_do(give, None, cx),
             Some(false) => l.session.say(json!({ "t": "clip", "no": "denied" })),
             None => {
                 l.session.say(json!({ "t": "clip", "no": "wait" }));
                 self.note("clipboard asked".into());
-                self.clip_ask = Some(ClipAsk { give, since: Instant::now() });
+                // (asked again before an answer: this window is the one in front now)
+                let front = self.clip_ask.as_ref().map_or_else(sys::front, |a| a.front);
+                self.clip_ask = Some(ClipAsk { give, since: Instant::now(), front });
                 sys::show_quiet(self.win.hwnd);
                 self.win.bring_to_front();
                 cx.timer(TICK, Some(500));
@@ -475,16 +514,17 @@ impl App {
         cx.repaint();
     }
 
-    fn clip_do(&mut self, give: Option<(String, bool)>) {
+    /// `to`: the window that had the front before the question, when there was one (0: none).
+    fn clip_do(&mut self, give: Option<(String, bool)>, to: Option<isize>, cx: &mut Cx) {
         let Some(l) = &self.live else { return };
         let said = match give {
             Some((text, paste)) => {
                 let ok = clip::write(&self.win, &text);
-                if ok {
+                if ok && paste {
+                    // (one that still waits for its window pastes this text, the latest)
+                    self.paste.get_or_insert(Paste { to, since: Instant::now() });
+                } else if ok {
                     l.session.say(json!({ "t": "clip", "ok": true }));
-                    if paste {
-                        l.session.paste();
-                    }
                 } else {
                     l.session.say(json!({ "t": "clip", "no": "busy" }));
                 }
@@ -508,6 +548,33 @@ impl App {
             }
         };
         self.note(said);
+        // the question took the front: the window the device was working in gets it back
+        if let Some(w) = to.filter(|w| *w != 0) {
+            sys::give_front(w);
+        }
+        self.paste_soon(cx);
+    }
+
+    /// Presses Ctrl+V for the text that waits, once the window it is for is in front; only then is it said to be pasted.
+    fn paste_soon(&mut self, cx: &mut Cx) {
+        let Some(p) = &self.paste else { return cx.timer(PASTE, None) };
+        // (the password's field is a place to paste like another)
+        let own = if self.editing { -1 } else { self.win.hwnd.0 as isize };
+        let now = paste_now(p.to, sys::front(), own, p.since.elapsed());
+        if now == PasteNow::Wait {
+            return cx.timer(PASTE, Some(20));
+        }
+        self.paste = None;
+        cx.timer(PASTE, None);
+        if let Some(l) = &self.live {
+            if now == PasteNow::Press {
+                l.session.paste();
+                l.session.say(json!({ "t": "clip", "ok": true }));
+            } else {
+                l.session.say(json!({ "t": "clip", "no": "busy" }));
+            }
+        }
+        self.note(format!("paste {now:?}"));
     }
 
     fn answer_clip(&mut self, allow: bool, cx: &mut Cx) {
@@ -520,7 +587,8 @@ impl App {
             }
         }
         if allow {
-            self.clip_do(a.give);
+            let own = self.win.hwnd.0 as isize;
+            self.clip_do(a.give, Some(if a.front != own && sys::open(a.front) { a.front } else { 0 }), cx);
         }
         cx.repaint();
     }
@@ -693,6 +761,7 @@ impl App {
                 self.store.set_password(None);
                 self.store.save();
                 self.pw_key = None;
+                self.gate.password_changed();
                 self.note("password removed".into());
                 self.say(s.password_removed.into(), cx);
             }
@@ -730,6 +799,7 @@ impl App {
         }
         if self.store.set_password(Some(&text)) {
             self.pw_key = self.store.password_key();
+            self.gate.password_changed();
             self.note("password set".into());
             // (a failed write is said by the timer, once, and tried again)
             if self.store.save() {
@@ -989,7 +1059,7 @@ impl App {
             c.icon(&icons::USER, rect(r.x, r.y + 14.0, 16.0, 16.0), t.t3);
             c.text(&h.name, rect(r.x + 28.0, r.y, r.w * 0.4, r.h), Font::Body, t.t1, Align::Left);
             let how = if h.password { self.s.password } else { self.s.code };
-            let line = format!("{} · {} · {how}", plume_ui::dates::ago(lang, now.saturating_sub(h.at) / 86_400), clock(h.secs));
+            let line = format!("{} · {} · {how}", plume_ui::dates::ago(lang, days_ago(h.at, now, |t| sys::local_day(t, None))), clock(h.secs));
             c.text(&line, rect(r.x + r.w * 0.4 + 28.0, r.y, r.w * 0.6 - 28.0, r.h), Font::Small, t.t3, Align::Right);
         }
         card.h + 30.0 + 24.0
@@ -1322,6 +1392,7 @@ impl Handler for App {
                 self.update_keep();
                 cx.repaint();
             }
+            Event::Timer(PASTE) => self.paste_soon(cx),
             Event::Timer(RETRY) => {
                 // the settings: written again when the disk refused them, read again when they could not be at the start
                 if self.store.unsaved && !self.store.save() && !self.told_unsaved {
@@ -1435,6 +1506,42 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::{Duration, PasteNow, days_ago, paste_now};
+
+    /// After the question, Ctrl+V goes to the window that was in front before it, or nowhere.
+    #[test]
+    fn a_text_is_pasted_in_the_window_it_is_for() {
+        const OWN: isize = 7;
+        let (soon, late) = (Duration::from_millis(40), Duration::from_millis(1200));
+        // allowed before: at once, in whichever window is in front, but never in this program's
+        assert_eq!(paste_now(None, 42, OWN, Duration::ZERO), PasteNow::Press);
+        assert_eq!(paste_now(None, 0, OWN, Duration::ZERO), PasteNow::Press);
+        assert_eq!(paste_now(None, OWN, OWN, Duration::ZERO), PasteNow::No);
+        // the window comes back in front, then the key
+        assert_eq!(paste_now(Some(42), OWN, OWN, Duration::ZERO), PasteNow::Wait);
+        assert_eq!(paste_now(Some(42), 0, OWN, soon), PasteNow::Wait);
+        assert_eq!(paste_now(Some(42), 42, OWN, soon), PasteNow::Press);
+        assert_eq!(paste_now(Some(42), OWN, OWN, late), PasteNow::No);
+        assert_eq!(paste_now(Some(42), 43, OWN, late), PasteNow::No);
+        // it closed meanwhile, or there was none
+        assert_eq!(paste_now(Some(0), OWN, OWN, Duration::ZERO), PasteNow::No);
+        assert_eq!(paste_now(Some(0), 0, OWN, Duration::ZERO), PasteNow::No);
+    }
+
+    #[test]
+    fn yesterday_evening_is_yesterday() {
+        // an hour ahead of London all year: midnight there is 23:00 here
+        let zone = windows::Win32::System::Time::TIME_ZONE_INFORMATION { Bias: -60, ..Default::default() };
+        let day = |t| crate::sys::local_day(t, Some(&zone));
+        let midnight = 1_797_000_000 / 86_400 * 86_400 - 3600;
+        let ago = |at, now| days_ago(at, now, day);
+        assert_eq!(ago(midnight - 4 * 3600, midnight + 8 * 3600), 1, "20:00, seen at 08:00");
+        assert_eq!(ago(midnight + 600, midnight + 23 * 3600), 0, "00:10, seen at 23:00");
+        assert_eq!(ago(midnight - 86_400 - 60, midnight + 600), 2, "23:59 two days before");
+        assert_eq!(ago(midnight + 90_000, midnight + 600), 0, "the clock was set back");
+        assert_eq!(ago(0, midnight), midnight.div_ceil(86_400), "a time that was never written");
+    }
+
     #[test]
     fn a_session_says_how_long_it_lasts() {
         assert_eq!((super::clock(0).as_str(), super::clock(125).as_str(), super::clock(3725).as_str()), ("00:00", "02:05", "1:02:05"));

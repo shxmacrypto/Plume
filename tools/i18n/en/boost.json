@@ -238,6 +238,11 @@
    "fr": "Graphiques"
   },
   {
+   "id": 703,
+   "en": "Installing Plume Backup…",
+   "fr": "Installation de Plume Backup…"
+  },
+  {
    "id": 50,
    "en": "How eagerly the processor goes above its base clock.",
    "fr": "À quel point le processeur monte volontiers au-dessus de sa fréquence de base."
@@ -491,6 +496,11 @@
    "id": 106,
    "en": "Restart the game",
    "fr": "Relancer le jeu"
+  },
+  {
+   "id": 704,
+   "en": "Restoring…",
+   "fr": "Restauration…"
   },
   {
    "id": 107,
@@ -898,6 +908,16 @@
    "fr": "Parcage des cœurs : cœurs minimum (cœurs rapides)"
   },
   {
+   "id": 705,
+   "en": "Plume Boost could not save its undo list, so nothing was changed.",
+   "fr": "Plume Boost n'a pas pu enregistrer sa liste d'annulation, donc rien n'a été changé."
+  },
+  {
+   "id": 706,
+   "en": "{} Part of it was already done and could not be put back: undo it from Changes.",
+   "fr": "{} Une partie était déjà faite et n'a pas pu être remise : annulez-la depuis Changements."
+  },
+  {
    "id": 526,
    "en": "The power plan used before no longer exists: {} is active instead.",
    "fr": "Le mode d'alimentation utilisé avant n'existe plus : {} est actif à la place."
@@ -973,6 +993,11 @@
    "fr": "Plume Boost s'est arrêté avant que vous n'ayez dit de garder les nouveaux réglages."
   },
   {
+   "id": 555,
+   "en": "The disk refused to write.",
+   "fr": "Le disque a refusé l'écriture."
+  },
+  {
    "id": 202,
    "en": "Before applying tweaks",
    "fr": "Avant d'appliquer des réglages"
@@ -996,6 +1021,11 @@
    "id": 206,
    "en": "Before restoring a snapshot",
    "fr": "Avant de restaurer un instantané"
+  },
+  {
+   "id": 701,
+   "en": "Nothing was restored: this snapshot can no longer be read.",
+   "fr": "Rien n'a été restauré : cet instantané n'est plus lisible."
   },
   {
    "id": 207,
@@ -1638,9 +1668,9 @@
    "fr": "Règle le service Windows Search (WSearch) sur Désactivé : Windows ne tient plus d'index de vos fichiers et courriels."
   },
   {
-   "id": 334,
-   "en": "No indexing bursts of disk and processor after you add many files; measurable in Plume Task as SearchIndexer.exe.",
-   "fr": "Plus de rafales d'indexation disque et processeur après l'ajout de nombreux fichiers ; mesurable dans Plume Task (SearchIndexer.exe)."
+   "id": 707,
+   "en": "No indexing bursts of disk and processor after you add many files; measurable in Task Manager as SearchIndexer.exe.",
+   "fr": "Plus de rafales d'indexation disque et processeur après l'ajout de nombreux fichiers ; mesurable dans le Gestionnaire des tâches (SearchIndexer.exe)."
   },
   {
    "id": 335,
@@ -2063,9 +2093,9 @@
    "fr": "Les réglages précédents n'ont pas pu être écrits sur le disque, donc la carte n'a pas été changée."
   },
   {
-   "id": 555,
-   "en": "The disk refused to write.",
-   "fr": "Le disque a refusé l'écriture."
+   "id": 508,
+   "en": "Intel's overclocking waiver",
+   "fr": "Décharge d'overclocking d'Intel"
   },
   {
    "id": 409,
@@ -2598,16 +2628,6 @@
    "fr": "La carte est revenue à ses réglages précédents."
   },
   {
-   "id": 496,
-   "en": "Stable for the whole test",
-   "fr": "Stable pendant tout le test"
-  },
-  {
-   "id": 497,
-   "en": "Not stable",
-   "fr": "Pas stable"
-  },
-  {
    "id": 498,
    "en": "Nothing differs: the PC is already as in this snapshot.",
    "fr": "Rien ne diffère : le PC est déjà comme dans cet instantané."
@@ -2653,11 +2673,6 @@
    "fr": "Plume Boost garde toutes les valeurs dans les limites de la carte, essaie avant de garder, et peut tout annuler."
   },
   {
-   "id": 508,
-   "en": "Intel's overclocking waiver",
-   "fr": "Décharge d'overclocking d'Intel"
-  },
-  {
    "id": 509,
    "en": "I accept",
    "fr": "J'accepte"
@@ -2671,6 +2686,21 @@
    "id": 542,
    "en": "Plume Boost opens again as administrator with the same choices. Press Apply there.",
    "fr": "Plume Boost se rouvre en administrateur avec les mêmes choix. Appuyez sur Appliquer là-bas."
+  },
+  {
+   "id": 702,
+   "en": "Windows kept the restore point made in the last 24 hours instead of making another one.",
+   "fr": "Windows a gardé le point de restauration fait dans les dernières 24 heures au lieu d'en faire un autre."
+  },
+  {
+   "id": 496,
+   "en": "Stable for the whole test",
+   "fr": "Stable pendant tout le test"
+  },
+  {
+   "id": 497,
+   "en": "Not stable",
+   "fr": "Pas stable"
   },
   {
    "id": 510,

@@ -396,6 +396,8 @@ fn fr(en: &str) -> Option<&'static str> {
         "Memory" => "Mémoire",
         "with what is kept" => "avec ce qui est gardé",
         "Picture" => "Image",
+        "Same shape as on the screen" => "Même forme qu'à l'écran",
+        "A game in 4:3 that your screen stretches is stretched in the clip too." => "Un jeu en 4:3 que votre écran étire est étiré dans le clip aussi.",
         "Sound" => "Son",
         "When a clip is saved" => "Quand un clip est enregistré",
         "Files" => "Fichiers",

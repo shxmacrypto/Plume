@@ -22,7 +22,7 @@ Code: `src/pads.rs` (`PadView`, pad functions), `src/store.rs` (`Pad`, `Pads`), 
 - `pads::new_pad`: new id, on top, open, placed, shown; tray refreshed. Sources: pad "+", Ctrl+N in a pad, toolbar pad button, Ctrl+Shift+N in the main window, "… › New sticky pad", settings "New pad", tray menu, Ctrl+Alt+N anywhere (`sys::register_hotkey`; the first of N, P, J, K, H, T that AltGr does not write a character with on the person's keyboards, `sys::pick_hotkey`; its name everywhere is `sys::hotkey_name`; id `HOTKEY_ID` = `0x504E`, `MOD_NOREPEAT`; disabled with `PLUME_NOTEPAD_HOTKEY=0`; if taken by another app, a log line only), `plume-notepad.exe --pad` (sent as `pad` to a running copy).
 - Typing: `PadView::sync` copies the text to `Shared.pads` and arms the 1.5 s save; `pads::flush` (called by the main window's flush) reads every open pad's text and window rect and writes `pads.json` when something changed.
 - Close (X, Ctrl+W, Alt+F4): `open = false` (`Event::Close`, unless all is quitting), window closed, the pad stays in the tray list.
-- Delete: removed from the list, window closed, `pads.json` written at once. No recycle bin.
+- Delete: removed from the list, window closed, `pads.json` written at once. No recycle bin. The last pad deleted while the main window is hidden and the Run value off: the main window is closed, so the program ends (its hook keeps the texts first).
 - `pads::reopen` at start opens every pad marked open. `pads::close_all_windows` at quit closes the windows but keeps them marked open for next time.
 - `pads::show_all` (tray click, settings "Show all", `pads` message) opens every pad (or makes one when there is none); `hide_all` closes them all.
 

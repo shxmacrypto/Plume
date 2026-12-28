@@ -15,14 +15,15 @@ Sorting (`library::sort`): newest `taken` first, then `natural_cmp` on the path 
 - Only `image::is_media` files; the same path (lowercase) once.
 - A file whose `mtime` and `size` match the previous list keeps its old item (EXIF not read again).
 - A folder that cannot be read (`out_of_reach`: any error but "not found", or not found on a drive or share that is not there) keeps the items the previous list had under it, marked `away`. A folder really deleted does not. A list cut short by an error counts as out of reach.
-- `Progress { files, stop }`: a new scan stops the previous one; a stopped scan's result is dropped.
-- Runs on its own thread (`App::rescan`): at start when no file was given, when closing the viewer if no scan ran yet, on "Rescan", F5 on the library, after adding or removing a library folder. Result saved (`save_index`) then shown.
+- `Progress { files, stop, deleted }`: a new scan stops the previous one; a stopped scan's result is dropped. `deleted` = the files sent to the Recycle Bin from the app while it ran.
+- The result is joined with what was done meanwhile (`App::merged` → `library::merge`): the files of `deleted` stay out, and a file that has the same date and size as in the lists shown keeps their `ratio` (a photo turned, a video whose thumbnail came).
+- Runs on its own thread (`App::rescan`): at start when no file was given, when closing the viewer if no scan ran yet, on "Rescan", F5 on the library, after adding or removing a library folder. Result shown, then saved on a thread (`App::save_list`).
 
 Default library folders (`settings::default_folders`): `PLUME_MEDIA_LIBRARY` (`;`-separated) if set; none when `PLUME_MEDIA_DIR` is set (tests never read real folders); else the known folders Pictures and Videos.
 
 ## Index file `library.tsv`
 
-One line per item: `path<TAB>v|p<TAB>taken<TAB>mtime<TAB>size<TAB>ratio<TAB>camera<TAB>place` (the last two absent = not read yet; older versions wrote five or six columns). Paths holding a tab or new line are not written. Written through `library.tmp` then renamed. Loaded at start (`load_index`) so the window shows the last list at once; bad lines skipped.
+One line per item: `path<TAB>v|p<TAB>taken<TAB>mtime<TAB>size<TAB>ratio<TAB>camera<TAB>place` (the last two absent = not read yet; older versions wrote five or six columns). Paths holding a tab or new line are not written. Written through `library.tmp` then renamed; each list to save takes a number (`save_number`), and one overtaken by a later one is not written. Loaded at start (`load_index`) so the window shows the last list at once; bad lines skipped.
 
 ## Store `store.json` (`library::Store`)
 
@@ -38,7 +39,7 @@ Rules:
 - `set_resume(p, pos, dur)`: kept only if pos > 10 s, dur > 60 s and pos < dur − 15 s; otherwise forgotten. At most `RESUME_MAX` = 500 (points saved before the order existed go first, then the oldest).
 - At load, points of videos missing from a fixed drive that is present are forgotten (`forget_gone`); other drives (USB, network) are left alone.
 - Load: a file held by another program is retried 10 × 100 ms; still unreadable → the store is "held" and never written over until it can be read (then what it held is merged in: `take_missing`). A file that is not valid JSON is renamed `store.json.bad`, `.bad1`… (100 names); if that rename fails the store stays held.
-- Save (`Store::save`): JSON through `store.tmp`, renamed. Called after each favorite toggle, rotation kept in the app, resume point.
+- Save (`Store::save`): JSON through `store.tmp`, on the disk before it is renamed (`settings::write_whole`). Called after each favorite toggle, rotation kept in the app, resume point.
 
 ## Pages and lists (`App::refresh_list`)
 

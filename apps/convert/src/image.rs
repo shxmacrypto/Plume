@@ -2,7 +2,12 @@
 //! TIFF, ICO, WebP, HEIC when its codec is installed…), turns a photo the way the camera says, resizes, and writes
 //! PNG, JPEG (with a quality), BMP, TIFF and ICO. WebP is written by FFmpeg from a PNG made here.
 
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    ffi::OsString,
+    os::windows::ffi::{OsStrExt, OsStringExt},
+    path::{Component, Path, PathBuf, Prefix},
+};
 use windows::{
     Win32::{
         Foundation::GENERIC_READ,
@@ -93,13 +98,54 @@ fn to_bgra(wic: &IWICImagingFactory, src: &IWICBitmapSource) -> Result<IWICBitma
     }
 }
 
+/// A path as WIC takes it when it is long (more than 260 characters): in its raw form. Only to open a file: what is
+/// kept or shown is the plain path.
+fn long(p: &Path) -> Cow<'_, Path> {
+    if p.as_os_str().encode_wide().count() < LONG {
+        return Cow::Borrowed(p);
+    }
+    // (the raw form knows neither "/" nor "..")
+    let Ok(whole) = std::path::absolute(p) else { return Cow::Borrowed(p) };
+    let mut raw = OsString::from(match whole.components().next() {
+        Some(Component::Prefix(d)) if matches!(d.kind(), Prefix::Disk(_)) => r"\\?\",
+        Some(Component::Prefix(d)) if matches!(d.kind(), Prefix::UNC(..)) => r"\\?\UNC",
+        _ => return Cow::Owned(whole),
+    });
+    let text: Vec<u16> = whole.as_os_str().encode_wide().collect();
+    // (`\\server\share` becomes `\\?\UNC\server\share`)
+    raw.push(OsString::from_wide(if text.starts_with(&[92, 92]) { &text[1..] } else { &text }));
+    Cow::Owned(raw.into())
+}
+
+/// From this length on, a path is given in its raw form (a folder may not be longer than 248 characters without it).
+const LONG: usize = 248;
+
+/// The frame to read: the first one, or for an icon, which is one picture in several sizes, its largest.
+fn main_frame(dec: &IWICBitmapDecoder) -> Result<IWICBitmapFrameDecode, String> {
+    unsafe {
+        if dec.GetContainerFormat().is_ok_and(|f| f == GUID_ContainerFormatIco) {
+            let area = |f: &IWICBitmapFrameDecode| {
+                let (mut w, mut h) = (0u32, 0u32);
+                f.GetSize(&mut w, &mut h).map(|_| w as u64 * h as u64).unwrap_or(0)
+            };
+            // (a size that cannot be read is passed over; of a size written twice, Windows gives the one with more colours
+            // first, and `max_by_key` keeps the last one it sees)
+            let sizes = (0..dec.GetFrameCount().unwrap_or(0)).rev().filter_map(|i| dec.GetFrame(i).ok());
+            if let Some(f) = sizes.max_by_key(area) {
+                return Ok(f);
+            }
+        }
+        dec.GetFrame(0).map_err(err)
+    }
+}
+
 /// A picture file, upright, as BGRA.
 pub fn load(wic: &IWICImagingFactory, path: &Path) -> Result<Pixels, String> {
     unsafe {
         let dec = wic
-            .CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)
+            .CreateDecoderFromFilename(&HSTRING::from(long(path).as_ref()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)
             .map_err(|_| "Windows cannot read this picture (its codec may be missing)".to_string())?;
-        let frame = dec.GetFrame(0).map_err(err)?;
+        let frame = main_frame(&dec)?;
         let turn = orientation_transform(plume_ui::colour::turn(&dec, &frame));
         let mut src: IWICBitmapSource = frame.clone().into();
         // a photo in another colour space (Display P3, Adobe RGB, CMYK…): what is written says nothing of it, so its
@@ -220,7 +266,7 @@ pub fn encode(wic: &IWICImagingFactory, p: &Pixels, fmt: Fmt, quality: u32, path
             bitmap(wic, p)?
         };
         let stream = wic.CreateStream().map_err(err)?;
-        stream.InitializeFromFilename(&HSTRING::from(path), windows::Win32::Foundation::GENERIC_WRITE.0).map_err(err)?;
+        stream.InitializeFromFilename(&HSTRING::from(long(path).as_ref()), windows::Win32::Foundation::GENERIC_WRITE.0).map_err(err)?;
         let enc = wic.CreateEncoder(&fmt.container(), std::ptr::null()).map_err(err)?;
         enc.Initialize(&stream, WICBitmapEncoderNoCache).map_err(err)?;
         let mut frame: Option<IWICBitmapFrameEncode> = None;
@@ -459,6 +505,87 @@ mod tests {
         }
     }
 
+    /// One size of an icon as older programs write it: a bitmap of one colour, on a palette (8 bits) or not (32).
+    fn ico_bitmap(side: u32, bits: u16, bgr: [u8; 3]) -> Vec<u8> {
+        let mut b = Vec::new();
+        for v in [40, side, side * 2] {
+            b.extend(v.to_le_bytes());
+        }
+        b.extend(1u16.to_le_bytes());
+        b.extend(bits.to_le_bytes());
+        b.extend([0u8; 24]);
+        if bits == 8 {
+            b.extend([bgr[0], bgr[1], bgr[2], 0].repeat(256));
+            b.extend(vec![0u8; (side.div_ceil(4) * 4 * side) as usize]);
+        } else {
+            b.extend([bgr[0], bgr[1], bgr[2], 255].repeat((side * side) as usize));
+        }
+        b.extend(vec![0u8; (side.div_ceil(32) * 4 * side) as usize]);
+        b
+    }
+
+    /// An icon is read at its largest size, whatever the order in the file, and with all its colours.
+    #[test]
+    fn an_icon_is_read_at_its_largest_size() {
+        com();
+        let wic = factory().unwrap();
+        let d = std::env::temp_dir().join(format!("plume-convert-ico-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let png = |side: u32| {
+            let p = d.join(format!("{side}.png"));
+            encode(&wic, &sample(side, side), Fmt::Png, 100, &p).unwrap();
+            (side, std::fs::read(&p).unwrap())
+        };
+        let ico = d.join("app.ico");
+        for order in [[16, 48, 256], [256, 48, 16], [48, 256, 16]] {
+            std::fs::write(&ico, ico_bytes(&order.map(png))).unwrap();
+            let p = load(&wic, &ico).unwrap();
+            assert_eq!((p.w, p.h), (256, 256), "{order:?}");
+        }
+        std::fs::write(&ico, ico_bytes(&[png(32)])).unwrap();
+        assert_eq!(load(&wic, &ico).unwrap().w, 32);
+        // the same size twice: the one with all its colours (red), not the one on a palette (blue)
+        for (first, second) in [(8, 32), (32, 8)] {
+            let one = |bits: u16| (48, ico_bitmap(48, bits, if bits == 32 { [0, 0, 255] } else { [255, 0, 0] }));
+            let mut bytes = ico_bytes(&[png(16), one(first), one(second)]);
+            for (k, bits) in [(1, first), (2, second)] {
+                bytes[6 + 16 * k + 6..][..2].copy_from_slice(&bits.to_le_bytes());
+            }
+            std::fs::write(&ico, bytes).unwrap();
+            let p = load(&wic, &ico).unwrap();
+            assert_eq!((p.w, &p.data[..3]), (48, &[0u8, 0, 255][..]), "{first} then {second}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A picture in deep folders is read and written, over the 260 characters of the older interfaces.
+    #[test]
+    fn a_long_path_is_read_and_written() {
+        let short = Path::new(r"C:\Photos\a.jpg");
+        assert_eq!(long(short), short);
+        let deep = "x".repeat(250);
+        assert_eq!(long(Path::new(&format!(r"C:/p/../{deep}/a.jpg"))), PathBuf::from(format!(r"\\?\C:\{deep}\a.jpg")));
+        assert_eq!(long(Path::new(&format!(r"\\nas\share\{deep}\a.jpg"))), PathBuf::from(format!(r"\\?\UNC\nas\share\{deep}\a.jpg")));
+        let raw = format!(r"\\?\C:\{deep}\a.jpg");
+        assert_eq!(long(Path::new(&raw)), Path::new(&raw));
+
+        com();
+        let wic = factory().unwrap();
+        let top = std::env::temp_dir().join(format!("plume-convert-long-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let d = top.join("a".repeat(120)).join("b".repeat(120));
+        std::fs::create_dir_all(&d).unwrap();
+        let src = d.join("holiday.png");
+        assert!(src.as_os_str().len() > 260);
+        encode(&wic, &sample(40, 20), Fmt::Png, 100, &src).unwrap();
+        for (fmt, name) in [(Fmt::Jpeg, "holiday.jpg"), (Fmt::Ico, "holiday.ico")] {
+            convert(&src, &d.join(name), fmt, 80, 0, &|_, _, _| Err("no".into())).unwrap();
+            assert!(load(&wic, &d.join(name)).is_ok(), "{name}");
+        }
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
     #[test]
     fn wic_round_trip() {
         com();
@@ -487,7 +614,7 @@ mod tests {
         let bytes = std::fs::read(&ico).unwrap();
         assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 5); // 16, 24, 32, 48, 64
         let i = load(&wic, &ico).unwrap();
-        assert_eq!(i.w, i.h);
+        assert_eq!((i.w, i.h), (64, 64));
         assert!(convert(&d.join("missing.png"), &d.join("x.png"), Fmt::Png, 80, 0, &no_webp).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }

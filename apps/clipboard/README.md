@@ -96,10 +96,13 @@ environment keeps the user's clipboard, keyboard and settings out of it:
 | `PLUME_CLIPBOARD_DIR` | the data folder instead of `%LOCALAPPDATA%\Plume\Clipboard` |
 | `PLUME_CLIPBOARD_HOTKEY` | the shortcut instead of the setting (`none`: no shortcut; a test build then still shows the configured one, for pictures of the window) |
 | `PLUME_CLIPBOARD_FAKE_INPUT` | a file: clipboard writes and Ctrl+V are written there instead of done (test builds) |
+| `PLUME_CLIPBOARD_OPEN` | with the file above, how opening a link or a folder ends: `2000` (after that many milliseconds), `2000 fails` (test builds) |
 | `PLUME_CLIPBOARD_RUN_KEY` | the registry key for "start with Windows" (test builds) |
 | `PLUME_CLIPBOARD_NOACTIVATE` | windows and panel show without taking the keyboard |
 | `PLUME_CLIPBOARD_LISTEN=0` | the clipboard is not watched (the user's copies stay out of the test) |
 | `PLUME_SUITE_THEME`, `PLUME_SUITE_LANG` | theme (`dark`, `light`) and language (`en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `pl`, `tr`, `ja`, `zh`) when the settings say "System" |
+
+`tests/ui/test_clipboard.py` drives such a build; its first lines say how.
 
 The socket's `roundtrip` command is the one moment a test touches the real clipboard: it saves every format on it,
 writes an item (marked private, so Windows' own clipboard history skips it), reads it back, and puts everything

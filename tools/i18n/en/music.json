@@ -8,6 +8,31 @@
    "fr": "Accueil"
   },
   {
+   "id": 672,
+   "en": "This link is not from Spotify, Apple Music, Deezer, SoundCloud or YouTube.",
+   "fr": "Ce lien ne vient pas de Spotify, Apple Music, Deezer, SoundCloud ou YouTube."
+  },
+  {
+   "id": 673,
+   "en": "Use a Spotify playlist, album or song link.",
+   "fr": "Utilisez le lien d'une playlist, d'un album ou d'un titre Spotify."
+  },
+  {
+   "id": 674,
+   "en": "Use a Deezer playlist, album or song link.",
+   "fr": "Utilisez le lien d'une playlist, d'un album ou d'un titre Deezer."
+  },
+  {
+   "id": 675,
+   "en": "No songs found at this link. Is the playlist public?",
+   "fr": "Aucun titre trouvé avec ce lien. La playlist est-elle publique ?"
+  },
+  {
+   "id": 676,
+   "en": "The page behind this link could not be read.",
+   "fr": "La page de ce lien n'a pas pu être lue."
+  },
+  {
    "id": 618,
    "en": "Find in this list",
    "fr": "Chercher dans cette liste"
@@ -518,6 +543,11 @@
    "fr": "Effacer pour de bon ?"
   },
   {
+   "id": 677,
+   "en": "The listening history could not be erased: another program is using it.",
+   "fr": "L'historique d'écoute n'a pas pu être effacé : un autre programme l'utilise."
+  },
+  {
    "id": 456,
    "en": "Listening history erased",
    "fr": "Historique d'écoute effacé"
@@ -1021,6 +1051,11 @@
    "id": 572,
    "en": "{name} is not there any more: the sound is back on Windows' output.",
    "fr": "{name} n'est plus là : le son repasse sur la sortie de Windows."
+  },
+  {
+   "id": 678,
+   "en": "The sound cannot be played: no output is available.",
+   "fr": "Le son ne peut pas être joué : aucune sortie n'est disponible."
   },
   {
    "id": 573,
@@ -1811,6 +1846,11 @@
    "id": 248,
    "en": "Show the lyrics over games",
    "fr": "Afficher les paroles par-dessus les jeux"
+  },
+  {
+   "id": 679,
+   "en": "Another program uses Ctrl+Shift+L: use this switch, or close that program.",
+   "fr": "Un autre programme utilise Ctrl+Maj+L : utilisez cet interrupteur, ou fermez ce programme."
   },
   {
    "id": 249,

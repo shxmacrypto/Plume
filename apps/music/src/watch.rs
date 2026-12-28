@@ -61,7 +61,7 @@ impl Watcher {
         let (stop, ready) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         for (i, f) in folders.iter().enumerate() {
             // (a folder inside another one of the list is watched with it)
-            if folders.iter().enumerate().any(|(j, o)| f.starts_with(o) && (f != o || j < i)) {
+            if crate::library::inside_another(folders, i) {
                 continue;
             }
             let (f, on, stop, ready) = (f.clone(), on.clone(), stop.clone(), ready.clone());

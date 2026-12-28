@@ -1,7 +1,9 @@
 //! The window's parts: title bar, start screen, media bin, preview (drawn from the clips' frames, with the handles
 //! of the selected picture), the menus, the dialogs (export, shortcuts, settings), the toast.
 
-use super::{App, BinTab, Dialog, ExportState, Handle, Hit, Screen, TOP_H, Tools, draw, draw::ic, lang_choices, lang_index, props::ASPECTS, text_presets};
+use super::{
+    App, BinTab, Dialog, ExportState, Handle, Hit, Look, Screen, TOP_H, Tools, draw, draw::ic, lang_choices, lang_index, props::ASPECTS, text_presets,
+};
 use crate::{
     export,
     ffmpeg::fit_box,
@@ -343,7 +345,10 @@ impl App {
         if let Some(b) = self.tools_banner(c, x, y, cw) {
             y = b + 20.0;
         }
-        let recent: Vec<PathBuf> = self.set.recent.iter().filter(|f| f.is_file()).take(12).cloned().collect();
+        // (the disk is asked on threads: nothing here waits for it)
+        self.ask_cards();
+        let recent: Vec<(usize, PathBuf, Look)> =
+            self.cards.iter().enumerate().filter(|(_, r)| r.card != Look::Gone).map(|(i, r)| (i, r.file.clone(), r.card.clone())).collect();
         if recent.is_empty() {
             let q = rect(x, y, cw, (r.bottom() - y - 40.0).min(360.0));
             c.card(q);
@@ -353,18 +358,21 @@ impl App {
         }
         self.buttons_right(c, x + cw, head + 12.0, &[(open, Hit::OpenProject), (new, Hit::NewProject)]);
         y = c.group_title(x, y, cw, tr("Recent projects")) + 2.0;
-        self.ask_covers(&recent);
+        self.ask_covers();
         let cols = ((cw + 16.0) / 236.0).floor().max(2.0) as usize;
         let tw = (cw - 16.0 * (cols as f32 - 1.0)) / cols as f32;
         let th = (tw * 9.0 / 16.0).round();
         let step = th + 58.0 + 16.0;
-        for (i, f) in recent.iter().enumerate() {
+        for (i, (place, f, card)) in recent.iter().enumerate() {
             let q = rect(x + (i % cols) as f32 * (tw + 16.0), y + (i / cols) as f32 * step, tw, th + 58.0);
             if q.bottom() > r.bottom() - 8.0 {
                 break;
             }
-            let hit = Hit::Recent(i);
-            let (name, len) = self.recent_info(f);
+            let hit = Hit::Recent(*place);
+            let (name, len, date) = match card {
+                Look::There(c) => (c.name.clone(), c.length.clone(), c.date),
+                _ => (crate::project::stem(f), String::new(), None),
+            };
             c.card_pick(q, &name, self.st(&hit), &hit);
             c.tip(q, &f.display().to_string(), &("path", i));
             let pic = rect(q.x + 7.0, q.y + 7.0, q.w - 14.0, th - 7.0);
@@ -381,7 +389,7 @@ impl App {
                 pic_badge(c, pic, &len);
             }
             c.text(&name, rect(q.x + 12.0, pic.bottom() + 8.0, q.w - 24.0, 20.0), Font::BodyBold, p.t1, Align::Left);
-            if let Ok(t) = std::fs::metadata(f).and_then(|m| m.modified()) {
+            if let Some(t) = date {
                 c.text(&ago(t), rect(q.x + 12.0, pic.bottom() + 28.0, q.w - 24.0, 18.0), Font::Small, p.t3, Align::Left);
             }
             self.hits.add(q, hit);
@@ -494,7 +502,7 @@ impl App {
             let name = if m.missing { format!("{} ({})", m.name(), tr("missing")) } else { m.name() };
             c.note(tile, Role::Item, &name, St { on: self.media_sel == Some(m.id), ..self.st(&hit) }, &hit);
             c.fill_round(tile, PIC_R, p.fill);
-            match self.thumbs.get(&m.id).cloned().and_then(|f| self.kept(c, thumb_key(self.generation, m.id, 0xffff), &f)) {
+            match self.thumbs.get(&m.id).cloned().and_then(|f| self.kept(c, thumb_key(self.generation, m.id, THUMB), &f)) {
                 Some(b) => draw::cover(c, &b, tile, PIC_R, 1.0),
                 None => {
                     let icon = match m.kind {
@@ -711,7 +719,11 @@ impl App {
                 }
             };
             let Some(frame) = frame else { continue };
-            let frame = if clip.has_color() { std::sync::Arc::new(preview::adjust(&frame, clip.brightness, clip.contrast, clip.saturation)) } else { frame };
+            let mut frame =
+                if clip.has_color() { std::sync::Arc::new(preview::adjust(&frame, clip.brightness, clip.contrast, clip.saturation)) } else { frame };
+            if !frame.opaque() {
+                std::sync::Arc::make_mut(&mut frame).multiply();
+            }
             let pl = render::place(&clip, mw as f64, mh as f64, fr.w as f64, fr.h as f64);
             let [cl, ct, cr, cb] = render::crop_of(&clip);
             let dst = rect(fr.x + (pl.cx - pl.w / 2.0) as f32, fr.y + (pl.cy - pl.h / 2.0) as f32, pl.w as f32, pl.h as f32);
@@ -1118,18 +1130,21 @@ impl App {
         Some(b)
     }
 
-    /// Asks for the pictures of the recent projects not asked for yet: a frame of their first video or photo.
-    fn ask_covers(&mut self, files: &[PathBuf]) {
-        if self.tools != Tools::Ready {
+    /// Asks for the pictures of the recent projects not asked for yet, once they are known to be there: a frame of their
+    /// first video or photo. One thread at a time.
+    fn ask_covers(&mut self) {
+        if self.tools != Tools::Ready || self.covers_busy {
             return;
         }
-        let list: Vec<PathBuf> = files.iter().filter(|f| !self.covers.contains_key(*f)).cloned().collect();
+        let there = self.cards.iter().filter(|r| matches!(r.card, Look::There(_)));
+        let list: Vec<PathBuf> = there.map(|r| &r.file).filter(|f| !self.covers.contains_key(*f)).cloned().collect();
         if list.is_empty() {
             return;
         }
         for f in &list {
             self.covers.insert(f.clone(), None);
         }
+        self.covers_busy = true;
         let s = self.win.sender();
         std::thread::spawn(move || {
             for f in list {
@@ -1137,11 +1152,19 @@ impl App {
                 let frame = std::sync::Arc::new(frame);
                 s.send(move |h, cx| {
                     if let Some(app) = super::with_app(h) {
+                        // (not the one drawn before the project changed)
+                        app.bitmaps.1.remove(&cover_key(&f));
                         app.covers.insert(f, Some(frame));
                         cx.repaint();
                     }
                 });
             }
+            s.send(|h, cx| {
+                if let Some(app) = super::with_app(h) {
+                    app.covers_busy = false;
+                    cx.repaint();
+                }
+            });
         });
     }
 }
@@ -1157,6 +1180,9 @@ fn pic_badge(c: &mut Canvas, pic: Rect, words: &str) {
 fn cover_key(f: &std::path::Path) -> u64 {
     parts::key_of(&("cover", f))
 }
+
+/// The index of a media's thumbnail in the bin (those of its filmstrip begin at 0).
+pub const THUMB: usize = 0xffff;
 
 /// Key of a small picture kept by the canvas: media, index.
 pub fn thumb_key(generation: u64, media: u64, i: usize) -> u64 {

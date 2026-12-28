@@ -42,14 +42,24 @@ $withMail = $env:PLUME_WITH_MAIL -ne "0"
 $plan = (& $python tools\versions.py plan) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or -not $plan) { Write-Host "tools\versions.py plan failed" -ForegroundColor Red; exit 1 }
 
+# The suite's version, which Plume Suite and the installer must carry: a program of an earlier build is never packed
+$version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+function Stop-OnOtherVersion($exe) {
+    $info = (Get-Item $exe).VersionInfo
+    $found = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+    if ($found -ne $version) { Write-Host "$exe says version $found, not $version (Cargo.toml): it is not from this build. Nothing packed." -ForegroundColor Red; exit 1 }
+}
+
 # 1. The programs: Plume Suite always (it has the suite's version), and each app whose version is not in the store
 $pkgs = "-p plume-suite"
 foreach ($p in $plan) {
     if ($p.stored) { Write-Host ("{0,-10} {1,-8} published file  {2}" -f $p.key, $p.version, $p.stored) }
     else { Write-Host ("{0,-10} {1,-8} built" -f $p.key, $p.version); $pkgs += " -p $($p.package)" }
 }
-cmd /c "cargo build --release $pkgs 2>&1"
+# --target-dir: cargo writes where the lines below read, even in a shell where CARGO_TARGET_DIR is set (backslashes: windres)
+cmd /c "cargo build --release --target-dir target $pkgs 2>&1"
 if ($LASTEXITCODE -ne 0) { Write-Host "Build of the apps failed" -ForegroundColor Red; exit 1 }
+Stop-OnOtherVersion target\release\plume-suite.exe
 
 # 2. The installer, which carries the programs + WebView2Loader.dll
 $env:PLUME_SUITE_EXE = (Resolve-Path target\release\plume-suite.exe).Path
@@ -64,8 +74,9 @@ foreach ($p in $plan) {
 if (-not $withMail) { Remove-Item Env:PLUME_MAIL_EXE -ErrorAction SilentlyContinue }
 $env:PLUME_LOADER_DLL = (Get-ChildItem "$env:USERPROFILE\.cargo\registry\src\*\webview2-com-sys-*\x64\WebView2Loader.dll" | Select-Object -Last 1).FullName
 if (-not $env:PLUME_LOADER_DLL) { Write-Host "WebView2Loader.dll not found in the cargo registry" -ForegroundColor Red; exit 1 }
-cmd /c "cargo build --release --manifest-path launcher\Cargo.toml 2>&1"
+cmd /c "cargo build --release --target-dir launcher\target --manifest-path launcher\Cargo.toml 2>&1"
 if ($LASTEXITCODE -ne 0) { Write-Host "Installer build failed" -ForegroundColor Red; exit 1 }
+Stop-OnOtherVersion launcher\target\release\PlumeSetup.exe
 
 # 3. Output: the installer + its checksum
 New-Item -ItemType Directory -Force dist | Out-Null
@@ -76,5 +87,4 @@ $hash = (Get-FileHash dist\PlumeSetup.exe -Algorithm SHA256).Hash.ToLower()
 # apps.json, published next to the installer: the hub and Plume Web read each app's version in it
 & $python tools\versions.py apps-json dist\apps.json @exeArgs
 if ($LASTEXITCODE -ne 0) { Write-Host "apps.json failed" -ForegroundColor Red; exit 1 }
-$version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
 Write-Host "OK -> $PSScriptRoot\dist\PlumeSetup.exe  v$version  ($([math]::Round((Get-Item dist\PlumeSetup.exe).Length / 1KB)) KB)"

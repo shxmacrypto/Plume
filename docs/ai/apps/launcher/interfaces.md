@@ -14,13 +14,13 @@ Arguments are lower-cased; any other argument is ignored.
 
 ## Between two launches
 
-The running instance's window carries the mark `PlumeLauncherWindow`. A second launch finds it (`plume_ui::window::find`) and sends a text with `Window::send_text` (plume-ui, `WM_COPYDATA`), received as `Event::Opened(text)`:
+The running instance's window carries the mark `PlumeLauncherWindow`. A second launch goes through `plume_ui::launch::start`, which also settles two launches at the same moment, and hands a text (`WM_COPYDATA`), received as `Event::Opened(text)`:
 
 | Text | Effect in `ui::App::event` |
 |---|---|
 | `show` | show the box (or bring it to the front if visible) |
 | `settings` | open the settings window |
-| `background` | nothing |
+| `background` | nothing (`--background` sends no text; an earlier version did) |
 | `quit` | `App::quit` |
 | anything else | like `show` |
 
@@ -53,7 +53,7 @@ No network request of its own.
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | read by plume-ui: language and theme of the suite (README) |
 | `OneDrive`, `USERPROFILE`, `LOCALAPPDATA` | index root, short folder names, data folder |
 
-In test mode (`sys::set_test_mode`) nothing is opened, copied or registered for real: `open`, `reveal`, `copy` append `"open <target>"`, `"runas <target>"`, `"openas <target>"`, `"reveal <path>"`, `"copy <text>"`, `"switch <number of the window in the list>"`, `"close <number>"`, `"command <name>"` to `sys::actions()`, and `test_note` adds `"hide: WM_CLOSE"`, `"hide: lost focus"`.
+In test mode (`sys::set_test_mode`) nothing is opened, copied or registered for real, but the disk is still looked at (a result that is gone is said and forgotten): `open`, `reveal`, `copy` append `"open <target>"`, `"runas <target>"`, `"openas <target>"`, `"reveal <path>"`, `"copy <text>"`, `"switch <number of the window in the list>"`, `"close <number>"`, `"command <name>"` to `sys::actions()`, and `test_note` adds `"hide: WM_CLOSE"`, `"hide: lost focus"`.
 
 ## Test socket (`test_hook.rs`, feature `test-hook`)
 
@@ -61,7 +61,7 @@ TCP on `127.0.0.1:<PLUME_LAUNCHER_TEST_PORT>`, one JSON command per line, one JS
 
 | `cmd` | Does / answers |
 |---|---|
-| `state` | `visible`, `on_screen`, `query`, `rows` (kind, title, sub, target), `sel`, `top` (first row seen), `actions_open` (label, keys), `action`, `show_ms`, `shows`, `height`, `apps`, `apps_ready`, `file_hits`, `files` {count, building, built}, `history`, `hotkey`, `hotkey_ok`, `settings`, `settings_open`, `actions`, `dark`, `hwnd` |
+| `state` | `visible`, `on_screen`, `query`, `rows` (kind, title, sub, target), `sel`, `top` (first row seen), `actions_open` (label, keys), `action`, `show_ms`, `shows`, `height`, `apps`, `apps_ready`, `file_hits`, `files` {count, building, built}, `history`, `hotkey`, `hotkey_ok`, `settings`, `settings_open`, `actions`, `dark`, `accent`, `scale`, `lang`, `text` ("Settings" in the language in use), `icons` (how many are kept), `hwnd` |
 | `show` (`activate`: bool, default false) / `hide` / `unhover` | |
 | `type` (`text`) | sets the field and sends `EditChanged` |
 | `key` (`vk`, `ctrl`, `shift`) | an `EditKey`, or `on_key` for the keys that come through `watch_field` (caret at the end) |
@@ -69,8 +69,9 @@ TCP on `127.0.0.1:<PLUME_LAUNCHER_TEST_PORT>`, one JSON command per line, one JS
 | `hits` / `click` (`id` like `Row(1)`, `Gear`) | element rectangles / a synthetic click |
 | `set` (`key`, `value`) | changes one settings field, saves, applies language and theme |
 | `settings` | opens the settings window without activating it |
+| `shot` (`file`) | a picture of the box (.bmp), taken where it is drawn: it works on a desktop that is not seen; the file is there once it is whole |
 | `rebuild`, `quit` | |
-| `swin` + `sub` | settings window: `state` (capturing, note, hwnd, autostart, lang_open, lang_list, lang, text), `hits`, `click` (`id`), `key` (`vk`, `ctrl`, `shift`, `alt`), `front` (`on`), `scroll` (`dy`), `close` |
+| `swin` + `sub` | settings window: `state` (capturing, note, hwnd, autostart, lang_open, lang_list, lang, text, accent, scale), `shot` (`file`), `hits`, `click` (`id`), `key` (`vk`, `ctrl`, `shift`, `alt`), `front` (`on`), `scroll` (`dy`), `close` |
 
 ## Cargo
 

@@ -13,21 +13,25 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 52: pub fn parse(args: &[String]) -> Option<Result<Cli, String>> — Reads `--ensure-plan` / `--run-plan` and their values.
 78: pub fn fail_text(f: &Fail) -> String — The same words as in the window, so every language has them.
 82: fn find<'a>(store: &'a Store, name: &str) -> Option<&'a Plan>
-88: pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool), String> — Creates or updates the plan in `store` (not saved).
-138: pub fn runnable(store: &Store, name: &str) -> Result<Plan, String> — The plan a `--run-plan` names, ready to run: its id and copy.
-150: pub fn run_once(plan: &mut Plan, now: u64, others: &[String]) -> Result<Report, Fail> — Runs a plan once, here, and returns how it went (nothing saved).
-161: pub fn record(store: &mut Store, id: u64, now: u64, result: &Result<Report, Fail>) — Writes how a run went into the store (the window does the same in `on_done`).
-173: pub fn report_text(r: &Report) -> String
-180: pub fn ensure_text(changed: bool) -> String — What `--ensure-plan` answers when it worked.
-187: pub fn answer_file(nonce: &str) -> PathBuf — Where a request handed to the window gets its answer.
-191: pub fn write_answer(nonce: &str, a: &Answer)
-205: pub fn message(cli: &Cli, nonce: &str) -> String — The text sent to the window: "ensure-plan <nonce>\n<json>" or "run-plan <nonce>\n<name>".
-213: pub fn read_message(text: &str) -> Option<(Cli, String)> — Reads a message sent by [`message`].
-226: pub fn main(cli: Result<Cli, String>, window: Option<plume_ui::Window>) -> i32 — Runs a command-line request and returns the exit code (0 worked, 1 failed, 2 bad arguments).
-250: fn here(cli: &Cli) -> Result<String, String>
-278: fn handed(cli: &Cli, w: &plume_ui::Window) -> Result<String, String>
-301: pub fn new_id() -> u64
-307: pub fn mark() -> String — The window's mark: Plume Backup's own, or one per data folder when PLUME_BACKUP_DIR points elsewhere (tests), so a test copy and t
+87: pub fn held_text() -> String — What is said when plans.json is there but cannot be read, or written: nothing is done on an empty list.
+92: pub fn folders(store: &Store) -> Vec<String> — The folders the plans of this PC use at their destinations.
+98: pub fn ensure(store: &mut Store, a: &Ensure, new_id: u64) -> Result<(u64, bool), String> — Creates or updates the plan in `store` (not saved).
+110: pub fn ensure_known(store: &mut Store, a: &Ensure) -> Result<Option<(u64, bool)>, String> — The first half of `ensure`: the plan of that name, if there is one, backs up that folder.
+134: pub fn new_plan(a: &Ensure, new_id: u64, taken: &[String]) -> Result<Plan, String> — The second half: the new plan.
+161: pub fn runnable(store: &Store, name: &str) -> Result<Plan, String> — The plan a `--run-plan` names, ready to run: its id and copy.
+174: pub fn run_once(plan: &mut Plan, now: u64, others: &[String], runs: &[u64]) -> Result<Report, Fail> — Runs a plan once, here, and returns how it went (nothing saved).
+186: pub fn record(store: &mut Store, id: u64, start: u64, result: &Result<Report, Fail>) — Writes how a run that began at `start` and has just ended went into the store (the window does the same in `on_done`).
+190: pub fn report_text(r: &Report) -> String
+197: pub fn ensure_text(changed: bool) -> String — What `--ensure-plan` answers when it worked.
+204: pub fn answer_file(nonce: &str) -> PathBuf — Where a request handed to the window gets its answer.
+208: pub fn write_answer(nonce: &str, a: &Answer)
+222: pub fn message(cli: &Cli, nonce: &str) -> String — The text sent to the window: "ensure-plan <nonce>\n<json>" or "run-plan <nonce>\n<name>".
+230: pub fn read_message(text: &str) -> Option<(Cli, String)> — Reads a message sent by [`message`].
+243: pub fn main(cli: Result<Cli, String>, window: Option<plume_ui::Window>) -> i32 — Runs a command-line request and returns the exit code (0 worked, 1 failed, 2 bad arguments).
+267: fn here(cli: &Cli) -> Result<String, String>
+298: fn handed(cli: &Cli, w: &plume_ui::Window) -> Result<String, String>
+321: pub fn new_id() -> u64
+327: pub fn mark() -> String — The window's mark: Plume Backup's own, or one per data folder when PLUME_BACKUP_DIR points elsewhere (tests), so a test copy and t
 
 ## apps/backup/src/engine.rs
 33: pub const ROOT: &str = "Plume Backup"; — The folder created at the destination.
@@ -42,114 +46,134 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 49: const CURRENT: &str = "current";
 50: const DELETED: &str = "deleted";
 54: const SCRATCH: &str = "temp"; — The plan's folder for the files a run is writing (renamed into place once complete).
-56: const HIDDEN: u32 = 0x2; — FILE_ATTRIBUTE_HIDDEN: kept on the copies and given back by a restore.
-58: const NAME_MAX: usize = 255; — The longest name of one file or folder that Windows accepts (UTF-16 units).
-61: pub const TEMP: &[&str] = &[ — Temporary files skipped when "Skip temporary files" is on.
-78: pub enum Mode
-88: pub enum Schedule
-100: pub struct Plan
-131: Plan::fn default() -> Self
-156: Plan::pub fn root(&self, dest: &Path) -> PathBuf — The plan's folder at a destination.
-163: pub fn safe_name(s: &str) -> String — A name usable as a folder name.
-172: pub fn source_keys(sources: &[PathBuf], known: &[(String, PathBuf)]) -> Vec<String> — The folder name of each source inside a snapshot: the one it had in the last run (`known`: `Meta::sources`), so that taking a sour
-213: pub enum Fail
-233: pub enum Phase
-241: pub struct Progress
-252: pub struct Report
-277: pub struct Meta — What a snapshot folder knows about itself.
-299: pub fn unix(t: SystemTime) -> u64
-303: pub fn now() -> u64
-307: fn is_full(e: &io::Error) -> bool
-312: fn io_fail(e: io::Error) -> Fail
-319: pub fn glob(pat: &str, s: &str) -> bool — `*` and `?` wildcards, without regard to case.
-347: pub fn parse_patterns(s: &str) -> Vec<String> — Splits what the user typed (commas, semicolons or new lines) into patterns.
-351: struct Excludes
-357: Excludes::fn new(plan: &Plan) -> Excludes
-371: Excludes::fn hit(&self, name: &str, rel: &str) -> bool — `rel`: the path inside the source, with `/`.
-379: struct Item
-389: struct Scan
-399: fn norm(rel: &Path) -> String
-403: fn under(n: &str, dirs: &[String]) -> bool
-407: fn scan(plan: &Plan, keys: &[String], stop: &AtomicBool) -> Result<Scan, Fail>
-469: fn dirs_under(root: &Path) -> Vec<PathBuf> — Folders under a snapshot folder, at any depth (links are not followed): paths inside it.
-485: fn files_under(root: &Path) -> Vec<(PathBuf, u64)> — Files under a snapshot folder: (path inside it, size).
-508: fn hidden(md: &fs::Metadata) -> bool
-514: fn set_hidden(dir: &Path, on: bool) — Hides or shows a folder made by a run or a restore (a file gets its attribute when it is created).
-535: pub fn hash_file(p: &Path, stop: &AtomicBool) -> io::Result<[u8; 32]> — SHA-256 of a file.
-553: const COARSE: std::time::Duration = std::time::Duration::from_secs(2); — How far a drive that is not NTFS may put a date (FAT32: two seconds;
-555: enum Same
-565: fn same(src: &Path, size: u64, mtime: SystemTime, hide: Option<bool>, dst: &Path, coarse: bool, stop: &AtomicBool) -> Same — Is the copy `dst` the same as the source? Size and date;
-580: fn part_of(dst: &Path, n: u32) -> PathBuf — A temporary name next to `dst`;
-597: fn new_part(dst: &Path, tmp: Option<&Path>, hide: bool) -> io::Result<(PathBuf, fs::File)> — A new temporary file for `dst`, under a name no file has: in `tmp`, the run's own folder at the destination, or (None, a restore) 
-619: fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, hide: bool, tmp: Option<&Path>, stop: &AtomicBool) -> Result<(u64, [u8; 32]), CopyErr> — Copies `src` to `dst` through a temporary file (see `new_part`), with the source's date, hidden or not.
-624: fn copy_telling( — The same, saying the bytes written so far (a film takes minutes: the window shows it move).
-643: fn write_part( — The first half of a copy: the whole content, on the disk, under a temporary name.
-704: enum CopyErr
-713: fn aside_name(p: &Path, label: &str) -> PathBuf — A name for a file kept aside: `report.docx` → `report (before restore 2026-11-11 14-30-05).docx`.
-738: fn write_meta(dir: &Path, m: &Meta)
-746: pub fn read_meta(dir: &Path) -> Option<Meta> — What a snapshot says about itself.
-755: fn is_link(p: &Path) -> bool — A link or a junction (Windows: a name-surrogate reparse point).
-760: fn no_link(p: &Path) -> Result<(), Fail> — Refuses a link where a real folder (or nothing yet) should be.
-765: fn find_link(dir: &Path) -> Option<PathBuf> — The first link or junction under `dir`, at any depth (links are not followed).
-783: fn no_link_under(dir: &Path) -> Result<(), Fail> — Nothing a run writes into may be a link, nor hold one: it would carry the writes (and removals) out of the destination, onto this 
-796: pub struct Owner — The PC a plan folder belongs to, written in it at its first run.
-801: pub fn machine() -> String — This PC: Windows' machine id (`MachineGuid`), or its name when that cannot be read.
-825: pub fn owner_of(root: &Path) -> Option<String> — The PC written in a plan folder (None: none written, as in folders made by 1.9.0 and before).
-834: fn made_here(root: &Path, sources: &[PathBuf]) -> bool — Did a plan with these sources make this folder (one without an owner, from before)? Its snapshots say where they came from: one of
-844: pub fn usable(root: &Path, sources: &[PathBuf], me: &str) -> bool — May the plan with these sources, on the PC `me`, use this plan folder? Yes when it is new, this PC's, or an old one (no owner writ
-853: pub fn free_folder(dest: &Path, base: &str, sources: &[PathBuf], me: &str, taken: impl Fn(&str) -> bool) -> String — A folder name at the destination for a new plan: `base`, or `base (2)`… when this PC's plans use it (`taken`) or the folder there 
-867: pub fn own_folder(plan: &Plan, dest: &Path, me: &str, others: &[String]) -> Option<String> — The folder the plan must use at `dest` now: None when its own folder is fine;
-878: fn parts(p: &Path) -> Vec<String>
-889: fn inside(a: &[String], b: &[String]) -> bool
-894: pub fn check(plan: &Plan, dest: &Path) -> Result<(), Fail> — What would make a plan unsafe or impossible, before anything is written.
-919: const BIG: u64 = 4 << 20; — A file bigger than this says how far its copy is.
-921: const SETTLE: u64 = 64 << 20; — How much of a file may wait in Windows' memory while it is copied.
-923: struct Ctx<'a>
-938: Ctx::fn stopped(&self) -> bool
-944: Ctx::fn make_room(&mut self, progress: &mut dyn FnMut(&Progress)) -> bool — The destination is full: removes what the plan's rules no longer keep, otherwise, when the plan allows it, its oldest version.
-963: Ctx::fn link(&mut self, from: &Path, to: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> — `link_or_copy`, making room when the destination is full.
-973: Ctx::fn copy(&mut self, it: &Item, dst: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> — `copy_once`, making room when the destination is full.
-983: Ctx::fn copy_once(&mut self, it: &Item, dst: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> — Copies a source file;
-1033: Ctx::fn tick(&mut self, it: &Item, progress: &mut dyn FnMut(&Progress))
-1043: pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Report, Fail> — Runs a plan once.
-1048: pub fn run_as(plan: &Plan, dest: &Path, stamp: &str, now: u64, me: &str, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Report, Fai — `run`, on the PC `me`.
-1121: fn lock(root: &Path, stop: &AtomicBool) -> Result<fs::File, Fail> — Takes the plan folder for a run: the lock file, opened without sharing, until the run ends.
-1139: fn last_sources(root: &Path, mode: Mode) -> Vec<(String, PathBuf)> — The folder of each source in the last run, finished or not (`source_keys`).
-1149: fn made_at(p: &Path) -> u64 — When a snapshot was made (one that does not say it: when its folder last changed).
-1155: fn versions(root: &Path) -> Vec<(String, PathBuf)> — Complete versions, oldest first: (folder name, path).
-1170: fn remove_snapshot(path: &Path) -> bool — Removes a version, or a folder of removed files: renamed first (`GOING`).
-1181: fn finish_removals(root: &Path) — Ends the removals that were cut short.
-1192: fn free_name(dir: &Path, name: &str) -> PathBuf — A folder name not taken yet in `dir`.
-1202: fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mut dyn FnMut(&Progress)) -> Result<(), Fail>
-1381: fn link_or_copy(from: &Path, to: &Path, tmp: &Path, stop: &AtomicBool) -> Result<bool, Fail> — A file shared with an older version: a hard link when the drive allows it, otherwise a copy.
-1401: fn run_mirror(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mut dyn FnMut(&Progress)) -> Result<(), Fail>
-1496: fn move_aside(from: &Path, to: &Path) -> bool
-1505: fn prune(plan: &Plan, root: &Path, now: u64, made: Option<&Path>) -> u64 — Applies the retention rules;
-1538: pub enum Kind
-1545: pub struct Snapshot
-1559: pub fn snapshots(root: &Path) -> Vec<Snapshot> — What can be restored from a plan's folder, newest first.
-1600: pub struct Entry
-1608: pub fn list(dir: &Path) -> Vec<Entry> — A folder of a snapshot: folders first, then files, by name.
-1632: pub struct Held — What the plan's folder at the destination holds, read quickly (one list, one small file).
-1639: pub fn held(root: &Path) -> Held
-1648: pub enum Change — What became of a file between two versions.
-1656: pub struct Found — A file found in the backups: its path inside `snap`, the snapshot that holds it.
-1665: fn tree(root: &Path, stop: &AtomicBool) -> Option<Vec<(PathBuf, u64, u64)>> — Every file of a snapshot with its size and date (links are not followed).
-1690: pub fn changes(snap: &Path, prev: Option<&Path>, stop: &AtomicBool) -> Option<Vec<Found>> — The files that differ between a version and the one before it (`prev`;
-1716: pub fn find(query: &str, snaps: &[Snapshot], limit: usize, stop: &AtomicBool) -> Option<Vec<Found>> — Looks for files by name in all that is kept: the newest copy, and the files gone from the sources since.
-1744: pub fn plan_of(plans: &[Plan], path: &Path) -> Option<usize> — The plan that backs up a file or a folder of this PC (its place in the list): the one whose folder is the nearest.
-1752: pub fn locate(snaps: &[Snapshot], sources: &[PathBuf], path: &Path) -> Option<(usize, PathBuf)> — Where a file or a folder of this PC is in the backups: the newest snapshot that holds it (its place in `snaps`) and its path there
-1770: pub fn history(snaps: &[Snapshot], rel: &Path) -> Vec<(usize, u64, u64)> — The different contents kept of one file, newest first: (its place in `snaps`, size, date).
-1796: pub enum Target
-1804: pub struct Restored
-1818: fn plain(rel: &Path) -> bool — Names only (`Documents\sub\a.txt`): no drive, no root, no `..`.
-1823: fn folder_key(p: &Path) -> String — A folder of this PC as text that compares: lower case, `\`, no trailing separator.
-1833: pub fn origins(snap: &Path, plan_sources: &[PathBuf]) -> Vec<(String, PathBuf)> — Each folder of a snapshot and where it goes back on this PC.
-1848: pub fn place(origins: &[(String, PathBuf)], rel: &Path) -> Option<PathBuf> — Where a path of a snapshot (`<source key>\…`) goes back to, from `origins`: None if it has no place on this PC.
-1860: pub fn restore_target(rel: &Path, to: &Target) -> Option<PathBuf> — Where a path of a snapshot goes back to.
-1872: pub fn shown(s: &str) -> String — Text from the destination as it is shown: the controls that reorder text (a name that reads "invoice.pdf" but is "…\u{202E}fdp.exe
-1882: fn put_in_place(part: &Path, dst: &Path, aside: &str) -> io::Result<bool> — Gives a file written under a temporary name its real one.
-1900: pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Restored, Fail> — Puts a file or a folder of a snapshot back.
+56: pub const TOO_BIG: &str = "Too big for this drive."; — Why a file was left out when the drive cannot hold one of its size (translated where it is shown).
+58: const HIDDEN: u32 = 0x2; — FILE_ATTRIBUTE_HIDDEN: kept on the copies and given back by a restore.
+60: const NAME_MAX: usize = 255; — The longest name of one file or folder that Windows accepts (UTF-16 units).
+63: pub const TEMP: &[&str] = &[ — Temporary files skipped when "Skip temporary files" is on.
+80: pub enum Mode
+90: pub enum Schedule
+102: pub struct Plan
+133: Plan::fn default() -> Self
+158: Plan::pub fn root(&self, dest: &Path) -> PathBuf — The plan's folder at a destination.
+165: pub fn safe_name(s: &str) -> String — A name usable as a folder name.
+174: pub fn source_keys(sources: &[PathBuf], known: &[(String, PathBuf)]) -> Vec<String> — The folder name of each source inside a snapshot: the one it had in the last run (`known`: `Meta::sources`), so that taking a sour
+215: pub enum Fail
+235: pub enum Phase
+243: pub struct Progress
+254: pub struct Report
+279: pub struct Meta — What a snapshot folder knows about itself.
+301: pub fn unix(t: SystemTime) -> u64
+305: pub fn now() -> u64
+309: fn is_full(e: &io::Error) -> bool
+314: fn io_fail(e: io::Error) -> Fail
+321: pub fn glob(pat: &str, s: &str) -> bool — `*` and `?` wildcards, without regard to case.
+349: pub fn parse_patterns(s: &str) -> Vec<String> — Splits what the user typed (commas, semicolons or new lines) into patterns.
+353: struct Excludes
+359: Excludes::fn new(plan: &Plan) -> Excludes
+373: Excludes::fn hit(&self, name: &str, rel: &str) -> bool — `rel`: the path inside the source, with `/`.
+381: struct Item
+391: struct Scan
+401: fn norm(rel: &Path) -> String
+405: fn under(n: &str, dirs: &[String]) -> bool
+409: fn scan(plan: &Plan, keys: &[String], stop: &AtomicBool) -> Result<Scan, Fail>
+477: fn entries(dir: impl AsRef<Path>) -> impl Iterator<Item = fs::DirEntry> — What a folder holds, as far as it can be read.
+482: fn dirs_under(root: &Path) -> Vec<PathBuf> — Folders under a snapshot folder, at any depth (links are not followed): paths inside it.
+498: fn files_under(root: &Path) -> Vec<(PathBuf, u64)> — Files under a snapshot folder: (path inside it, size).
+503: type Unread = Vec<(String, String)>; — The same, with what could not be read there (path, reason): a restore reads the backup through it, and says it.
+504: fn walk(root: &Path) -> (Vec<(PathBuf, u64)>, Unread)
+541: fn hidden(md: &fs::Metadata) -> bool
+547: fn set_hidden(dir: &Path, on: bool) — Hides or shows a folder made by a run or a restore (a file gets its attribute when it is created).
+568: pub fn hash_file(p: &Path, stop: &AtomicBool) -> io::Result<[u8; 32]> — SHA-256 of a file.
+586: const COARSE: std::time::Duration = std::time::Duration::from_secs(2); — How far a drive that is not NTFS may put a date (FAT32: two seconds;
+588: enum Same
+598: fn same(src: &Path, size: u64, mtime: SystemTime, hide: Option<bool>, dst: &Path, coarse: bool, stop: &AtomicBool) -> Same — Is the copy `dst` the same as the source? Size and date;
+613: fn part_of(dst: &Path, n: u32) -> PathBuf — A temporary name next to `dst`;
+630: fn new_part(dst: &Path, tmp: Option<&Path>, hide: bool) -> io::Result<(PathBuf, fs::File)> — A new temporary file for `dst`, under a name no file has: in `tmp`, the run's own folder at the destination, or (None, a restore)
+652: fn copy_file(src: &Path, dst: &Path, mtime: Option<SystemTime>, hide: bool, tmp: Option<&Path>, stop: &AtomicBool) -> Result<(u64, [u8; 32]), CopyErr> — Copies `src` to `dst` through a temporary file (see `new_part`), with the source's date, hidden or not.
+657: fn copy_telling( — The same, saying the bytes written so far (a film takes minutes: the window shows it move).
+676: fn write_part( — The first half of a copy: the whole content, on the disk, under a temporary name.
+737: enum CopyErr
+746: fn aside_name(p: &Path, label: &str) -> PathBuf — A name for a file kept aside: `report.docx` → `report (before restore 2026-11-11 14-30-05).docx`.
+772: fn write_whole(p: &Path, b: &[u8]) -> io::Result<()> — Writes a file and waits until the disk has it.
+778: fn write_meta(dir: &Path, m: &Meta) -> io::Result<()>
+784: pub fn read_meta(dir: &Path) -> Option<Meta> — What a snapshot says about itself.
+793: fn is_link(p: &Path) -> bool — A link or a junction (Windows: a name-surrogate reparse point).
+798: fn no_link(p: &Path) -> Result<(), Fail> — Refuses a link where a real folder (or nothing yet) should be.
+803: fn find_link(dir: &Path) -> Option<PathBuf> — The first link or junction under `dir`, at any depth (links are not followed).
+821: fn no_link_under(dir: &Path) -> Result<(), Fail> — Nothing a run writes into may be a link, nor hold one: it would carry the writes (and removals) out of the destination, onto this
+834: pub struct Owner — Whose a plan folder is, written in it at the plan's first run.
+841: pub fn machine() -> String — This PC: Windows' machine id (`MachineGuid`), or its name when that cannot be read.
+864: fn read_owner(root: &Path) -> Option<Owner>
+871: pub fn owner_of(root: &Path) -> Option<String> — The PC written in a plan folder (None: none written, as in folders made by 1.9.0 and before).
+876: fn sign(root: &Path, tmp: &Path, me: &str, plan: u64) — Writes whose the folder is, when it does not say it yet.
+890: fn copies(root: &Path) -> Vec<PathBuf> — The folders of a plan folder that hold a copy: the versions (an interrupted run's too), the mirror, the removed files.
+895: fn among(from: &Path, sources: &[PathBuf]) -> bool
+901: fn made_here(root: &Path, sources: &[PathBuf]) -> bool — Did a plan with these sources make this folder (one without an owner, from before)? Its snapshots say where they came from: one of
+908: pub fn usable(root: &Path, sources: &[PathBuf], me: &str) -> bool — May the plan with these sources, on the PC `me`, use this plan folder? Yes when it is new, this PC's, or an old one (no owner writ
+919: fn mine(root: &Path, id: u64, sources: &[PathBuf], me: &str, runs: &[u64]) -> bool — Is this plan folder the plan's own? Among those of this PC, the one that has its id;
+942: pub fn free_folder(dest: &Path, base: &str, sources: &[PathBuf], me: &str, taken: impl Fn(&str) -> bool) -> String — A folder name at the destination for a new plan: `base`, or `base (2)`… when this PC's plans use it (`taken`), or the folder there
+947: pub fn numbered(base: &str, taken: impl Fn(&str) -> bool) -> String — `base`, or the first of `base (2)`, `base (3)`… that is not `taken`.
+961: pub fn own_folder(plan: &Plan, dest: &Path, me: &str, others: &[String], runs: &[u64]) -> Option<String> — The folder the plan must use at `dest` now: None when its own folder is fine;
+972: fn parts(p: &Path) -> Vec<String>
+983: fn inside(a: &[String], b: &[String]) -> bool
+989: pub fn check_paths(plan: &Plan, dest: &Path) -> Result<(), Fail> — What would make a plan unsafe, told from its paths alone: no disk is read (a share that does not answer would keep the window wait
+1009: pub fn check(plan: &Plan, dest: &Path) -> Result<(), Fail> — What would make a plan unsafe or impossible, before anything is written.
+1017: const BIG: u64 = 4 << 20; — A file bigger than this says how far its copy is.
+1019: const SETTLE: u64 = 64 << 20; — How much of a file may wait in Windows' memory while it is copied.
+1021: struct Ctx<'a>
+1038: Ctx::fn stopped(&self) -> bool
+1044: Ctx::fn gone(&self) -> Result<(), Fail> — The destination went away during the run (cable pulled, share lost): the run's own folder is not there any more.
+1049: Ctx::fn too_big(&mut self, it: &Item) -> bool — A file that will never fit there: left out, the others go on.
+1056: Ctx::fn make_room(&mut self, progress: &mut dyn FnMut(&Progress)) -> bool — The destination is full: removes what the plan's rules no longer keep, otherwise, when the plan allows it, its oldest version.
+1075: Ctx::fn link(&mut self, from: &Path, to: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<Option<String>, Fail> — `link_or_copy`, making room when the destination is full.
+1086: Ctx::fn carry(&mut self, from: &Path, to: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> — `link` for a copy the new version (or the removed files) must hold: one that cannot be carried over is said.
+1095: Ctx::fn describe(&mut self, dir: &Path, m: &Meta, progress: &mut dyn FnMut(&Progress)) -> Result<(), Fail> — Writes what a finished folder says about itself, making room when the destination is full.
+1109: Ctx::fn copy(&mut self, it: &Item, dst: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> — `copy_once`, making room when the destination is full.
+1119: Ctx::fn copy_once(&mut self, it: &Item, dst: &Path, progress: &mut dyn FnMut(&Progress)) -> Result<bool, Fail> — Copies a source file;
+1181: Ctx::fn tick(&mut self, it: &Item, progress: &mut dyn FnMut(&Progress))
+1191: pub fn run(plan: &Plan, dest: &Path, stamp: &str, now: u64, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Report, Fail> — Runs a plan once.
+1196: pub fn run_as(plan: &Plan, dest: &Path, stamp: &str, now: u64, me: &str, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Report, Fai — `run`, on the PC `me`.
+1269: fn lock(root: &Path, stop: &AtomicBool) -> Result<fs::File, Fail> — Takes the plan folder for a run: the lock file, opened without sharing, until the run ends.
+1287: fn last_sources(root: &Path, mode: Mode) -> Vec<(String, PathBuf)> — The folder of each source in the last run, finished or not (`source_keys`).
+1297: fn made_at(p: &Path) -> u64 — When a snapshot was made (one that does not say it: when its folder last changed).
+1303: fn versions(root: &Path) -> Vec<(String, PathBuf)> — Complete versions, oldest first: (folder name, path).
+1315: fn remove_snapshot(path: &Path) -> bool — Removes a version, or a folder of removed files: renamed first (`GOING`).
+1326: fn finish_removals(root: &Path) — Ends the removals that were cut short.
+1337: fn free_name(dir: &Path, name: &str) -> PathBuf — A folder name not taken yet in `dir`.
+1347: fn run_versions(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mut dyn FnMut(&Progress)) -> Result<(), Fail>
+1530: fn link_or_copy(from: &Path, to: &Path, tmp: &Path, stop: &AtomicBool) -> Result<Option<String>, Fail> — A file shared with an older version: a hard link when the drive allows it, otherwise a copy.
+1556: struct Aside<'a> — The folder of `deleted` a mirror run fills, made with the first file that goes there.
+1565: Aside::fn take(&mut self, from: &Path, rel: &Path) -> bool — Moves a file or a folder of the mirror there (same drive: a rename).
+1588: Aside::fn close(&self, complete: bool)
+1596: fn count_asides(root: &Path) — The folders of removed files that a mirror run left without their count (power cut, drive pulled out) get it.
+1608: fn run_mirror(root: &Path, scan: &Scan, meta: &Meta, cx: &mut Ctx, progress: &mut dyn FnMut(&Progress)) -> Result<(), Fail>
+1629: fn mirror(cur: &Path, scan: &Scan, cx: &mut Ctx, aside: &mut Aside, progress: &mut dyn FnMut(&Progress)) -> Result<(), Fail> — Makes `cur` the same as the sources.
+1705: fn prune(plan: &Plan, root: &Path, now: u64, made: Option<&Path>) -> u64 — Applies the retention rules;
+1738: pub enum Kind
+1745: pub struct Snapshot
+1759: pub fn snapshots(root: &Path) -> Vec<Snapshot> — What can be restored from a plan's folder, newest first.
+1800: pub struct Entry
+1808: pub fn list(dir: &Path) -> Vec<Entry> — A folder of a snapshot: folders first, then files, by name.
+1829: pub struct Held — What the plan's folder at the destination holds, read quickly (one list, one small file).
+1836: pub fn held(root: &Path) -> Held
+1845: pub enum Change — What became of a file between two versions.
+1853: pub struct Found — A file found in the backups: its path inside `snap`, the snapshot that holds it.
+1862: fn tree(root: &Path, stop: &AtomicBool) -> Option<Vec<(PathBuf, u64, u64)>> — Every file of a snapshot with its size and date (links are not followed).
+1887: pub fn changes(snap: &Path, prev: Option<&Path>, stop: &AtomicBool) -> Option<Vec<Found>> — The files that differ between a version and the one before it (`prev`;
+1915: pub fn find(query: &str, snaps: &[Snapshot], limit: usize, stop: &AtomicBool, said: &mut dyn FnMut(Vec<Found>)) -> Option<Vec<Found>> — Looks for files by name in all that is kept.
+1967: pub fn plan_of(plans: &[Plan], path: &Path) -> Option<usize> — The plan that backs up a file or a folder of this PC (its place in the list): the one whose folder is the nearest.
+1975: pub fn locate(snaps: &[Snapshot], sources: &[PathBuf], path: &Path) -> Option<(usize, PathBuf)> — Where a file or a folder of this PC is in the backups: the newest snapshot that holds it (its place in `snaps`) and its path there
+1993: pub fn history(snaps: &[Snapshot], rel: &Path) -> Vec<(usize, u64, u64)> — The different contents kept of one file, newest first: (its place in `snaps`, size, date).
+2019: pub enum Target
+2027: pub struct Restored
+2041: fn plain(rel: &Path) -> bool — Names only (`Documents\sub\a.txt`): no drive, no root, no `..`.
+2046: fn folder_key(p: &Path) -> String — A folder of this PC as text that compares: lower case, `\`, no trailing separator.
+2056: pub fn origins(snap: &Path, plan_sources: &[PathBuf]) -> Vec<(String, PathBuf)> — Each folder of a snapshot and where it goes back on this PC.
+2071: pub fn place(origins: &[(String, PathBuf)], rel: &Path) -> Option<PathBuf> — Where a path of a snapshot (`<source key>\…`) goes back to, from `origins`: None if it has no place on this PC.
+2083: pub fn restore_target(rel: &Path, to: &Target) -> Option<PathBuf> — Where a path of a snapshot goes back to.
+2095: pub fn shown(s: &str) -> String — Text from the destination as it is shown: the controls that reorder text (a name that reads "invoice.pdf" but is "…\u{202E}fdp.exe
+2105: fn put_in_place(part: &Path, dst: &Path, aside: &str) -> io::Result<bool> — Gives a file written under a temporary name its real one.
+2123: pub fn restore(snap: &Path, rel: &Path, to: &Target, label: &str, stop: &AtomicBool, progress: &mut dyn FnMut(&Progress)) -> Result<Restored, Fail> — Puts a file or a folder of a snapshot back.
 
 ## apps/backup/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -157,33 +181,43 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 19: pub fn french() -> bool
 23: fn system_french() -> bool
 30: pub fn fill(s: &str, args: &[&str]) -> String — `{}` holes filled in order.
-45: pub fn count(n: u64) -> String — 1204 → "1,204" (English), "1 204" (French).
-59: pub fn files(n: u64) -> String — "1 file", "12 files".
-64: pub fn size(b: u64) -> String — 1_500_000 → "1.4 MB" (English), "1,4 Mo" (French).
-79: pub fn when(t: u64, now: u64) -> String — A moment, near `now`: "Today 14:30", "Yesterday 09:05", "Nov 3, 14:30", "Nov 3, 2025".
-104: pub fn tr(en: &'static str) -> &'static str
+45: pub fn count(n: u64) -> String — 1204 → "1,204" (English), "1 204" (French), "1.204" (German).
+50: pub fn files(n: u64) -> String — "1 file", "12 files".
+55: pub fn size(b: u64) -> String — 1_500_000 → "1.4 MB" (English), "1,4 Mo" (French), "1,4 MB" (German).
+68: pub fn when(t: u64, now: u64) -> String — A moment, near `now`: "Today 14:30", "Yesterday 09:05", "Nov 3, 14:30", "Nov 3, 2025".
+93: pub fn tr(en: &'static str) -> &'static str
 
 ## apps/backup/src/main.rs
-45: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-49: fn main()
+49: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+53: fn main()
 
 ## apps/backup/src/settings.rs
-13: pub struct Settings
-25: Settings::fn default() -> Self
-30: fn save_json<T: Serialize>(name: &str, v: &T)
-42: fn load_json<T: for<'a> Deserialize<'a> + Default>(name: &str) -> T
-48: fn load_from<T: for<'a> Deserialize<'a> + Default>(file: &std::path::Path) -> T — A file that does not read as it should is kept aside (`<name>.bad`) before the defaults replace it at the next save: the plans in 
-62: Settings::pub fn load() -> Settings
-65: Settings::pub fn save(&self)
-73: pub struct Last — How the last run of a plan went.
-83: pub struct PlanState
-93: pub struct Store
-99: Store::pub fn load() -> Store
-102: Store::pub fn save(&self)
-106: Store::pub fn state(&self, id: u64) -> PlanState
-109: Store::pub fn plan(&self, id: u64) -> Option<&Plan>
-115: pub fn fail_code(f: &Fail) -> String — A failure, as kept in plans.json.
-130: pub fn fail_from(code: &str) -> Fail
+18: pub struct Settings
+33: Settings::fn default() -> Self
+39: fn save_json<T: Serialize>(file: &Path, v: &T) -> io::Result<()> — Whole and on the disk before it takes the place of the file that was there: a power cut leaves one or the other.
+56: enum Loaded<T> — What a file of the data folder gives.
+66: fn read_once<T: for<'a> Deserialize<'a>>(file: &Path) -> Loaded<T> — Reads a file.
+80: fn load_from<T: for<'a> Deserialize<'a>>(file: &Path, patience: Duration) -> Loaded<T> — The same at the start of the app: a file held by another program is asked for again for a while.
+89: const PATIENCE: Duration = Duration::from_secs(2);
+92: fn set_aside(file: &Path) -> bool — Gives a file a name no other one has: `plans.json.bad`, then `plans.json.2.bad`… False: it stays where it is.
+103: Settings::pub fn load() -> Settings
+110: Settings::pub fn save(&mut self)
+124: pub struct Last — How the last run of a plan went.
+134: pub struct PlanState
+144: pub struct Store
+155: PlanState::pub fn record(&mut self, start: u64, end: u64, result: &Result<Report, Fail>) — How a run that began at `start` and has just ended went.
+168: PlanState::pub fn runs(&self) -> Vec<u64> — When the plan has run, if it ever worked: its copies have these dates (`engine::own_folder`).
+178: pub fn past(t: u64, now: u64) -> u64 — A date of `PlanState`, as the schedules count it.
+183: Store::pub fn file() -> PathBuf
+186: Store::pub fn load() -> Store
+189: Store::fn load_from(file: &Path, patience: Duration) -> Store
+197: Store::pub fn save(&mut self) -> bool — False: nothing is kept (disk full, or the plans that could not be read are still held by another program).
+202: Store::fn save_to(&mut self, file: &Path) -> bool
+210: Store::pub fn take_back(&mut self, file: &Path) -> bool — The plans that could not be read at the start, once they can be: they come back, with those made meanwhile.
+222: Store::pub fn state(&self, id: u64) -> PlanState
+225: Store::pub fn plan(&self, id: u64) -> Option<&Plan>
+231: pub fn fail_code(f: &Fail) -> String — A failure, as kept in plans.json.
+246: pub fn fail_from(code: &str) -> Fail
 
 ## apps/backup/src/sys.rs
 26: pub const WM_TRAY: u32 = WM_APP + 61; — The message the icon sends to the window.
@@ -208,23 +242,31 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 164: pub struct Local
 175: pub fn local(unix: u64) -> Local
 188: pub fn day_start(unix: u64) -> u64 — Unix time of the local midnight that starts the day of `unix`.
-194: pub fn stamp(unix: u64) -> String — The name of a run: "2026-11-11 14-30-05" (sorts by date, valid as a folder name).
-203: pub enum Place — What kind of place a destination is.
-211: fn drive_letter(p: &Path) -> Option<char> — "E:" for E:\Backups.
-221: fn root_of(letter: char) -> HSTRING
-225: pub fn place(p: &Path) -> Place
-240: fn volume(letter: char) -> Option<(u32, String)> — Serial number and label of the volume of drive `letter`.
-256: pub fn serial_of(p: &Path) -> Option<u32> — The serial number of the volume holding `p` (None for a network share).
-262: pub fn resolve(dest: &Path, serial: Option<u32>) -> Option<PathBuf> — Where the destination is now: the same path, or the same folder on the drive with this serial number under another letter.
-289: pub fn coarse_dates(p: &Path) -> bool — Does the drive of `p` round the dates of its files (exFAT, FAT32)? False when Windows does not say.
-304: pub fn space(p: &Path) -> Option<(u64, u64)> — Free and total bytes of the drive or share that holds `p`.
+195: pub fn clock_at(unix: u64, days: i64, hour: u8) -> u64 — When the clock shows `hour`:00 on the local day of `unix`, or `days` later (sooner).
+204: pub fn day_from(unix: u64, hour: u8) -> (u64, u64) — The last time the clock showed `hour`:00, and the next one: the bounds of a day of a daily plan.
+209: fn around(unix: u64, at: impl Fn(i64) -> u64) -> (u64, u64) — `at`: the moment of each day, 0 being today.
+215: fn clock_in(unix: u64, days: i64, hour: u8, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<u64> — [`clock_at`], None if Windows cannot tell.
+243: pub fn stamp(unix: u64) -> String — The name of a run: "2026-11-11 14-30-05" (sorts by date, valid as a folder name).
+252: pub enum Place — What kind of place a destination is.
+260: fn drive_letter(p: &Path) -> Option<char> — "E:" for E:\Backups.
+270: fn root_of(letter: char) -> HSTRING
+274: pub fn place(p: &Path) -> Place
+289: fn volume(letter: char) -> Option<(u32, String)> — Serial number and label of the volume of drive `letter`.
+305: pub fn serial_of(p: &Path) -> Option<u32> — The serial number of the volume holding `p` (None for a network share).
+311: pub fn resolve(dest: &Path, serial: Option<u32>) -> Option<PathBuf> — Where the destination is now: the same path, or the same folder on the drive with this serial number under another letter.
+338: pub const FAT_MOST: u64 = u32::MAX as u64; — The biggest file FAT32 can hold: 4 GB less one byte.
+341: fn file_system(p: &Path) -> Option<String> — The file system of the drive of `p`, in capitals ("NTFS", "FAT32", "EXFAT");
+352: pub fn coarse_dates(p: &Path) -> bool — Does the drive of `p` round the dates of its files (exFAT, FAT32)? False when Windows does not say.
+357: pub fn biggest_file(p: &Path) -> Option<u64> — The biggest file the drive of `p` can hold: its whole size, and what FAT32 allows.
+364: pub fn space(p: &Path) -> Option<(u64, u64)> — Free and total bytes of the drive or share that holds `p`.
 
 ## apps/backup/src/test_hook.rs
 34: pub fn start(win: Window, quitting: Rc<Cell<bool>>)
-58: fn on_ui(sender: &Sender, f: impl FnOnce(&mut App, &mut plume_ui::Cx) -> Value + Send + 'static) -> Value
-73: fn click(app: &mut App, cx: &mut plume_ui::Cx, want: &str, clicks: u8) -> Value
-91: fn run(sender: &Sender, line: &str) -> String
-179: fn state(app: &mut App) -> Value
+59: pub fn slow_drive() — The destination of a plan being saved takes this long to answer (PLUME_TEST_SLOW, in milliseconds).
+65: fn on_ui(sender: &Sender, f: impl FnOnce(&mut App, &mut plume_ui::Cx) -> Value + Send + 'static) -> Value
+80: fn click(app: &mut App, cx: &mut plume_ui::Cx, want: &str, clicks: u8) -> Value
+98: fn run(sender: &Sender, line: &str) -> String
+186: fn state(app: &mut App) -> Value
 
 ## apps/backup/src/today.rs
 15: const BOOST_PLAN: &str = "Plume Boost settings"; — Plume Boost's plan (see `apps/boost/src/backup_link.rs`).
@@ -250,81 +292,89 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 68: pub enum Field
 77: pub enum Id
 156: pub struct Draft — The plan being edited.
-163: pub struct Running
-173: Running::pub fn left(&self) -> Option<u64> — Seconds still needed, once there is enough to tell.
-178: pub struct Restoring
-185: pub enum MenuKind — What an open list chooses.
-193: pub struct Menu — The open list, under the control `at`.
-200: pub enum Browse
-210: pub enum Zone — Scrollable zones.
-218: const ZONES: usize = 6;
-220: pub struct App
-301: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-307: pub fn theme(set: &Settings) -> Theme — The theme: the setting, otherwise Plume Suite's (Appearance), Plume Web's or Windows';
-311: fn new_id() -> u64
-316: pub fn step(list: &[u32], cur: u32, up: bool) -> u32 — The next value of a stepper's list (`up`: towards the end).
-323: App::pub fn new(win: Window, gfx: Rc<Gfx>, keep: Rc<Cell<bool>>) -> App
-385: App::pub fn start(&mut self) — Starts the clock of the schedules (once the window exists).
-390: App::pub fn note(&mut self, what: String)
-397: App::fn say(&mut self, text: String, cx: &mut Cx)
-403: App::pub fn update_keep(&mut self)
-408: App::fn bg<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut App, T, &mut Cx) + Send + 'static) — Runs `work` on another thread, then `done` here with its result.
-423: App::pub fn fail_text(f: &Fail) -> String
-441: App::pub fn tray_text(&self) -> String
-450: App::fn update_tip(&mut self)
-460: App::pub fn busy(&self, id: u64) -> bool
-466: App::pub fn check_schedules(&mut self, read: bool) — Looks at which destinations are there (on another thread: a network share can take a while), then starts what is due.
-514: App::pub fn plan_state(&self, i: usize, now: u64) -> State — How plan `i` is doing.
-521: App::pub fn due(&self, plan: &Plan, here: bool, was: Option<bool>, now: u64) -> bool — Is a plan due, given whether its destination is there and was there at the last check?
-525: App::pub fn on_presence(&mut self, res: Vec<(u64, bool)>, now: u64, cx: &mut Cx)
-537: App::pub fn enqueue(&mut self, id: u64, cx: &mut Cx)
-544: App::fn start_next(&mut self, cx: &mut Cx)
-608: App::fn set_folder(&mut self, id: u64, folder: String) — A run gave its plan a folder of its own at the destination (see `engine::own_folder`).
-617: App::fn on_progress(&mut self, id: u64, p: Progress, cx: &mut Cx)
-630: App::pub fn on_done(&mut self, id: u64, now: u64, result: Result<Report, Fail>, cx: &mut Cx)
-684: App::pub fn cli_request(&mut self, req: crate::cli::Cli, nonce: String, cx: &mut Cx) — A request of `plume-backup.exe --ensure-plan` / `--run-plan` handed to this window, which owns plans.json.
-716: App::fn notify(&mut self, name: &str, result: &Result<Report, Fail>)
-750: App::fn edit_plan(&mut self, index: Option<usize>)
-762: App::pub fn field_text(&self, f: Field) -> String
-775: App::fn set_field(&mut self, f: Field, text: String)
-789: App::fn close_field(&mut self, cx: &mut Cx) — Closes the open field (its text is already in the draft).
-796: App::pub fn add_source(&mut self, p: PathBuf)
-804: App::pub fn set_dest(&mut self, p: PathBuf)
-810: App::fn save_draft(&mut self, cx: &mut Cx)
-854: App::fn delete_plan(&mut self, cx: &mut Cx)
-879: App::pub fn load_snaps(&mut self)
-934: App::pub fn show_versions(&mut self, path: PathBuf, cx: &mut Cx) — Opens the backups on a file or a folder of this PC ("Previous versions" of Plume FEx).
-947: App::fn show_found(&mut self, found: Option<(usize, PathBuf)>, cx: &mut Cx)
-964: App::pub fn dir_now(&self) -> Option<PathBuf>
-969: App::pub fn list_dir(&mut self)
-974: App::fn read_dir(&mut self, again: bool) — Reads the folder shown.
-1009: App::pub fn restore_rel(&self) -> Option<PathBuf> — What the restore buttons act on: the selected row, otherwise the folder shown (not the top of a backup).
-1028: App::pub fn restore_place(&self) -> Option<PathBuf> — Where "Restore to its place" puts what the buttons act on: shown before anything is restored.
-1033: App::fn origins_now(&self) -> Vec<(String, PathBuf)> — The places of the backup shown (none while they are being read for another one).
-1042: App::fn chosen(&self) -> Option<(PathBuf, Snapshot)> — What is chosen now, and the backup it is in: taken before a dialog opens, so that nothing that happens meanwhile (a backup that en
-1046: App::fn do_restore(&mut self, chosen: Option<(PathBuf, Snapshot)>, to: Target, cx: &mut Cx)
-1119: App::pub fn goto(&mut self, v: View, cx: &mut Cx)
-1138: App::fn draft_mut(&mut self) -> Option<&mut Plan>
-1142: App::fn pick_folder(&self, title: &'static str, then: impl FnOnce(&mut App, PathBuf) + 'static, cx: &mut Cx)
-1155: App::pub fn act(&mut self, id: Id, cx: &mut Cx)
-1392: App::fn apply_theme(&mut self)
-1398: App::pub fn shutdown(&mut self) — The window goes away for good: a backup in progress stops (it carries on next time), the icon goes.
-1409: App::fn open_menu(&mut self, kind: MenuKind, id: Id) — Opens a list under the control `id`.
-1415: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of the open list: arrows, Home, End, Enter, Esc.
-1449: App::fn rows_key(&mut self, vk: u16) -> bool — The keys of the restore page's list of files.
-1474: App::fn drag_to(&mut self, z: Zone, y: f32) — The scroll bar of zone `z` follows the pointer.
-1481: App::fn zone_at(&self, p: Pt) -> Option<Zone>
-1495: pub enum Look — What a look at a plan's destination does.
-1503: pub fn look(plan: &Plan, st: &PlanState, was: Option<bool>, read: bool, now: u64) -> Look
-1513: pub fn room_text(n: u64) -> String — "2 oldest versions removed", after a run that made room.
-1518: pub fn is_due(plan: &Plan, st: &PlanState, busy: bool, here: bool, was: Option<bool>, now: u64) -> bool — The rules of the schedules.
-1540: pub fn percent(p: &Progress) -> u32 — Progress of a run, in percent (by bytes, by files when there are no bytes).
-1548: fn forward(p: &Progress, since_last: Duration, end_shown: &mut Option<Phase>) -> bool — Whether a report of a run goes to the window: one per 120 ms, and the end of each step, once (after the last copy the files remove
-1560: App::fn paint(&mut self, c: &mut plume_ui::Canvas, cx: &mut plume_ui::PaintCx)
-1564: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1730: App::fn area(&self, p: Pt) -> Area
-1739: App::fn cursor(&self, p: Pt) -> Cursor
-1746: App::fn as_any(&mut self) -> &mut dyn Any
+166: Draft::pub fn set_dest(&mut self, p: PathBuf) — The destination was chosen (the same one, after another drive took its place, included): the drive that is there now is the plan's
+171: Draft::pub fn set(&mut self, f: Field, text: String)
+186: pub struct Running
+196: Running::pub fn left(&self) -> Option<u64> — Seconds still needed, once there is enough to tell.
+201: pub struct Restoring
+208: pub enum MenuKind — What an open list chooses.
+216: pub struct Menu — The open list, under the control `at`.
+223: pub enum Browse
+233: pub enum Zone — Scrollable zones.
+241: const ZONES: usize = 6;
+243: pub struct App
+328: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+334: pub fn theme(set: &Settings) -> Theme — The theme: the setting, otherwise Plume Suite's (Appearance), Plume Web's or Windows';
+338: fn new_id() -> u64
+343: pub fn step(list: &[u32], cur: u32, up: bool) -> u32 — The next value of a stepper's list (`up`: towards the end).
+350: App::pub fn new(win: Window, gfx: Rc<Gfx>, keep: Rc<Cell<bool>>) -> App
+414: App::pub fn start(&mut self) — Starts the clock of the schedules (once the window exists).
+424: App::fn take_back(&mut self) — plans.json could not be read when the app started (`Store::held`): once it can be, the plans come back.
+438: App::pub fn note(&mut self, what: String)
+445: App::fn say(&mut self, text: String, cx: &mut Cx)
+451: App::pub fn update_keep(&mut self)
+456: App::fn bg<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut App, T, &mut Cx) + Send + 'static) — Runs `work` on another thread, then `done` here with its result.
+471: App::pub fn fail_text(f: &Fail) -> String
+489: App::pub fn tray_text(&self) -> String
+498: App::fn update_tip(&mut self)
+508: App::pub fn busy(&self, id: u64) -> bool
+514: App::pub fn check_schedules(&mut self, read: bool) — Looks at which destinations are there (on another thread: a network share can take a while), then starts what is due.
+562: App::pub fn plan_state(&self, i: usize, now: u64) -> State — How plan `i` is doing.
+569: App::pub fn due(&self, plan: &Plan, here: bool, was: Option<bool>, now: u64) -> bool — Is a plan due, given whether its destination is there and was there at the last check?
+573: App::pub fn on_presence(&mut self, res: Vec<(u64, bool)>, now: u64, cx: &mut Cx)
+585: App::pub fn enqueue(&mut self, id: u64, cx: &mut Cx)
+592: App::fn start_next(&mut self, cx: &mut Cx)
+658: App::fn set_folder(&mut self, id: u64, folder: String) — A run gave its plan a folder of its own at the destination (see `engine::own_folder`).
+667: App::fn on_progress(&mut self, id: u64, p: Progress, cx: &mut Cx)
+681: App::pub fn on_done(&mut self, id: u64, start: u64, result: Result<Report, Fail>, cx: &mut Cx) — `start`: when the run began.
+729: App::pub fn cli_request(&mut self, req: crate::cli::Cli, nonce: String, cx: &mut Cx) — A request of `plume-backup.exe --ensure-plan` / `--run-plan` handed to this window, which owns plans.json.
+774: App::fn ensured(&mut self, name: &str, done: Result<bool, String>, nonce: &str, cx: &mut Cx) — The answer to `--ensure-plan`: whether the plan changed, or why it could not be made.
+787: App::fn notify(&mut self, name: &str, result: &Result<Report, Fail>)
+821: App::fn edit_plan(&mut self, index: Option<usize>)
+833: App::pub fn field_text(&self, f: Field) -> String
+846: App::fn set_field(&mut self, f: Field, text: String)
+856: App::fn saving_draft(&self) -> bool — Is the plan of the editor being saved?
+860: App::fn cancel_draft(&mut self, cx: &mut Cx)
+868: App::fn close_field(&mut self, cx: &mut Cx) — Closes the open field (its text is already in the draft).
+875: App::pub fn add_source(&mut self, p: PathBuf)
+883: App::pub fn set_dest(&mut self, p: PathBuf)
+889: App::fn save_draft(&mut self, cx: &mut Cx)
+954: App::fn store_plan(&mut self, plan: Plan, cx: &mut Cx) — The end of `save_draft`: the plan takes its place in the list and in plans.json.
+973: App::fn keep_plan(&mut self, mut plan: Plan) -> bool — Puts a plan in the list and in plans.json.
+987: App::fn delete_plan(&mut self, cx: &mut Cx)
+1011: App::pub fn load_snaps(&mut self)
+1066: App::pub fn show_versions(&mut self, path: PathBuf, cx: &mut Cx) — Opens the backups on a file or a folder of this PC ("Previous versions" of Plume FEx).
+1079: App::fn show_found(&mut self, found: Option<(usize, PathBuf)>, cx: &mut Cx)
+1096: App::pub fn dir_now(&self) -> Option<PathBuf>
+1101: App::pub fn list_dir(&mut self)
+1106: App::fn read_dir(&mut self, again: bool) — Reads the folder shown.
+1141: App::pub fn restore_rel(&self) -> Option<PathBuf> — What the restore buttons act on: the selected row, otherwise the folder shown (not the top of a backup).
+1160: App::pub fn restore_place(&self) -> Option<PathBuf> — Where "Restore to its place" puts what the buttons act on: shown before anything is restored.
+1165: App::fn origins_now(&self) -> Vec<(String, PathBuf)> — The places of the backup shown (none while they are being read for another one).
+1174: App::fn chosen(&self) -> Option<(PathBuf, Snapshot)> — What is chosen now, and the backup it is in: taken before a dialog opens, so that nothing that happens meanwhile (a backup that en
+1178: App::fn do_restore(&mut self, chosen: Option<(PathBuf, Snapshot)>, to: Target, cx: &mut Cx)
+1251: App::pub fn goto(&mut self, v: View, cx: &mut Cx)
+1274: App::fn draft_mut(&mut self) -> Option<&mut Plan>
+1278: App::fn pick_folder(&self, title: &'static str, then: impl FnOnce(&mut App, PathBuf) + 'static, cx: &mut Cx)
+1291: App::pub fn act(&mut self, id: Id, cx: &mut Cx)
+1532: App::fn apply_theme(&mut self)
+1538: App::pub fn shutdown(&mut self) — The window goes away for good: a backup in progress stops (it carries on next time), the icon goes.
+1553: App::fn open_menu(&mut self, kind: MenuKind, id: Id) — Opens a list under the control `id`.
+1559: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of the open list: arrows, Home, End, Enter, Esc.
+1593: App::fn rows_key(&mut self, vk: u16) -> bool — The keys of the restore page's list of files.
+1618: App::fn drag_to(&mut self, z: Zone, y: f32) — The scroll bar of zone `z` follows the pointer.
+1625: App::fn zone_at(&self, p: Pt) -> Option<Zone>
+1639: pub enum Look — What a look at a plan's destination does.
+1647: pub fn look(plan: &Plan, st: &PlanState, was: Option<bool>, read: bool, now: u64) -> Look
+1657: pub fn room_text(n: u64) -> String — "2 oldest versions removed", after a run that made room.
+1662: pub fn is_due(plan: &Plan, st: &PlanState, busy: bool, here: bool, was: Option<bool>, now: u64) -> bool — The rules of the schedules.
+1685: pub fn percent(p: &Progress) -> u32 — Progress of a run, in percent (by bytes, by files when there are no bytes).
+1693: fn forward(p: &Progress, since_last: Duration, end_shown: &mut Option<Phase>) -> bool — Whether a report of a run goes to the window: one per 120 ms, and the end of each step, once (after the last copy the files remove
+1705: App::fn paint(&mut self, c: &mut plume_ui::Canvas, cx: &mut plume_ui::PaintCx)
+1709: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1877: App::fn area(&self, p: Pt) -> Area
+1886: App::fn cursor(&self, p: Pt) -> Cursor
+1893: App::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/backup/src/ui/paint.rs
 29: const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-backup-256.png");
@@ -362,57 +412,73 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 392: App::fn paint_plan(&mut self, c: &mut Canvas, i: usize, state: &State, at: Rect, now: u64) -> f32 — One plan: its name and state, its folders, what to do;
 522: App::fn paint_progress(&mut self, c: &mut Canvas, r: Rect, p: &engine::Progress, left: Option<u64>) — The backup in progress: how far, how long still, the file being copied.
 550: App::fn paint_edit(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32)
-709: App::fn paint_settings(&mut self, c: &mut Canvas, cx: &PaintCx, x: f32, w: f32)
-759: App::fn paint_menu(&mut self, c: &mut Canvas, cx: &PaintCx) — The open list: the languages, the plans of the restore page, the versions of a file.
-787: App::fn paint_errors(&mut self, c: &mut Canvas, cx: &PaintCx) — The files the last backup of a plan had to leave out, and why.
-822: App::fn caption_hits(&mut self, cx: &PaintCx) — Over a dialog the window's own buttons stay.
-828: App::fn paint_toast(&mut self, c: &mut Canvas, cx: &PaintCx, text: &str)
-843: App::fn paint_confirm(&mut self, c: &mut Canvas, cx: &PaintCx, title: &str, sub: &str, yes: &str, ids: (Id, Id)) — A question before something goes for good: `ids` are Cancel and `yes`.
+710: App::fn paint_settings(&mut self, c: &mut Canvas, cx: &PaintCx, x: f32, w: f32)
+760: App::fn paint_menu(&mut self, c: &mut Canvas, cx: &PaintCx) — The open list: the languages, the plans of the restore page, the versions of a file.
+788: App::fn paint_errors(&mut self, c: &mut Canvas, cx: &PaintCx) — The files the last backup of a plan had to leave out, and why.
+824: App::fn caption_hits(&mut self, cx: &PaintCx) — Over a dialog the window's own buttons stay.
+830: App::fn paint_toast(&mut self, c: &mut Canvas, cx: &PaintCx, text: &str)
+845: App::fn paint_confirm(&mut self, c: &mut Canvas, cx: &PaintCx, title: &str, sub: &str, yes: &str, ids: (Id, Id)) — A question before something goes for good: `ids` are Cancel and `yes`.
 
 ## apps/backup/src/ui/restore_view.rs
-27: const LIMIT: usize = 2000; — Results shown at most.
-28: const SNAP_H: f32 = 50.0;
-30: const ROW_H: f32 = 36.0; — Rows of the files: a folder's, and those of a list (the folder of each file under its name).
-31: const FOUND_H: f32 = 46.0;
-34: pub struct List — A list of files that takes the place of the folder: the results of a search, or what a backup changed.
-46: List::fn drop(&mut self)
-53: App::pub fn from(&self) -> Option<&Snapshot> — The snapshot the selection comes from: the one a found file is in, otherwise the one chosen by its date.
-64: App::fn before(&self, i: usize) -> Option<&Snapshot> — The version before `i`, which its changes are measured from.
-68: App::fn list_with(&mut self, query: Option<String>, of: PathBuf, work: impl FnOnce(&AtomicBool) -> Option<Vec<Found>> + Send + 'static)
-88: App::pub fn search(&mut self, text: String) — The text of the search field changed.
-101: App::pub fn toggle_changes(&mut self) — "Only what changed": the files of the chosen backup that differ from the one before;
-112: App::pub fn close_list(&mut self) — Back to the folders of the chosen backup.
-120: App::fn late(&self) -> bool — The rows on the screen are still those of the folder before: they cannot be chosen under the new one's name.
-124: App::pub fn row_count(&self) -> usize
-129: App::pub fn select_row(&mut self, i: usize) — A row takes the selection: where it goes back to, and the other versions of it, are looked up.
-146: App::fn look_up(&mut self)
-163: App::pub fn take_version(&mut self, k: usize) — Another version of the selected file: from now on the buttons put that one back.
-183: App::pub fn open_row(&mut self, i: usize) — Enter or a double click: into a folder;
-206: App::pub fn snap_title(&self, s: &Snapshot) -> String
-216: App::pub fn paint_restore(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32)
-261: App::fn paint_dates(&mut self, c: &mut Canvas, left: Rect) — The backups, newest first: when, and what each one changed.
-301: App::fn paint_files(&mut self, c: &mut Canvas, right: Rect)
-411: App::fn paint_crumbs(&mut self, c: &mut Canvas, x: f32, y: f32, end: f32) — Up, the date, then the folders.
-448: App::fn paint_answer(&mut self, c: &mut Canvas, r: Rect) — What will be put back, from which version, where it goes, and the two buttons.
-501: App::fn paint_restoring(&mut self, c: &mut Canvas, r: Rect, p: &engine::Progress, asked: bool) — The restore in progress, in the place of its buttons: how far, the file being written, Stop.
-525: App::pub fn selected_version(&self) -> Option<&(usize, u64, u64)> — The content of the selected file among its versions, by size and date (the snapshot shown may share it with a newer one, which is 
-535: pub fn snap_words(s: &Snapshot, oldest: bool) -> String — What a backup is, in a few words: what it changed, otherwise how many files it holds.
+28: const LIMIT: usize = 2000; — Results shown at most.
+29: const SNAP_H: f32 = 50.0;
+31: const ROW_H: f32 = 36.0; — Rows of the files: a folder's, and those of a list (the folder of each file under its name).
+32: const FOUND_H: f32 = 46.0;
+35: pub struct List — A list of files that takes the place of the folder: the results of a search, or what a backup changed.
+47: List::fn drop(&mut self)
+54: App::pub fn from(&self) -> Option<&Snapshot> — The snapshot the selection comes from: the one a found file is in, otherwise the one chosen by its date.
+65: App::fn before(&self, i: usize) -> Option<&Snapshot> — The version before `i`, which its changes are measured from.
+70: App::fn list_with( — `work` gives the files;
+104: App::fn fill_list(&mut self, of: &Arc<AtomicBool>, found: Vec<Found>, busy: bool) — The files of the list made by the work `of` (its stop flag).
+122: App::pub fn search(&mut self, text: String) — The text of the search field changed.
+135: App::pub fn toggle_changes(&mut self) — "Only what changed": the files of the chosen backup that differ from the one before;
+146: App::pub fn close_list(&mut self) — Back to the folders of the chosen backup.
+154: App::fn late(&self) -> bool — The rows on the screen are still those of the folder before: they cannot be chosen under the new one's name.
+158: App::pub fn row_count(&self) -> usize
+163: App::pub fn select_row(&mut self, i: usize) — A row takes the selection: where it goes back to, and the other versions of it, are looked up.
+180: App::fn look_up(&mut self)
+197: App::pub fn take_version(&mut self, k: usize) — Another version of the selected file: from now on the buttons put that one back.
+217: App::pub fn open_row(&mut self, i: usize) — Enter or a double click: into a folder;
+240: App::pub fn snap_title(&self, s: &Snapshot) -> String
+250: App::pub fn paint_restore(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32)
+295: App::fn paint_dates(&mut self, c: &mut Canvas, left: Rect) — The backups, newest first: when, and what each one changed.
+335: App::fn paint_files(&mut self, c: &mut Canvas, right: Rect)
+445: App::fn paint_crumbs(&mut self, c: &mut Canvas, x: f32, y: f32, end: f32) — Up, the date, then the folders.
+482: App::fn paint_answer(&mut self, c: &mut Canvas, r: Rect) — What will be put back, from which version, where it goes, and the two buttons.
+535: App::fn paint_restoring(&mut self, c: &mut Canvas, r: Rect, p: &engine::Progress, asked: bool) — The restore in progress, in the place of its buttons: how far, the file being written, Stop.
+559: App::pub fn selected_version(&self) -> Option<&(usize, u64, u64)> — The content of the selected file among its versions, by size and date (the snapshot shown may share it with a newer one, which is
+569: pub fn snap_words(s: &Snapshot, oldest: bool) -> String — What a backup is, in a few words: what it changed, otherwise how many files it holds.
 
 ## apps/backup/src/ui/status.rs
 13: const OLD_DAYS: u64 = 7; — A plan that has a schedule and no backup for this many days needs a look.
 16: pub enum State
 36: State::pub fn of(plan: &Plan, st: &PlanState, here: Option<bool>, running: bool, queued: bool, now: u64) -> State — `here`: the destination was there at the last look (None: not looked yet).
-68: State::pub fn troubled(&self) -> bool — Something is wrong, and it has a remedy.
-72: State::pub fn label(&self) -> String
-88: State::pub fn words(&self) -> Option<String> — The problem, and what to do about it.
-105: pub struct Fact — One of the four facts under a plan.
-117: pub struct Info — What a plan's folder holds and the space around it.
-125: pub struct Facts;
-129: Facts::pub fn of(plan: &Plan, st: &PlanState, here: Option<bool>, info: Option<&Info>, now: u64) -> [Fact; 4] — Last backup, next backup, size, free space.
-174: pub fn next_text(plan: &Plan, st: &PlanState, here: Option<bool>, now: u64) -> String — When a plan runs next, in words.
-190: fn moment(t: u64, now: u64) -> String — "Today 18:00", "Tomorrow 12:00".
-200: pub fn seconds_left(done: u64, total: u64, secs: f64) -> Option<u64> — Seconds a run still needs, from what it copied in `secs`.
-207: pub fn left_text(secs: u64) -> String
+70: State::pub fn troubled(&self) -> bool — Something is wrong, and it has a remedy.
+74: State::pub fn label(&self) -> String
+90: State::pub fn words(&self) -> Option<String> — The problem, and what to do about it.
+107: pub struct Fact — One of the four facts under a plan.
+119: pub struct Info — What a plan's folder holds and the space around it.
+127: pub struct Facts;
+131: Facts::pub fn of(plan: &Plan, st: &PlanState, here: Option<bool>, info: Option<&Info>, now: u64) -> [Fact; 4] — Last backup, next backup, size, free space.
+176: pub fn next_text(plan: &Plan, st: &PlanState, here: Option<bool>, now: u64) -> String — When a plan runs next, in words.
+192: fn moment(t: u64, now: u64) -> String — "Today 18:00", "Tomorrow 12:00".
+201: pub fn seconds_left(done: u64, total: u64, secs: f64) -> Option<u64> — Seconds a run still needs, from what it copied in `secs`.
+208: pub fn left_text(secs: u64) -> String
+
+## apps/backup/tests/ui/test_plans.py
+24: def check(what, ok, more=""):
+32: def hold(path):
+49: class App:
+50: def __init__(self):
+60: def cmd(self, c, **k):
+65: def state(self):
+68: def click(self, i):
+75: def until(self, f, what):
+85: def choose(self, button, folder):
+89: def new_plan(self, source):
+98: def run(self, i):
+102: def quit(self):
+110: def cli(*args):
 
 ## apps/backup/tests/ui/test_window.py
 17: def check(what, ok, more=""):

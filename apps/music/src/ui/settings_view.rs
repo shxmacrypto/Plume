@@ -5,7 +5,7 @@ use crate::{
     audio::Cmd,
     cache,
     eq::PRESETS,
-    i18n::{fill, tr},
+    i18n::{fill, filled, tr},
     yt,
 };
 use plume_ui::{
@@ -447,7 +447,7 @@ impl App {
         let rows = vec![
             SetRow::new(
                 tr("Show the lyrics over games"),
-                tr("Ctrl+Shift+L shows or hides them, from any game."),
+                super::overlay::keys_line(self.overlay.as_ref().and_then(|o| o.keys)),
                 Ctl::Toggle(Hit::Toggle("overlay_on"), self.overlay.as_ref().is_some_and(|o| o.on)),
             ),
             SetRow::new(
@@ -507,7 +507,7 @@ impl App {
             Ctl::one(&[tr("No preference"), tr("Explicit"), tr("Clean")], cur, "version"),
         ));
         let status = match &self.versions {
-            Some(v) => fill(tr("Checking {a} of {b}…"), &[&v.done.to_string(), &v.total.to_string()]),
+            Some(v) => filled("Checking {a} of {b}…", &[&v.done.to_string(), &v.total.to_string()]),
             None => tr("Playlists and liked songs switch to that version; likes and plays follow.").to_string(),
         };
         let mut btns = vec![SetBtn::new(if self.versions.is_some() { tr("Stop") } else { tr("Replace") }, Hit::Action("versions"))];
@@ -551,7 +551,7 @@ impl App {
         // the cache of streamed songs
         y = self.group(c, x, y, w, tr(GROUPS[6]));
         let used = match cache::report() {
-            Some(r) => fill(tr("{size} for {n} songs. Your downloads are never deleted."), &[&cache::size_text(r.bytes), &r.songs.to_string()]),
+            Some(r) => filled("{size} for {n} songs. Your downloads are never deleted.", &[&cache::size_text(r.bytes), &r.songs.to_string()]),
             None => tr("Measuring…").to_string(),
         };
         // a size set before these choices: the closest one is shown
@@ -710,7 +710,11 @@ impl App {
                     "gapless" => s.gapless = !s.gapless,
                     "normalize" => s.normalize = !s.normalize,
                     "autoplay" => s.autoplay = !s.autoplay,
-                    "explicit" => s.explicit = !s.explicit,
+                    "explicit" => {
+                        s.explicit = !s.explicit;
+                        // (the songs of a mix's page)
+                        self.rows_for = None;
+                    }
                     "notify" => {
                         s.notify = !s.notify;
                         if !s.notify {
@@ -806,8 +810,7 @@ impl App {
             }
             Hit::FolderRemove(i) => {
                 if i < self.lib.folders.len() {
-                    self.lib.folders.remove(i);
-                    self.lib.dirty = true;
+                    self.folder_dropped(i);
                     self.rescan();
                 }
             }

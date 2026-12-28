@@ -6,7 +6,7 @@ use crate::{
     hub::DevState,
     i18n::{fill, french, tr},
     settings::{Dir, Entry, Kind, State},
-    thumb::Pix,
+    thumb::{self, Pix},
     util::size_words,
 };
 use plume_ui::{
@@ -108,13 +108,18 @@ fn disc(c: &mut Canvas, r: Rect, icon: &Icon, ink: Color) {
     c.icon(icon, r.centered(s, s), ink);
 }
 
+/// The name of a file's picture on the graphics card.
+fn pic_key(id: u64) -> u64 {
+    0x7468_0000_0000_0000 | id
+}
+
 /// The picture of a file, whole, in the middle of a soft plate.
 fn plate(app: &App, c: &mut Canvas, r: Rect, id: u64, pix: &Rc<Pix>) {
     c.fill_round(r, 9.0, app.theme.fill);
     let k = ((r.w - 4.0) / pix.w as f32).min((r.h - 4.0) / pix.h as f32);
     let q = r.centered(pix.w as f32 * k, pix.h as f32 * k);
     let (wic, pix) = (app.gfx().wic.clone(), pix.clone());
-    c.image(0x7468_0000_0000_0000 | id, q, 1.0, || unsafe {
+    c.image(pic_key(id), q, 1.0, || unsafe {
         wic.CreateBitmapFromMemory(pix.w, pix.h, &GUID_WICPixelFormat32bppPBGRA, pix.w * 4, &pix.data).ok().and_then(|b| b.cast().ok())
     });
 }
@@ -281,9 +286,31 @@ fn clip_hits(app: &mut App, area: Rect) {
     }
 }
 
+/// The buttons of the card, the main one first, chosen from what they act on: the newest that has come (`App::got_last`),
+/// not one that failed after it.
+fn card_buttons(done: &[&Entry]) -> &'static [Id] {
+    let Some(e) = done.first() else { return &[] };
+    match e.kind {
+        // (a program a phone sent does not start from the main button)
+        Kind::File if done.len() > 1 || e.path.as_deref().is_some_and(crate::util::can_run) => &[Id::GotFolder],
+        Kind::File => &[Id::GotOpen, Id::GotFolder],
+        Kind::Link => &[Id::GotOpen, Id::GotCopy],
+        Kind::Text => &[Id::GotCopy],
+    }
+}
+
+/// The line under the name of the only thing that has come.
+fn card_under(e: &Entry, copied: bool) -> String {
+    match e.kind {
+        Kind::File => size_words(e.size),
+        Kind::Text if copied => tr("Text copied to the clipboard").to_string(),
+        _ => String::new(),
+    }
+}
+
 /// What has just arrived: from whom, what, and the way to it. Returns the y below.
 fn paint_arrival(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
-    let Some((ids, device)) = app.got.as_ref().map(|g| (g.ids.clone(), g.device.clone())) else { return y };
+    let Some((ids, device, copied)) = app.got.as_ref().map(|g| (g.ids.clone(), g.device.clone(), g.copied)) else { return y };
     // newest first, as in the history
     let all: Vec<Entry> = app.history.iter().filter(|e| ids.contains(&e.id)).cloned().collect();
     let Some(first) = all.first().cloned() else {
@@ -295,18 +322,19 @@ fn paint_arrival(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
     let done: Vec<&Entry> = all.iter().filter(|e| e.state == State::Done).collect();
     let failed = running.is_empty() && done.is_empty();
     // the buttons under the words when there is no room beside them
-    let mut btns: Vec<(Btn, Id)> = Vec::new();
-    if running.is_empty() && !failed {
-        match (first.kind, done.len()) {
-            (Kind::File, 1) if first.path.as_deref().is_some_and(crate::util::can_run) => {
-                btns = vec![(Btn::new(tr("Show in folder")).primary(), Id::GotFolder)]
-            }
-            (Kind::File, 1) => btns = vec![(Btn::new(tr("Open")).primary(), Id::GotOpen), (Btn::new(tr("Show in folder")), Id::GotFolder)],
-            (Kind::File, _) => btns = vec![(Btn::new(tr("Show in folder")).primary(), Id::GotFolder)],
-            (Kind::Link, _) => btns = vec![(Btn::new(tr("Open")).primary(), Id::GotOpen), (Btn::new(tr("Copy")), Id::GotCopy)],
-            (Kind::Text, _) => btns = vec![(Btn::new(tr("Copy")).primary(), Id::GotCopy)],
-        }
-    }
+    let ids: &[Id] = if running.is_empty() { card_buttons(&done) } else { &[] };
+    let btns: Vec<(Btn, Id)> = ids
+        .iter()
+        .enumerate()
+        .map(|(k, id)| {
+            let b = Btn::new(match id {
+                Id::GotOpen => tr("Open"),
+                Id::GotFolder => tr("Show in folder"),
+                _ => tr("Copy"),
+            });
+            (if k == 0 { b.primary() } else { b }, *id)
+        })
+        .collect();
     let bw: f32 = btns.iter().map(|b| c.btn_w(&b.0) + 8.0).sum();
     let beside = w - 18.0 - 80.0 - bw - 60.0 > 200.0;
     let h = 100.0 + if beside || btns.is_empty() { 0.0 } else { BTN_H + 14.0 };
@@ -318,7 +346,9 @@ fn paint_arrival(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
     }
     // up to three pictures, else the sign of what it is
     let mut px = x + 18.0;
-    let pics: Vec<(u64, Rc<Pix>)> = done.iter().filter_map(|e| app.picture(e).map(|p| (e.id, p))).take(if w > 640.0 { 3 } else { 1 }).collect();
+    // (asked for the newest only, and a few more in case Windows has none for some: not for the whole of a big batch)
+    let newest = done.iter().filter(|e| e.path.as_deref().is_some_and(thumb::pictured)).take(6);
+    let pics: Vec<(u64, Rc<Pix>)> = newest.filter_map(|e| app.picture(e).map(|p| (e.id, p))).take(if w > 640.0 { 3 } else { 1 }).collect();
     if pics.is_empty() {
         disc(c, rect(px + 4.0, y + 22.0, 56.0, 56.0), if failed { &icons::CLOSE } else { entry_icon(&first) }, if failed { t.red } else { t.accent });
         px += 64.0;
@@ -347,12 +377,7 @@ fn paint_arrival(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         (from(tr("Received")), fill(tr("{} files received"), &[&done.len().to_string()]), format!("{} · {}", size_words(size), names.join(", ")))
     } else {
         let e = done[0];
-        let under = match e.kind {
-            Kind::File => size_words(e.size),
-            Kind::Text if app.settings.copy_text => tr("Text copied to the clipboard").to_string(),
-            _ => String::new(),
-        };
-        (from(tr("Received")), e.name.lines().next().unwrap_or("").chars().take(200).collect(), under)
+        (from(tr("Received")), e.name.lines().next().unwrap_or("").chars().take(200).collect(), card_under(e, copied))
     };
     let ty = y + if under.is_empty() { 29.0 } else { 20.0 };
     c.text(&over, rect(tx, ty, tw, 18.0), Font::SmallBold, if failed { t.red } else { green }, Align::Left);
@@ -389,11 +414,19 @@ fn paint_send(app: &mut App, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
         let field = rect(x + 18.0, y + 44.0, w - 36.0, 88.0);
         c.field(field, title, true, St::default(), &"compose");
         let inner = field.inset_xy(12.0, 9.0);
-        if app.compose_pending {
+        if !app.asks.is_empty() {
+            // the field is a window of its own, over all that is drawn: it leaves its place to the question, with the
+            // keyboard, and comes back with its text
+            if let Some(text) = app.win.edit_text() {
+                app.compose_kept = Some(text);
+                app.win.edit_hide();
+            }
+        } else if app.compose_pending || app.compose_kept.is_some() {
             app.compose_pending = false;
+            let text = app.compose_kept.take().unwrap_or_default();
             let bg = t.fill.over(t.card.over(t.bg));
             let st = EditStyle { fg: t.t1, bg, size: 14.0, select: None, placeholder: String::new(), password: false, multiline: true };
-            app.win.edit_show(inner, "", &st);
+            app.win.edit_show(inner, &text, &st);
             app.win.edit_focus();
         } else {
             app.win.edit_place(inner);
@@ -714,6 +747,9 @@ pub fn paint(app: &mut App, c: &mut Canvas, cx: &mut PaintCx) {
     let t = app.theme.clone();
     c.skin(&t);
     app.hits.clear();
+    for id in app.thumbs.next_image() {
+        c.forget_image(pic_key(id));
+    }
     c.clear(t.bg);
     let wide = cx.w >= WIDE;
     if wide {
@@ -752,4 +788,49 @@ pub fn paint(app: &mut App, c: &mut Canvas, cx: &mut PaintCx) {
         c.toast(cx.w, cx.h, None, &text, &"toast");
     }
     paint_ask(app, c, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str, state: State) -> Entry {
+        Entry {
+            id: 1,
+            dir: Dir::In,
+            kind: Kind::File,
+            name: name.into(),
+            path: (state == State::Done).then(|| std::path::PathBuf::from(r"C:\x").join(name)),
+            size: 2048,
+            done: 0,
+            state,
+            device: "Pixel".into(),
+            at: 1,
+            saves: 0,
+        }
+    }
+
+    /// The card of files that came one after the other, newest first: the buttons are those of the file they act on.
+    #[test]
+    fn a_received_program_is_not_opened_by_the_main_button() {
+        let buttons = |all: &[Entry]| card_buttons(&all.iter().filter(|e| e.state == State::Done).collect::<Vec<_>>()).to_vec();
+        let (setup, photo) = (file("setup.exe", State::Done), file("a.jpg", State::Done));
+        let failed = file("b.jpg", State::Failed);
+        assert_eq!(buttons(std::slice::from_ref(&setup)), [Id::GotFolder]);
+        assert_eq!(buttons(&[failed.clone(), setup.clone()]), [Id::GotFolder]);
+        assert_eq!(buttons(&[failed.clone(), photo.clone()]), [Id::GotOpen, Id::GotFolder]);
+        assert_eq!(buttons(&[photo.clone(), setup]), [Id::GotFolder]);
+        assert_eq!(buttons(&[failed]), []);
+        assert_eq!(buttons(&[Entry { kind: Kind::Link, ..photo.clone() }]), [Id::GotOpen, Id::GotCopy]);
+        assert_eq!(buttons(&[Entry { kind: Kind::Text, ..photo }]), [Id::GotCopy]);
+    }
+
+    #[test]
+    fn the_card_says_copied_only_when_it_is() {
+        let text = Entry { kind: Kind::Text, ..file("hello", State::Done) };
+        assert_eq!(card_under(&text, true), tr("Text copied to the clipboard"));
+        assert_eq!(card_under(&text, false), "");
+        assert_eq!(card_under(&Entry { kind: Kind::Link, ..text }, false), "");
+        assert!(!card_under(&file("a.jpg", State::Done), false).is_empty());
+    }
 }

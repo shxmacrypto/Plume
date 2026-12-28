@@ -51,7 +51,7 @@ Web's theme and accent (`plume.json`), else Windows'.
   generated `i18n_more.rs` through `plume_ui::lang::more()`) holds the window's main texts; page texts go through
   `pages::tr(en)` (generated table, then the French `match` in `src/pages/i18n.rs`, else English).
 - List of languages (`paint_languages`, opened by `Id::Language`, `Id::Lang(i)`: 0 = Windows' language, then `lang::ALL`): `set_setting("lang", code)`,
-  `lang::choose(code)`, `self.s` swapped at once. `fill(s, pairs)` replaces `{v}`, `{p}`, `{e}`, `{n}`, `{app}`…
+  then `Hub::speak`: `lang::choose(code)`, `self.s` swapped at once. `Hub::take_settings` reads language and look again from the file (after a restore or its undo). `fill(s, pairs)` replaces `{v}`, `{p}`, `{e}`, `{n}`, `{app}`…
 
 ## First-launch screen (`welcome.rs`)
 

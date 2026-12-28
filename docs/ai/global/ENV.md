@@ -5,10 +5,10 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 
 | Variable | Named in |
 |---|---|
-| `PLUME_BACKUP_DIR` | `apps/backup/src/cli.rs`, `apps/backup/src/settings.rs`, `apps/backup/src/sys.rs`, `apps/backup/tests/ui/test_window.py`, `apps/boost/src/backup_link.rs`, `apps/fex/src/shell/backups.rs` and 1 more |
-| `PLUME_BACKUP_NOACTIVATE` | `apps/backup/src/main.rs`, `apps/backup/tests/ui/test_window.py`, `apps/fex/tests/ui/test_jobs.py` |
-| `PLUME_BACKUP_RUN_KEY` | `apps/backup/src/sys.rs`, `apps/backup/tests/ui/test_window.py`, `apps/fex/tests/ui/test_jobs.py` |
-| `PLUME_BACKUP_TEST_PORT` | `apps/backup/src/main.rs`, `apps/backup/src/sys.rs`, `apps/backup/src/test_hook.rs`, `apps/backup/tests/ui/test_window.py`, `apps/fex/tests/ui/test_jobs.py` |
+| `PLUME_BACKUP_DIR` | `apps/backup/src/cli.rs`, `apps/backup/src/settings.rs`, `apps/backup/src/sys.rs`, `apps/backup/tests/ui/test_plans.py`, `apps/backup/tests/ui/test_window.py`, `apps/boost/src/backup_link.rs` and 2 more |
+| `PLUME_BACKUP_NOACTIVATE` | `apps/backup/src/main.rs`, `apps/backup/tests/ui/test_plans.py`, `apps/backup/tests/ui/test_window.py`, `apps/fex/tests/ui/test_jobs.py` |
+| `PLUME_BACKUP_RUN_KEY` | `apps/backup/src/sys.rs`, `apps/backup/tests/ui/test_plans.py`, `apps/backup/tests/ui/test_window.py`, `apps/fex/tests/ui/test_jobs.py` |
+| `PLUME_BACKUP_TEST_PORT` | `apps/backup/src/main.rs`, `apps/backup/src/sys.rs`, `apps/backup/src/test_hook.rs`, `apps/backup/tests/ui/test_plans.py`, `apps/backup/tests/ui/test_window.py`, `apps/fex/tests/ui/test_jobs.py` |
 | `PLUME_BINUTILS` | `build.ps1` |
 | `PLUME_BOOST_BACKUP_DEST` | `apps/boost/src/backup_link.rs` |
 | `PLUME_BOOST_BACKUP_EXE` | `apps/boost/src/backup_link.rs`, `apps/boost/tests/e2e.py` |
@@ -27,7 +27,7 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_CALENDAR_QUIET_REMINDERS` | `apps/calendar/src/main.rs` |
 | `PLUME_CALENDAR_RUN_KEY` | `apps/calendar/src/sys.rs`, `apps/calendar/tests/ui/test_calendar.py` |
 | `PLUME_CALENDAR_TEST_PORT` | `apps/calendar/src/main.rs`, `apps/calendar/src/test_hook.rs`, `apps/calendar/tests/ui/test_calendar.py` |
-| `PLUME_CALENDAR_TEST_TRAY` | `apps/calendar/src/main.rs` |
+| `PLUME_CALENDAR_TEST_TRAY` | `apps/calendar/src/main.rs`, `apps/calendar/tests/ui/test_calendar.py` |
 | `PLUME_CALENDAR_TZ` | `apps/calendar/src/tz.rs`, `apps/calendar/tests/ui/test_calendar.py` |
 | `PLUME_CLEAN_BIN_TEST` | `apps/clean/src/clean.rs` |
 | `PLUME_CLEAN_DIR` | `apps/clean/src/settings.rs`, `apps/clean/tests/ui/run.py` |
@@ -36,15 +36,17 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_CLEAN_SANDBOX` | `apps/clean/src/clean.rs`, `apps/clean/src/drives.rs`, `apps/clean/tests/ui/run.py` |
 | `PLUME_CLEAN_SANDBOX_ADMIN` | `apps/clean/src/clean.rs` |
 | `PLUME_CLEAN_SANDBOX_RUNNING` | `apps/clean/src/clean.rs` |
+| `PLUME_CLEAN_TEST_ALONE` | `apps/clean/src/clean.rs` |
 | `PLUME_CLEAN_TEST_PORT` | `apps/clean/src/main.rs`, `apps/clean/src/test_hook.rs`, `apps/clean/tests/ui/run.py` |
-| `PLUME_CLIPBOARD_DIR` | `apps/clipboard/src/store.rs` |
-| `PLUME_CLIPBOARD_FAKE_INPUT` | `apps/clipboard/src/input.rs` |
-| `PLUME_CLIPBOARD_HOTKEY` | `apps/clipboard/src/hotkey.rs` |
-| `PLUME_CLIPBOARD_LISTEN` | `apps/clipboard/src/main.rs` |
-| `PLUME_CLIPBOARD_NOACTIVATE` | `apps/clipboard/src/main.rs`, `apps/clipboard/src/ui/panel.rs` |
+| `PLUME_CLIPBOARD_DIR` | `apps/clipboard/src/store.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
+| `PLUME_CLIPBOARD_FAKE_INPUT` | `apps/clipboard/src/input.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
+| `PLUME_CLIPBOARD_HOTKEY` | `apps/clipboard/src/hotkey.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
+| `PLUME_CLIPBOARD_LISTEN` | `apps/clipboard/src/main.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
+| `PLUME_CLIPBOARD_NOACTIVATE` | `apps/clipboard/src/main.rs`, `apps/clipboard/src/ui/panel.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
 | `PLUME_CLIPBOARD_OCR` | `apps/clipboard/src/ocr.rs` |
-| `PLUME_CLIPBOARD_RUN_KEY` | `apps/clipboard/src/sys.rs` |
-| `PLUME_CLIPBOARD_TEST_PORT` | `apps/clipboard/src/main.rs`, `apps/clipboard/src/test_hook.rs` |
+| `PLUME_CLIPBOARD_OPEN` | `apps/clipboard/src/input.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
+| `PLUME_CLIPBOARD_RUN_KEY` | `apps/clipboard/src/sys.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
+| `PLUME_CLIPBOARD_TEST_PORT` | `apps/clipboard/src/main.rs`, `apps/clipboard/src/test_hook.rs`, `apps/clipboard/tests/ui/test_clipboard.py` |
 | `PLUME_CLIP_AUDIT` | `apps/music/src/yt.rs` |
 | `PLUME_CLIP_SURVEY` | `apps/music/src/yt.rs` |
 | `PLUME_CLIP_SURVEY_MAX` | `apps/music/src/yt.rs` |
@@ -54,17 +56,18 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_CONVERT_REG_ROOT` | `apps/convert/src/shell.rs`, `apps/convert/tests/window.py` |
 | `PLUME_CONVERT_TEST_PORT` | `apps/convert/src/main.rs`, `apps/convert/src/test_hook.rs`, `apps/convert/tests/window.py` |
 | `PLUME_CORE_EXE` | `build.ps1`, `launcher/build.rs` |
-| `PLUME_CRASH_LOG` | `apps/boost/tests/e2e.py`, `apps/calendar/tests/ui/test_calendar.py`, `apps/mail/tests/ui/mail.py`, `apps/mail/tests/ui/test_safe.py`, `apps/notepad/tests/e2e.py`, `apps/task/tests/e2e.py` and 2 more |
+| `PLUME_CRASH_LOG` | `apps/boost/tests/e2e.py`, `apps/calendar/tests/ui/test_calendar.py`, `apps/clipboard/tests/ui/test_clipboard.py`, `apps/mail/tests/ui/mail.py`, `apps/mail/tests/ui/test_safe.py`, `apps/notepad/tests/e2e.py` and 3 more |
 | `PLUME_CREATE_DIR` | `apps/create/src/settings.rs`, `apps/create/tests/ui/ctl.py` |
 | `PLUME_CREATE_NOACTIVATE` | `apps/create/src/main.rs`, `apps/create/src/ui/mod.rs`, `apps/create/tests/ui/ctl.py` |
-| `PLUME_CREATE_TEST_PORT` | `apps/create/src/main.rs`, `apps/create/src/test_hook.rs`, `apps/create/tests/ui/ctl.py` |
+| `PLUME_CREATE_TEST_PORT` | `apps/create/src/clip.rs`, `apps/create/src/main.rs`, `apps/create/src/test_hook.rs`, `apps/create/tests/ui/ctl.py` |
 | `PLUME_CUT_DIR` | `apps/cut/src/settings.rs`, `apps/cut/tests/e2e.py`, `apps/cut/tests/e2e_files.py` |
 | `PLUME_CUT_MUTE` | `apps/cut/src/ui/mod.rs`, `apps/cut/tests/e2e.py`, `apps/cut/tests/e2e_files.py` |
 | `PLUME_CUT_NOACTIVATE` | `apps/cut/src/main.rs`, `apps/cut/src/ui/mod.rs`, `apps/cut/tests/e2e.py`, `apps/cut/tests/e2e_files.py` |
 | `PLUME_CUT_OUT` | `apps/cut/src/settings.rs`, `apps/cut/tests/e2e.py`, `apps/cut/tests/e2e_files.py` |
-| `PLUME_CUT_PROJECTS` | `apps/cut/src/project.rs`, `apps/cut/tests/e2e.py`, `apps/cut/tests/e2e_files.py` |
+| `PLUME_CUT_PROJECTS` | `apps/cut/src/project.rs`, `apps/cut/src/settings.rs`, `apps/cut/tests/e2e.py`, `apps/cut/tests/e2e_files.py` |
 | `PLUME_CUT_TEST_NO_MIC` | `apps/cut/src/voice.rs`, `apps/cut/tests/e2e_files.py` |
 | `PLUME_CUT_TEST_PORT` | `apps/cut/src/main.rs`, `apps/cut/src/test_hook.rs`, `apps/cut/tests/e2e.py`, `apps/cut/tests/e2e_files.py` |
+| `PLUME_CUT_TEST_SLOW` | `apps/cut/src/project.rs`, `apps/cut/tests/e2e_waits.py` |
 | `PLUME_DEFAULTS_ROOT` | `apps/suite/src/ui.rs`, `apps/suite/tests/test_apps_page.py`, `apps/suite/tests/test_installer_windows.py`, `apps/suite/tests/test_setup.py`, `apps/suite/tests/test_update_chain.py`, `crates/plume-defaults/src/lib.rs` |
 | `PLUME_DROP_BIND` | `apps/drop/src/ui/mod.rs`, `apps/drop/tests/e2e.py` |
 | `PLUME_DROP_DIR` | `apps/drop/src/settings.rs`, `apps/drop/tests/e2e.py` |
@@ -74,7 +77,7 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_DROP_TOKEN` | `apps/drop/src/ui/mod.rs`, `apps/drop/tests/e2e.py` |
 | `PLUME_DROP_ZIP_BIG` | `apps/drop/src/zip_tests.rs` |
 | `PLUME_DROP_ZIP_SAMPLES` | `apps/drop/src/zip_tests.rs` |
-| `PLUME_EXT_STORE_URL` | `apps/web/src/extupd.rs`, `apps/web/tests/health_e2e.py` |
+| `PLUME_EXT_STORE_URL` | `apps/web/src/extupd.rs`, `apps/web/tests/health_e2e.py`, `apps/web/tests/security/guard_e2e.py` |
 | `PLUME_FAIL_SURFACE` | `crates/plume-ui/src/canvas.rs` |
 | `PLUME_FEX_ASKPASS` | `apps/fex/src/shell/sftp.rs` |
 | `PLUME_FEX_CLASSES_ROOT` | `apps/fex/src/shell/integration.rs`, `apps/fex/tests/ui/test_windows_integration.py`, `apps/web/src/defbrowser.rs`, `crates/plume-ui/src/folder.rs` |
@@ -87,11 +90,13 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_FEX_NOACTIVATE` | `apps/fex/src/app/jobs.rs`, `apps/fex/src/app/mod.rs`, `apps/fex/src/main.rs`, `apps/fex/tests/ui/bench_disk.py`, `apps/fex/tests/ui/fex.py`, `apps/fex/tests/ui/test_instance.py` and 1 more |
 | `PLUME_FEX_NO_HOOK` | `apps/fex/src/shell/hotkey.rs` |
 | `PLUME_FEX_PROFILE` | `apps/fex/src/app/settings.rs`, `apps/fex/src/shell/integration.rs`, `apps/fex/tests/ui/bench_disk.py`, `apps/fex/tests/ui/fex.py`, `apps/fex/tests/ui/test_instance.py`, `apps/fex/tests/ui/test_show_file.py` and 1 more |
-| `PLUME_FEX_RECYCLE_ROOT` | `apps/fex/src/shell/undo.rs` |
-| `PLUME_FEX_SFTP_DIRECT` | `apps/fex/src/app/remote.rs`, `apps/fex/tests/ui/test_sftp.py`, `apps/fex/tests/ui/test_sftp_drag.py` |
+| `PLUME_FEX_RECYCLE_ROOT` | `apps/fex/src/shell/undo.rs`, `apps/fex/tests/ui/test_undo.py` |
+| `PLUME_FEX_SFTP_DIRECT` | `apps/fex/src/app/remote.rs`, `apps/fex/tests/ui/fake_sftp.py`, `apps/fex/tests/ui/test_sftp.py`, `apps/fex/tests/ui/test_sftp_care.py`, `apps/fex/tests/ui/test_sftp_drag.py` |
 | `PLUME_FEX_SSH_KNOWN_HOSTS` | `apps/fex/src/shell/sftp.rs`, `apps/fex/tests/ui/test_sftp_server.py` |
 | `PLUME_FEX_TEST_CLIP` | `apps/fex/src/shell/clip_image.rs`, `apps/fex/src/shell/ops.rs`, `apps/fex/tests/ui/test_quick_look.py` |
+| `PLUME_FEX_TEST_OPEN` | `apps/fex/src/shell/mod.rs`, `apps/fex/tests/ui/test_sftp_care.py` |
 | `PLUME_FEX_TEST_PORT` | `apps/fex/src/test_hook.rs`, `apps/fex/tests/ui/bench_disk.py`, `apps/fex/tests/ui/fex.py`, `apps/fex/tests/ui/test_instance.py`, `apps/fex/tests/ui/test_show_file.py` |
+| `PLUME_FEX_TEST_SLOW` | `apps/fex/src/test_hook.rs`, `apps/fex/tests/ui/test_preview.py`, `apps/fex/tests/ui/test_slow_folders.py` |
 | `PLUME_FUZZ` | `crates/mail-core/src/fuzz.rs` |
 | `PLUME_FUZZ_SEED` | `crates/mail-core/src/fuzz.rs` |
 | `PLUME_GAME_BEEP` | `apps/replay/src/load.rs` |
@@ -119,16 +124,17 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_MAIL_TEST_OAUTH` | `apps/mail/tests/ui/test_oauth.py`, `crates/mail-core/src/oauth.rs` |
 | `PLUME_MAIL_TEST_PORT` | `apps/mail/src/test_hook.rs`, `apps/mail/tests/ui/mail.py`, `apps/mail/tests/ui/test_bcc.py`, `apps/mail/tests/ui/test_safe.py` |
 | `PLUME_MAIL_TEST_SECURITY` | `apps/mail/src/app/forms.rs`, `apps/mail/tests/ui/mail.py`, `apps/mail/tests/ui/test_bcc.py`, `apps/mail/tests/ui/test_first.py`, `apps/mail/tests/ui/test_mail.py` |
+| `PLUME_MAIL_TEST_SLOW_READ` | `apps/mail/src/app/forms.rs`, `apps/mail/tests/ui/test_safe.py` |
 | `PLUME_MAIL_TEST_TRUST` | `apps/mail/tests/ui/test_first.py`, `apps/mail/tests/ui/test_mail.py`, `crates/mail-core/src/net.rs` |
 | `PLUME_MAIL_TEST_VAULT` | `apps/mail/tests/ui/test_first.py`, `crates/mail-core/src/store.rs` |
 | `PLUME_MEDIA_BIN_TEST` | `apps/media/src/files.rs` |
 | `PLUME_MEDIA_CUT_EXE` | `apps/media/src/ui/pins.rs` |
-| `PLUME_MEDIA_DIR` | `apps/media/src/library.rs`, `apps/media/src/settings.rs`, `apps/media/tests/e2e.py` |
-| `PLUME_MEDIA_LIBRARY` | `apps/media/src/settings.rs`, `apps/media/tests/e2e.py` |
-| `PLUME_MEDIA_MUTE` | `apps/media/src/settings.rs`, `apps/media/tests/e2e.py` |
-| `PLUME_MEDIA_NOACTIVATE` | `apps/media/src/main.rs`, `apps/media/src/ui/mod.rs`, `apps/media/tests/e2e.py` |
-| `PLUME_MEDIA_REG_ROOT` | `apps/media/src/openwith.rs`, `apps/media/tests/e2e.py` |
-| `PLUME_MEDIA_TEST_PORT` | `apps/media/src/main.rs`, `apps/media/src/test_hook.rs`, `apps/media/tests/e2e.py` |
+| `PLUME_MEDIA_DIR` | `apps/media/src/library.rs`, `apps/media/src/settings.rs`, `apps/media/tests/e2e.py`, `apps/media/tests/viewer.py` |
+| `PLUME_MEDIA_LIBRARY` | `apps/media/src/settings.rs`, `apps/media/tests/e2e.py`, `apps/media/tests/viewer.py` |
+| `PLUME_MEDIA_MUTE` | `apps/media/src/settings.rs`, `apps/media/tests/e2e.py`, `apps/media/tests/viewer.py` |
+| `PLUME_MEDIA_NOACTIVATE` | `apps/media/src/main.rs`, `apps/media/src/ui/mod.rs`, `apps/media/tests/e2e.py`, `apps/media/tests/viewer.py` |
+| `PLUME_MEDIA_REG_ROOT` | `apps/media/src/openwith.rs`, `apps/media/tests/e2e.py`, `apps/media/tests/viewer.py` |
+| `PLUME_MEDIA_TEST_PORT` | `apps/media/src/main.rs`, `apps/media/src/test_hook.rs`, `apps/media/tests/e2e.py`, `apps/media/tests/viewer.py` |
 | `PLUME_MEDIA_TEST_RESIZE` | `apps/media/src/video.rs` |
 | `PLUME_MEDIA_TEST_VIDEO` | `apps/media/src/video.rs` |
 | `PLUME_MUSIC_APPLE` | `apps/music/src/import.rs` |
@@ -173,7 +179,9 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_NOTEPAD_TEST_PORT` | `apps/notepad/src/clip.rs`, `apps/notepad/src/main.rs`, `apps/notepad/src/test_hook.rs`, `apps/notepad/tests/e2e.py` |
 | `PLUME_NOTEPAD_TEST_PRINTER` | `apps/notepad/src/print.rs` |
 | `PLUME_NOTEPAD_TEST_PROGRAMFILES` | `apps/notepad/src/protect.rs` |
+| `PLUME_NOTEPAD_TEST_SLOW_DISK` | `apps/notepad/src/ui/mod.rs`, `apps/notepad/tests/e2e.py` |
 | `PLUME_NOTEPAD_TEST_USERAPP` | `apps/notepad/src/protect.rs` |
+| `PLUME_NOTEPAD_WAIT` | `apps/notepad/src/wait.rs` |
 | `PLUME_NOTES` | `tools/site-notes.ps1` |
 | `PLUME_PAINT_LOG` | `crates/plume-ui/src/window.rs` |
 | `PLUME_PASSWORDS_ALTGR` | `apps/passwords/src/ui/mod.rs` |
@@ -188,8 +196,11 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_PDF_DIR` | `apps/pdf/src/settings.rs`, `apps/pdf/tests/e2e.py` |
 | `PLUME_PDF_FUZZ` | `apps/pdf/src/fuzz_tests.rs` |
 | `PLUME_PDF_FUZZ_SEED` | `apps/pdf/src/fuzz_tests.rs` |
-| `PLUME_PDF_NOACTIVATE` | `apps/pdf/src/main.rs`, `apps/pdf/tests/e2e.py` |
+| `PLUME_PDF_NOACTIVATE` | `apps/pdf/src/main.rs`, `apps/pdf/src/ui/mod.rs`, `apps/pdf/tests/e2e.py` |
+| `PLUME_PDF_TEST_PLACE` | `apps/pdf/src/main.rs`, `apps/pdf/tests/e2e.py` |
 | `PLUME_PDF_TEST_PORT` | `apps/pdf/src/main.rs`, `apps/pdf/src/test_hook.rs`, `apps/pdf/tests/e2e.py` |
+| `PLUME_PDF_TEST_PRINT` | `apps/pdf/src/print.rs`, `apps/pdf/tests/e2e.py` |
+| `PLUME_PROGRAMS` | `apps/web/src/setup.rs` |
 | `PLUME_PW_NEWER_OUT` | `apps/passwords/src/vault.rs` |
 | `PLUME_PYTHON` | `build.ps1`, `release.ps1` |
 | `PLUME_RELEASE` | `apps/web/src/main.rs`, `build.ps1`, `crates/plume-ui/src/gfx.rs`, `tools/icon_res.rs` |
@@ -198,7 +209,7 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_REPLAY` | `apps/replay/tests/e2e.py` |
 | `PLUME_REPLAY_APPS` | `apps/replay/src/sys.rs` |
 | `PLUME_REPLAY_BLACK` | `apps/replay/src/engine/grab.rs`, `apps/replay/tests/e2e.py` |
-| `PLUME_REPLAY_BLT` | `apps/replay/src/engine/convert.rs` |
+| `PLUME_REPLAY_BLT` | `apps/replay/src/engine/convert.rs`, `apps/replay/tests/e2e.py` |
 | `PLUME_REPLAY_BUSY` | `apps/replay/src/engine/grab.rs`, `apps/replay/tests/e2e.py` |
 | `PLUME_REPLAY_CLIPBOARD` | `apps/replay/src/ops.rs`, `apps/replay/tests/e2e.py` |
 | `PLUME_REPLAY_DEAF` | `apps/replay/src/bench.rs` |
@@ -235,7 +246,7 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_REPLAY_SCREEN` | `apps/replay/src/ui/flow.rs` |
 | `PLUME_REPLAY_SEED` | `apps/replay/src/library.rs` |
 | `PLUME_REPLAY_SILENT` | `apps/replay/src/chime.rs`, `apps/replay/src/video.rs`, `apps/replay/tests/e2e.py` |
-| `PLUME_REPLAY_SLOW` | `apps/replay/src/ui/flow.rs`, `apps/replay/tests/e2e.py` |
+| `PLUME_REPLAY_SLOW` | `apps/replay/src/ops.rs`, `apps/replay/src/ui/flow.rs`, `apps/replay/tests/e2e.py` |
 | `PLUME_REPLAY_STILL` | `apps/replay/src/engine/grab.rs`, `apps/replay/tests/e2e.py` |
 | `PLUME_REPLAY_TEST_CLIP` | `apps/replay/src/video.rs` |
 | `PLUME_REPLAY_TEST_PORT` | `apps/replay/src/main.rs`, `apps/replay/src/test_hook.rs`, `apps/replay/tests/e2e.py` |
@@ -246,9 +257,10 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_REPLAY_WATCH` | `apps/replay/src/games.rs`, `apps/replay/src/ui/flow.rs`, `apps/replay/tests/e2e.py` |
 | `PLUME_REPLAY_WHOLE` | `apps/replay/src/ui/clip.rs` |
 | `PLUME_REPLAY_WIDE` | `apps/replay/src/scenes.rs` |
+| `PLUME_REPLAY_WIDER` | `apps/replay/src/engine/mod.rs`, `apps/replay/tests/e2e.py` |
 | `PLUME_REPORT_TIMEOUT_MS` | `apps/suite/src/report.rs` |
 | `PLUME_REPORT_URL` | `apps/suite/src/report.rs` |
-| `PLUME_SETUP_SANDBOX` | `apps/suite/src/pages/autostart_core.rs`, `apps/suite/src/pages/repair_core.rs`, `apps/suite/src/startup.rs`, `apps/suite/tests/test_apps_page.py`, `apps/suite/tests/test_installer_windows.py`, `apps/suite/tests/test_news.py` and 11 more |
+| `PLUME_SETUP_SANDBOX` | `apps/suite/src/pages/autostart_core.rs`, `apps/suite/src/pages/repair_core.rs`, `apps/suite/src/startup.rs`, `apps/suite/tests/test_apps_page.py`, `apps/suite/tests/test_installer_windows.py`, `apps/suite/tests/test_news.py` and 13 more |
 | `PLUME_SETUP_VERSION` | `launcher/build.rs`, `launcher/src/main.rs` |
 | `PLUME_SNAP_APPS` | `apps/snap/src/sys.rs`, `apps/snap/tests/ui/ctl.py` |
 | `PLUME_SNAP_CLIPBOARD` | `apps/snap/src/clip.rs`, `apps/snap/tests/ui/ctl.py` |
@@ -256,6 +268,7 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_SNAP_EXCLUDE` | `apps/snap/src/sys.rs` |
 | `PLUME_SNAP_EXE` | `apps/snap/tests/ui/ctl.py` |
 | `PLUME_SNAP_FAKE_AUDIO` | `apps/snap/src/record/audio.rs`, `apps/snap/tests/ui/ctl.py` |
+| `PLUME_SNAP_FAKE_GONE` | `apps/snap/src/record/video.rs`, `apps/snap/tests/ui/test_kept.py` |
 | `PLUME_SNAP_FAKE_SCREEN` | `apps/snap/src/screen.rs`, `apps/snap/tests/ui/ctl.py` |
 | `PLUME_SNAP_HOTKEYS` | `apps/snap/src/keys.rs`, `apps/snap/tests/ui/ctl.py` |
 | `PLUME_SNAP_KEYBOARD_KEY` | `apps/snap/src/prtsc.rs`, `apps/snap/tests/ui/ctl.py` |
@@ -272,14 +285,14 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_SUITE_CONTRAST` | `crates/plume-ui/src/look.rs` |
 | `PLUME_SUITE_DESKTOP` | `apps/suite/src/apps.rs`, `apps/suite/tests/test_apps_page.py`, `apps/suite/tests/test_installer_windows.py`, `apps/suite/tests/test_news.py`, `apps/suite/tests/test_setup.py`, `apps/suite/tests/test_update_chain.py` |
 | `PLUME_SUITE_EXE` | `build.ps1`, `launcher/build.rs` |
-| `PLUME_SUITE_FAKE_BUSY` | `apps/suite/src/startup.rs`, `apps/suite/tests/test_news.py` |
+| `PLUME_SUITE_FAKE_BUSY` | `apps/suite/src/startup.rs`, `apps/suite/tests/test_news.py`, `apps/suite/tests/test_update_chain.py` |
 | `PLUME_SUITE_FAKE_DISK` | `apps/suite/src/pages/today_core.rs` |
-| `PLUME_SUITE_FAKE_METERED` | `apps/suite/src/startup.rs`, `apps/suite/tests/test_apps_page.py`, `apps/suite/tests/test_news.py` |
+| `PLUME_SUITE_FAKE_METERED` | `apps/suite/src/startup.rs`, `apps/suite/tests/test_apps_page.py`, `apps/suite/tests/test_news.py`, `apps/suite/tests/test_update_chain.py` |
 | `PLUME_SUITE_FAKE_NOANIM` | `apps/suite/src/splash.rs` |
 | `PLUME_SUITE_FAKE_NOTRANSPARENCY` | `apps/suite/src/splash_blur.rs` |
 | `PLUME_SUITE_FAKE_SAVER` | `apps/suite/src/splash_blur.rs` |
-| `PLUME_SUITE_GLASS` | `apps/backup/tests/ui/test_window.py`, `apps/clean/tests/ui/run.py`, `apps/replay/tests/e2e.py`, `apps/snap/tests/ui/ctl.py`, `apps/snap/tests/ui/pictures.py`, `crates/plume-ui/src/look.rs` |
-| `PLUME_SUITE_LANG` | `apps/backup/tests/ui/test_window.py`, `apps/boost/tests/e2e.py`, `apps/calendar/tests/ui/test_calendar.py`, `apps/convert/tests/window.py`, `apps/create/tests/ui/test_create.py`, `apps/create/tests/ui/test_recovery.py` and 29 more |
+| `PLUME_SUITE_GLASS` | `apps/backup/tests/ui/test_plans.py`, `apps/backup/tests/ui/test_window.py`, `apps/clean/tests/ui/run.py`, `apps/replay/tests/e2e.py`, `apps/snap/tests/ui/ctl.py`, `apps/snap/tests/ui/pictures.py` and 1 more |
+| `PLUME_SUITE_LANG` | `apps/backup/tests/ui/test_plans.py`, `apps/backup/tests/ui/test_window.py`, `apps/boost/tests/e2e.py`, `apps/calendar/tests/ui/test_calendar.py`, `apps/clipboard/tests/ui/test_clipboard.py`, `apps/convert/tests/window.py` and 39 more |
 | `PLUME_SUITE_NEWS_MS` | `apps/suite/src/screen.rs`, `apps/suite/tests/test_news.py` |
 | `PLUME_SUITE_NOACTIVATE` | `apps/suite/src/main.rs`, `apps/suite/tests/test_apps_page.py`, `apps/suite/tests/test_installer_windows.py`, `apps/suite/tests/test_news.py`, `apps/suite/tests/test_setup.py`, `apps/suite/tests/test_update_chain.py` |
 | `PLUME_SUITE_NO_LAUNCH` | `apps/suite/src/pages/today.rs` |
@@ -305,7 +318,7 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_SUITE_TEST_PASSWORD` | `apps/suite/src/pages/moving.rs` |
 | `PLUME_SUITE_TEST_PORT` | `apps/suite/src/card_menu.rs`, `apps/suite/src/main.rs`, `apps/suite/src/report.rs`, `apps/suite/src/splash.rs`, `apps/suite/src/startup.rs`, `apps/suite/src/test_hook.rs` and 4 more |
 | `PLUME_SUITE_TEST_VIDEO` | `apps/suite/src/news.rs` |
-| `PLUME_SUITE_THEME` | `apps/backup/tests/ui/test_window.py`, `apps/boost/tests/e2e.py`, `apps/calendar/tests/ui/test_calendar.py`, `apps/convert/tests/window.py`, `apps/create/tests/ui/test_create.py`, `apps/create/tests/ui/test_recovery.py` and 14 more |
+| `PLUME_SUITE_THEME` | `apps/backup/tests/ui/test_plans.py`, `apps/backup/tests/ui/test_window.py`, `apps/boost/tests/e2e.py`, `apps/calendar/tests/ui/test_calendar.py`, `apps/clipboard/tests/ui/test_clipboard.py`, `apps/convert/tests/window.py` and 17 more |
 | `PLUME_SUITE_VIDEO_MAX` | `apps/suite/src/video_slide.rs` |
 | `PLUME_SUITE_WELCOME` | `apps/suite/src/welcome.rs` |
 | `PLUME_TASK_DIR` | `apps/task/src/settings.rs`, `apps/task/tests/e2e.py` |
@@ -314,25 +327,30 @@ Search this file, do not read it whole. Every `PLUME_...` name of the code. What
 | `PLUME_TASK_STARTUP_KEY` | `apps/task/src/startup.rs`, `apps/task/tests/e2e.py` |
 | `PLUME_TASK_TEST_PORT` | `apps/task/src/main.rs`, `apps/task/src/test_hook.rs`, `apps/task/tests/e2e.py` |
 | `PLUME_TASK_TEST_UAC` | `apps/task/src/sys.rs`, `apps/task/src/test_hook.rs` |
-| `PLUME_TEST_FFMPEG_SHA256` | `apps/convert/src/tools.rs`, `apps/cut/src/tools.rs`, `apps/music/src/yt.rs` |
-| `PLUME_TEST_FFMPEG_URL` | `apps/convert/src/tools.rs`, `apps/cut/src/tools.rs`, `apps/music/src/yt.rs` |
-| `PLUME_TEST_FILES` | `apps/cut/tests/e2e_files.py`, `apps/fex/tests/ui/test_sftp.py`, `apps/mail/tests/ui/test_first.py`, `apps/mail/tests/ui/test_mail.py`, `crates/plume-ui/src/dialogs.rs` |
-| `PLUME_TEST_FOLDER` | `apps/backup/src/test_hook.rs`, `apps/fex/tests/ui/test_sftp.py`, `apps/fex/tests/ui/test_sftp_server.py`, `crates/plume-ui/src/dialogs.rs` |
+| `PLUME_TEST_CLIPBOARD` | `apps/web/src/clip.rs`, `apps/web/tests/ui_e2e.py` |
+| `PLUME_TEST_CLIP_ALONE` | `apps/web/src/clip.rs` |
+| `PLUME_TEST_FFMPEG_SHA256` | `apps/convert/src/tools.rs`, `apps/convert/tests/window.py`, `apps/cut/src/tools.rs`, `apps/cut/tests/e2e_waits.py`, `apps/music/src/yt.rs` |
+| `PLUME_TEST_FFMPEG_URL` | `apps/convert/src/tools.rs`, `apps/convert/tests/window.py`, `apps/cut/src/tools.rs`, `apps/cut/tests/e2e_waits.py`, `apps/music/src/yt.rs` |
+| `PLUME_TEST_FILES` | `apps/create/tests/ui/test_gestures.py`, `apps/cut/tests/e2e_files.py`, `apps/fex/tests/ui/test_sftp.py`, `apps/fex/tests/ui/test_sftp_care.py`, `apps/mail/tests/ui/test_first.py`, `apps/mail/tests/ui/test_mail.py` and 2 more |
+| `PLUME_TEST_FOLDER` | `apps/backup/src/test_hook.rs`, `apps/backup/tests/ui/test_plans.py`, `apps/fex/tests/ui/test_sftp.py`, `apps/fex/tests/ui/test_sftp_care.py`, `apps/fex/tests/ui/test_sftp_server.py`, `crates/plume-ui/src/dialogs.rs` |
 | `PLUME_TEST_GUARD` | `apps/suite/tests/test_news.py` |
-| `PLUME_TEST_SAVE` | `apps/create/tests/ui/test_create.py`, `apps/create/tests/ui/test_recovery.py`, `apps/cut/tests/e2e_files.py`, `apps/fex/tests/ui/test_search_filters.py`, `apps/mail/tests/ui/test_first.py`, `apps/mail/tests/ui/test_mail.py` and 1 more |
+| `PLUME_TEST_SAVE` | `apps/create/tests/ui/test_create.py`, `apps/create/tests/ui/test_gestures.py`, `apps/create/tests/ui/test_recovery.py`, `apps/cut/tests/e2e_files.py`, `apps/fex/tests/ui/test_search_filters.py`, `apps/fex/tests/ui/test_search_follow.py` and 4 more |
+| `PLUME_TEST_SLOW` | `apps/backup/src/test_hook.rs`, `apps/backup/tests/ui/test_plans.py` |
+| `PLUME_TEST_START` | `crates/plume-ui/src/launch.rs` |
 | `PLUME_TEST_VERSION` | `apps/suite/tests/test_installer_windows.py`, `apps/suite/tests/test_update_chain.py`, `crates/plume-update/src/lib.rs`, `launcher/build.rs` |
-| `PLUME_TOOLS_DIR` | `apps/convert/src/e2e_tests.rs`, `apps/convert/src/tools.rs`, `apps/convert/tests/window.py`, `apps/cut/src/render.rs`, `apps/cut/src/tools.rs`, `apps/cut/tests/e2e.py` and 3 more |
+| `PLUME_TOOLS_DIR` | `apps/convert/src/e2e_tests.rs`, `apps/convert/src/tools.rs`, `apps/convert/tests/window.py`, `apps/cut/src/render.rs`, `apps/cut/src/tools.rs`, `apps/cut/tests/e2e.py` and 4 more |
 | `PLUME_TOOLS_TEST_HOLD` | `crates/plume-update/src/tools.rs` |
 | `PLUME_UBOL_RETRY_S` | `apps/web/src/ubol.rs`, `apps/web/tests/ubol_e2e.py` |
 | `PLUME_UBOL_SHA` | `apps/web/src/ubol.rs`, `apps/web/tests/ubol_e2e.py` |
 | `PLUME_UBOL_URL` | `apps/web/Cargo.toml`, `apps/web/src/ubol.rs`, `apps/web/tests/ubol_e2e.py` |
 | `PLUME_UBOL_VER` | `apps/web/src/ubol.rs`, `apps/web/tests/ubol_e2e.py` |
 | `PLUME_UI_MOTION` | `apps/replay/src/toast.rs`, `crates/plume-ui/src/parts.rs` |
-| `PLUME_UPDATE_FEED` | `apps/suite/src/ui.rs`, `apps/suite/tests/test_news.py`, `apps/suite/tests/test_setup.py`, `apps/suite/tests/test_update_chain.py`, `apps/web/tests/health_e2e.py`, `apps/web/tests/home_e2e.py` and 10 more |
+| `PLUME_UPDATE_FEED` | `apps/suite/src/ui.rs`, `apps/suite/tests/test_news.py`, `apps/suite/tests/test_setup.py`, `apps/suite/tests/test_update_chain.py`, `apps/web/tests/health_e2e.py`, `apps/web/tests/home_e2e.py` and 12 more |
 | `PLUME_VIEWER_CODE` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/ui.rs` |
 | `PLUME_VIEWER_DIR` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/store.rs` |
 | `PLUME_VIEWER_FAKE_CLIPBOARD` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/clip.rs` |
 | `PLUME_VIEWER_FAKE_FIREWALL` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/firewall.rs` |
+| `PLUME_VIEWER_FAKE_FRONT` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/sys.rs` |
 | `PLUME_VIEWER_FAKE_INPUT` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/input.rs` |
 | `PLUME_VIEWER_NOACTIVATE` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/main.rs` |
 | `PLUME_VIEWER_NO_STUN` | `apps/viewer/relay/test/e2e.mjs`, `apps/viewer/src/rtc.rs` |

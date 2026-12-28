@@ -40,6 +40,7 @@ Every field has a default, so older and newer files load. `Settings::clean` brin
 | `length` | 60 | 15, 30, 60, 120, 300 seconds |
 | `sharp` | `normal` | `light`, `normal`, `best` |
 | `tall` | 1080 | 720, 1080, 1440, 0 (as the game) |
+| `stretch` | true | a game that the screen stretches is stretched in its clips too |
 | `fps` | 60 | 30, 60 |
 | `pointer` | false | the pointer in the clips |
 | `sound` | `all` | `all`, `game`, `none` |

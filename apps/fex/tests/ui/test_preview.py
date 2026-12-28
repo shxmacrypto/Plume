@@ -24,7 +24,14 @@ with open(os.path.join(d, "paper.pdf"), "wb") as f:
     f.write(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n")
 png(os.path.join(d, "cloud.png"), 30, 20)
 subprocess.run(["attrib", "+o", os.path.join(d, "cloud.png")], check=True)
-x = Fex(d, port=47824)
+many = os.path.join(d, "beta")
+for i in range(60):
+    with open(os.path.join(many, "note%02d.txt" % i), "w") as f:
+        f.write("note %d" % i)
+SLOW = os.path.join(OUT, "slow-previews.txt")
+with open(SLOW, "w", encoding="utf-8") as f:
+    f.write("150|%s\n" % many)
+x = Fex(d, port=47824, env={"PLUME_FEX_TEST_SLOW": SLOW})
 check = Checks()
 VK_P = 0x50
 
@@ -61,6 +68,16 @@ try:
         f.write("a line added since\n")
     s = x.wait(lambda s: "a line added since" in (s["preview"]["text"] or ""), timeout=20, what="the new text")
     check("a file that changes is read again", s["preview"]["kind"] == "text", s["preview"])
+    # the keyboard runs down a folder of files that are long to read: those passed over are not read
+    x.nav(many)
+    x.key(VK["HOME"])
+    before = x.state()["previews"]
+    for _ in range(50):
+        x.key(VK["DOWN"])
+        time.sleep(0.03)
+    s = x.wait(lambda s: s["preview"]["text"].strip() == "note 50", what="preview of the last one")
+    check("the files passed over are not read", 1 <= s["previews"] - before <= 35, s["previews"] - before)
+    x.nav(d)
     x.key(VK_P, alt=True)
     s = x.wait(lambda s: not s["preview"]["shown"], what="pane closed")
     check("Alt+P closes it again", not s["preview"]["on"])

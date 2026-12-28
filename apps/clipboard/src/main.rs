@@ -28,7 +28,11 @@ mod transform;
 mod ui;
 
 use model::Model;
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -78,7 +82,7 @@ fn open_panel(panel: window::Window) {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
+    let args: Vec<String> = launch::args().iter().map(|a| a.to_lowercase()).collect();
     let background = args.iter().any(|a| a == "--background");
     if args.iter().any(|a| a == "--unregister") {
         sys::set_autostart(false);
@@ -94,14 +98,8 @@ fn main() {
         std::process::exit(0);
     }
     // already running: it comes forward, or opens its panel (unless this launch only wanted the background)
-    if std::env::var_os("PLUME_CLIPBOARD_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        if args.iter().any(|a| a == "--panel") {
-            w.send_text("panel");
-        } else if !background {
-            w.send_text("open");
-        }
+    let ask = if args.iter().any(|a| a == "--panel") { Some("panel") } else { (!background).then_some("open") };
+    if std::env::var_os("PLUME_CLIPBOARD_TEST_PORT").is_none() && launch::start(MARK, ask) != Start::Open {
         return;
     }
     unsafe {
@@ -149,6 +147,7 @@ fn main() {
         m.main = Some(win);
         m.panel = Some(panel);
         m.register_hotkey();
+        m.seal_pictures();
     }
     // drawn once already, without the programs' names and icons
     win.repaint();

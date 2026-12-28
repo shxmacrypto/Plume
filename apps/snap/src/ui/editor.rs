@@ -3,7 +3,7 @@
 
 use crate::{
     area::{Px, px},
-    board::{Board, bars::Hit as Tools},
+    board::{Board, bars::Hit as Tools, model::Doc},
     cli::Goal,
     draw,
     i18n::tr,
@@ -18,7 +18,7 @@ use plume_ui::{
     pt, rect,
     window::{self, Options, Window},
 };
-use std::{any::Any, rc::Rc, sync::Arc};
+use std::{any::Any, path::PathBuf, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hit {
@@ -34,8 +34,8 @@ pub struct Editor {
     theme: Theme,
     name: String,
     size: (u32, u32),
-    /// The capture of the history it comes from: saving writes it again.
-    id: Option<u64>,
+    /// The capture of the history it comes from, and its file: saving writes it again.
+    item: Option<(u64, PathBuf)>,
     view: Option<View>,
     hits: Hits<Hit>,
     hover: Option<Hit>,
@@ -43,7 +43,34 @@ pub struct Editor {
     /// Closing with changes was refused once.
     sure: bool,
     leaving: bool,
+    /// The part that is on the disk.
     first: Px,
+    /// Asked to be saved, not yet known to be written.
+    asked: Vec<Asked>,
+    /// The number of the last request.
+    last: u32,
+    /// Closed while it was being saved: it goes once that is done.
+    then_close: bool,
+}
+
+/// The picture as it was when it was asked to be saved: more may be drawn meanwhile.
+struct Asked {
+    n: u32,
+    doc: Doc,
+    area: Px,
+    /// In the folder of the settings: nothing more is asked to the person.
+    at_once: bool,
+}
+
+/// The request `n` has its answer. Once a picture is on the disk, those asked before it no longer count: two that are
+/// written together may end in any order.
+fn answered(asked: &mut Vec<Asked>, n: u32, ok: bool) -> Option<Asked> {
+    let i = asked.iter().position(|a| a.n == n)?;
+    let a = asked.remove(i);
+    if ok {
+        asked.retain(|o| o.n > n);
+    }
+    Some(a)
 }
 
 const CARET: usize = 1;
@@ -51,7 +78,7 @@ const CARET: usize = 1;
 pub struct Open {
     pub pic: Bgra,
     pub name: String,
-    pub id: Option<u64>,
+    pub item: Option<(u64, PathBuf)>,
     pub color: u32,
     pub thick: f32,
     pub actions: Vec<Tools>,
@@ -81,7 +108,7 @@ pub fn open(gfx: &Rc<Gfx>, theme: &Theme, o: Open) -> Option<Window> {
             theme: t,
             name: o.name,
             size: (w, h),
-            id: o.id,
+            item: o.item,
             view: None,
             hits: Hits::default(),
             hover: None,
@@ -89,6 +116,9 @@ pub fn open(gfx: &Rc<Gfx>, theme: &Theme, o: Open) -> Option<Window> {
             sure: false,
             leaving: false,
             first: all,
+            asked: vec![],
+            last: 0,
+            then_close: false,
         })
     })
     .ok()
@@ -135,22 +165,54 @@ impl Editor {
             msg::post(Msg::Failed(msg::Fail::Picture));
             return;
         };
-        if matches!(d, Do::Copy | Do::Save | Do::SaveAs) {
-            self.stage.board.work.mark_saved();
-            self.first = area;
+        let mut editor = None;
+        match d {
+            Do::Copy => {
+                self.stage.board.work.mark_saved();
+                self.first = area;
+                // (what was asked before is older than this)
+                self.asked.clear();
+            }
+            // (saved once it is written: `written`)
+            Do::Save | Do::SaveAs => {
+                self.last += 1;
+                self.sure = false;
+                self.asked.push(Asked { n: self.last, doc: self.stage.board.doc().clone(), area, at_once: d == Do::Save });
+                editor = Some((cx.window.hwnd.0 as isize, self.last));
+            }
+            _ => {}
         }
         // (the window stays: the picture may be marked up further)
-        self.stage.words = match d {
-            Do::Copy => Some(tr("Copied").into()),
-            Do::Save => Some(tr("Done").into()),
-            _ => None,
-        };
+        self.stage.words = (d == Do::Copy).then(|| tr("Copied").into());
         cx.repaint();
-        msg::post(Msg::Did(d, Shot { pic: Arc::new(pic), area: Px::default(), title: self.name.clone(), ..Default::default() }));
+        msg::post(Msg::Did(d, Shot { pic: Arc::new(pic), area: Px::default(), title: self.name.clone(), editor, ..Default::default() }));
+    }
+
+    /// The answer to the request `n`: the picture of that moment is on the disk, or not.
+    pub fn written(&mut self, n: u32, ok: bool, cx: &mut Cx) {
+        let Some(a) = answered(&mut self.asked, n, ok) else { return };
+        if ok {
+            self.sure = false;
+            self.stage.board.work.saved_as(a.doc);
+            self.first = a.area;
+            if a.at_once {
+                self.stage.words = Some(tr("Done").into());
+            }
+        }
+        if std::mem::take(&mut self.then_close) {
+            self.close(cx);
+        }
+        cx.repaint();
     }
 
     fn close(&mut self, cx: &mut Cx) {
         if self.changed() && !self.sure {
+            let same = |a: &Asked| a.at_once && a.doc == *self.stage.board.doc() && Some(a.area) == self.stage.area;
+            if !self.then_close && self.asked.iter().any(same) {
+                self.then_close = true;
+                return;
+            }
+            self.then_close = false;
             self.sure = true;
             self.stage.words = Some(tr("Your changes are not saved. Close again to leave without them.").into());
             cx.repaint();
@@ -165,13 +227,13 @@ impl Editor {
     /// Writes the capture of the history again, as it is now.
     fn keep(&mut self, cx: &mut Cx) {
         self.stage.board.end_typing();
-        if let (Some(id), Some(area)) = (self.id, self.stage.area)
+        if let (Some((id, file)), Some(area)) = (self.item.clone(), self.stage.area)
             && let Some(pic) = self.stage.board.export(area)
         {
             self.stage.board.work.mark_saved();
             self.first = area;
             self.leaving = true;
-            msg::post(Msg::Rewrite(id, Arc::new(pic)));
+            msg::post(Msg::Rewrite(id, file, Shot { pic: Arc::new(pic), title: self.name.clone(), ..Default::default() }));
             cx.after(|w| w.close());
         }
     }
@@ -192,7 +254,7 @@ impl Handler for Editor {
         c.fill(rect(0.0, 0.0, cx.w, TITLE_H), t.bg);
         c.hline(0.0, TITLE_H, cx.w, t.sep);
         let mut right = cx.w - 150.0;
-        if self.id.is_some() {
+        if self.item.is_some() {
             let b = Btn::new(tr("Update the capture")).primary();
             let w = c.btn_w(&b);
             let r = rect(right - w, (TITLE_H - BTN_H) / 2.0, w, BTN_H);
@@ -322,5 +384,23 @@ impl Handler for Editor {
 
     fn as_any(&mut self) -> &mut dyn Any {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_in_any_order() {
+        let all = || (1..=3).map(|n| Asked { n, doc: Doc::default(), area: Px::default(), at_once: true }).collect::<Vec<_>>();
+        let left = |v: &[Asked]| v.iter().map(|a| a.n).collect::<Vec<_>>();
+        let mut v = all();
+        assert_eq!(answered(&mut v, 2, true).map(|a| a.n), Some(2));
+        assert_eq!(left(&v), [3], "what is older does not come back over it");
+        assert!(answered(&mut v, 1, true).is_none());
+        let mut v = all();
+        assert_eq!(answered(&mut v, 2, false).map(|a| a.n), Some(2));
+        assert_eq!(left(&v), [1, 3], "a refusal says nothing of the others");
     }
 }

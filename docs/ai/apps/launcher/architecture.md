@@ -7,10 +7,10 @@ Paths start at `apps/launcher/src/`. Program `plume-launcher.exe`, crate `plume-
 
 1. Arguments lower-cased. `--unregister`: `sys::set_autostart(false)`; if a launcher runs (`window::find(MARK)`), send it `"quit"` and wait up to 5 s (50 × 100 ms) for its window to go; exit.
 2. Command = `"settings"` (`--settings`), `"background"` (`--background`) or `"show"`.
-3. Already running (and no `PLUME_LAUNCHER_TEST_PORT`): send the command with `Window::send_text` (plume-ui, `WM_COPYDATA`) and exit. The running one receives it as `Event::Opened(text)` in `ui::App::event`.
+3. Unless `PLUME_LAUNCHER_TEST_PORT` is set: `plume_ui::launch::start(MARK, command)` (no text for `--background`). Another copy open, or starting at the same moment, gets the command and this one exits; the copy that stays receives it as `Event::Opened(text)` in `ui::App::event`.
 4. Test hook build with `PLUME_LAUNCHER_TEST_PORT`: `sys::set_test_mode()`.
 5. Per-monitor DPI v2, `OleInitialize`.
-6. `Settings::load()` → (settings, existed). `i18n::set(&set.lang)`. First start (no file): save it, and turn on start with Windows (`sys::set_autostart(true)`) unless test mode. Comment: "a launcher that is not running does nothing".
+6. `ui::suite_file()` (Plume Suite's settings as they are now, for `follow_suite`), then `Settings::load()` → (settings, existed). `i18n::set(&set.lang)`. A damaged file is moved aside ([data.md](data.md)). First start (no file): save it, and turn on start with Windows (`sys::set_autostart(true)`) unless test mode. Comment: "a launcher that is not running does nothing".
 7. `Gfx::new()` (Direct2D), theme `ui::theme_for`.
 8. `files::start(data_dir, on, deliver)`: the file index service thread (`on`: the "Files and folders" setting; off, it reads and keeps nothing); its answers are sent to the window through a `plume_ui::Sender` stored in a mutex slot once the window exists.
 9. `ui::Shared` (settings, history from `history.json`, files, `hotkey_ok`, popup and settings window handles).
@@ -43,15 +43,15 @@ Paths start at `apps/launcher/src/`. Program `plume-launcher.exe`, crate `plume-
 
 ## Showing and hiding
 
-`App::show(activate)`: reset query and file hits, theme again, reload apps if the list is older than `APPS_FRESH` (180 s), read the open windows, compute rows (recent picks), then after the event: `sys::place` (centre of the work area of the screen under the mouse, a fifth down or higher when the screen is small: `ui::fit`, `HWND_TOPMOST`, size × DPI × `plume_ui::window::zoom()`), show the text field, `UpdateWindow`. `show_ms` measures call → first paint.
+`App::show(activate)`: `Shared::follow_suite` (look, size and language again if they were changed in Plume Suite; an open settings window is told), reset query and file hits, theme again, reload apps if the list is older than `APPS_FRESH` (180 s), read the open windows, compute rows (recent picks), then after the event: `rezoom` if the size of the interface changed, `sys::place` (centre of the work area of the screen under the mouse, a fifth down or higher when the screen is small: `ui::fit`, `HWND_TOPMOST`, size × DPI × `plume_ui::window::zoom()`), show the text field, `UpdateWindow`. `show_ms` measures call → first paint.
 
-`App::hide`: clears query, rows and hits; hides the field and the window. Hidden on Esc, after opening a result, on focus loss (`Event::Active(false)` after it was seen active, unless shown quietly by tests), on `WM_CLOSE` (Alt+F4), on the hot key when visible.
+`App::hide`: clears query, rows and hits; hides the field and the window; with more than 500 icons besides those of the apps, only these are kept (`keep_icons`, then `Window::rest` for the graphics card's copies). Hidden on Esc, after opening a result, on focus loss (`Event::Active(false)` after it was seen active, unless shown quietly by tests), on `WM_CLOSE` (Alt+F4), on the hot key when visible.
 
 `sys::popup_proc` (window subclass): while `MAY_SHOW` is false, strips `SWP_SHOWWINDOW` from `WM_WINDOWPOSCHANGING` (the window kit's first show is refused); `WM_NCHITTEST` → client everywhere.
 
 ## Opening (`App::open_selected`)
 
-Records the pick in history (if `remembered`) and saves `history.json`, hides the box, then after the event: Calc → the kit's `copy_text` (the box hides once it is copied; if another program holds the clipboard, the box stays and says so); Window → `open_windows::switch_to`, before the box hides (only the program in front may hand the keyboard over); Command → at once, or a list "Restart now / Cancel" for those that close the session (`actions::confirm`, the keyboard on Cancel); Web/Setting → `sys::open` (`ShellExecuteW "open"`); App → open, or with Ctrl `sys::reveal` of its shortcut (`can_reveal` false for `shell:` targets: Ctrl+Enter does nothing, the box stays); File/Folder → open if it exists, Ctrl → reveal (Plume FEx when it opens folders, `plume_ui::folder::show`; else `SHOpenFolderAndSelectItems`). A file, folder or shortcut that no longer exists is said ("It is no longer there") in the foot, the box stays, and history forgets it; the last look at the disk happens outside the handler.
+Records the pick in history (if `remembered`) and saves `history.json`, hides the box, then after the event: Calc → the kit's `copy_text` (the box hides once it is copied; if another program holds the clipboard, the box stays and says so); Window → `open_windows::switch_to`, before the box hides (only the program in front may hand the keyboard over); Command → at once, or a list "Restart now / Cancel" for those that close the session (`actions::confirm`, the keyboard on Cancel); Web/Setting → `sys::open` (`ShellExecuteW "open"`); App → open, or with Ctrl `sys::reveal` of its shortcut (`can_reveal` false for `shell:` targets: Ctrl+Enter does nothing, the box stays); File/Folder → open if it exists, Ctrl → reveal (Plume FEx when it opens folders, `plume_ui::folder::show`; else `SHOpenFolderAndSelectItems`). `apps::whereabouts` looks at the disk outside the handler, before anything is recorded: a file, folder or shortcut that no longer exists (`Gone`) is said ("It is no longer there") in the foot, the box stays, and history forgets it; when it is its disk that is not there (`Away`: a USB key, a network drive), the same is said and nothing is forgotten.
 
 ## Explorer restarts
 

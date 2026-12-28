@@ -63,10 +63,10 @@ Windows blocks `SendInput` into elevated windows unless Plume Passwords is eleva
 ## Shortcut registration (`sys::set_hotkey`)
 
 - `HOTKEY_ID` = `0x5050`; `RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk)`; unregister first every time.
-- Choices `settings::HOTKEYS`: `("Ctrl+Alt+A", 3, 'A')`, `("Ctrl+Shift+L", 6, 'L')`, `("Ctrl+Alt+P", 3, 'P')` (modifiers: `MOD_ALT` 1, `MOD_CONTROL` 2, `MOD_SHIFT` 4). Index in `Settings.hotkey`, default 0.
-- Registered when `set.autotype` (default true) by `App::apply_hotkey`, called at start and on every settings change. A choice with Ctrl+Alt that writes a character on the keyboard in use is replaced by one that does not (`settings::free_hotkey`), and the settings page says which. Failure sets `hotkey_ok = false`: the setting line says "Another program uses this shortcut: choose another one".
+- Choices `settings::HOTKEYS`: `("Ctrl+Alt+A", 3, 'A')`, `("Ctrl+Shift+L", 6, 'L')`, `("Ctrl+Alt+P", 3, 'P')`, `("Ctrl+Alt+G", 3, 'G')` (modifiers: `MOD_ALT` 1, `MOD_CONTROL` 2, `MOD_SHIFT` 4). Index in `Settings.hotkey`, default 0.
+- Registered when `set.autotype` (default true) by `App::apply_hotkey`, called at start and on every settings change. A choice with Ctrl+Alt that writes a character on the keyboard in use is replaced by the first that does not of Ctrl+Alt+G, P, A, then Ctrl+Shift+L (`settings::free_hotkey`, `INSTEAD`; Plume Music has Ctrl+Shift+L too), and the settings page says which. Failure sets `hotkey_ok = false`: the setting line says "Another program uses this shortcut: choose another one".
 - Never registered in test runs (`sys::testing`: test-hook build and `PLUME_PASSWORDS_TEST_PORT` set).
-- Plume Suite's startup page lists the same three keys (`PASSWORDS_KEYS` in `apps/suite/src/pages/autostart_core.rs`): keep both in step.
+- Plume Suite's startup page lists the same keys in the same order (`PASSWORDS_KEYS` in `apps/suite/src/pages/autostart_core.rs`): keep both in step.
 
 ## Test switch
 

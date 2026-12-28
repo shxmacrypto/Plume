@@ -76,7 +76,7 @@ fn place_in(head: &[u8]) -> String {
         let rest = &xmp[at + key.len()..];
         // written as an attribute (City="Paris") or as an element (<City>Paris</City>)
         let text = match rest.chars().next() {
-            Some('=') => rest[1..].chars().next().and_then(|q| rest[2..].split_once(q)).map(|p| p.0),
+            Some('=') => rest[1..].chars().next().filter(|q| matches!(q, '"' | '\'')).and_then(|q| rest[2..].split_once(q)).map(|p| p.0),
             Some('>') => rest[1..].split_once('<').map(|p| p.0),
             _ => None,
         };
@@ -218,6 +218,11 @@ mod tests {
         // nothing, an empty one, one cut short
         for none in [&b"abc"[..], b"<x:xmpmeta><rdf:RDF photoshop:City=\"\"/>", b"<x:xmpmeta><rdf:RDF photoshop:City", b"<x:xmpmeta photoshop:City=\"Pa"] {
             assert_eq!(place_in(none), "");
+        }
+        // no quote after the "=": a damaged file, whatever comes there
+        for after in ["é".as_bytes(), &[0xFF], "\u{1F4F7}".as_bytes(), b"", b"Paris"] {
+            let head = [b"<x:xmpmeta><rdf:RDF photoshop:City=".as_slice(), after].concat();
+            assert_eq!(place_in(&head), "", "{after:?}");
         }
     }
 }

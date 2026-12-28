@@ -44,9 +44,10 @@ Only from `Upd::Available(tag)`, not while `busy`, with the installer turn. `upd
    release the API can still name the version before; a "latest" moved back must never take the suite down).
 2. `plume_update::download(asset, tag, data_dir()\updates, progress)` (SHA-256 checked); no installer asset: "no
    installer in this release". Progress updates `Upd::Downloading(tag, p)`.
+   From here to the end, `apps::must_finish()` is held: closing the window does not cut what follows.
 3. `Upd::Installing`; `plume_update::install_apps(file, keys)` = `PlumeSetup-<v>.exe --update [keys]`, waits, through `outcome::after`: it worked when Plume Suite itself is in place, even if an app was not written (the card says which).
 4. Only if it worked: the kept installer's bytes, read before anything ran, are kept as the version before
-   (`repair_core::keep_previous`, failure ignored). See [internals-repair.md](internals-repair.md).
+   (`repair_core::keep_previous`, failure ignored; the installer does the same itself since 2.3.1). See [internals-repair.md](internals-repair.md).
 5. Ok: `Upd::Done`, `refresh()`, and if `running_installed()`, `restart`: `apps::relaunch_after_close(&["--updated"])`
    and the window closes. When the window's loop has ended (the window destroyed), `main` calls `apps::relaunch()`,
    which starts `<install>\plume-suite.exe --updated` directly (no shell). Since the old window no longer exists, the
@@ -82,13 +83,18 @@ At each start `apps::tidy` first puts back what a cut left half done (`plume_upd
   card "Still running the version before: …" with "Restart it"/"Restart them" (`list.rs`, `notices`).
 - `restart(list)` (thread):
   1. Re-opens each pid with terminate rights and checks it still runs the same old file (else `Gone`, untouched).
-  2. A background process (no window) whose app has no background start (`background_args` None) is `Left`.
+  2. A background process (no window) whose app has no background start (`background_args` None) is `Left`, untouched. So
+     is Plume Passwords while it shows its window (`WRITTEN_IN`): a login being filled is only in its memory, and closing
+     its window only hides it. Once the person closed the window, it is offered again (`Status::update`).
   3. Posts `WM_CLOSE` to its visible windows, its own `PlumeWindow` windows and its message-only windows whose class
-     starts with "Plume" (all processes at once), then waits up to `CLOSE_WAIT` = 4 s in total.
+     starts with "Plume" (all processes at once), then waits up to `CLOSE_WAIT` = 4 s in total. An app whose
+     processes are all gone goes on to step 5 at once, without waiting for the others.
   4. Still there, no window shown, and not in `NEVER_FORCE` (Backup, Viewer, Music, Cut, Convert, Snap, Web): sends
      `WM_QUERYENDSESSION` (2 s) and `WM_ENDSESSION` (5 s) with `ENDSESSION_CLOSEAPP` to its Plume windows (so it saves,
-     as at sign-out), then `TerminateProcess`, waits `END_WAIT` = 2 s → `Ended` or `Left`.
+     as at sign-out; one that answers no to the first message is told that nothing ends and stays, `Left`: Plume Notepad
+     when its texts cannot be kept), then `TerminateProcess`, waits `END_WAIT` = 2 s → `Ended` or `Left`.
   5. Each app with a `Closed`/`Ended` process starts again once from its new file: no argument if one of its processes
      had a window, else `--background` (apps with a Run start) or `--hotkey` (FEx).
   6. `apps::tidy_old()`.
+  `stale_restart` holds `apps::must_finish()` meanwhile: the apps start again even if the hub is closed.
 - Tried pids are remembered; what is left shows "To finish the update, close {app} and open it again".

@@ -25,10 +25,13 @@ Source of each reason in brackets: (comment) = a comment in the code, (code) = w
 - A download cut by the network comes back as a new `DownloadStarting`, and the operation of a download from a new-window link stays silent for ever: see [internals-downloads-media.md](internals-downloads-media.md), 6 and 7. (comment)
 - wry adds init scripts to every frame on Windows even when asked for the main frame only; WebView2 delivers a frame's messages only to a handler on that frame. Hence page.js guards and `frames.rs`. (comment)
 - `window.open` needs a never-navigated view in the opener's profile: `adopt_blank` and container inheritance. The wry thread waits on a channel (10 s). Plume's wry patch attaches the main-thread dispatcher so `NewWindowResponse::Create` works. (comment, PLUME.md)
+- `http://plume.ui` is not a secure context: `navigator.clipboard` and the other APIs reserved to secure pages do not exist in the interface; copies go through Rust (`copy`, `vault-copy`, `copy-qr`). (code)
+- A script added at document creation shares the page's objects: what a page must not know is only written in it as code, see the rules of `page_cfg.js` in [messages-page.md](messages-page.md). (comment)
 - Edge's popup blocker is off in WebView2; `user_initiated` (patched in wry) is the only signal. (PLUME.md)
 - wry panicked on IPC from `file:///`, `about:`, `data:` documents (patched). (PLUME.md)
 - WebView2 views do not clip each other: `clip_siblings` adds `WS_CLIPSIBLINGS`. (comment)
 - Asking for process infos during WebView2 start crashes it: the poller sleeps first; asking frames of non-renderer processes crashes it too. (comment)
+- A tab can be in a space that is not shown, with its page alive: look a tab up by id with `App::tab_mut` when it is only about the tab, `idx` only finds those of the bar. (code)
 - WebView2 ignores DoH flags: write `Local State` before start. (comment)
 - The system EyeDropper is cancelled in WebView2: capture + overlay instead. (comment)
 - A user gesture for PiP is given by CDP `Runtime.evaluate` with `userGesture`, without a debug port. (comment)
@@ -51,8 +54,8 @@ Source of each reason in brackets: (comment) = a comment in the code, (code) = w
 - Plume Web's version (`Cargo.toml`, e.g. 1.10.0) differs from the suite's tag (v2.0.0); updates compare with `apps.json`, never the tag. (comment)
 - SmartScreen stays on for pages but is off for the interface view (served by Plume). (comment)
 - The interface's `ENGINES` const in `app.js` lists only six engines; `engineName` in `feat_search.js` replaces it. (code)
-- Media downloads go to `%USERPROFILE%\Downloads` directly (yt-dlp), not through WebView2. (code)
-- History keeps only committed http(s) documents; a `window.open` tab shows `about:blank` until its first document so a page cannot fake the bar with the requested address. (comment)
+- Media downloads go to the Downloads folder by yt-dlp, not through WebView2; unfinished files wait in a `.plume-<hex>` folder there, and only folders listed in `media-parts.json` are ever deleted. (code)
+- History keeps only committed http(s) pages, and also the addresses a page takes without a new document; WebView2 raises only `add_SourceChanged` for those, never `add_NavigationCompleted`; a `window.open` tab shows `about:blank` until its first document so a page cannot fake the bar with the requested address. (comment)
 
 ## Windows quirks
 

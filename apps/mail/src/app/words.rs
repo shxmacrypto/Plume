@@ -282,6 +282,7 @@ pub fn trouble(s: &Strings, t: &Trouble, kind: Kind) -> String {
         Trouble::NoDrafts => {
             pair(fr, "This account has no Drafts folder on its server.", "Ce compte n'a pas de dossier Brouillons sur son serveur.").to_string()
         }
+        Trouble::NoSent => pair(fr, "This account has no Sent folder on its server.", "Ce compte n'a pas de dossier Envoyés sur son serveur.").to_string(),
         Trouble::Gone => pair(fr, "This message is no longer on the server.", "Ce message n'est plus sur le serveur.").to_string(),
         Trouble::Strange(m) => s.fill(
             pair(
@@ -469,6 +470,12 @@ pub fn new_messages(s: &Strings) -> &'static str {
     pair(fr, "{} new messages", "{} nouveaux messages")
 }
 
+/// A notification: a message was refused while the window was not in front.
+pub fn not_sent(s: &Strings) -> &'static str {
+    let fr = s.lang == Lang::Fr;
+    pair(fr, "Message not sent", "Message non envoyé")
+}
+
 /// The settings of notifications.
 pub fn new_mail(s: &Strings) -> &'static str {
     let fr = s.lang == Lang::Fr;
@@ -613,6 +620,7 @@ mod tests {
             Trouble::SignInAgain(String::new()),
             Trouble::Recipients,
             Trouble::NoDrafts,
+            Trouble::NoSent,
             Trouble::Gone,
             Trouble::Strange("x".into()),
             Trouble::Refused("x".into()),

@@ -291,5 +291,7 @@
  "286": "{} clips copiados. El resto ya no está ahí.",
  "317": "Para editar: solo tu voz, junto a la pista que lo contiene todo.",
  "318": "Tu voz, en los clips. Lo que suena en el PC ya está en ellos, llamadas incluidas.",
- "319": "La prueba graba cinco segundos de esta pantalla y del sonido, los guarda en un clip y lo reproduce."
+ "319": "La prueba graba cinco segundos de esta pantalla y del sonido, los guarda en un clip y lo reproduce.",
+ "320": "Mismas proporciones que en pantalla",
+ "321": "Si la pantalla estira un juego en 4:3, el clip también se estira."
 }

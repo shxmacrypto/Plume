@@ -13,10 +13,46 @@ use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
-    path::PathBuf,
-    sync::mpsc,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        mpsc,
+    },
     time::Duration,
 };
+
+/// What the slow folders of the tests have seen: reads under way and at most at once; and the previews read.
+static READING: AtomicUsize = AtomicUsize::new(0);
+static MOST_READING: AtomicUsize = AtomicUsize::new(0);
+static PREVIEWS: AtomicUsize = AtomicUsize::new(0);
+
+/// PLUME_FEX_TEST_SLOW names a text file of lines « milliseconds|path »: the disk takes that long to answer about this path
+/// and what it contains, like a server that is far away or switched off. The file is read at each call.
+pub fn slow(p: &Path) {
+    if let Some(time) = slowness(p) {
+        std::thread::sleep(time);
+    }
+}
+
+fn slowness(p: &Path) -> Option<Duration> {
+    let list = std::fs::read_to_string(std::env::var_os("PLUME_FEX_TEST_SLOW")?).ok()?;
+    let (ms, _) = list.lines().filter_map(|l| l.split_once('|')).find(|(_, at)| p.starts_with(at))?;
+    ms.parse().ok().map(Duration::from_millis)
+}
+
+/// The same for the read of a folder, counted when it is slow.
+pub fn slow_list(p: &Path) {
+    let Some(time) = slowness(p) else { return };
+    let now = READING.fetch_add(1, Relaxed) + 1;
+    MOST_READING.fetch_max(now, Relaxed);
+    std::thread::sleep(time);
+    READING.fetch_sub(1, Relaxed);
+}
+
+pub fn slow_preview(p: &Path) {
+    PREVIEWS.fetch_add(1, Relaxed);
+    slow(p);
+}
 
 pub fn start(win: Window) {
     let Some(port) = std::env::var("PLUME_FEX_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
@@ -183,6 +219,11 @@ fn state(app: &App) -> Value {
         "quick": app.quick,
         "toast": app.toast.as_ref().map(|t| t.0.clone()),
         "took_ms": tab.took_ms,
+        "generation": tab.generation,
+        "most_reading": MOST_READING.load(Relaxed),
+        "previews": PREVIEWS.load(Relaxed),
+        "thumbs_received": app.thumbs.received,
+        "free": tab.loc.path().and_then(|p| app.drives.iter().find(|d| p.starts_with(&d.root))).map(|d| d.free),
         "total": tab.total,
         "busy": app.busy().map(|b| b.label.clone()),
         "sheet": app.sheet.as_ref().map(|s| json!({
@@ -284,6 +325,8 @@ fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             app.event(Event::EditChanged(t), cx);
         }
         "editkey" => app.event(Event::EditKey { vk, mods: mods(cmd) }, cx),
+        // the free space shown is forgotten: only a new read of the folder can bring it back
+        "forget_free" => app.drives.iter_mut().for_each(|d| d.free = 0),
         "nav" => {
             let p = text("path");
             app.navigate(if p == "pc" { Location::ThisPc } else { Location::Path(PathBuf::from(p)) });

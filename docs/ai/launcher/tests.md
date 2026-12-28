@@ -30,6 +30,11 @@ The tests start console programs (`cmd`, `ping`, `reg`). `src/main.rs` makes the
 | `the_sandbox_switch_works_only_in_a_sandbox` | `sandbox_for` ignores `PLUME_SETUP_SANDBOX` when `LOCALAPPDATA` is the real one (case and trailing `\` ignored) |
 | `notepads_replacement_is_read_where_windows_keeps_it` | `notepad_replaced` on a test key under HKCU: filters in subkeys, other debuggers, case |
 | `plume_notepad_is_removed_only_once_windows_notepad_is_given_back` | `notepad_off` decision table |
+| `plume_boost_is_removed_only_once_windows_has_its_settings_back` | `boost_off` decision table; `changes_left` on `undo.json` texts |
+| `the_installer_of_the_version_before_is_kept_by_the_one_that_replaces_it` | `keep_before`: older kept with its record; same or newer version: untouched; one version back only |
+| `a_program_that_deletes_itself_is_waited_for` | `gone_within` |
+| `the_suites_registration_goes_even_without_its_program` | `suite_cleanup` on a test root: shortcuts, Run value and entry named `Plume Suite` go; others stay |
+| `a_missing_program_is_written_back_and_one_that_is_there_stays` | `write_back`; `removal_order` with and without `plume-suite.exe` |
 | `what_a_silent_installation_answers` | `exit_code` |
 | `src/report.rs`: `what_is_told_to_plume_suite` | the text of `last-update.json` |
 | `src/desk.rs`: `one_installer_at_a_time`, `the_programs_of_the_folder`, `versions_are_read_and_compared` | the lock, what runs from a folder, versions |

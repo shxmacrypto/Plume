@@ -3,10 +3,10 @@
 //! window turns them into Direct2D bitmaps. Also: thumbnails cached on disk, and rotation written into the file
 //! (JPEG: only the EXIF orientation changes, the picture itself is not re-encoded).
 
-use crate::{exif_info, settings::data_dir};
+use crate::{exif_info, files::long, settings::data_dir};
 use std::{
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use windows::{
     Win32::{
@@ -141,7 +141,7 @@ pub fn swaps(o: u32) -> bool {
 
 fn decoder(wic: &IWICImagingFactory, path: &Path) -> Result<IWICBitmapDecoder, String> {
     unsafe {
-        wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).map_err(|e| {
+        wic.CreateDecoderFromFilename(&HSTRING::from(long(path).as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).map_err(|e| {
             // WINCODEC_ERR_COMPONENTNOTFOUND: no codec for this format on this PC
             if e.code().0 as u32 == 0x8898_2F50 {
                 "no codec".to_string()
@@ -184,6 +184,22 @@ fn is_srgb(icc: &[u8]) -> bool {
     let wide: Vec<u8> = b"sRGB".iter().flat_map(|b| [0, *b]).collect();
     let head = &icc[..icc.len().min(4096)];
     head.windows(4).any(|w| w == b"sRGB") || head.windows(8).any(|w| w == wide)
+}
+
+/// The date and the size of a file: another program that saves it again changes them.
+pub type Stamp = (SystemTime, u64);
+
+pub fn stamp(path: &Path) -> Option<Stamp> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// A picture decoded, and what its file was just before.
+pub type Reading = (Option<Stamp>, Result<Decoded, String>);
+
+pub fn read(path: &Path, max: u32) -> Reading {
+    let was = stamp(path);
+    (was, decode(path, max))
 }
 
 /// Decodes a picture with at most `max` pixels on its long side (`u32::MAX`: full size), turned as its EXIF says.
@@ -488,7 +504,7 @@ pub fn save(px: &Px, path: &Path, format: Format) -> bool {
 unsafe fn write_source(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &Path, format: Format) -> Option<()> {
     unsafe {
         let stream = wic.CreateStream().ok()?;
-        stream.InitializeFromFilename(&HSTRING::from(path), windows::Win32::Foundation::GENERIC_WRITE.0).ok()?;
+        stream.InitializeFromFilename(&HSTRING::from(long(path).as_os_str()), windows::Win32::Foundation::GENERIC_WRITE.0).ok()?;
         let enc = wic.CreateEncoder(&format.container(), std::ptr::null()).ok()?;
         enc.Initialize(&stream, WICBitmapEncoderNoCache).ok()?;
         let mut frame = None;
@@ -764,7 +780,7 @@ unsafe fn rewrite_turned(wic: &IWICImagingFactory, path: &Path, tmp: &Path, turn
         let mut loss = Losses::default();
         let fmt = {
             let Ok(stream) = wic.CreateStream() else { return Turned::Failed };
-            if stream.InitializeFromFilename(&HSTRING::from(tmp), windows::Win32::Foundation::GENERIC_WRITE.0).is_err() {
+            if stream.InitializeFromFilename(&HSTRING::from(long(tmp).as_os_str()), windows::Win32::Foundation::GENERIC_WRITE.0).is_err() {
                 return Turned::Failed;
             }
             let Ok(enc) = wic.CreateEncoder(&format.container(), std::ptr::null()) else { return Turned::Failed };
@@ -1193,6 +1209,28 @@ mod tests {
         }
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2 + mine.len());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// More than 260 characters: decoded, shown small, turned in its file as any other.
+    #[test]
+    fn a_long_path_is_a_path() {
+        com();
+        let root = std::env::temp_dir().join(format!("plume-media-long-{}", std::process::id()));
+        let dir = (0..4).fold(root.clone(), |d, i| d.join(format!("{i} {}", "x".repeat(60))));
+        std::fs::create_dir_all(&dir).unwrap();
+        let px = Px { w: 4, h: 2, data: vec![255; 32] };
+        for (name, format, how) in [("a.png", Format::Png, Rotated::Rewritten), ("a.jpg", Format::Jpeg, Rotated::Lossless)] {
+            let p = dir.join(name);
+            assert!(p.as_os_str().len() > 260);
+            assert!(save(&px, &p, format), "{name}");
+            let d = decode(&p, 100).unwrap();
+            assert_eq!((d.full_w, d.full_h), (4, 2), "{name}");
+            assert_eq!(size_of(&p), Some((4, 2)), "{name}");
+            assert_eq!(rotate_file(&p, 1), Ok(how), "{name}");
+            assert_eq!(size_of(&p), Some((2, 4)), "{name}");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // ---- M1: a PNG/TIFF turned keeps its depth, colour profile, resolution and metadata ----

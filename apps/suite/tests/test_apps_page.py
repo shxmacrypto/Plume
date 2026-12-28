@@ -1,5 +1,5 @@
 """The Apps page in a sandbox: installs asked one after the other wait for each other, "Install all", a failure gives up
-the ones waiting, the menu of an app (dots, right click), the search. The installer is a stand-in (fake_setup.rs) and the
+the ones waiting, the menu of an app (dots, right click), the search, the closed section of the apps without updates. The installer is a stand-in (fake_setup.rs) and the
 "programs" it writes are text files that cannot run.
 
     python test_apps_page.py <plume-suite.exe, test-hook build>      (rustc must be in PATH)
@@ -14,7 +14,8 @@ HUB = os.path.abspath(sys.argv[1])
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(os.environ["TEMP"], "plume-suite-apps-page")
 PORT = 47868
-WEB, FEX, MAIL, VIEWER, CLIP, PDF, CALENDAR, NOTEPAD, BOOST = 0, 1, 2, 3, 12, 13, 14, 16, 19
+WEB, FEX, MAIL, VIEWER, LAUNCHER, CLIP, CONVERT, CUT, BOOST = 0, 1, 2, 3, 6, 12, 15, 17, 19
+MEDIA, TASK, PDF, CALENDAR, NOTEPAD = RETIRED = 8, 9, 13, 14, 16  # no more updates: in a closed section at the end
 fails = []
 
 
@@ -83,20 +84,50 @@ try:
     ids = hits()
     check("nothing installed: Install on every app, Install all, no tile", "InstallAll" in ids and "Install(0)" in ids and not any(i.startswith("Open(") for i in ids), ids)
 
+    # the apps that get no more updates: a closed section at the end
+    def of(ids, i):
+        return any(x in ("Install(%d)" % i, "Open(%d)" % i) for x in ids)
+
+    h("wheel", dy=-50)
+    ids = hits()
+    check("the apps without updates are not shown, only their heading", "Retired" in ids and not any(of(ids, i) for i in RETIRED), ids)
+    check("closed at the start", h("state")["retired_open"] is False)
+    press("Retired")
+    h("wheel", dy=-50)
+    ids = hits()
+    check("a press on the heading shows the five", h("state")["retired_open"] and all(of(ids, i) for i in RETIRED), ids)
+    press("Install(%d)" % PDF, PDF)
+    s = idle()
+    check("one of them can still be installed", s["installed"][PDF] and calls() == ["--install pdf"], calls())
+    h("tab", tab="today")
+    h("tab", tab="apps")
+    h("wheel", dy=-50)
+    ids = hits()
+    check("installed, it is a tile of that section, with its menu", "Open(%d)" % PDF in ids and "More(%d)" % PDF in ids and "Retired" in ids, ids)
+    press("Retired")
+    h("wheel", dy=-50)
+    check("closed again, the installed one is away too", not any(of(hits(), i) for i in RETIRED) and not h("state")["retired_open"])
+    h("find", text="pdf")
+    ids = hits()
+    check("a search still finds it", "Open(%d)" % PDF in ids and "Retired" not in ids, ids)
+    h("find", esc=True)
+    os.remove(os.path.join(DIR, "fake-calls.txt"))
+    h("wheel", dy=50)
+
     # three in a row: the first runs, the two others wait, in order; one of them is given up
     press("Install(%d)" % CLIP, CLIP)
-    press("Install(%d)" % PDF, PDF)
-    press("Install(%d)" % CALENDAR, CALENDAR)
+    press("Install(%d)" % CONVERT, CONVERT)
+    press("Install(%d)" % LAUNCHER, LAUNCHER)
     s = h("state")
-    check("the next ones wait for the first", s["busy"] == {"app": CLIP, "install": True} and s["queue"] == [PDF, CALENDAR], (s["busy"], s["queue"]))
-    press("Install(%d)" % NOTEPAD, NOTEPAD)
-    press("Install(%d)" % NOTEPAD, NOTEPAD)
+    check("the next ones wait for the first", s["busy"] == {"app": CLIP, "install": True} and s["queue"] == [CONVERT, LAUNCHER], (s["busy"], s["queue"]))
+    press("Install(%d)" % CUT, CUT)
+    press("Install(%d)" % CUT, CUT)
     s = idle()
-    check("one after the other, in the order asked", calls() == ["--install clipboard", "--install pdf", "--install calendar"], calls())
-    check("Install pressed again while it waits: no longer", not s["installed"][NOTEPAD], s["installed"])
-    check("all three installed", all(s["installed"][i] for i in (CLIP, PDF, CALENDAR)), s["installed"])
+    check("one after the other, in the order asked", calls() == ["--install clipboard", "--install convert", "--install launcher"], calls())
+    check("Install pressed again while it waits: no longer", not s["installed"][CUT], s["installed"])
+    check("all three installed", all(s["installed"][i] for i in (CLIP, CONVERT, LAUNCHER)), s["installed"])
     check("no message for what went well", s["toast"] is None, s["toast"])
-    check("they stay where Install was, with Open and their menu", set(s["fresh"]) >= {CLIP, PDF, CALENDAR}, s["fresh"])
+    check("they stay where Install was, with Open and their menu", set(s["fresh"]) >= {CLIP, CONVERT, LAUNCHER}, s["fresh"])
     h("reveal", app=CLIP)
     ids = hits()
     check("Open and the dots are there", "Open(%d)" % CLIP in ids and "More(%d)" % CLIP in ids, ids)
@@ -132,7 +163,7 @@ try:
     # the search
     h("find", text="history")
     ids = hits()
-    check("a word of what the app is finds it, and only it", "Open(%d)" % CLIP in ids and "Open(%d)" % PDF not in ids and not any(i.startswith("Install(") for i in ids), ids)
+    check("a word of what the app is finds it, and only it", "Open(%d)" % CLIP in ids and "Open(%d)" % CONVERT not in ids and not any(i.startswith("Install(") for i in ids), ids)
     s = h("find", enter=True)
     # (the stand-in cannot run: that it was asked to open shows as the message of a failure)
     check("Enter opens it", s["toast"] == "That did not work (error open).", s["toast"])
@@ -140,7 +171,7 @@ try:
     ids = hits()
     check("no answer: no app", not any(i.startswith(("Open(", "Install(")) for i in ids), ids)
     s = h("find", esc=True)
-    check("Esc: every app again", s["query"] == "" and "Open(%d)" % PDF in hits(), s["query"])
+    check("Esc: every app again", s["query"] == "" and "Open(%d)" % CONVERT in hits(), s["query"])
 
     # everything else at once; the app that does not fully work is left to the person
     n = len(calls())
@@ -148,9 +179,9 @@ try:
     press("InstallAll")
     s = idle(90)
     left = [i for i, on in enumerate(s["installed"]) if not on]
-    check("Install all installs all the others but Plume Viewer", left == [VIEWER], left)
+    check("Install all installs all the others but Plume Viewer and the apps without updates", left == [VIEWER, MEDIA, TASK, CALENDAR, NOTEPAD], left)
     asked = calls()[n:]
-    check("each asked once", len(asked) == len(set(asked)) and "--install viewer" not in asked, asked)
+    check("each asked once", len(asked) == len(set(asked)) and not {"--install %s" % k for k in ("viewer", "media", "task", "calendar", "notepad")} & set(asked), asked)
 finally:
     try:
         h("close")

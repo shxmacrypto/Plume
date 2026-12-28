@@ -11,7 +11,7 @@ No sound travels between people: each PC plays its own copy; the server keeps th
 - `jam::SERVER`: compile-time `PLUME_MUSIC_JAM_SERVER` or the deployed workers.dev address. `server()` lets a test-hook build override it with the env var of the same name.
 - `Code`: 12 chars of `2-9 a-h j k m n p-z` (no 0/o, 1/i/l). `Debug` prints `Code(…)`: the code is never logged. Link: `<server>/j/<code>`.
 - `parse_link(s)`: only `plume-music://jam/<code>` or exactly `<server>/j/<code>` (trims spaces and CR/LF). Everything else is refused (tests list userinfo, ports, other hosts, query, fragment, uppercase scheme, homoglyphs). Links come from the command line (protocol handler) or pasted text; the window always asks before joining (`jam_opened` → `Ask`).
-- `random_hex()`: 16 random bytes (`BCryptGenRandom`), the `dev` id of this PC for one Jam only.
+- `name_here(code)`: the `dev` of this PC (32 hex digits) in this Jam, the same each time it comes in, so that someone removed stays out. Made from the code with HMAC-SHA256 and a secret of this PC (`jam.json`, `secret_in`): names in two Jams have nothing in common. The one who starts a Jam has no code yet: `random_hex()` (16 bytes of `BCryptGenRandom`), remembered with `started` until the app closes. A secret that cannot be kept: another one at each launch.
 
 ## `Epoch`
 
@@ -44,12 +44,12 @@ Monotonic milliseconds since the Jam started on this PC (`Instant`, never jumps 
 ## Bridge (`bridge.rs`)
 
 - `song(t)`: what is told to the others: title/artist (150 chars), album (120), `dur`, `yt` only if `good_yt` (11 chars of `[A-Za-z0-9_-]`), `sc` only if `good_sc` (`https://soundcloud.com/<who>/<song>[/s-<secret>]`, lowercase slugs, not `sets`). Never a path or a cover address. None for a file without an artist.
-- `track(item, lib)`: `yt:<id>` / `sc:<url>` keys; the person's own library entry is used only if it really has that source. A song with neither is matched to a local file (same title, artist, length within 1 s) or gets key `jam:<item id>` (`ONLY_NAMED`).
+- `track(item, lib)`: `yt:<id>` / `sc:<url>` keys; the person's own library entry is used only if it really has that source. A song with neither is matched to a local file (same title, artist, length within 1 s) or gets key `jam:<item id>` (`ONLY_NAMED`, `only_named`). Item ids start again at `s1` in every Jam, so `put` always writes over such a key, and nothing keeps it: no heart, no Like, Download or "Add to playlist" in its menu, and `App::jam_only` refuses them elsewhere.
 - Named-only songs are searched on YouTube Music (`yt::find_match`) and accepted only by `safe`: both lengths known and within 3 s, valid id, `score ≥ 0.85`. Otherwise `cannot`.
 
 ## Window side (`ui/jam.rs`)
 
-- Starting: a name is asked (setting `jam_name`, "" → Guest), then `Session::start(None, …)`. Joining: the link is asked/confirmed. Leaving gives back the person's own queue where it was (`jam_saved` keeps it as in `queue.json`).
+- Starting: a name is asked (setting `jam_name`, "" → Guest), then `Session::start(None, …)`. Joining: the link is asked/confirmed. Leaving gives back the person's own queue where it was (`jam_saved` keeps it as in `queue.json`, with the order before Shuffle).
 - While in a Jam every play/skip/queue action goes to the Jam (`jam_cmd`, `jam_add`, `jam_play_list`, `jam_seek`, `jam_go`, `jam_toggle`).
 - `jam_pump` runs on wake-ups from the link and the timer (at least every 100 ms while playing). Refusals are shown: host-only, queue full (200 songs), too fast, reconnecting, a song without artist.
 - `jam_do` maps actions: `Play`/`Seek` → `Cmd::PlayAt(pos, instant)`; `Pause` → pause (and seek if > 0.3 s off); `Rate` → `Cmd::Speed`; `Stop` → nothing playing.

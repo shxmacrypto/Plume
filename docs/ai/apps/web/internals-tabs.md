@@ -4,7 +4,7 @@ Read this when you change how tabs are created, placed, activated, closed, moved
 
 ## `Tab` (in `src/main.rs`)
 
-Key fields: `id` (global counter `App::next`, shared by all windows and by popup windows), `view: Option<WebView>` (None = asleep or blank), `url` (`""` = blank tab), `committed` (false for a `window.open` tab until its first document; `shown()` then returns `about:blank`), `nav` (document counter, +1 on each `Loading(true)`), `private`, `cont` (container, 0 none), `group`, `pinned`, `last` (Instant, for sleep), `lv` (last visit ms, for auto-close and split choice), `opener` (tab that opened it by a link, 0 once a document shows), `info` (info bar), `pend_pw`, `focus_url`, `asked`/`bad_cert` (site panel), `audio` (0/1 playing/2 paused after playing), `muted`, `auto_muted`, `pip`, `dirty`, `call`, `ram`, `bl` (blocked hosts, ≤ 300), `tint`.
+Key fields: `id` (global counter `App::next`, shared by all windows and by popup windows), `view: Option<WebView>` (None = asleep or blank), `url` (`""` = blank tab), `committed` (false for a `window.open` tab until its first document; `shown()` then returns `about:blank`), `nav` (document counter, +1 on each `Loading(true)`, `Tab::new_document`, which also forgets the form, the call and the blocked list of the document before), `private`, `cont` (container, 0 none), `group`, `pinned`, `last` (Instant, for sleep), `lv` (ms, when it was last on screen: set when it is shown and when it leaves, `Tab::left`; for auto-close and split choice), `opener` (tab that opened it by a link, 0 once a document shows), `info` (info bar), `pend_pw`, `focus_url`, `asked`/`bad_cert` (site panel), `audio` (0/1 playing/2 paused after playing), `muted`, `auto_muted`, `pip`, `dirty`, `call`, `ram`, `bl` (blocked hosts, ≤ 300), `tint`.
 
 ## Creating (`App::new_tab(url, fg, private)`)
 
@@ -21,9 +21,15 @@ Closes the extension popup, leaves page fullscreen, ends a split that does not c
 
 `sleep(i)` hides a tab; unless protected (`App::protected`: `sleepList` host, dirty form, call), in PiP or downloading, it sets memory level Low and `TrySuspend`. `discard_idle` (every minute) drops the view of tabs idle longer than `sleep` (or `battSleep` on battery saver) minutes; skipped: active, private, DevTools target, protected, PiP, split pair, downloading, playing audio (unless `sleepWl` on and `sleepAudio` off). Freed memory counts in stats (`ram` or 60 MiB estimate).
 
+`activate` hides `tabs[active]`: code that changes `active` first must leave it right, or hide the page itself (`dup` puts the page in front away before it points `active` at the original).
+
+## Address and history
+
+`Ev::Url(id, address, same)` (`add_SourceChanged`, and `add_NavigationCompleted` for a stopped or refused navigation) goes to `App::moved`; `same` = `IsNewDocument` was false. `record_history(id, same)` is called when a document has loaded, and by `moved` for an address changed without a new document (`history.pushState`; not for what follows `#`). Such addresses that follow each other within `STEP_MS` (3 s) are one visit, the last one (`visit`).
+
 ## Closing
 
-`close_tab`: unsplit if needed, `clear_if_last`, adds non-private tabs to `closed` (≤ 25), closes DevTools on it, `release_view` (a page with a running download stays hidden and muted in `dl_keep` until the download ends), garbage-collects empty groups, opens a blank tab if it was the last tab of the last window, else closes the window. `drop_tabs` does the same for several. A tab opened by a link that only produced a download is closed again and its opener re-activated (`dl_tab_cleanup`).
+`close_tab`: unsplit if needed, `clear_if_last`, adds non-private tabs to `closed` (≤ 25), closes DevTools on it, `release_view` (a page with a running download stays hidden and muted in `dl_keep` until the download ends), garbage-collects empty groups, opens a blank tab if it was the last tab of the last window, else closes the window. An entry of `closed` (`Tab::to_reopen`: `{u, t, f, c}`) opens again in its container (`App::open_kept`). `close_window` on the last normal window while InPrivate ones stay keeps its session in `App::kept`: `save` writes it as the first window, `on_quit` puts it in "Last session", until a normal window has a page again. `drop_tabs` does the same for several. A tab opened by a link that only produced a download is closed again and its opener re-activated (`dl_tab_cleanup`).
 
 ## Order, pins, groups
 
@@ -35,7 +41,7 @@ Closes the extension popup, leaves page fullscreen, ends a split that does not c
 
 ## Spaces (`tabs07.rs`, `WinX`)
 
-Per window: `space` (0 = Main, always present in `spaces_json`), `stash: Vec<(space, tabs, active)>`. `switch_space` hides current tabs (drops their pages with `spacesUnload`, not downloading ones), stashes them, restores the target's. Spaces `{id, name ≤ 30, color, icon, cont}` are global (`plume.json` › `spaces`). Deleting a space moves its tabs to Main. Ctrl+Alt+1…9 = `space_nth`.
+Per window: `space` (0 = Main, always present in `spaces_json`), `stash: Vec<(space, tabs, active)>`. `switch_space` hides current tabs (with `spacesUnload` it drops the pages `App::may_unload` allows: not InPrivate, protected, downloading, playing, read aloud or in PiP; `tab-space` too), stashes them, restores the target's. Spaces `{id, name ≤ 30, color, icon, cont}` are global (`plume.json` › `spaces`). Deleting a space moves its tabs and favorites to Main (`marks::to_main`: an address Main already has stays once). Switching spaces off (`spaces_off`, also by the Ultra-light mode or a reset: `cfg_effect_all`) puts every tab of each window back in its bar. Ctrl+Alt+1…9 = `space_nth`.
 
 ## Split screen
 
@@ -47,10 +53,10 @@ Per window: `space` (0 = Main, always present in `spaces_json`), `stash: Vec<(sp
 
 ## Archive, sessions, notes
 
-- `auto_close` (each minute): purges archive entries older than `archiveKeep` days; with `autoClose`, closes non-active tabs (and stashed ones) idle longer than `autoCloseAfter`, except private, split, downloading and, with `autoCloseSkip`, pinned/grouped/protected; entries go to the archive (≤ 2000).
-- Sessions: `save_session` (auto ones replace the previous auto), ≤ `sessMax`; `sess-open` restores into a new window and writes back saved notes. Imported sessions and every session opened keep only tabs `tabs07::session_tabs_ok` accepts (http/https, local `file:///X:`, `plume://`, `chrome-extension://`, `about:blank`; never a network share or another scheme).
-- Notes: see [data.md](data.md); `notes` is `None` while the vault exists and is locked.
+- `auto_close` (each minute): purges archive entries older than `archiveKeep` days; with `autoClose`, closes non-active tabs (and stashed ones) idle longer than `autoCloseAfter`, except private, split, downloading and, with `autoCloseSkip`, pinned/grouped/protected; entries (`Tab::to_reopen` + `closed`) go to the archive (≤ 2000).
+- Sessions: `session_tabs` (never an InPrivate or empty tab, with the container `c`; an import drops `c`: the numbers of another PC mean nothing here), `save_session` (nothing for an empty list; auto ones replace the previous auto), ≤ `sessMax`; `sess-open` restores into a new window and writes back saved notes. Imported sessions and every session opened keep only tabs `tabs07::session_tabs_ok` accepts (http/https, local `file:///X:`, `plume://`, `chrome-extension://`, `about:blank`; never a network share or another scheme).
+- Notes: see [data.md](data.md); `note-set` writes to the address the note was opened for (`u`), even when the tab has gone elsewhere; `notes` is `None` while the vault exists and is locked.
 
 ## Containers (`priv07.rs`)
 
-Each container is a WebView2 profile `plume-c<n>` (cookies, storage, cache apart, same process). `cont_ok(id)` needs `containers` on and the id in `contList`. Extensions are added to a container profile the first time one of its tabs opens in a session (`cont_exts`). `reopen_in` moves a tab to another container by opening a new tab at the same place and closing the old one. `cont-del` returns its tabs to the normal profile (pages rebuilt), and at next start `App::cont_gc` deletes `EBWebView\WV2Profile_plume-c<n>` folders whose id is no longer listed. A `window.open` tab or popup inherits the opener's profile (WebView2 requires it).
+Each container is a WebView2 profile `plume-c<n>` (cookies, storage, cache apart, same process). `cont_ok(id)` needs `containers` on and the id in `contList`. A number is never given twice: `priv07::cont_number` starts after `cfg.contTop` (the highest given, raised by `cont-add` and `cont-del`) and skips numbers that still have a profile folder; `cont-del` also frees the spaces tied to it. Extensions are added to a container profile the first time one of its tabs opens in a session (`cont_exts`). `reopen_in` moves a tab to another container by opening a new tab at the same place and closing the old one. `cont-del` returns its tabs to the normal profile (pages rebuilt), and at next start `App::cont_gc` deletes `EBWebView\WV2Profile_plume-c<n>` folders whose id is no longer listed. A `window.open` tab or popup inherits the opener's profile (WebView2 requires it).

@@ -6,7 +6,7 @@
 
 use crate::{
     engine::{Plan, Schedule},
-    settings::{PlanState, Store},
+    settings::{PlanState, Store, past},
 };
 use plume_ui::today::{self, Kind, Line};
 use std::sync::Mutex;
@@ -69,17 +69,17 @@ pub(crate) fn next_run(plan: &Plan, st: &PlanState, now: i64) -> Option<i64> {
         return None;
     }
     let now_u = now.max(0) as u64;
+    let last_ok = past(st.last_ok, now_u);
     let next = match plan.schedule {
         Schedule::Manual | Schedule::Plug => return None,
-        Schedule::Hourly if st.last_ok > 0 => st.last_ok + 3600,
+        Schedule::Hourly if last_ok > 0 => last_ok + 3600,
         Schedule::Hourly => return None,
         Schedule::Daily => {
-            let start = crate::sys::day_start(now_u) + plan.hour as u64 * 3600;
-            let boundary = if now_u >= start { start } else { start.saturating_sub(86_400) };
-            if st.last_ok < boundary {
+            let (from, next) = crate::sys::day_from(now_u, plan.hour);
+            if last_ok < from {
                 return None;
             }
-            boundary + 86_400
+            next
         }
     };
     Some(next as i64).filter(|n| *n > now)

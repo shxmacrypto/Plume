@@ -27,13 +27,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 191: fn trim(v: f64) -> String — 2.8 → "2.8", 4.0 → "4".
 
 ## apps/media/src/files.rs
-21: pub fn recycle(paths: &[PathBuf]) -> Vec<PathBuf> — Moves files to the Recycle Bin and gives back those that left.
-30: fn recycle_real(paths: &[PathBuf]) -> Vec<PathBuf> — One move per file: Windows gives up the Recycle Bin for all the files of a move as soon as one of them cannot go there.
-49: fn recycle_one(path: &Path, sink: &IFileOperationProgressSink) -> Result<()>
-60: fn fake_recycle(paths: &[PathBuf]) -> Vec<PathBuf>
-68: pub fn drop_list(paths: &[PathBuf]) -> Vec<u8> — The list of a CF_HDROP: a DROPFILES header, then the paths, each ended by a zero, and one more zero.
-81: pub fn copy(hwnd: windows::Win32::Foundation::HWND, paths: &[PathBuf]) -> bool — Puts files on the clipboard, as File Explorer's Copy does.
-118: pub fn name(p: &Path) -> String — The name of a file, for the interface.
+25: pub fn recycle(paths: &[PathBuf]) -> Vec<PathBuf> — Moves files to the Recycle Bin and gives back those that left.
+34: fn recycle_real(paths: &[PathBuf]) -> Vec<PathBuf> — One move per file: Windows gives up the Recycle Bin for all the files of a move as soon as one of them cannot go there.
+53: fn recycle_one(path: &Path, sink: &IFileOperationProgressSink) -> Result<()>
+64: fn fake_recycle(paths: &[PathBuf]) -> Vec<PathBuf>
+72: pub fn drop_list(paths: &[PathBuf]) -> Vec<u8> — The list of a CF_HDROP: a DROPFILES header, then the paths, each ended by a zero, and one more zero.
+85: pub fn copy(hwnd: windows::Win32::Foundation::HWND, paths: &[PathBuf]) -> bool — Puts files on the clipboard, as File Explorer's Copy does.
+123: pub fn long(p: &Path) -> Cow<'_, Path> — A path as Windows' older interfaces take it when it is long (a folder of more than 260 characters): in its raw form.
+142: const LONG: usize = 248; — From this length on, a path is given in its raw form (a folder may not be longer than 248 characters without it).
+145: pub fn name(p: &Path) -> String — The name of a file, for the interface.
 
 ## apps/media/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -70,49 +72,53 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 159: unsafe fn to_srgb(wic: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, src: &IWICBitmapSource) -> Option<IWICBitmapSource> — The picture with its colours converted to sRGB, the one of the window, when it says its colours are of another space: a photo of a
 180: const ADOBE_RGB: u32 = 2; — EXIF's colour space for Adobe RGB.
 183: fn is_srgb(icc: &[u8]) -> bool — An ICC profile which is sRGB itself, by its name (most pictures that carry a profile carry this one).
-190: pub fn decode(path: &Path, max: u32) -> Result<Decoded, String> — Decodes a picture with at most `max` pixels on its long side (`u32::MAX`: full size), turned as its EXIF says.
-228: fn meta_u32(r: &IWICMetadataQueryReader, name: &str) -> Option<u32>
-238: const GIF_MAX_PX: u64 = 64 << 20; — Largest canvas of an animated GIF, in pixels (256 MB).
-241: fn gif_frames(wic: &IWICImagingFactory, dec: &IWICBitmapDecoder, count: u32, max: u32) -> Result<Decoded, String> — The frames of an animated GIF, composed as they show (each frame only paints part of the picture).
-341: pub fn size_of(path: &Path) -> Option<(u32, u32)> — Size of a picture as shown (after its orientation), read from the header only.
-347: pub fn ratio(path: &Path, turn: u32) -> f32 — Width / height of a photo as shown, `turn` being its orientation;
-357: fn stored_size(path: &Path) -> Option<(u32, u32)>
-369: pub fn fnv(s: &str) -> u64 — FNV-1a: stable keys for cache files and bitmaps.
-378: pub fn thumbs_dir() -> PathBuf
-384: pub fn remove_old_thumbs() — The thumbnails of versions 1 are of no use any more (their colours were not converted, some HEIC were turned twice).
-392: pub const THUMB: u32 = 360; — Long side of a thumbnail, in pixels.
-395: pub fn thumb_key(path: &Path, mtime: i64, size: u64) -> u64 — The cache key of a file's thumbnail: it changes when the file does.
-400: pub fn thumbnail(path: &Path, key: u64, video: bool) -> Option<(Px, f64)> — A thumbnail from the cache, made (and cached) the first time.
-426: pub fn cache_size() -> u64 — Size of the thumbnail cache, in bytes.
-430: pub fn clear_cache()
-439: pub enum Format
-447: Format::fn container(self) -> GUID
-459: pub fn temp_beside(path: &Path) -> std::io::Result<PathBuf> — A new empty file beside `path`, to be written whole before it takes `path`'s place: "~name.ext.<pid>-<n>.plume-tmp", made with `cr
-473: pub fn save(px: &Px, path: &Path, format: Format) -> bool — Writes pixels into a file (through a temporary file, so a failure leaves nothing half written).
-488: unsafe fn write_source(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &Path, format: Format) -> Option<()>
-514: fn bits_per_pixel(wic: &IWICImagingFactory, format: &GUID) -> Option<u32> — Bits a pixel takes in a WIC pixel format.
-523: pub enum Rotated — How a rotation was kept.
-537: pub struct Losses — What a file rewritten by a rotation could not keep.
-547: Losses::pub fn any(self) -> bool
-553: pub fn orientation_parts(o: u32) -> (u32, bool) — EXIF orientation ↔ (quarter turns clockwise, mirrored first).
-565: pub fn orientation_from(turns: u32, mirrored: bool) -> u32
-581: pub fn rotate_file(path: &Path, turns: u32) -> Result<Rotated, String> — Turns a picture by `turns` quarter turns clockwise, in the file when its format allows it without loss.
-586: pub fn rotate_file_with(path: &Path, turns: u32, accept_loss: bool) -> Result<Rotated, String> — As `rotate_file`;
-652: enum Turned — How a turned PNG/BMP/TIFF was written.
-663: unsafe fn color_contexts(wic: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> Vec<IWICColorContext> — The colour profiles of a frame (ICC, or EXIF's colour space).
-678: unsafe fn profile_of(c: &IWICColorContext) -> (i32, Vec<u8>, u32) — What a colour profile says, to compare two of them.
-692: unsafe fn block_kinds(frame: &IWICBitmapFrameDecode) -> (Option<IWICMetadataBlockReader>, Vec<GUID>) — The kinds of metadata blocks of a frame (EXIF, XMP, tEXt, IFD…).
-702: fn tiff_compression(tag: u32) -> Option<u8> — TIFF's compression tag → the TIFF encoder's `TiffCompressionMethod` option (WICTiffCompressionOption).
-715: unsafe fn set_option(props: &windows::Win32::System::Com::StructuredStorage::IPropertyBag2, name: &str, v: windows::Win32::System::Variant::VARIANT) — Sets one option of an encoder frame.
-731: unsafe fn rewrite_turned(wic: &IWICImagingFactory, path: &Path, tmp: &Path, turns: u32, format: Format, accept_loss: bool) -> Turned — The picture of `path` turned by `turns` quarter turns, written to `tmp` in the same format with what the original holds besides it
-858: unsafe fn check_written( — The file at `tmp` holds exactly `want` (pixel for pixel, in `fmt`), with these profiles, this resolution and at least these kinds 
-918: fn jpeg_exif(data: &[u8]) -> Option<(usize, usize, usize)> — Where the EXIF block (TIFF header onward) of a JPEG starts and ends, and where its APP1 segment starts.
-944: struct Tiff<'a>
-949: Tiff::fn u16(&self, at: usize) -> Option<u16>
-953: Tiff::fn u32(&self, at: usize) -> Option<u32>
-959: fn tiff(d: &[u8]) -> Option<Tiff<'_>>
-969: pub fn jpeg_orientation(data: &[u8]) -> Option<u32> — The orientation written in a JPEG's EXIF.
-983: pub fn jpeg_set_orientation(data: &[u8], o: u16) -> Option<Vec<u8>> — A copy of the JPEG with its EXIF orientation set to `o`: in place when the tag is there;
+190: pub type Stamp = (SystemTime, u64); — The date and the size of a file: another program that saves it again changes them.
+192: pub fn stamp(path: &Path) -> Option<Stamp>
+198: pub type Reading = (Option<Stamp>, Result<Decoded, String>); — A picture decoded, and what its file was just before.
+200: pub fn read(path: &Path, max: u32) -> Reading
+206: pub fn decode(path: &Path, max: u32) -> Result<Decoded, String> — Decodes a picture with at most `max` pixels on its long side (`u32::MAX`: full size), turned as its EXIF says.
+244: fn meta_u32(r: &IWICMetadataQueryReader, name: &str) -> Option<u32>
+254: const GIF_MAX_PX: u64 = 64 << 20; — Largest canvas of an animated GIF, in pixels (256 MB).
+257: fn gif_frames(wic: &IWICImagingFactory, dec: &IWICBitmapDecoder, count: u32, max: u32) -> Result<Decoded, String> — The frames of an animated GIF, composed as they show (each frame only paints part of the picture).
+357: pub fn size_of(path: &Path) -> Option<(u32, u32)> — Size of a picture as shown (after its orientation), read from the header only.
+363: pub fn ratio(path: &Path, turn: u32) -> f32 — Width / height of a photo as shown, `turn` being its orientation;
+373: fn stored_size(path: &Path) -> Option<(u32, u32)>
+385: pub fn fnv(s: &str) -> u64 — FNV-1a: stable keys for cache files and bitmaps.
+394: pub fn thumbs_dir() -> PathBuf
+400: pub fn remove_old_thumbs() — The thumbnails of versions 1 are of no use any more (their colours were not converted, some HEIC were turned twice).
+408: pub const THUMB: u32 = 360; — Long side of a thumbnail, in pixels.
+411: pub fn thumb_key(path: &Path, mtime: i64, size: u64) -> u64 — The cache key of a file's thumbnail: it changes when the file does.
+416: pub fn thumbnail(path: &Path, key: u64, video: bool) -> Option<(Px, f64)> — A thumbnail from the cache, made (and cached) the first time.
+442: pub fn cache_size() -> u64 — Size of the thumbnail cache, in bytes.
+446: pub fn clear_cache()
+455: pub enum Format
+463: Format::fn container(self) -> GUID
+475: pub fn temp_beside(path: &Path) -> std::io::Result<PathBuf> — A new empty file beside `path`, to be written whole before it takes `path`'s place: "~name.ext.<pid>-<n>.plume-tmp", made with `cr
+489: pub fn save(px: &Px, path: &Path, format: Format) -> bool — Writes pixels into a file (through a temporary file, so a failure leaves nothing half written).
+504: unsafe fn write_source(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &Path, format: Format) -> Option<()>
+530: fn bits_per_pixel(wic: &IWICImagingFactory, format: &GUID) -> Option<u32> — Bits a pixel takes in a WIC pixel format.
+539: pub enum Rotated — How a rotation was kept.
+553: pub struct Losses — What a file rewritten by a rotation could not keep.
+563: Losses::pub fn any(self) -> bool
+569: pub fn orientation_parts(o: u32) -> (u32, bool) — EXIF orientation ↔ (quarter turns clockwise, mirrored first).
+581: pub fn orientation_from(turns: u32, mirrored: bool) -> u32
+597: pub fn rotate_file(path: &Path, turns: u32) -> Result<Rotated, String> — Turns a picture by `turns` quarter turns clockwise, in the file when its format allows it without loss.
+602: pub fn rotate_file_with(path: &Path, turns: u32, accept_loss: bool) -> Result<Rotated, String> — As `rotate_file`;
+668: enum Turned — How a turned PNG/BMP/TIFF was written.
+679: unsafe fn color_contexts(wic: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> Vec<IWICColorContext> — The colour profiles of a frame (ICC, or EXIF's colour space).
+694: unsafe fn profile_of(c: &IWICColorContext) -> (i32, Vec<u8>, u32) — What a colour profile says, to compare two of them.
+708: unsafe fn block_kinds(frame: &IWICBitmapFrameDecode) -> (Option<IWICMetadataBlockReader>, Vec<GUID>) — The kinds of metadata blocks of a frame (EXIF, XMP, tEXt, IFD…).
+718: fn tiff_compression(tag: u32) -> Option<u8> — TIFF's compression tag → the TIFF encoder's `TiffCompressionMethod` option (WICTiffCompressionOption).
+731: unsafe fn set_option(props: &windows::Win32::System::Com::StructuredStorage::IPropertyBag2, name: &str, v: windows::Win32::System::Variant::VARIANT) — Sets one option of an encoder frame.
+747: unsafe fn rewrite_turned(wic: &IWICImagingFactory, path: &Path, tmp: &Path, turns: u32, format: Format, accept_loss: bool) -> Turned — The picture of `path` turned by `turns` quarter turns, written to `tmp` in the same format with what the original holds besides it
+874: unsafe fn check_written( — The file at `tmp` holds exactly `want` (pixel for pixel, in `fmt`), with these profiles, this resolution and at least these kinds
+934: fn jpeg_exif(data: &[u8]) -> Option<(usize, usize, usize)> — Where the EXIF block (TIFF header onward) of a JPEG starts and ends, and where its APP1 segment starts.
+960: struct Tiff<'a>
+965: Tiff::fn u16(&self, at: usize) -> Option<u16>
+969: Tiff::fn u32(&self, at: usize) -> Option<u32>
+975: fn tiff(d: &[u8]) -> Option<Tiff<'_>>
+985: pub fn jpeg_orientation(data: &[u8]) -> Option<u32> — The orientation written in a JPEG's EXIF.
+999: pub fn jpeg_set_orientation(data: &[u8], o: u16) -> Option<Vec<u8>> — A copy of the JPEG with its EXIF orientation set to `o`: in place when the tag is there;
 
 ## apps/media/src/library.rs
 25: pub struct Item
@@ -127,43 +133,45 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 107: pub fn read_item(path: &Path) -> Option<Item> — One file, read from scratch.
 121: fn skip_dir(name: &str, attrs: u32) -> bool
 130: pub struct Progress — Progress of a scan, read by the window.
-137: fn out_of_reach(dir: &Path, e: &std::io::Error) -> bool — Why a folder gave no list: true when it is only out of reach (a disk unplugged, a network folder, no right to read it), false when
-143: pub fn scan(folders: &[PathBuf], old: &HashMap<PathBuf, Item>, progress: &Arc<Progress>) -> Vec<Item> — Every photo and video under `folders`, newest first.
-148: pub fn scan_depth(folders: &[PathBuf], old: &HashMap<PathBuf, Item>, progress: &Arc<Progress>, max_depth: u32) -> Vec<Item> — Like [`scan`], `max_depth` levels of subfolders down (0: the folders themselves only).
-211: pub fn sort(items: &mut [Item])
-215: fn index_file() -> PathBuf
-220: pub fn load_index() -> Vec<Item> — The list kept from last time.
-241: pub fn save_index(items: &[Item])
-268: pub fn natural_cmp(a: &str, b: &str) -> Ordering — Compares names the way File Explorer orders them: "IMG_2" before "IMG_10", case aside.
-305: pub fn folder_files(dir: &Path) -> Vec<PathBuf> — The photos and videos of a folder, in File Explorer's order (for ← → after opening a file from Explorer).
-318: pub struct Store — What Plume Media remembers about files.
-334: pub fn norm(p: &Path) -> String
-339: pub const RESUME_MAX: usize = 500; — The most videos whose stopping point is kept.
-342: fn gone(p: &Path) -> bool — A file that is not there, on a fixed drive of this PC that is.
-352: enum Disk — The store file as found on disk.
-361: fn read_disk(f: &Path) -> Disk
-370: fn keep_aside(f: &Path) -> bool — Moves a damaged store to the first free name of "store.json.bad", "store.json.bad1"…;
-379: Store::fn file() -> PathBuf
-384: Store::pub fn load() -> Store — The store kept from last time.
-403: Store::pub fn save(&mut self) — Writes the store.
-423: Store::fn take_missing(&mut self, disk: Store) — Adds what the file held that this session never saw (it could not be read at start).
-438: Store::fn bound_resume(&mut self) — Keeps at most [`RESUME_MAX`] points: those from before the order was kept go first, then the oldest.
-454: Store::fn forget_gone(&mut self) — Forgets the points of videos deleted or moved: files missing from a drive of this PC that is there.
-462: Store::fn forget_corrections(&mut self) — Versions 1 turned some HEIC twice;
-471: Store::pub fn is_favorite(&self, p: &Path) -> bool
-475: Store::pub fn toggle_favorite(&mut self, p: &Path) -> bool — Toggles;
-483: Store::pub fn rotation(&self, p: &Path) -> u32
-487: Store::pub fn set_resume(&mut self, p: &Path, pos: f64, dur: f64) — Remembers where a video stopped;
-498: Store::pub fn resume_at(&self, p: &Path) -> Option<f64>
-504: pub fn clock(t: f64) -> String — "1:05", "1:02:03".
-510: pub fn bytes(n: u64) -> String — "3.4 MB".
+139: pub fn merge<'a>(mut items: Vec<Item>, now: impl Iterator<Item = &'a Item>, deleted: &HashSet<PathBuf>) -> Vec<Item> — What a scan found, with what was done while it ran: the files deleted since stay out, and those it knows as they are `now` keep th
+152: fn out_of_reach(dir: &Path, e: &std::io::Error) -> bool — Why a folder gave no list: true when it is only out of reach (a disk unplugged, a network folder, no right to read it), false when
+158: pub fn scan(folders: &[PathBuf], old: &HashMap<PathBuf, Item>, progress: &Arc<Progress>) -> Vec<Item> — Every photo and video under `folders`, newest first.
+163: pub fn scan_depth(folders: &[PathBuf], old: &HashMap<PathBuf, Item>, progress: &Arc<Progress>, max_depth: u32) -> Vec<Item> — Like [`scan`], `max_depth` levels of subfolders down (0: the folders themselves only).
+226: pub fn sort(items: &mut [Item])
+230: fn index_file() -> PathBuf
+235: pub fn load_index() -> Vec<Item> — The list kept from last time.
+257: pub fn save_number() -> u64 — The number of a list to be saved: the later the list, the higher.
+264: pub fn save_index(items: &[Item], number: u64) — Keeps the list for the next start.
+295: pub fn natural_cmp(a: &str, b: &str) -> Ordering — Compares names the way File Explorer orders them: "IMG_2" before "IMG_10", case aside.
+332: pub fn folder_files(dir: &Path) -> Vec<PathBuf> — The photos and videos of a folder, in File Explorer's order (for ← → after opening a file from Explorer).
+348: pub struct Store — What Plume Media remembers about files.
+364: pub fn norm(p: &Path) -> String
+369: pub const RESUME_MAX: usize = 500; — The most videos whose stopping point is kept.
+372: fn gone(p: &Path) -> bool — A file that is not there, on a fixed drive of this PC that is.
+382: enum Disk — The store file as found on disk.
+391: fn read_disk(f: &Path) -> Disk
+400: pub fn keep_aside(f: &Path) -> bool — Moves a damaged file to the first free name of "store.json.bad", "store.json.bad1"…;
+409: Store::fn file() -> PathBuf
+414: Store::pub fn load() -> Store — The store kept from last time.
+433: Store::pub fn save(&mut self) — Writes the store.
+450: Store::fn take_missing(&mut self, disk: Store) — Adds what the file held that this session never saw (it could not be read at start).
+465: Store::fn bound_resume(&mut self) — Keeps at most [`RESUME_MAX`] points: those from before the order was kept go first, then the oldest.
+481: Store::fn forget_gone(&mut self) — Forgets the points of videos deleted or moved: files missing from a drive of this PC that is there.
+489: Store::fn forget_corrections(&mut self) — Versions 1 turned some HEIC twice;
+498: Store::pub fn is_favorite(&self, p: &Path) -> bool
+502: Store::pub fn toggle_favorite(&mut self, p: &Path) -> bool — Toggles;
+510: Store::pub fn rotation(&self, p: &Path) -> u32
+514: Store::pub fn set_resume(&mut self, p: &Path, pos: f64, dur: f64) — Remembers where a video stopped;
+525: Store::pub fn resume_at(&self, p: &Path) -> Option<f64>
+531: pub fn clock(t: f64) -> String — "1:05", "1:02:03".
+537: pub fn bytes(n: u64) -> String — "3.4 MB" ("3,4 Mo" in French, "3,4 MB" in German).
 
 ## apps/media/src/main.rs
-34: const MARK: &str = "PlumeMediaWindow";
-35: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-media-256.png");
-39: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-43: fn main()
-126: fn early_size() -> u32 — Long side of the primary screen, in pixels (the window is not there yet).
+38: const MARK: &str = "PlumeMediaWindow";
+39: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-media-256.png");
+43: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+47: fn main()
+129: fn early_size() -> u32 — Long side of the primary screen, in pixels (the window is not there yet).
 
 ## apps/media/src/openwith.rs
 23: const PHOTO: &str = "PlumeMedia.Photo";
@@ -186,19 +194,21 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 29: pub fn default_folders() -> Vec<PathBuf> — The folders a new library starts with: Pictures and Videos.
 39: pub const SPEEDS: [u32; 5] = [3, 5, 8, 12, 20];
 43: pub struct Settings
-70: pub struct Pin — A folder pinned to the sidebar, and how its timeline shows.
-83: Pin::fn default() -> Self
-89: Pin::pub fn new(path: PathBuf) -> Pin
-93: Pin::pub fn label(&self) -> String — What the sidebar shows.
-102: pub fn same(a: &std::path::Path, b: &std::path::Path) -> bool — The same folder (case and a final separator aside).
-107: pub fn pin_index(pins: &[Pin], path: &std::path::Path) -> Option<usize> — Where a folder is among the pins.
-112: pub fn add_pin(pins: &mut Vec<Pin>, path: PathBuf) -> bool — Pins a folder at the end;
-121: pub fn move_pin(pins: &mut [Pin], from: usize, to: usize) — Moves the pin at `from` so it ends at `to` (dragged in the sidebar).
-134: Settings::fn default() -> Self
-153: Settings::fn file() -> PathBuf
-156: Settings::pub fn load() -> Settings
-168: Settings::pub fn save(&self)
-180: pub fn sound_allowed() -> bool — Sound is never heard from a test build, nor when PLUME_MEDIA_MUTE is set.
+73: pub struct Pin — A folder pinned to the sidebar, and how its timeline shows.
+86: Pin::fn default() -> Self
+92: Pin::pub fn new(path: PathBuf) -> Pin
+96: Pin::pub fn label(&self) -> String — What the sidebar shows.
+105: pub fn same(a: &std::path::Path, b: &std::path::Path) -> bool — The same folder (case and a final separator aside).
+110: pub fn pin_index(pins: &[Pin], path: &std::path::Path) -> Option<usize> — Where a folder is among the pins.
+115: pub fn add_pin(pins: &mut Vec<Pin>, path: PathBuf) -> bool — Pins a folder at the end;
+124: pub fn move_pin(pins: &mut [Pin], from: usize, to: usize) — Moves the pin at `from` so it ends at `to` (dragged in the sidebar).
+137: Settings::fn default() -> Self
+157: pub fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> — Writes a file whole: beside it and down to the disk first, then in its place.
+168: Settings::fn file() -> PathBuf
+173: Settings::pub fn load() -> Settings — The settings kept from last time.
+185: Settings::fn read(f: &std::path::Path) -> Settings
+205: Settings::pub fn save(&self)
+217: pub fn sound_allowed() -> bool — Sound is never heard from a test build, nor when PLUME_MEDIA_MUTE is set.
 
 ## apps/media/src/srt.rs
 6: pub struct Cue
@@ -217,7 +227,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 33: pub fn start(win: Window)
 56: fn click(app: &mut App, want: &str, right: bool, clicks: u8, mods: Mods, cx: &mut plume_ui::Cx) -> Value
 74: fn run(sender: &Sender, line: &str) -> String
-247: fn state(app: &mut App) -> Value
+250: fn state(app: &mut App) -> Value
 
 ## apps/media/src/ui/draw.rs
 30: fn col(c: Color) -> D2D1_COLOR_F
@@ -278,7 +288,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 530: App::fn paint_delete(&mut self, c: &mut Canvas, w: f32, h: f32) — "Move to the Recycle Bin?"
 541: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
 558: pub fn folder_name(d: &std::path::Path) -> String — The name of a folder (its whole path for a drive).
-563: pub fn group(n: usize) -> String — 12345 → "12,345" (English) or "12 345" (French).
+563: pub fn group(n: usize) -> String — 12345 → "12,345" (English), "12 345" (French), "12.345" (German).
 
 ## apps/media/src/ui/mod.rs
 36: pub const TICK: usize = 1;
@@ -292,147 +302,170 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 59: pub enum Hit
 143: pub enum Drag
 172: pub enum MenuAct
-197: pub fn rotate_question(a: &RotateAsk) -> (String, String) — The title and the text of the rotation question.
-220: pub struct RotateAsk — The question asked when turning a picture would rewrite its file and lose something.
-229: pub struct Menu
-238: pub enum Row — A row of the grid: a month's title, or tiles.
-244: Row::pub fn y(&self) -> f32
-249: Row::pub fn bottom(&self) -> f32
-258: const HEAD_H: f32 = 48.0; — A month's title.
-261: pub struct Photo — The photo on screen.
-283: Photo::fn new(turns: u32) -> Photo
-302: Photo::fn start_frames(&mut self) — An animated picture starts at its first frame, shown for as long as it says.
-307: Photo::pub fn dims(&self) -> Option<(f32, f32)> — Size of the whole picture as shown, turns included, in its own pixels.
-315: pub struct Video — The video on screen.
-340: pub struct Open
-350: Open::pub fn path(&self) -> &Path
-355: pub struct InfoData
-365: pub const GOLD: u32 = 0xeab308; — The gold of Plume Media's icon: the accent.
-369: pub struct Pal — Colors of Plume Media: plume-ui's theme with the icon's gold as accent.
-393: Pal::pub fn new(dark: bool) -> Pal
-419: const DECODERS: usize = 3; — Pictures decoded for the viewer at the same time: the one shown and its two neighbours.
-422: fn thumb_workers() -> usize — Thumbnails made at the same time.
-426: pub fn com_mta()
-433: pub enum Thumb
-439: pub struct Saved — Window state saved while in full screen.
-444: pub struct App
-539: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-544: pub fn post(s: &plume_ui::Sender, f: impl FnOnce(&mut App, &mut Cx) + Send + 'static) — Runs `f` on the window's thread, with the app.
-552: pub fn theme_dark(set: &Settings) -> bool
-561: App::pub fn new(win: Window, gfx: Rc<Gfx>, set: Settings) -> App
-643: App::pub fn note(&mut self, s: impl Into<String>)
-650: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-656: App::pub fn hovered(&self, h: &Hit) -> bool
-663: App::pub fn rescan(&mut self) — Starts a scan of the library folders in the background.
-694: App::pub fn refresh_list(&mut self) — Makes the page's list (and the folders) again from the library.
-732: App::pub fn item(&self, i: usize) -> &Item — An item of the page's list (from the library, or from the pinned folder shown).
-736: App::pub fn go(&mut self, page: Page, cx: &mut Cx)
-770: App::fn ratio(&self, i: usize) -> f32 — Width / height of an item as it shows (its turn kept by the app included).
-783: App::pub fn layout(&mut self, w: f32) — Lays the grid out for a width: a title per month, then rows of pictures in their own proportions.
-817: App::pub fn max_scroll(&self) -> f32
-822: App::pub fn request_thumb(&mut self, idx: usize) — Asks for a thumbnail (it arrives in `thumb_px`).
-827: App::pub fn request_thumb_of(&mut self, key: u64, path: PathBuf, video: bool)
-865: App::pub fn thumb_bitmap(&mut self, c: &mut Canvas, key: u64) -> Option<ID2D1Bitmap> — The thumbnail bitmap of a library item, if it is ready (made from waiting pixels if needed).
-874: App::pub fn add_folder(&mut self, dir: PathBuf, cx: &mut Cx)
-886: App::pub fn pick_folder(&mut self, cx: &mut Cx)
-898: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-919: App::pub fn sound(&self) -> (f64, bool) — Volume and mute as the player must use them (always silent in tests).
-926: App::pub fn open_file(&mut self, path: PathBuf, early: Option<std::thread::JoinHandle<Result<Decoded, String>>>, cx: &mut Cx) — Opens a file given on the command line: its folder becomes the sequence for ← →.
-963: App::pub fn open_seq(&mut self, seq: Vec<PathBuf>, pos: usize, keys: Vec<u64>, cx: &mut Cx) — Opens the item at `pos` of a sequence (a page of the library, a folder).
-973: App::fn leave_current(&mut self) — Saves what must be (where a video stopped) and stops the current video.
-991: App::fn show_current(&mut self, cx: &mut Cx)
-1025: App::pub fn close_viewer(&mut self, cx: &mut Cx)
-1039: App::pub fn step(&mut self, d: i32, cx: &mut Cx)
-1054: App::pub fn screen_px(&self) -> u32 — Long side, in pixels, of a picture decoded for the screen.
-1059: App::pub fn decode(&mut self, path: PathBuf, full: bool)
-1074: App::fn times_turned(&self, path: &Path) -> u32
-1079: App::fn near(&self) -> Vec<PathBuf> — The picture shown, the next one and the one before.
-1086: App::fn forget_far(&mut self) — Takes back what was to be decoded and is no longer near the picture shown.
-1094: App::pub fn decoded_arrived(&mut self, path: PathBuf, full: bool, written: u32, turned: u32, r: Result<Decoded, String>, cx: &mut Cx) — `turned`: how many times the file had been turned when its decoding was asked for.
-1145: App::fn preload(&mut self) — Decodes the next and previous pictures ahead, so ← → show them at once.
-1163: App::pub fn stage(&self) -> Rect — The stage: where the picture or the video shows.
-1174: App::pub fn strip_shown(&self) -> bool — The strip of thumbnails under a photo that has neighbours.
-1179: App::pub fn fit_zoom(&self) -> Option<f32> — The zoom that shows the whole picture.
-1188: App::pub fn fit_photo(&mut self)
-1211: App::pub fn zoom_at(&mut self, k: f32, p: Pt) — Zooms by `k` around a point of the window.
-1229: App::pub fn zoom_to(&mut self, z: Option<f32>)
-1247: App::pub fn want_full(&mut self) — Past the decoded size, the picture is decoded again at full size.
-1259: App::pub fn rotate(&mut self, cw: bool, cx: &mut Cx)
-1278: App::fn rotate_in_file(&mut self, path: PathBuf, t: u32, key: Option<u64>, accept_loss: bool) — Turns the file in the background, one rotation at a time.
-1290: App::fn rotate_view_only(&mut self, path: &Path, t: u32) — The turn is kept by Plume Media (the file is not touched).
-1303: App::pub fn ask_choose(&mut self, i: usize, cx: &mut Cx) — The answer to "rotate the file itself?": 0 cancel, 1 in Plume Media only, 2 rewrite anyway.
-1323: App::fn rotated(&mut self, path: PathBuf, t: u32, key: Option<u64>, r: Result<image::Rotated, String>, cx: &mut Cx)
-1394: App::pub fn toggle_favorite_path(&mut self, path: &Path, cx: &mut Cx)
-1403: App::pub fn load_info(&mut self)
-1430: App::fn open_video(&mut self, path: PathBuf, cx: &mut Cx)
-1483: App::fn video_event(&mut self, vgen: u64, ev: Ev, cx: &mut Cx)
-1528: App::pub fn video(&self) -> Option<&Video>
-1532: App::pub fn player(&self) -> Option<&Player>
-1536: App::pub fn toggle_play(&mut self, cx: &mut Cx)
-1556: App::pub fn seek_by(&mut self, d: f64, cx: &mut Cx)
-1566: App::pub fn set_volume(&mut self, v: f32, cx: &mut Cx)
-1578: App::pub fn toggle_mute(&mut self, cx: &mut Cx)
-1588: App::pub fn set_rate(&mut self, r: f64, cx: &mut Cx)
-1598: App::pub fn choose_subs(&mut self, i: Option<usize>, cx: &mut Cx)
-1609: App::pub fn shift_subs(&mut self, by: f64, cx: &mut Cx) — The subtitles come sooner or later than the words: they are moved, half a second at a time.
-1616: App::pub fn choose_audio(&mut self, index: u32, cx: &mut Cx)
-1629: App::pub fn ask_preview(&mut self, t: f64) — Asks for the frame shown above the seek bar at `t`.
-1657: App::pub fn set_fullscreen(&mut self, on: bool)
-1692: App::pub fn toggle_fullscreen(&mut self, cx: &mut Cx)
-1701: App::pub fn start_slideshow(&mut self, cx: &mut Cx)
-1714: App::pub fn controls_shown(&self) -> bool — The controls of the player show while the mouse moves, and always when paused.
-1720: App::pub fn bars_shown(&self) -> bool — The bars of the viewer show unless in full screen with the mouse still.
-1734: App::fn hold_screen(&mut self) — A film that plays or a slideshow keeps the screen on;
-1742: App::fn tick(&mut self, cx: &mut Cx)
-1784: App::fn act(&mut self, h: Hit, p: Pt, clicks: u8, cx: &mut Cx)
-2040: App::pub fn zoom_at_center(&mut self, k: f32)
-2045: App::fn open_menu(&mut self, items: Vec<(String, bool, MenuAct)>, from: Hit)
-2054: App::fn menu_act(&mut self, a: MenuAct, cx: &mut Cx)
-2092: App::fn context_menu(&self, p: Pt) -> Option<Vec<(String, bool, MenuAct)>> — What a right click offers on a tile, a folder or a pin.
-2145: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx)
-2156: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-2343: App::fn drag_to(&mut self, d: Drag, p: Pt, cx: &mut Cx)
-2401: App::pub fn seek_time(&self, x: f32) -> f64 — The time under `x` on the seek bar.
-2408: App::fn wheel(&mut self, p: Pt, dy: f32, mods: Mods, cx: &mut Cx)
-2436: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-2564: App::pub fn animating(&self) -> bool
-2581: pub fn clamp_pan(ph: &mut Photo, st: Rect, iw: f32, ih: f32, scale: f32) — Keeps the picture on the stage: centered when smaller, edges never past the stage's when larger.
-2590: pub fn monitor_size(hwnd: windows::Win32::Foundation::HWND) -> (u32, u32) — The size in pixels of the screen the window is on.
-2604: fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<(PathBuf, f64, u64)> — A thread that reads frames for the seek bar's preview: only the newest request counts.
-2633: const SUB_STEP: f64 = 0.5; — How much the subtitles are moved at a time, in seconds.
-2636: fn default_subs(video: &Path, subs: &[PathBuf]) -> usize — The subtitles shown first: those in the interface's language, else the plain "<name>.srt", else the first.
-2642: pub fn show_in_explorer(path: &Path)
-2647: pub fn split_args(s: &str) -> Vec<String> — Splits a command line the way Windows does for simple quoted paths.
-2669: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-2678: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-2686: App::fn area(&self, p: Pt) -> Area
-2701: App::fn cursor(&self, p: Pt) -> Cursor
-2709: App::fn as_any(&mut self) -> &mut dyn Any
+198: pub fn rotate_question(a: &RotateAsk) -> (String, String) — The title and the text of the rotation question.
+221: pub struct RotateAsk — The question asked when turning a picture would rewrite its file and lose something.
+230: pub struct Menu
+239: pub enum Row — A row of the grid: a month's title, or tiles.
+245: Row::pub fn y(&self) -> f32
+250: Row::pub fn bottom(&self) -> f32
+259: const HEAD_H: f32 = 48.0; — A month's title.
+262: pub struct Photo — The photo on screen.
+286: Photo::fn new(turns: u32) -> Photo
+306: Photo::fn start_frames(&mut self) — An animated picture starts at its first frame, shown for as long as it says.
+311: Photo::pub fn dims(&self) -> Option<(f32, f32)> — Size of the whole picture as shown, turns included, in its own pixels.
+318: Photo::fn brings(&self, full: bool, written: u32) -> Option<u32> — How many of its turns a picture just decoded brings (it was read once `written` of them were in the file);
+325: pub struct Kept — A picture decoded ahead, and what its file was then.
+332: pub struct Video — The video on screen.
+357: pub struct Open
+367: Open::pub fn path(&self) -> &Path
+372: pub struct InfoData
+382: pub const GOLD: u32 = 0xeab308; — The gold of Plume Media's icon: the accent.
+386: pub struct Pal — Colors of Plume Media: plume-ui's theme with the icon's gold as accent.
+410: Pal::pub fn new(dark: bool) -> Pal
+436: const DECODERS: usize = 3; — Pictures decoded for the viewer at the same time: the one shown and its two neighbours.
+439: fn thumb_workers() -> usize — Thumbnails made at the same time.
+443: pub fn com_mta()
+450: pub enum Thumb
+456: pub struct Saved — Window state saved while in full screen.
+461: pub struct App
+562: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+567: pub fn post(s: &plume_ui::Sender, f: impl FnOnce(&mut App, &mut Cx) + Send + 'static) — Runs `f` on the window's thread, with the app.
+575: pub fn theme_dark(set: &Settings) -> bool
+584: App::pub fn new(win: Window, gfx: Rc<Gfx>, set: Settings) -> App
+669: App::pub fn note(&mut self, s: impl Into<String>)
+676: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+682: App::pub fn hovered(&self, h: &Hit) -> bool
+689: App::pub fn rescan(&mut self) — Starts a scan of the library folders in the background.
+720: App::pub fn merged(&self, items: Vec<Item>, progress: &Progress) -> Vec<Item> — What a scan found, with what was done while it ran.
+726: App::fn save_list(&self) — Keeps the library's list for the next start, away from the window.
+732: App::pub fn refresh_list(&mut self) — Makes the page's list (and the folders) again from the library.
+770: App::pub fn item(&self, i: usize) -> &Item — An item of the page's list (from the library, or from the pinned folder shown).
+775: App::fn place_of(&self, path: &Path) -> Option<usize> — Where a file is in the page's list.
+779: App::pub fn go(&mut self, page: Page, cx: &mut Cx)
+813: App::fn ratio(&self, i: usize) -> f32 — Width / height of an item as it shows (its turn kept by the app included).
+826: App::pub fn layout(&mut self, w: f32) — Lays the grid out for a width: a title per month, then rows of pictures in their own proportions.
+860: App::pub fn max_scroll(&self) -> f32
+865: App::pub fn request_thumb(&mut self, idx: usize) — Asks for a thumbnail (it arrives in `thumb_px`).
+870: App::pub fn request_thumb_of(&mut self, key: u64, path: PathBuf, video: bool)
+914: App::pub fn thumb_bitmap(&mut self, c: &mut Canvas, key: u64) -> Option<ID2D1Bitmap> — The thumbnail bitmap of a library item, if it is ready (made from waiting pixels if needed).
+923: App::pub fn add_folder(&mut self, dir: PathBuf, cx: &mut Cx)
+935: App::pub fn pick_folder(&mut self, cx: &mut Cx)
+947: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+968: App::pub fn sound(&self) -> (f64, bool) — Volume and mute as the player must use them (always silent in tests).
+976: App::pub fn open_file(&mut self, path: PathBuf, early: Option<std::thread::JoinHandle<image::Reading>>, cx: &mut Cx) — Opens a file given on the command line: its folder becomes the sequence for ← →.
+997: App::fn folder_listed(&mut self, path: PathBuf, seq: Vec<PathBuf>, cx: &mut Cx) — The files beside the one opened: they came after it.
+1012: App::fn read_keys(&mut self) — The keys of the thumbnails of what is open: read from the files, away from the window.
+1027: App::pub fn open_seq(&mut self, seq: Vec<PathBuf>, pos: usize, keys: Vec<u64>, cx: &mut Cx) — Opens the item at `pos` of a sequence (a page of the library, a folder).
+1037: App::fn leave_current(&mut self) — Saves what must be (where a video stopped) and stops the current video.
+1060: App::fn show_current(&mut self, cx: &mut Cx)
+1098: App::pub fn close_viewer(&mut self, cx: &mut Cx)
+1114: App::pub fn step(&mut self, d: i32, cx: &mut Cx)
+1129: App::pub fn screen_px(&self) -> u32 — Long side, in pixels, of a picture decoded for the screen.
+1134: App::pub fn decode(&mut self, path: PathBuf, full: bool)
+1150: App::fn check_kept(&mut self, path: PathBuf) — Looks, away from the window, whether the file of a picture kept from before was changed since.
+1166: App::fn changed_on_disk(&mut self, path: PathBuf, turned: u32, key: u64, cx: &mut Cx) — The file was saved again by another program since it was decoded.
+1193: App::fn read_again(&mut self, path: &Path) — What is being decoded of a file, or waits to be, no longer counts.
+1199: App::fn times_turned(&self, path: &Path) -> u32
+1204: App::fn near(&self) -> Vec<PathBuf> — The picture shown, the next one and the one before.
+1211: App::fn forget_far(&mut self) — Takes back what was to be decoded and is no longer near the picture shown.
+1219: App::pub fn decoded_arrived(&mut self, path: PathBuf, full: bool, written: u32, turned: u32, (stamp, r): image::Reading, cx: &mut Cx) — `turned`: how many times the file had been turned when its decoding was asked for.
+1278: App::fn preload(&mut self) — Decodes the next and previous pictures ahead, so ← → show them at once.
+1298: App::pub fn stage(&self) -> Rect — The stage: where the picture or the video shows.
+1309: App::pub fn strip_shown(&self) -> bool — The strip of thumbnails under a photo that has neighbours.
+1314: App::pub fn fit_zoom(&self) -> Option<f32> — The zoom that shows the whole picture.
+1323: App::pub fn fit_photo(&mut self)
+1347: App::pub fn follow_stage(&mut self, st: Rect) — Before each image: when the stage is no longer the one the photo was placed on (another size of the window, full screen, a panel),
+1363: App::pub fn zoom_at(&mut self, k: f32, p: Pt) — Zooms by `k` around a point of the window.
+1381: App::pub fn zoom_to(&mut self, z: Option<f32>)
+1399: App::pub fn want_full(&mut self) — Past the decoded size, the picture is decoded again at full size.
+1411: App::pub fn rotate(&mut self, cw: bool, cx: &mut Cx)
+1431: App::fn rotate_in_file(&mut self, path: PathBuf, t: u32, key: Option<u64>, accept_loss: bool) — Turns the file in the background, one rotation at a time.
+1443: App::fn settle(&mut self, path: &Path, t: u32) — Turns asked for are settled (whole turns do not count).
+1451: App::fn turn_back(&mut self, path: &Path, t: u32) — Turns that will not be: the photo shows as it really is.
+1460: App::fn rotate_view_only(&mut self, path: &Path, t: u32) — The turn is kept by Plume Media (the file is not touched).
+1474: App::pub fn ask_choose(&mut self, i: usize, cx: &mut Cx) — The answer to "rotate the file itself?": 0 cancel, 1 in Plume Media only, 2 rewrite anyway.
+1487: App::fn rotated(&mut self, path: PathBuf, t: u32, key: Option<u64>, r: Result<image::Rotated, String>, cx: &mut Cx)
+1556: App::pub fn toggle_favorite_path(&mut self, path: &Path, cx: &mut Cx)
+1565: App::pub fn load_info(&mut self)
+1592: App::fn open_video(&mut self, path: PathBuf, cx: &mut Cx)
+1646: App::fn subtitles_found(&mut self, vgen: u64, found: Subtitles, cx: &mut Cx) — The subtitles of a video whose folder took long to list.
+1657: App::fn video_event(&mut self, vgen: u64, ev: Ev, cx: &mut Cx)
+1702: App::pub fn video(&self) -> Option<&Video>
+1706: App::pub fn player(&self) -> Option<&Player>
+1710: App::pub fn toggle_play(&mut self, cx: &mut Cx)
+1730: App::pub fn seek_by(&mut self, d: f64, cx: &mut Cx)
+1738: App::pub fn set_volume(&mut self, v: f32, cx: &mut Cx)
+1750: App::pub fn toggle_mute(&mut self, cx: &mut Cx)
+1760: App::pub fn set_rate(&mut self, r: f64, cx: &mut Cx)
+1770: App::pub fn choose_subs(&mut self, i: Option<usize>, cx: &mut Cx)
+1781: App::pub fn shift_subs(&mut self, by: f64, cx: &mut Cx) — The subtitles come sooner or later than the words: they are moved, half a second at a time.
+1788: App::pub fn choose_audio(&mut self, index: u32, cx: &mut Cx)
+1801: App::pub fn ask_preview(&mut self, t: f64) — Asks for the frame shown above the seek bar at `t`.
+1829: App::pub fn set_fullscreen(&mut self, on: bool)
+1867: App::pub fn toggle_fullscreen(&mut self, cx: &mut Cx)
+1876: App::pub fn start_slideshow(&mut self, cx: &mut Cx)
+1889: App::fn next_slide(&self) -> Instant — When the slideshow leaves what shows now.
+1894: App::fn film_goes_on(&self) -> bool — A film on screen has not come to its end (one that cannot play is not waited for).
+1899: App::pub fn controls_shown(&self) -> bool — The controls of the player show while the mouse moves, and always when paused.
+1905: App::pub fn bars_shown(&self) -> bool — The bars of the viewer show unless in full screen with the mouse still.
+1919: App::fn hold_screen(&mut self) — A film that plays or a slideshow keeps the screen on;
+1927: App::fn tick(&mut self, cx: &mut Cx)
+1976: App::fn act(&mut self, h: Hit, p: Pt, clicks: u8, cx: &mut Cx)
+2232: App::pub fn zoom_at_center(&mut self, k: f32)
+2237: App::fn open_menu(&mut self, items: Vec<(String, bool, MenuAct)>, from: Hit)
+2246: App::fn menu_act(&mut self, a: MenuAct, cx: &mut Cx)
+2283: App::fn context_menu(&self, p: Pt) -> Option<Vec<(String, bool, MenuAct)>> — What a right click offers on a tile, a folder or a pin.
+2336: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx)
+2347: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+2531: App::fn drag_to(&mut self, d: Drag, p: Pt, cx: &mut Cx)
+2589: App::pub fn seek_time(&self, x: f32) -> f64 — The time under `x` on the seek bar.
+2596: App::fn wheel(&mut self, p: Pt, dy: f32, mods: Mods, cx: &mut Cx)
+2624: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+2752: App::pub fn animating(&self) -> bool
+2770: fn moved_to(pos: f64, d: f64, dur: f64) -> f64 — Where a film goes when moved by `d` seconds: a tenth of a second is left to see at its end (0: a length not known).
+2775: const SOON: Duration = Duration::from_millis(150); — How long the window waits for a list of files before it goes on without it: enough for any folder of this PC.
+2778: fn soon<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> T + Send + 'static, late: impl FnOnce(T) + Send + 'static) -> Option<T> — What `work` gives, on a thread of its own, when it comes within `wait`.
+2790: fn among(mut seq: Vec<PathBuf>, path: &Path) -> (Vec<PathBuf>, usize) — The files of a folder and the place of `path` among them (first, when it is not of the list).
+2800: pub fn clamp_pan(ph: &mut Photo, st: Rect, iw: f32, ih: f32, scale: f32) — Keeps the picture on the stage: centered when smaller, edges never past the stage's when larger.
+2809: pub fn monitor_size(hwnd: windows::Win32::Foundation::HWND) -> (u32, u32) — The size in pixels of the screen the window is on.
+2823: type Preview = (PathBuf, f64, u64); — A frame asked for above the seek bar: the video, the time, and which opening of a video it is for.
+2827: fn preview_thread(s: plume_ui::Sender) -> mpsc::Sender<Option<Preview>> — A thread that reads frames for the seek bar's preview: only the newest request counts.
+2859: const SUB_STEP: f64 = 0.5; — How much the subtitles are moved at a time, in seconds.
+2862: type Subtitles = (Vec<PathBuf>, Option<usize>, Vec<Cue>); — The subtitle files of a video, the one shown, and what it says.
+2865: fn subtitles(video: &Path, on: bool) -> Subtitles — Those found beside a video;
+2873: fn default_subs(video: &Path, subs: &[PathBuf]) -> usize — The subtitles shown first: those in the interface's language, else the plain "<name>.srt", else the first.
+2879: pub fn show_in_explorer(path: &Path)
+2884: pub fn split_args(s: &str) -> Vec<String> — Splits a command line the way Windows does for simple quoted paths.
+2906: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+2915: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+2923: App::fn area(&self, p: Pt) -> Area
+2938: App::fn cursor(&self, p: Pt) -> Cursor
+2946: App::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/media/src/ui/pins.rs
 24: pub const PIN_H: f32 = NAV_H; — Height of a pin's row in the sidebar, and the step between rows.
 25: pub const PIN_STEP: f32 = NAV_H + 4.0;
 28: pub fn pin_order(items: &[Item], pin: &Pin, favorite: impl Fn(&Path) -> bool, local: impl Fn(i64) -> i64) -> Vec<(usize, i64)> — Which items of a pinned folder show, newest first, with the date each one is sorted by.
 46: pub fn cut_exe() -> Option<PathBuf> — Plume Cut, when it is installed next to Plume Media (PLUME_MEDIA_CUT_EXE: another place, for tests).
-54: pub fn accept_drops(win: Window) — Files and folders dropped from File Explorer reach the app (WM_DROPFILES).
-93: App::pub fn current_pin(&self) -> Option<&Pin> — The pinned folder whose page is shown.
-100: App::fn pin_key(pin: &Pin) -> String
-104: App::pub fn pin_folder(&mut self, path: PathBuf, cx: &mut Cx)
-117: App::pub fn unpin(&mut self, path: &Path, cx: &mut Cx)
-129: App::pub fn move_pin_by(&mut self, path: &Path, d: i32, cx: &mut Cx)
-139: App::pub fn set_pin_option(&mut self, f: impl FnOnce(&mut Pin), cx: &mut Cx) — Changes how the shown pinned folder lists its items.
-156: App::pub fn scan_pin(&mut self) — Reads the shown pinned folder (in the background;
-197: App::pub fn pin_list(&self) -> (Vec<usize>, Vec<i64>) — The list of the shown pinned folder (indexes past the library's, into `extra`).
-205: App::pub fn paint_pins(&mut self, c: &mut Canvas, y: f32, bottom: f32) -> f32 — The pins at the top of the sidebar, from `y`;
-261: App::pub fn paint_pin_add(&mut self, c: &mut Canvas, y: f32) — "Pin a folder", which also takes a folder card dropped on it.
-275: App::pub fn pin_slot(&self, y: f32) -> usize — Which place a pin dragged to `y` takes.
-284: App::pub fn paint_pin_bar(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) — Sort, what to show, subfolders: the bar under a pinned folder's title.
-304: App::pub fn start_rename(&mut self, path: PathBuf, cx: &mut Cx) — Opens the field to rename a pin.
-314: App::pub fn place_rename(&mut self) — Places (or opens) the rename field once its row is drawn.
-344: App::pub fn end_rename(&mut self, keep: bool, cx: &mut Cx) — Ends the renaming: the new name is kept (`keep`) or not.
-360: App::pub fn dropped(&mut self, paths: Vec<PathBuf>, at: Pt, cx: &mut Cx) — Files or folders dropped on the window: folders are pinned, a picture or video opens.
-380: App::pub fn paint_drag_ghost(&mut self, c: &mut Canvas) — The pill that follows the pointer while a folder is dragged to the sidebar.
-394: App::pub fn open_in_cut(&mut self, path: &Path) — Opens a video in Plume Cut.
+54: pub fn accept_drops(win: Window) — Files and folders dropped from File Explorer reach the app (WM_DROPFILES);
+104: App::pub fn current_pin(&self) -> Option<&Pin> — The pinned folder whose page is shown.
+111: App::fn pin_key(pin: &Pin) -> String
+115: App::pub fn pin_folder(&mut self, path: PathBuf, cx: &mut Cx)
+128: App::pub fn unpin(&mut self, path: &Path, cx: &mut Cx)
+140: App::pub fn move_pin_by(&mut self, path: &Path, d: i32, cx: &mut Cx)
+150: App::pub fn set_pin_option(&mut self, f: impl FnOnce(&mut Pin), cx: &mut Cx) — Changes how the shown pinned folder lists its items.
+167: App::pub fn scan_pin(&mut self) — Reads the shown pinned folder (in the background;
+209: App::pub fn pin_list(&self) -> (Vec<usize>, Vec<i64>) — The list of the shown pinned folder (indexes past the library's, into `extra`).
+217: App::pub fn paint_pins(&mut self, c: &mut Canvas, y: f32, bottom: f32) -> f32 — The pins at the top of the sidebar, from `y`;
+273: App::pub fn paint_pin_add(&mut self, c: &mut Canvas, y: f32) — "Pin a folder", which also takes a folder card dropped on it.
+287: App::pub fn pin_slot(&self, y: f32) -> usize — Which place a pin dragged to `y` takes.
+296: App::pub fn paint_pin_bar(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) — Sort, what to show, subfolders: the bar under a pinned folder's title.
+316: App::pub fn start_rename(&mut self, path: PathBuf, cx: &mut Cx) — Opens the field to rename a pin.
+326: App::pub fn place_rename(&mut self) — Places (or opens) the rename field once its row is drawn.
+356: App::pub fn end_rename(&mut self, keep: bool, cx: &mut Cx) — Ends the renaming: the new name is kept (`keep`) or not.
+372: App::pub fn dropped(&mut self, paths: Vec<PathBuf>, at: Pt, cx: &mut Cx) — Files or folders dropped on the window: folders are pinned, a picture or video opens.
+392: App::pub fn paint_drag_ghost(&mut self, c: &mut Canvas) — The pill that follows the pointer while a folder is dragged to the sidebar.
+406: App::pub fn open_in_cut(&mut self, path: &Path) — Opens a video in Plume Cut.
 
 ## apps/media/src/ui/pool.rs
 7: type Job = Box<dyn FnOnce() + Send>;
@@ -482,9 +515,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 84: App::pub fn ask_delete(&mut self, list: Vec<PathBuf>)
 91: App::pub fn delete_answer(&mut self, yes: bool, cx: &mut Cx)
 117: App::fn deleted(&mut self, gone: &[PathBuf], asked: usize, cx: &mut Cx)
-137: App::pub fn tab_stop(&self) -> Option<usize> — The tile where Tab stops: the one the keyboard is on when it is in sight, else the first in sight.
-146: App::fn show_tile(&mut self, k: usize) — Scrolls so that the item `k` is in sight.
-155: App::pub fn grid_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — The keys of a grid page.
+140: App::pub fn tab_stop(&self) -> Option<usize> — The tile where Tab stops: the one the keyboard is on when it is in sight, else the first in sight.
+149: App::fn show_tile(&mut self, k: usize) — Scrolls so that the item `k` is in sight.
+158: App::pub fn grid_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — The keys of a grid page.
 
 ## apps/media/src/ui/settings_view.rs
 17: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its own name.
@@ -501,60 +534,62 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 20: const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
 21: const BLACK: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
 24: App::pub fn paint_viewer(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-61: App::fn tool(&mut self, c: &mut Canvas, x: f32, y: f32, icon: &Icon, name: &str, on: bool, hit: Hit) — A round button of a bar, `y` its top.
-67: App::fn paint_topbar(&mut self, c: &mut Canvas, w: f32, dy: f32, is_video: bool)
-128: App::fn paint_strip(&mut self, c: &mut Canvas, r: Rect) — The photos around the one shown, under it: a click goes to one.
-186: App::fn paint_photo(&mut self, c: &mut Canvas, st: Rect)
-255: App::fn paint_message(&mut self, c: &mut Canvas, st: Rect, msg: &str, path: &std::path::Path)
-266: App::fn paint_video(&mut self, c: &mut Canvas, st: Rect)
-326: App::fn paint_controls(&mut self, c: &mut Canvas, st: Rect, k: f32)
-398: App::fn paint_preview(&mut self, c: &mut Canvas, track: Rect, t: f64, dur: f64)
-429: App::fn paint_info(&mut self, c: &mut Canvas, r: Rect) — The panel of facts: the name, when, the camera and its settings, the file.
-534: App::pub fn paint_arrows(&mut self, c: &mut Canvas, st: Rect) — The arrows on the sides of the stage (photos), shown when the pointer comes near.
+63: App::fn tool(&mut self, c: &mut Canvas, x: f32, y: f32, icon: &Icon, name: &str, on: bool, hit: Hit) — A round button of a bar, `y` its top.
+69: App::fn paint_topbar(&mut self, c: &mut Canvas, w: f32, dy: f32, is_video: bool)
+130: App::fn paint_strip(&mut self, c: &mut Canvas, r: Rect) — The photos around the one shown, under it: a click goes to one.
+188: App::fn paint_photo(&mut self, c: &mut Canvas, st: Rect)
+256: App::fn paint_message(&mut self, c: &mut Canvas, st: Rect, msg: &str, path: &std::path::Path)
+267: App::fn paint_video(&mut self, c: &mut Canvas, st: Rect)
+327: App::fn paint_controls(&mut self, c: &mut Canvas, st: Rect, k: f32)
+399: App::fn paint_preview(&mut self, c: &mut Canvas, track: Rect, t: f64, dur: f64)
+430: App::fn paint_info(&mut self, c: &mut Canvas, r: Rect) — The panel of facts: the name, when, the camera and its settings, the file.
+535: App::pub fn paint_arrows(&mut self, c: &mut Canvas, st: Rect) — The arrows on the sides of the stage (photos), shown when the pointer comes near.
 
 ## apps/media/src/video.rs
-22: static STARTUP: Once = Once::new();
-25: pub fn startup() — Media Foundation, once per process.
-32: pub type OnEvent = Arc<dyn Fn(Ev) + Send + Sync>; — What the Media Engine tells the window (it calls from its own threads).
-35: pub enum Ev
-46: struct Notify
-51: Notify_Impl::fn EventNotify(&self, event: u32, param1: usize, param2: u32) -> windows_core::Result<()>
-73: pub struct Player — One video being played.
-87: Player::pub fn open(path: &Path, on: OnEvent, volume: f64, muted: bool) -> windows::core::Result<Player>
-109: Player::pub fn play(&self)
-114: Player::pub fn pause(&self)
-119: Player::pub fn paused(&self) -> bool
-122: Player::pub fn ended(&self) -> bool
-125: Player::pub fn position(&self) -> f64
-129: Player::pub fn duration(&self) -> f64 — Seconds (0 while unknown).
-133: Player::pub fn seek(&self, t: f64)
-147: Player::pub fn seek_fast(&self, t: f64)
-157: Player::pub fn set_rate(&self, r: f64)
-163: Player::pub fn set_volume(&self, v: f64, muted: bool)
-170: Player::pub fn muted(&self) -> bool
-174: Player::pub fn volume(&self) -> f64
-178: Player::pub fn has_video(&self) -> bool
-182: Player::pub fn selected(&self, index: u32) -> bool — Whether the stream `index` of the file is being played.
-187: Player::pub fn choose_audio(&self, index: u32, all_audio: &[u32]) -> bool — Plays only the audio stream `index` (a stream of the file, as [`audio_tracks`] lists them).
-198: Player::pub fn tick(&mut self) -> bool — Takes the newest frame if there is one;
-226: Player::pub fn with_pixels<R>(&self, f: impl FnOnce(u32, u32, u32, &[u8]) -> R) -> Option<R> — The last frame's pixels (BGRA, opaque), row after row.
-246: Player::fn drop(&mut self)
-255: pub struct AudioTrack — An audio track of a video file.
-261: fn source_reader(path: &Path, processing: bool) -> Option<IMFSourceReader>
-274: fn duration_of(r: &IMFSourceReader) -> f64
-284: pub fn audio_tracks(path: &Path) -> Vec<AudioTrack> — The audio tracks of a file (empty when it has one or none worth choosing between… or none at all).
-313: pub fn language_name(code: &str) -> String — "en", "eng", "fr-FR" → a readable name.
-336: pub struct Frames — Reads single frames of a video, scaled down (thumbnails, seek bar preview).
-346: struct Shape — Where the picture lies in the frames a reader gives: `fw`×`fh` decoded (often padded to a multiple of 16), of which `w`×`h` from (
-356: fn shape(fw: u32, fh: u32, area: Option<(i32, i32, i32, i32)>) -> Option<Shape> — The shape of a frame of `fw`×`fh` whose shown part is `area` (x, y, width, height) when the file says so.
-367: fn shape_of(t: &IMFMediaType) -> Option<Shape>
-385: Frames::pub fn open(path: &Path) -> Option<Frames>
-403: Frames::pub fn at(&self, t: f64, max: u32) -> Option<Px> — The frame shown at `t` seconds (the first one decoded from there), at most `max` pixels on its long side.
-428: const FRAME_MAX_PX: u64 = 1 << 26; — The largest frame read (8192 × 8192): past it the size is not believed.
-431: fn copy(buf: &IMFMediaBuffer, s: Shape) -> Option<Px> — The shown part of an RGB32 frame out of a sample's buffer;
-470: fn rows(buf: &[u8], first: usize, pitch: isize, w: usize, h: usize) -> Option<Vec<u8>> — `h` rows of `w` four-byte pixels out of `buf`: the first row at `first`, each next one `pitch` bytes further (negative for a pictu
-482: pub fn duration(path: &Path) -> f64 — Length of a video in seconds (0 when unknown).
-487: pub fn thumbnail(path: &Path, max: u32) -> Option<(Px, f64)> — A thumbnail: the frame at a tenth of the video (past a black opening), and the duration.
+25: static STARTUP: Once = Once::new();
+28: pub fn startup() — Media Foundation, once per process.
+35: pub type OnEvent = Arc<dyn Fn(Ev) + Send + Sync>; — What the Media Engine tells the window (it calls from its own threads).
+38: pub enum Ev
+49: struct Notify
+54: Notify_Impl::fn EventNotify(&self, event: u32, param1: usize, param2: u32) -> windows_core::Result<()>
+76: pub struct Player — One video being played.
+92: Player::pub fn open(path: &Path, on: OnEvent, volume: f64, muted: bool) -> windows::core::Result<Player>
+118: Player::pub fn play(&self)
+123: Player::pub fn pause(&self)
+128: Player::pub fn paused(&self) -> bool
+131: Player::pub fn ended(&self) -> bool
+134: Player::pub fn position(&self) -> f64
+138: Player::pub fn duration(&self) -> f64 — Seconds (0 while unknown).
+142: Player::pub fn seek(&self, t: f64)
+157: Player::pub fn seek_fast(&self, t: f64)
+168: Player::pub fn set_rate(&self, r: f64)
+174: Player::pub fn set_volume(&self, v: f64, muted: bool)
+181: Player::pub fn muted(&self) -> bool
+185: Player::pub fn volume(&self) -> f64
+189: Player::pub fn has_video(&self) -> bool
+193: Player::pub fn selected(&self, index: u32) -> bool — Whether the stream `index` of the file is being played.
+198: Player::pub fn choose_audio(&self, index: u32, all_audio: &[u32]) -> bool — Plays only the audio stream `index` (a stream of the file, as [`audio_tracks`] lists them).
+209: Player::pub fn tick(&mut self) -> bool — Takes the newest frame if there is one;
+242: Player::fn claim(&self) — In pause, the engine sometimes says it is at the time asked for before the picture is decoded (on a slow processor, one time out o
+257: Player::pub fn with_pixels<R>(&self, f: impl FnOnce(u32, u32, u32, &[u8]) -> R) -> Option<R> — The last frame's pixels (BGRA, opaque), row after row.
+277: Player::fn drop(&mut self)
+286: pub struct AudioTrack — An audio track of a video file.
+293: fn stream(path: &Path) -> windows::core::Result<Option<IMFByteStream>> — A file whose path is too long to be given by its name: opened here, and given open.
+298: fn source_reader(path: &Path, processing: bool) -> Option<IMFSourceReader>
+314: fn duration_of(r: &IMFSourceReader) -> f64
+324: pub fn audio_tracks(path: &Path) -> Vec<AudioTrack> — The audio tracks of a file (empty when it has one or none worth choosing between… or none at all).
+353: pub fn language_name(code: &str) -> String — "en", "eng", "fr-FR" → a readable name.
+376: pub struct Frames — Reads single frames of a video, scaled down (thumbnails, seek bar preview).
+386: struct Shape — Where the picture lies in the frames a reader gives: `fw`×`fh` decoded (often padded to a multiple of 16), of which `w`×`h` from (
+396: fn shape(fw: u32, fh: u32, area: Option<(i32, i32, i32, i32)>) -> Option<Shape> — The shape of a frame of `fw`×`fh` whose shown part is `area` (x, y, width, height) when the file says so.
+407: fn shape_of(t: &IMFMediaType) -> Option<Shape>
+425: Frames::pub fn open(path: &Path) -> Option<Frames>
+443: Frames::pub fn at(&self, t: f64, max: u32) -> Option<Px> — The frame shown at `t` seconds (the first one decoded from there), at most `max` pixels on its long side.
+468: const FRAME_MAX_PX: u64 = 1 << 26; — The largest frame read (8192 × 8192): past it the size is not believed.
+471: fn copy(buf: &IMFMediaBuffer, s: Shape) -> Option<Px> — The shown part of an RGB32 frame out of a sample's buffer;
+510: fn rows(buf: &[u8], first: usize, pitch: isize, w: usize, h: usize) -> Option<Vec<u8>> — `h` rows of `w` four-byte pixels out of `buf`: the first row at `first`, each next one `pitch` bytes further (negative for a pictu
+522: pub fn duration(path: &Path) -> f64 — Length of a video in seconds (0 when unknown).
+527: pub fn thumbnail(path: &Path, max: u32) -> Option<(Px, f64)> — A thumbnail: the frame at a tenth of the video (past a black opening), and the duration.
 
 ## apps/media/tests/e2e.py
 32: def check(label, ok, found=""):
@@ -568,3 +603,38 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 81: def shot(self, name):
 103: def size(self, w, h):
 107: def close(self):
+
+## apps/media/tests/viewer.py
+26: class MI(ctypes.Structure):
+30: def check(label, ok, found=""):
+40: def picture(path, w, h, rgb, when=None, **more):
+46: class App:
+49: def __init__(self, library="", data=None):
+65: def k(self, cmd, **more):
+70: def key(self, vk, **more):
+73: def wait(self, test, secs=15):
+86: def rects(self):
+89: def open(self, path):
+94: def client(self):
+101: def window(self):
+106: def monitor(self):
+111: def size(self, w, h):
+114: def stage(self, full):
+120: def fit(self, st):
+125: def fitted(self, label):
+131: def alive(self):
+134: def close(self):
+146: def start(*a, **k):
+151: def folder(name):
+157: def zoomed(a):
+164: def test_size():
+220: def test_changed():
+254: def ffmpeg():
+261: def film(path, size="320x180", secs=20.0, rate=25):
+265: def test_scan():
+343: def test_turn():
+432: def test_slides():
+481: def test_still():
+491: def drawn(secs):
+569: def test_long():
+610: def test_film():

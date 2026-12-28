@@ -142,10 +142,10 @@ fn run(sender: &Sender, line: &str) -> String {
                         let k = cmd["key"].as_str().unwrap_or("");
                         let mut s = serde_json::to_value(&app.set).unwrap_or_default();
                         s[k] = cmd["value"].clone();
-                        match serde_json::from_value(s) {
+                        match serde_json::from_value::<crate::settings::Settings>(s) {
                             Ok(new) => {
                                 let folders_changed = k == "folders";
-                                app.set = new;
+                                app.set = crate::settings::Settings { hold: app.set.hold, ..new };
                                 app.settings_changed(cx);
                                 if folders_changed {
                                     app.rescan();
@@ -165,7 +165,10 @@ fn run(sender: &Sender, line: &str) -> String {
                     },
                     "scroll" => {
                         app.scroll_to = (cmd["y"].as_f64().unwrap_or(0.0) as f32).clamp(0.0, app.max_scroll());
-                        app.scroll = app.scroll_to;
+                        // (`glide`: as with the wheel, the page has still to go there)
+                        if !cmd["glide"].as_bool().unwrap_or(false) {
+                            app.scroll = app.scroll_to;
+                        }
                         cx.repaint();
                         json!({ "ok": true })
                     }
@@ -324,7 +327,7 @@ fn state(app: &mut App) -> Value {
         "text": crate::i18n::tr("Settings"),
         "dark": app.pal.dark,
         "frames": app.frames,
-        "decoded_cache": app.decoded.iter().map(|d| d.0.display().to_string()).collect::<Vec<_>>(),
+        "decoded_cache": app.decoded.iter().map(|k| k.path.display().to_string()).collect::<Vec<_>>(),
         "log": app.log,
         "query": app.query,
         "searching": app.search_on,

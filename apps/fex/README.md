@@ -3,7 +3,7 @@
 A fast, native file explorer for Windows 10 and 11, with the look of Plume and instant search of the whole PC.
 Part of Plume Suite: install it from the Plume Suite app.
 
-- Hand-built interface in Rust: Win32, Direct2D and DirectWrite. No web view. One 2.7 MB program.
+- Hand-built interface in Rust: Win32, Direct2D and DirectWrite. No web view. One program of about 4 MB.
 - Folders open in a few milliseconds; the list stays current while files change.
 - Instant search as you type, in the open folder or everywhere, with Everything's search syntax: words,
   phrases, wildcards, regular expressions, types of files, sizes, dates, duplicates, empty folders.

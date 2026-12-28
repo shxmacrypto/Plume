@@ -6,13 +6,13 @@ Read this when you call `plume-boost.exe` from another program, write a test, or
 
 | Arguments | Does | Exit code |
 |---|---|---|
-| (none) | the window; a second launch brings the open window forward (`window::find(MARK)` + `send_text("")`) | - |
+| (none) | the window; a second launch brings the open window forward (`launch::start(MARK, Some(""))`) | - |
 | `--elevated` | the window, started again as administrator by "Restart as administrator"; skips the single-instance check | - |
-| `--undo-all` | headless: clears the crash guard, then if the log is empty → 0; if it needs admin and is not admin (real PC) → runs `plume-boost.exe --undo-all` elevated (UAC) and returns its code (prompt refused → 1); else snapshot (`Why::UndoAll`, detail "--undo-all"), `Engine::undo_all`; then `signin_headless` | 0 all back (or nothing to do), 1 otherwise |
+| `--undo-all` | headless (`undo_all`). Empty log → 0 and the crash guard goes. Entries that need admin, and it is not → runs `plume-boost.exe --undo-all` elevated (UAC, asked once at most; also when a card's driver refuses for want of rights); refused, or that copy failed → what does not need those rights is put back all the same. Snapshot (`Why::UndoAll`, detail "--undo-all"), `Engine::undo_all`, the guard goes when no card is left in the log, `signin_headless` | 0 everything is back (or nothing had been changed); 1 something is still as Boost set it (it stays in `undo.json`: another run, or the window, can still undo it), or the undo list was unreadable (now or earlier, until the window said so), locked, or had entries Boost never writes |
 | `--user <SID>` | added by `run_elevated` to `--elevated` and `--undo-all`: the account to work for (see [architecture.md](architecture.md), Administrator rights). Malformed, or that account's profile or registry not reachable → exit 1, nothing changed | 1 on failure |
 | `--apply-gpu-profile` | headless, run by the `PlumeBoostGpu` Run value at sign-in: crash guard check, then the chosen profile | 0 applied / nothing to do / guard reverted; 1 a card failed |
 
-The uninstaller calls `--undo-all` (comment in `main.rs`).
+The uninstaller calls `--undo-all` (comment in `main.rs`) and may rely on its code: 0 is the only one that means "nothing of Plume Boost is left on this PC".
 
 ## Programs Boost starts
 
@@ -63,4 +63,4 @@ Package `plume-boost`, binary `plume-boost`. Feature `test-hook` (= `plume-ui/te
 
 ## Test socket commands (`src/test_hook.rs`)
 
-One JSON per line on 127.0.0.1:`PLUME_BOOST_TEST_PORT`, one JSON answer per line: `state` (page, test, admin, battery, profile, ticked, to_apply, to_put_back, statuses, log entries, changed, drifted, rates, checking, report, modal, toast, busy, snaps, wake, live, limits, settings, gpu {...}, snapshots, backup_line, attribs_shown...), `ui_lang`, `hits`, `click {id}` (id = `Debug` of `Hit`, e.g. `Tick(3)`), `key {vk}`, `go {page}`, `expand {id}`, `set {key, value}` (any `Settings` field), `scroll {y}`, `repaint`, `knob {key, value}`, `event {what: reset|crash|restart|update|slow|brakes|blind}` (`update`: Windows turns the captures on again; `slow`: a screen and memory that could be faster; `brakes`: everything "What slows this PC" can find; `blind`: nothing readable), `guard`. Errors: `bad json`, `unknown command`, `no such target`, `window closed`, `timeout` (30 s).
+One JSON per line on 127.0.0.1:`PLUME_BOOST_TEST_PORT`, one JSON answer per line: `state` (page, test, admin, battery, profile, ticked, to_apply, to_put_back, statuses, log entries, changed, drifted, rates, checking, report, modal, toast, busy, snaps, wake, live (`card_points`, `cpu_points`: length of the curves), limits, settings, gpu {..., `guard_looking`}, snapshots, backup_line, attribs_shown...), `ui_lang`, `hits`, `click {id}` (id = `Debug` of `Hit`, e.g. `Tick(3)`), `key {vk}`, `go {page}`, `expand {id}`, `set {key, value}` (any `Settings` field), `scroll {y}`, `repaint`, `knob {key, value}`, `event {what: reset|crash|restart|update|slow|brakes|blind}` (`update`: Windows turns the captures on again; `slow`: a screen and memory that could be faster; `brakes`: everything "What slows this PC" can find; `blind`: nothing readable), `guard`, `shot {file}` (a .bmp of the window as it is drawn, also where no screen shows it). Errors: `bad json`, `unknown command`, `no such target`, `window closed`, `timeout` (30 s).

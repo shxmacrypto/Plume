@@ -108,6 +108,10 @@ pub fn mark(cfg: &mut Value, k: &str) {
     }
 }
 
+/// Lists the person made that live among the settings: the containers, whose cookies and sign-ins go with them, and
+/// their sites. A reset leaves them.
+const KEPT: [&str; 2] = ["contList", "contSites"];
+
 /// Remet des réglages à leur valeur par défaut (celle du mode actuel). Renvoie les clés changées.
 pub fn reset(cfg: &mut Value, section: Option<&str>) -> Vec<String> {
     let u = ultra(cfg);
@@ -115,7 +119,7 @@ pub fn reset(cfg: &mut Value, section: Option<&str>) -> Vec<String> {
     let mut changed = vec![];
     for i in items().iter().filter(|i| section.is_none_or(|s| s == i.s)) {
         let def = i.default_for(u);
-        if cfg[&i.k] != def {
+        if cfg[&i.k] != def && !KEPT.contains(&i.k.as_str()) {
             cfg[&i.k] = def;
             changed.push(i.k.clone());
         }
@@ -214,6 +218,26 @@ mod tests {
         assert_eq!(c["sleep"], 10);
         assert!(modified(&c).is_empty());
         assert_eq!(c["name"], "Sam"); // hors registre : jamais touché
+    }
+
+    #[test]
+    fn a_reset_keeps_the_containers() {
+        assert!(KEPT.iter().all(|k| find(k).is_some()));
+        let mut c = profile_06("full");
+        migrate(&mut c);
+        let (list, sites) = (json!([{"id": 1, "name": "Work"}, {"id": 2, "name": "Home"}]), json!({"mail.example": 2}));
+        c["contList"] = list.clone();
+        c["contSites"] = sites.clone();
+        c["clearExit"] = json!(true);
+        for k in ["contList", "contSites", "clearExit"] {
+            mark(&mut c, k);
+        }
+        let ch = reset(&mut c, Some("privacy"));
+        assert!(ch.contains(&"clearExit".into()) && !ch.iter().any(|k| KEPT.contains(&k.as_str())), "{ch:?}");
+        let ch = reset(&mut c, None);
+        assert!(!ch.iter().any(|k| KEPT.contains(&k.as_str())), "{ch:?}");
+        assert_eq!((&c["contList"], &c["contSites"]), (&list, &sites));
+        assert!(modified(&c).is_empty());
     }
 
     #[test]

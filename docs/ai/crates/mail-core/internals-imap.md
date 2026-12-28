@@ -50,7 +50,12 @@ Only what Plume Mail needs: `CAPABILITY`, `STARTTLS`, `LOGIN` / `AUTHENTICATE PL
 
 `folders()` sends `LIST "" "*"`. For each answer: flags, delimiter, raw name (`raw`, kept to send back), `decode_name` (modified UTF-7: `&...-` is base64 with `,` for `/` of UTF-16BE; `&-` is `&`; a broken run is kept verbatim), `name` (last segment), `path` (full decoded), `depth` (segments - 1), `no_select` (`\Noselect` or `\NonExistent`).
 
-Role (`role_of`): special-use flags first (`\Sent`, `\Drafts`, `\Trash`, `\Junk`, `\Archive`, `\All`), else the lower-cased last segment matched against English and French names (`sent items`, `envoyés`, `brouillons`, `corbeille`, `courrier indésirable`, `pourriel`, `all mail`, `tous les messages`, ...). A top-level `INBOX` (any case) is always `Role::Inbox`.
+Role (`role_of`): special-use flags first (`\Sent`, `\Drafts`, `\Trash`, `\Junk`, `\Archive`, `\All`), else the lower-cased last segment matched against names: English and French for all roles (`sent items`, `envoyés`, `brouillons`, `corbeille`, `courrier indésirable`, `pourriel`, `all mail`, `tous les messages`, ...), and the nine other languages of the interface for Sent, Drafts and Trash (`gesendete elemente`, `borradores`, `cestino`, ...). A top-level `INBOX` (any case) is always `Role::Inbox`.
+
+Then `choose`, once all folders are known:
+- At Gmail (a top-level `[Gmail]` or `[Google Mail]`), a label named Archive without the mark becomes `Other`: archiving there goes to All Mail.
+- A top-level folder named exactly `OUTBOX` is Sent when no other folder is (Orange); `Outbox` is not.
+- Several folders can have the same role (a server that marks `Trash` and keeps an old `Deleted Items`). One of each is `chosen`: it can be opened, then marked by the server, then nearest to the top, then under the inbox, then by path. `folder_of(folders, role)` returns it. **Use it wherever something is put in a folder** (sent copy, draft, deletion, archiving), never the first folder with the role.
 
 Order: by the rank of the top-level parent (Inbox 0, Drafts 1, Sent 2, Archive 3, Junk 4, Trash 5, All 6, Other 7), then by lower-cased path; a subfolder sorts right after its parent.
 

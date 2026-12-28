@@ -88,8 +88,11 @@ pub struct Panel {
     /// The lines to be pasted together, in the order they were marked.
     pub marks: Vec<Entry>,
     pub changes: Option<Changes>,
-    /// Ctrl+Space also says a space: it is not typed.
-    skip_space: bool,
+    /// The key just pressed did its work, and Windows also says the sign it writes (Ctrl+Space, a digit in the menu of
+    /// Ctrl+E): it is not typed.
+    skip_char: bool,
+    /// How many times the panel was opened: what was asked before does not come back into another one.
+    turn: u32,
     /// What the last pick did (for the test socket).
     pub last: Option<String>,
     drawn: HashSet<u64>,
@@ -157,7 +160,8 @@ impl Panel {
             notice: None,
             marks: Vec::new(),
             changes: None,
-            skip_space: false,
+            skip_char: false,
+            turn: 0,
             last: None,
             drawn: HashSet::new(),
             drag: None,
@@ -166,10 +170,15 @@ impl Panel {
         }
     }
 
+    /// The lines, made again when the history, the search or the kind changed. When only the history did (a copy arrived,
+    /// a line was pinned), the chosen line stays the same item, wherever it is now.
     pub fn refresh(&mut self) {
         let m = self.model.borrow();
         let key = (m.version, self.query.clone(), self.kind);
+        let mut moved = false;
         if key != self.list_from {
+            let same = (&key.1, key.2) == (&self.list_from.1, self.list_from.2);
+            let chosen = self.list.get(self.sel).copied().filter(|_| same);
             self.list = m.store.panel(&self.query);
             let kind = KINDS[self.kind];
             if kind != Filter::All {
@@ -184,8 +193,17 @@ impl Panel {
                 Entry::Item(id) => m.store.get(*id).is_some(),
             });
             self.list_from = key;
+            // (gone: the line that took its place is chosen)
+            if let Some(i) = chosen.and_then(|e| self.list.iter().position(|l| *l == e)) {
+                moved = i != self.sel && self.sel_in_sight();
+                self.sel = i;
+            }
         }
+        drop(m);
         self.sel = self.sel.min(self.list.len().saturating_sub(1));
+        if moved {
+            self.show_sel();
+        }
     }
 
     pub fn open(&mut self, target: isize, at: Option<(i32, i32)>, cx: &mut Cx) {
@@ -206,11 +224,14 @@ impl Panel {
         self.notice = None;
         self.marks.clear();
         self.changes = None;
-        self.sel = 0;
-        self.scroll = 0.0;
+        self.skip_char = false;
+        self.turn = self.turn.wrapping_add(1);
         self.open = true;
         self.caret_on = true;
         self.refresh();
+        // (the first line, not the one that was chosen the last time)
+        self.sel = 0;
+        self.scroll = 0.0;
         let at = at.unwrap_or_else(|| anchor().1);
         unsafe {
             let mon = MonitorFromPoint(POINT { x: at.0, y: at.1 }, MONITOR_DEFAULTTONEAREST);
@@ -255,9 +276,8 @@ impl Panel {
         cx.timer(BLINK, None);
     }
 
-    /// Pastes the line `i` (`plain`: the text without its formatting).
+    /// Pastes the line `i` (`plain`: the text without its formatting), as the lines were last drawn: what the person sees.
     pub fn pick(&mut self, i: usize, plain: bool, cx: &mut Cx) {
-        self.refresh();
         let Some(e) = self.list.get(i).copied() else { return };
         let mut m = self.model.borrow_mut();
         let (ok, what) = match e {
@@ -326,6 +346,7 @@ impl Panel {
             0x31..=0x39 | 0x61..=0x69 => {
                 let k = (vk & 0xf) as usize - 1;
                 if k < n {
+                    self.skip_char = true;
                     self.pick_change(k, cx);
                 }
             }
@@ -413,15 +434,18 @@ impl Panel {
 
     /// Opens a link, or the folder of copied files.
     fn open_sel(&mut self, cx: &mut Cx) {
-        if let Some(Entry::Item(id)) = self.list.get(self.sel).copied()
-            && self.model.borrow().store.get(id).is_some_and(|i| i.can_open())
-        {
-            if self.model.borrow().open_item(id) {
-                self.hide(cx);
-            } else {
-                self.notice = Some(tr("Could not open it"));
+        let Some(Entry::Item(id)) = self.list.get(self.sel).copied() else { return };
+        let turn = self.turn;
+        self.model.borrow().open_item(id, cx.sender(), move |ok, h, cx| {
+            let Some(p) = h.as_any().downcast_mut::<Panel>().filter(|p| p.open && p.turn == turn) else { return };
+            if ok {
+                return p.hide(cx);
             }
-        }
+            let words = tr("Could not open it");
+            p.notice = Some(words);
+            plume_ui::access::say(p.win.hwnd, words);
+            cx.repaint();
+        });
     }
 
     fn toggle_pin(&mut self, i: usize) {
@@ -441,6 +465,12 @@ impl Panel {
         PANEL_H - LIST_Y - FOOT_H
     }
 
+    /// The chosen line is on the screen, at least in part (the wheel can have taken it away).
+    fn sel_in_sight(&self) -> bool {
+        let top = self.sel as f32 * ROW_H - self.scroll;
+        top + ROW_H > 0.0 && top < self.view_h()
+    }
+
     fn show_sel(&mut self) {
         let top = self.sel as f32 * ROW_H;
         if top < self.scroll {
@@ -457,10 +487,10 @@ impl Panel {
 
     fn typed(&mut self) {
         self.notice = None;
-        self.sel = 0;
-        self.scroll = 0.0;
         self.caret_on = true;
         self.refresh();
+        self.sel = 0;
+        self.scroll = 0.0;
     }
 
     pub fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) {
@@ -471,7 +501,7 @@ impl Panel {
         // (AltGr writes: it is no shortcut, whichever way it is told)
         let ctrl = mods.ctrl && !mods.alt;
         self.notice = None;
-        self.skip_space = false;
+        self.skip_char = false;
         if self.changes.is_some() {
             return self.change_key(vk, cx);
         }
@@ -482,10 +512,14 @@ impl Panel {
             0x25 => self.set_kind((self.kind + KINDS.len() - 1) % KINDS.len()),
             0x27 => self.set_kind((self.kind + 1) % KINDS.len()),
             0x5A if ctrl => self.undo(),
-            0x0D if ctrl => self.open_sel(cx),
+            0x0D if ctrl => {
+                self.open_sel(cx);
+                cx.handled();
+                return cx.repaint();
+            }
             // Ctrl+Space: with others
             0x20 if ctrl => {
-                self.skip_space = true;
+                self.skip_char = true;
                 let before = self.marks.len();
                 self.mark(self.sel);
                 if self.marks.len() > before {
@@ -536,7 +570,7 @@ impl Panel {
     }
 
     pub fn char(&mut self, ch: char, cx: &mut Cx) {
-        if std::mem::take(&mut self.skip_space) && ch == ' ' {
+        if std::mem::take(&mut self.skip_char) || !self.open {
             return;
         }
         if let Some(menu) = &self.changes {

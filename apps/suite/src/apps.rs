@@ -12,6 +12,10 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
+    sync::{
+        Arc, Condvar, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use windows::{
     Win32::{
@@ -79,8 +83,13 @@ pub const ALL: [App; COUNT] = [
     App::Snap,
     App::Replay,
 ];
-/// The order of the apps in the window and in its sentences: group after group (`list::GROUPS`).
-pub const SHOWN: [usize; COUNT] = [0, 2, 6, 7, 16, 12, 13, 14, 1, 5, 15, 11, 4, 8, 20, 21, 17, 18, 3, 9, 10, 19];
+/// The order of the apps in the window and in its sentences: group after group (`list::GROUPS`), then [`RETIRED`].
+pub const SHOWN: [usize; COUNT] = [0, 2, 6, 7, 12, 1, 5, 15, 11, 4, 20, 21, 17, 18, 3, 10, 19, 13, 8, 14, 16, 9];
+
+/// The apps that get no more updates since 2.3.1. The Apps page keeps them in a closed section at its end; whoever
+/// has one keeps it, with its data, and can still open, repair, move or remove it. The installer still carries their
+/// last version. Never offered with the others ("Install all").
+pub const RETIRED: [App; 5] = [App::Pdf, App::Media, App::Calendar, App::Notepad, App::Task];
 
 /// Nom de la ligne de commande, nom affiché, programme, raccourci du menu Démarrer (dans l'ordre de [`ALL`]).
 const INFO: [(&str, &str, &str, &str); COUNT] = [
@@ -125,6 +134,10 @@ impl App {
     /// L'application peut être installée par cette version (sinon : « Bientôt »).
     pub fn available(self) -> bool {
         self != App::Mail || mail_ready()
+    }
+    /// It gets no more updates ([`RETIRED`]).
+    pub fn retired(self) -> bool {
+        RETIRED.contains(&self)
     }
     /// Ce qui ne marche pas encore dans l'application ([`BROKEN`]).
     pub fn broken(self) -> Option<Why> {
@@ -305,6 +318,82 @@ pub fn installer_running() -> bool {
     INSTALLER.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// Work that reaches its end even when the window closes meanwhile: moving the files of a restore, installing,
+/// starting again the apps that were closed. The end of `main` waits for it ([`Finish::end`]): a thread cut there
+/// would leave the work half done. Held for the short part only, never during a download; long work that cleans up
+/// behind itself when it is cancelled gives its flag ([`finish_or_stop`]).
+pub struct Finish {
+    /// How much of this work is under way, and whether the program is ending (nothing new starts then).
+    state: Mutex<(usize, bool)>,
+    /// What stops the long work, raised when the program ends.
+    stops: Mutex<Vec<Weak<AtomicBool>>>,
+    done: Condvar,
+}
+
+/// Dropped when the work is over.
+pub struct Hold<'a>(&'a Finish);
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).0 -= 1;
+        self.0.done.notify_all();
+    }
+}
+
+impl Finish {
+    const fn new() -> Finish {
+        Finish { state: Mutex::new((0, false)), stops: Mutex::new(Vec::new()), done: Condvar::new() }
+    }
+
+    fn hold(&self) -> Option<Hold<'_>> {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if s.1 {
+            return None;
+        }
+        s.0 += 1;
+        Some(Hold(self))
+    }
+
+    fn hold_or_stop(&self, stop: &Arc<AtomicBool>) -> Option<Hold<'_>> {
+        // (its flag is there before the work counts: an end that waits for the one has raised the other)
+        let mut stops = self.stops.lock().unwrap_or_else(|e| e.into_inner());
+        stops.retain(|s| s.strong_count() > 0);
+        stops.push(Arc::downgrade(stop));
+        self.hold()
+    }
+
+    /// Waits for the work under way; from here on, none starts.
+    fn end(&self) {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+        for stop in self.stops.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(Weak::upgrade) {
+            stop.store(true, Ordering::Relaxed);
+        }
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while s.0 > 0 {
+            s = self.done.wait(s).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+static FINISH: Finish = Finish::new();
+
+/// To hold during work that must not be cut. None: the program is ending, the caller gives up before touching
+/// anything.
+pub fn must_finish() -> Option<Hold<'static>> {
+    FINISH.hold()
+}
+
+/// [`must_finish`] for long work (saving a file, unpacking one): a closed window raises `stop`, and waits only until
+/// that work has stopped and deleted what it had half written.
+pub fn finish_or_stop(stop: &Arc<AtomicBool>) -> Option<Hold<'static>> {
+    FINISH.hold_or_stop(stop)
+}
+
+/// At the end of `main`, once the window is gone and before [`relaunch`].
+pub fn finish_work() {
+    FINISH.end();
+}
+
 /// Lance l'installeur gardé dans le dossier avec ces arguments et attend qu'il ait fini. Rend son code de sortie.
 pub fn run_setup(args: &[&str]) -> Result<i32, String> {
     let setup = setup();
@@ -334,7 +423,7 @@ pub fn set_defaults_explained() {
 /// Plume Suite to start again once this window is gone (after an update, or after going back a version), with
 /// these arguments. Started by [`relaunch`] when the window's loop has ended: the window is destroyed by then, so the
 /// new program (whatever its version) never finds it and hands itself over to it instead of opening.
-static RELAUNCH: std::sync::Mutex<Option<Vec<&'static str>>> = std::sync::Mutex::new(None);
+static RELAUNCH: Mutex<Option<Vec<&'static str>>> = Mutex::new(None);
 
 /// Asks for [`relaunch`] (the window is then closed by the caller).
 pub fn relaunch_after_close(args: &[&'static str]) {
@@ -575,6 +664,42 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The end of the program waits for the work under way, and lets none start after it.
+    #[test]
+    fn the_end_waits_for_the_work_under_way() {
+        let f: &'static Finish = Box::leak(Box::new(Finish::new()));
+        drop(f.hold().unwrap());
+        let (one, two) = (f.hold().unwrap(), f.hold().unwrap());
+        let end = std::thread::spawn(|| f.end());
+        // it is waiting once nothing new may start
+        while f.hold().is_some() {
+            std::thread::yield_now();
+        }
+        drop(one);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!end.is_finished());
+        drop(two);
+        end.join().unwrap();
+        assert!(f.hold().is_none());
+    }
+
+    /// Long work is told to stop when the window closes, and the end waits until it has cleaned up.
+    #[test]
+    fn long_work_is_stopped_at_the_end_and_waited_for() {
+        let f: &'static Finish = Box::leak(Box::new(Finish::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let work = f.hold_or_stop(&stop).unwrap();
+        let end = std::thread::spawn(|| f.end());
+        while !stop.load(Ordering::Relaxed) {
+            std::thread::yield_now();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!end.is_finished());
+        drop(work);
+        end.join().unwrap();
+        assert!(f.hold_or_stop(&stop).is_none());
+    }
+
     /// Starting again after an update runs the installed program itself with its arguments (no shell that would read
     /// `%` or `&` in the folder's name), and only when asked.
     #[test]
@@ -604,6 +729,9 @@ mod tests {
         shown.sort();
         assert_eq!(shown, (0..COUNT).collect::<Vec<_>>());
         assert_eq!(App::Pdf.exe().file_name().unwrap(), "plume-pdf.exe");
+        // no app that goes on needs one that gets no more updates, and these come last
+        assert!(ALL.iter().filter(|a| !a.retired()).all(|a| a.needs().iter().all(|n| !n.retired())));
+        assert_eq!(SHOWN[COUNT - RETIRED.len()..], RETIRED.map(|a| a as usize));
         // l'application qui s'enregistre est bien celle que la carte installe
         for app in ALL {
             if let Some(spec) = app.defaults() {

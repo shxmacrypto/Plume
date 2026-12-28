@@ -20,12 +20,12 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{ERROR_ACCESS_DENIED, ERROR_TIMEOUT, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SetLastError, WIN32_ERROR, WPARAM},
         Graphics::{
             Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DwmFlush, DwmSetWindowAttribute},
             Gdi::{CreateSolidBrush, HDC, InvalidateRect, ScreenToClient, UpdateWindow, ValidateRect},
         },
-        System::LibraryLoader::GetModuleHandleW,
+        System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentProcessId},
         UI::{
             Controls::WM_MOUSELEAVE,
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
@@ -37,13 +37,17 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::{Result, w},
+    core::{PCWSTR, Result, w},
 };
 
 /// Message interne : une tâche envoyée par un autre fil (lecture d'un dossier terminée, icône prête…).
 const WM_APP_TASK: u32 = WM_APP + 1;
 /// Marque des textes échangés entre deux lancements du programme (WM_COPYDATA).
 const COPY_TEXT: usize = 0x504C_464D;
+/// On a window: the number of the text it received last (see [`Window::hand`]).
+const TOOK_PROP: PCWSTR = w!("PlumeTook");
+/// In a mouse message: the left button is held.
+const MK_LBUTTON: usize = 1;
 
 /// The keys held with a key or a click. AltGr, which Windows says is Ctrl+Alt, is never `ctrl`: it is `alt` alone. The
 /// same for Ctrl+Alt with a key that writes a character that way on the keyboard in use ("ą" on a Polish one).
@@ -173,6 +177,13 @@ pub trait Handler: 'static {
     fn cursor(&self, _p: Pt) -> Cursor {
         Cursor::Arrow
     }
+    /// The left button was pressed here, and no `MouseUp` will come: it was released where the window hears nothing (a
+    /// question of Windows, the lock screen, another program in front), or another window took the mouse. What was being
+    /// dragged goes back where it was: nobody chose where to drop it.
+    fn drag_lost(&mut self, _cx: &mut Cx) {}
+    /// The window is in front again, and the text field that had the keyboard when it was left (`EditBlur` said so) has
+    /// it once more: for an app that keeps where the keyboard is. After `Active(true)`.
+    fn field_back(&mut self, _cx: &mut Cx) {}
     fn as_any(&mut self) -> &mut dyn Any;
 }
 
@@ -248,6 +259,16 @@ impl Sender {
 /// Regard sur les messages de la fenêtre, le temps d'un menu du shell (il dessine lui-même certains sous-menus).
 pub type Hook = Rc<dyn Fn(u32, WPARAM, LPARAM) -> Option<LRESULT>>;
 
+/// What became of a text sent to another window ([`Window::hand`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Handed {
+    Taken,
+    /// Its app is closing, or too busy: it can be asked again.
+    NotNow,
+    /// It never will: it runs as administrator, and this program does not.
+    Refused,
+}
+
 struct State {
     handler: RefCell<Box<dyn Handler>>,
     canvas: RefCell<Canvas>,
@@ -285,6 +306,12 @@ struct State {
     missed: Cell<u32>,
     /// Hidden for long ([`create_hidden`], [`Window::rest`]): nothing is drawn until it is shown.
     asleep: Cell<bool>,
+    /// The left button went down in this window and has not come up yet ([`Handler::drag_lost`]).
+    left: Cell<bool>,
+    /// Minimized, until `WM_SIZE` says otherwise.
+    shrunk: Cell<bool>,
+    /// `Event::Close` was sent: the window goes, whatever the app is still finishing.
+    closing: Cell<bool>,
 }
 
 impl State {
@@ -556,7 +583,7 @@ impl Window {
         let mut wp = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         unsafe { GetWindowPlacement(self.hwnd, &mut wp) }.ok()?;
         let r = wp.rcNormalPosition;
-        Some(Placement { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, maximized: wp.showCmd == SW_SHOWMAXIMIZED.0 as u32 })
+        Some(Placement { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, maximized: maximized(&wp) })
     }
 
     pub fn is_active(&self) -> bool {
@@ -707,26 +734,56 @@ impl Window {
         }
     }
 
+    /// Takes that name off: this copy is about to start another one in its place (as administrator), which then waits for
+    /// it to end instead of handing it what it was asked.
+    pub fn unmark(&self, id: &str) {
+        unsafe {
+            let _ = RemovePropW(self.hwnd, &windows::core::HSTRING::from(id));
+        }
+    }
+
     /// Envoie un texte à cette fenêtre (d'un autre processus) : elle le reçoit par `Event::Opened`.
     /// Lui donne aussi le droit de passer au premier plan. Faux si elle ne répond pas dans les cinq secondes.
     pub fn send_text(&self, text: &str) -> bool {
+        self.hand(text) == Handed::Taken
+    }
+
+    /// [`Window::send_text`], and why it was not taken.
+    pub(crate) fn hand(&self, text: &str) -> Handed {
+        self.hand_within(text, 5000)
+    }
+
+    fn hand_within(&self, text: &str, ms: u32) -> Handed {
+        use std::sync::atomic::{AtomicU32, Ordering};
         use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+        // the number of this text: this process, and how many it has sent
+        static SENT: AtomicU32 = AtomicU32::new(0);
         let data = COPYDATASTRUCT { dwData: COPY_TEXT, cbData: text.len() as u32, lpData: text.as_ptr() as *mut _ };
         unsafe {
             let mut pid = 0u32;
             GetWindowThreadProcessId(self.hwnd, Some(&mut pid));
             let _ = AllowSetForegroundWindow(pid);
             let mut result = 0usize;
+            let number = GetCurrentProcessId() as usize | (SENT.fetch_add(1, Ordering::Relaxed) as usize) << 32;
+            SetLastError(WIN32_ERROR(0));
             let sent = SendMessageTimeoutW(
                 self.hwnd,
                 WM_COPYDATA,
-                WPARAM(0),
+                WPARAM(number),
                 LPARAM(&data as *const COPYDATASTRUCT as isize),
                 SMTO_ABORTIFHUNG,
-                5000,
+                ms,
                 Some(&mut result),
             );
-            sent.0 != 0 && result == 1
+            if sent.0 != 0 {
+                return if result == 1 { Handed::Taken } else { Handed::NotNow };
+            }
+            match GetLastError() {
+                ERROR_ACCESS_DENIED => Handed::Refused,
+                // (no answer in time: it is still at it, for a long file; or it was too busy to hear, and never will)
+                ERROR_TIMEOUT if GetPropW(self.hwnd, TOOK_PROP).0 as usize == number => Handed::Taken,
+                _ => Handed::NotNow,
+            }
         }
     }
 
@@ -746,7 +803,7 @@ fn finish(hwnd: HWND, cx: Cx) -> bool {
                 SetCapture(hwnd);
             }
             Some(false) => {
-                let _ = ReleaseCapture();
+                release(hwnd);
             }
             None => {}
         }
@@ -771,10 +828,64 @@ fn finish(hwnd: HWND, cx: Cx) -> bool {
     cx.handled
 }
 
+/// Gives the mouse back: the drag is over, nothing is lost.
+fn release(hwnd: HWND) {
+    // (first: Windows says at once that the mouse is gone)
+    if let Some(st) = state(hwnd) {
+        st.left.set(false);
+    }
+    unsafe {
+        let _ = ReleaseCapture();
+    }
+}
+
+/// The press that was going on, if any, will get no `MouseUp`: the app hears it.
+fn drag_lost(hwnd: HWND) {
+    let Some(st) = state(hwnd).filter(|st| st.left.replace(false)) else { return };
+    tell_soon(hwnd, st, |h, cx| h.drag_lost(cx));
+}
+
+/// Tells the app now, or right after the event it is in the middle of (it opened a dialog).
+fn tell_soon(hwnd: HWND, st: &State, what: fn(&mut dyn Handler, &mut Cx)) {
+    if st.handler.try_borrow_mut().is_ok() {
+        tell(hwnd, st, what);
+    } else {
+        st.waiting.borrow_mut().push_back(Box::new(what));
+    }
+}
+
+/// The text field `hwnd` holds has lost the keyboard to the window `to` (none: another program's). Lost with its whole
+/// window, and not left for another place of it, it has the keyboard again once the window is back.
+pub(super) fn field_left(hwnd: HWND, to: HWND) {
+    if let Some(e) = state(hwnd).and_then(|st| st.edit()) {
+        e.away.set(to.is_invalid() || unsafe { GetAncestor(to, GA_ROOT) } != hwnd);
+    }
+}
+
+/// The window has the keyboard: if it left with its text field ([`field_left`]), the field takes it, and the app hears it.
+fn field_back(hwnd: HWND) -> bool {
+    // (coming back from the taskbar: Windows gives the keyboard to the window again once it has its size)
+    let Some(st) = state(hwnd).filter(|st| !st.shrunk.get()) else { return false };
+    let Some(e) = st.edit().filter(|e| e.open()) else { return false };
+    let away = e.away.get();
+    if !away && unsafe { GetFocus() } != e.hwnd {
+        return false;
+    }
+    e.focus();
+    if away && let Some(st) = state(hwnd) {
+        tell_soon(hwnd, st, |h, cx| h.field_back(cx));
+    }
+    true
+}
+
 fn dispatch(hwnd: HWND, st: &State, ev: Event) -> bool {
+    tell(hwnd, st, |h, cx| h.event(ev, cx))
+}
+
+fn tell(hwnd: HWND, st: &State, what: impl FnOnce(&mut dyn Handler, &mut Cx)) -> bool {
     let mut cx = Cx::new(hwnd, scale_of(hwnd));
     match st.handler.try_borrow_mut() {
-        Ok(mut h) => h.event(ev, &mut cx),
+        Ok(mut h) => what(h.as_mut(), &mut cx),
         Err(_) => return false, // réentrance : l'application traite déjà un événement
     }
     wake(hwnd, st);
@@ -1114,9 +1225,7 @@ fn click(hwnd: HWND, p: Pt, button: Button) {
         let Some(st) = state(hwnd) else { return };
         dispatch(hwnd, st, ev);
     }
-    unsafe {
-        let _ = ReleaseCapture();
-    }
+    release(hwnd);
     let Some(st) = state(hwnd) else { return };
     let mut q = POINT::default();
     let mut rc = RECT::default();
@@ -1145,6 +1254,43 @@ pub(crate) fn paint_note(line: &str) {
     {
         let _ = writeln!(f, "{line}");
     }
+}
+
+/// Where Windows keeps a window: maximized, or minimized from there (it is maximized again when it comes back).
+fn maximized(wp: &WINDOWPLACEMENT) -> bool {
+    wp.showCmd == SW_SHOWMAXIMIZED.0 as u32 || (wp.showCmd == SW_SHOWMINIMIZED.0 as u32 && wp.flags.contains(WPF_RESTORETOMAXIMIZED))
+}
+
+/// The client area of a maximized window: `r`, which Windows has already taken its left, right and bottom borders off.
+/// The top goes back on the screen, `frame` pixels lower; and each edge of the screen where a taskbar hides (`bars`:
+/// left, top, right, bottom) stays free on two pixels, or the pointer could never call that bar.
+fn zoomed(r: RECT, frame: i32, bars: [bool; 4]) -> RECT {
+    let free = bars.map(|b| if b { 2 } else { 0 });
+    RECT { left: r.left + free[0], top: r.top + frame + free[1], right: r.right - free[2], bottom: r.bottom - free[3] }
+}
+
+/// The edges of the window's screen where a taskbar hides by itself: left, top, right, bottom.
+fn hidden_bars(hwnd: HWND) -> [bool; 4] {
+    use windows::Win32::{
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+        UI::Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage},
+    };
+    let ask = |what, edge, rc| {
+        let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, uEdge: edge, rc, ..Default::default() };
+        unsafe { SHAppBarMessage(what, &mut d) }
+    };
+    // (a taskbar that no longer answers would keep this window waiting with it)
+    if unsafe { FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|bar| IsHungAppWindow(bar).as_bool()) } {
+        return [false; 4];
+    }
+    if ask(ABM_GETSTATE, 0, RECT::default()) & ABS_AUTOHIDE as usize == 0 {
+        return [false; 4];
+    }
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) }.as_bool() {
+        return [false; 4];
+    }
+    [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].map(|edge| ask(ABM_GETAUTOHIDEBAREX, edge, mi.rcMonitor) != 0)
 }
 
 // Un nom de message mal importé deviendrait un motif attrape-tout : le compilateur doit le refuser.
@@ -1207,7 +1353,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if IsZoomed(hwnd).as_bool() {
                     // agrandie, la fenêtre déborde de l'écran de l'épaisseur du cadre
                     let dpi = GetDpiForWindow(hwnd);
-                    params.rgrc[0].top += GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    let frame = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    // (full screen, without its frame, it covers everything)
+                    let bars = if GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME.0 as isize != 0 { hidden_bars(hwnd) } else { [false; 4] };
+                    params.rgrc[0] = zoomed(params.rgrc[0], frame, bars);
                 }
                 LRESULT(0)
             }
@@ -1253,12 +1402,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wp.0 == HTMAXBUTTON as usize => {
                 // la suite du geste (le relâchement) arrive ensuite comme pour n'importe quel bouton
+                st.left.set(true);
                 SetCapture(hwnd);
                 dispatch(hwnd, st, Event::MouseDown { p: screen_pt(hwnd, lp), button: Button::Left, clicks: 1, mods: mods() });
                 LRESULT(0)
             }
             WM_NCLBUTTONUP if wp.0 == HTMAXBUTTON as usize => {
-                let _ = ReleaseCapture();
+                release(hwnd);
                 dispatch(hwnd, st, Event::MouseUp { p: screen_pt(hwnd, lp), button: Button::Left, mods: mods() });
                 LRESULT(0)
             }
@@ -1270,6 +1420,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_SIZE => {
+                st.shrunk.set(wp.0 as u32 == SIZE_MINIMIZED);
                 if let Ok(mut c) = st.canvas.try_borrow_mut() {
                     c.resize();
                 }
@@ -1311,9 +1462,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 st.active.set(on);
                 dispatch(hwnd, st, Event::Active(on));
                 let _ = InvalidateRect(Some(hwnd), None, false);
-                DefWindowProcW(hwnd, msg, wp, lp)
+                // the text field that had the keyboard has it again (Windows gives it to the window)
+                if on && field_back(hwnd) { LRESULT(0) } else { DefWindowProcW(hwnd, msg, wp, lp) }
+            }
+            WM_SETFOCUS if field_back(hwnd) => LRESULT(0),
+            // another window has the mouse: a menu, a question of Windows, a drag and drop
+            WM_CAPTURECHANGED => {
+                if lp.0 != hwnd.0 as isize {
+                    drag_lost(hwnd);
+                }
+                LRESULT(0)
             }
             WM_MOUSEMOVE => {
+                // (the button is up, and its release never came here)
+                if st.left.get() && wp.0 & MK_LBUTTON == 0 {
+                    drag_lost(hwnd);
+                    release(hwnd);
+                }
+                let Some(st) = state(hwnd) else { return LRESULT(0) };
                 if !st.tracking.replace(true) {
                     let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                     let _ = TrackMouseEvent(&mut t);
@@ -1340,10 +1506,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 };
                 let clicks = if matches!(msg, WM_LBUTTONDBLCLK | WM_RBUTTONDBLCLK | WM_MBUTTONDBLCLK | WM_XBUTTONDBLCLK) { 2 } else { 1 };
                 // un clic dans la fenêtre reprend le clavier au champ de saisie (qui prévient alors l'application)
+                // (first: the field must not take it back when the window gets it)
+                if let Some(e) = st.edit() {
+                    e.away.set(false);
+                }
                 if GetFocus() != hwnd {
                     let _ = SetFocus(Some(hwnd));
                 }
                 if button == Button::Left {
+                    st.left.set(true);
                     SetCapture(hwnd);
                 }
                 // (the mouse takes over from the keyboard)
@@ -1362,7 +1533,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     _ => Button::Forward,
                 };
                 if button == Button::Left {
-                    let _ = ReleaseCapture();
+                    release(hwnd);
                 }
                 dispatch(hwnd, st, Event::MouseUp { p: client_pt(hwnd, lp), button, mods: mods() });
                 LRESULT((msg == WM_XBUTTONUP) as isize)
@@ -1471,6 +1642,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if data.dwData != COPY_TEXT || data.cbData > 1 << 20 {
                     return LRESULT(0);
                 }
+                // (closing, or about to: the other copy asks again, then opens its own window, or has this one once it is hidden)
+                let mut close = MSG::default();
+                if st.closing.get() || PeekMessageW(&mut close, Some(hwnd), WM_CLOSE, WM_CLOSE, PM_NOREMOVE | PM_QS_POSTMESSAGE).as_bool() {
+                    return LRESULT(0);
+                }
+                // (state looked up again: looking at the queue lets through what other programs send)
+                let Some(st) = state(hwnd) else { return LRESULT(0) };
+                let _ = SetPropW(hwnd, TOOK_PROP, Some(HANDLE(wp.0 as _)));
                 let bytes = if data.lpData.is_null() { &[][..] } else { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) };
                 let text = String::from_utf8_lossy(bytes).into_owned();
                 if st.handler.try_borrow_mut().is_ok() {
@@ -1508,6 +1687,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_CLOSE => {
+                st.left.set(false);
+                st.closing.set(true);
                 dispatch(hwnd, st, Event::Close);
                 let _ = DestroyWindow(hwnd);
                 LRESULT(0)
@@ -1619,6 +1800,9 @@ fn create_as(gfx: &Rc<Gfx>, o: Options, shown: bool, make: impl FnOnce(Window) -
                 rcNormalPosition: RECT { left: p.x, top: p.y, right: p.x + p.w, bottom: p.y + p.h },
                 ..Default::default()
             };
+            // (twice: on a screen of another scale than the one it was made on, the first makes the window follow that
+            // scale, and changes the size asked for)
+            let _ = SetWindowPlacement(hwnd, &wp);
             let _ = SetWindowPlacement(hwnd, &wp);
             if p.maximized && o.activate {
                 show = SW_SHOWMAXIMIZED;
@@ -1726,6 +1910,9 @@ fn make_window(
             tip_last: Cell::new(None),
             missed: Cell::new(0),
             asleep: Cell::new(false),
+            left: Cell::new(false),
+            shrunk: Cell::new(false),
+            closing: Cell::new(false),
         });
         // (a program run as administrator hears it too)
         let _ = ChangeWindowMessageFilterEx(hwnd, taskbar_created(), MSGFLT_ALLOW, None);
@@ -1784,11 +1971,15 @@ fn ours(hwnd: HWND) -> bool {
     named && std::env::current_exe().is_ok_and(|mine| same_folder(&theirs, &mine))
 }
 
+/// The folder of a program, written the same way whatever the letter case and the form of the path.
+pub(crate) fn folder_key(program: &std::path::Path) -> Option<String> {
+    program.parent().map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.to_path_buf()).to_string_lossy().to_lowercase())
+}
+
 /// Two programs in the same folder (letter case and the form of the path aside).
 fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
-    let key = |p: &std::path::Path| p.parent().map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.to_path_buf()).to_string_lossy().to_lowercase());
-    let a = key(a);
-    a.as_ref().is_some_and(|a| !a.is_empty()) && a == key(b)
+    let a = folder_key(a);
+    a.as_ref().is_some_and(|a| !a.is_empty()) && a == folder_key(b)
 }
 
 /// Boucle de messages : rend la main quand la dernière fenêtre est fermée.
@@ -1820,6 +2011,10 @@ pub(crate) mod tests {
         pub(crate) static FREED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
         /// Timer messages handed out by `pump`.
         static TIMERS: Cell<usize> = const { Cell::new(0) };
+        /// Drags the windows of this thread were told are lost.
+        static LOST: Cell<usize> = const { Cell::new(0) };
+        /// Fields the windows of this thread were told have the keyboard again.
+        static BACK: Cell<usize> = const { Cell::new(0) };
     }
 
     type On = Box<dyn FnMut(&Event, &mut Cx)>;
@@ -1843,6 +2038,12 @@ pub(crate) mod tests {
                 self.closed.set(true);
             }
             (self.on)(&ev, cx);
+        }
+        fn drag_lost(&mut self, _cx: &mut Cx) {
+            LOST.with(|l| l.set(l.get() + 1));
+        }
+        fn field_back(&mut self, _cx: &mut Cx) {
+            BACK.with(|b| b.set(b.get() + 1));
         }
         fn area(&self, _p: Pt) -> Area {
             Area::Client
@@ -1908,6 +2109,9 @@ pub(crate) mod tests {
                 tip_last: Cell::new(None),
                 missed: Cell::new(0),
                 asleep: Cell::new(false),
+                left: Cell::new(false),
+                shrunk: Cell::new(false),
+                closing: Cell::new(false),
             });
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(st) as isize);
             WINDOWS.with(|n| n.set(n.get() + 1));
@@ -1915,9 +2119,13 @@ pub(crate) mod tests {
         }
     }
 
+    pub(crate) fn unseen(on: impl FnMut(&Event, &mut Cx) + 'static) -> HWND {
+        hidden(on).0
+    }
+
     /// A message loop like a Windows dialog's, for at most `ms` or until `stop`. Returns how many task messages it
     /// handed to the window.
-    fn pump(ms: u64, mut stop: impl FnMut() -> bool) -> usize {
+    pub(crate) fn pump(ms: u64, mut stop: impl FnMut() -> bool) -> usize {
         let end = Instant::now() + Duration::from_millis(ms);
         let mut tasks = 0;
         let mut msg = MSG::default();
@@ -1940,7 +2148,7 @@ pub(crate) mod tests {
         tasks
     }
 
-    fn gone(hwnd: HWND) -> bool {
+    pub(crate) fn gone(hwnd: HWND) -> bool {
         unsafe { !IsWindow(Some(hwnd)).as_bool() }
     }
 
@@ -2283,5 +2491,390 @@ pub(crate) mod tests {
         // two forms of one existing folder
         let tmp = std::env::temp_dir();
         assert!(same_folder(&tmp.join(".").join("a.exe"), &tmp.join("b.exe")));
+    }
+
+    /// Alt+Tab away and back: the open field has the keyboard again. Not one that was left before, nor one that is gone.
+    #[test]
+    fn a_field_has_the_keyboard_again_when_its_window_returns() {
+        let (hwnd, _) = hidden(|_, _| {});
+        let win = Window { hwnd };
+        let focus = || unsafe { GetFocus() };
+        // (what Windows sends when another program comes in front, and when this one is back)
+        let away = |minimized: bool| unsafe {
+            // (minimized: the keyboard goes first)
+            if minimized {
+                let _ = SetFocus(None);
+            }
+            SendMessageW(hwnd, WM_ACTIVATE, Some(WPARAM(WA_INACTIVE as usize)), None);
+            let _ = SetFocus(None);
+            pump(20, || false);
+        };
+        let back = || unsafe {
+            SendMessageW(hwnd, WM_ACTIVATE, Some(WPARAM(WA_ACTIVE as usize)), None);
+        };
+        let e = field(hwnd, "some words", false);
+        unsafe { SendMessageW(e, 0x00B1, Some(WPARAM(2)), Some(LPARAM(4))) };
+        let mut seen = vec![("opened", focus() == e)];
+        for minimized in [false, true] {
+            away(minimized);
+            seen.push(("away", focus() != e));
+            back();
+            seen.push(("back", focus() == e && BACK.with(|b| b.replace(0)) == 1));
+        }
+        unsafe { SendMessageW(e, WM_CHAR, Some(WPARAM(0x61)), Some(LPARAM(1))) };
+        let typed = state(hwnd).unwrap().edit().unwrap().text();
+        // left for the window itself (a click elsewhere, Tab)
+        unsafe {
+            let _ = SetFocus(Some(hwnd));
+        }
+        away(false);
+        back();
+        seen.push(("left before", focus() == hwnd));
+        // the keyboard is nowhere, and a click in the window takes it: not the field
+        field(hwnd, "x", false);
+        unsafe {
+            let _ = SetFocus(None);
+            SendMessageW(hwnd, WM_LBUTTONDOWN, Some(WPARAM(MK_LBUTTON)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_LBUTTONUP, None, Some(LPARAM(0)));
+        }
+        seen.push(("a click", focus() == hwnd));
+        // closed by the app while the window is away
+        field(hwnd, "x", false);
+        away(false);
+        win.edit_hide();
+        back();
+        seen.push(("closed", focus() == hwnd));
+        seen.push(("nothing told", BACK.with(|b| b.replace(0)) == 0));
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        for (what, right) in seen {
+            assert!(right, "{what}");
+        }
+        assert_eq!(typed, "soa words", "the selection is the one from before");
+    }
+
+    /// The size asked for is the size obtained, on each screen of the PC whatever its scale, and stays it start after start.
+    #[test]
+    fn a_window_keeps_its_size_on_every_screen() {
+        for (area, dpi) in screens() {
+            let asked = Placement { x: area.left + 60, y: area.top + 40, w: 640, h: 420, maximized: false };
+            let mut place = asked;
+            for _ in 0..2 {
+                let o = Options {
+                    title: "test".into(),
+                    size: (500.0, 400.0),
+                    min: (100.0, 100.0),
+                    dark: false,
+                    background: Color::hex(0),
+                    activate: false,
+                    placement: Some(place),
+                };
+                let win = create_hidden(&gfx(), o, |_| Box::new(quiet())).unwrap();
+                place = win.placement().unwrap();
+                let (on, drawn) = (unsafe { GetDpiForWindow(win.hwnd) }, state(win.hwnd).unwrap().canvas.borrow().scale());
+                unsafe {
+                    let _ = DestroyWindow(win.hwnd);
+                }
+                assert_eq!((on, drawn), (dpi, dpi as f32 / 96.0 * zoom()), "the scale of its screen");
+            }
+            assert_eq!(place, asked, "on a screen at {dpi} dpi");
+        }
+    }
+
+    /// The work area and the scale of each screen.
+    fn screens() -> Vec<(RECT, u32)> {
+        use windows::Win32::{
+            Graphics::Gdi::{EnumDisplayMonitors, HMONITOR},
+            UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+        };
+        unsafe extern "system" fn each(m: HMONITOR, _: HDC, r: *mut RECT, lp: LPARAM) -> windows::core::BOOL {
+            unsafe {
+                let (mut x, mut y) = (96, 96);
+                let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+                (*(lp.0 as *mut Vec<(RECT, u32)>)).push((*r, x));
+            }
+            true.into()
+        }
+        let mut all = Vec::new();
+        unsafe {
+            let _ = windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut all as *mut Vec<(RECT, u32)> as isize));
+        }
+        all
+    }
+
+    fn gfx() -> Rc<Gfx> {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        Rc::new(Gfx::new().unwrap())
+    }
+
+    fn quiet() -> Probe {
+        Probe { on: Box::new(|_, _| {}), closed: Default::default(), late_paints: Default::default() }
+    }
+
+    /// A press whose release never comes (another window took the mouse; the button is up when the pointer is back) is
+    /// told once. An ordinary press, move, release is not, nor the app giving the mouse back by itself.
+    #[test]
+    fn a_drag_whose_release_never_comes_is_told() {
+        let ups = Rc::new(Cell::new(0));
+        let (u, gives) = (ups.clone(), Rc::new(Cell::new(false)));
+        let g = gives.clone();
+        let (hwnd, _) = hidden(move |ev, cx| match ev {
+            Event::MouseUp { .. } => u.set(u.get() + 1),
+            Event::MouseMove { .. } if g.get() => cx.capture(false),
+            _ => {}
+        });
+        let (other, _) = hidden(|_, _| {});
+        let at = LPARAM(50 << 16 | 50);
+        let send = |msg, held: usize| unsafe {
+            SendMessageW(hwnd, msg, Some(WPARAM(held)), Some(at));
+        };
+        let lost = || LOST.with(|l| l.replace(0));
+        let mut seen = Vec::new();
+        send(WM_LBUTTONDOWN, MK_LBUTTON);
+        send(WM_MOUSEMOVE, MK_LBUTTON);
+        send(WM_LBUTTONUP, 0);
+        send(WM_MOUSEMOVE, 0);
+        seen.push(("an ordinary drag", lost(), ups.take()));
+        send(WM_LBUTTONDOWN, MK_LBUTTON);
+        unsafe { SetCapture(other) };
+        send(WM_MOUSEMOVE, 0);
+        seen.push(("another window took the mouse", lost(), ups.take()));
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        send(WM_LBUTTONDOWN, MK_LBUTTON);
+        send(WM_MOUSEMOVE, MK_LBUTTON);
+        send(WM_MOUSEMOVE, 0);
+        send(WM_MOUSEMOVE, 0);
+        seen.push(("released elsewhere", lost(), ups.take()));
+        let captured = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetCapture() };
+        gives.set(true);
+        send(WM_LBUTTONDOWN, MK_LBUTTON);
+        send(WM_MOUSEMOVE, MK_LBUTTON);
+        gives.set(false);
+        send(WM_MOUSEMOVE, 0);
+        seen.push(("given back by the app", lost(), ups.take()));
+        // the maximize button: its press comes from the frame, its release from the window
+        unsafe { SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTMAXBUTTON as usize)), Some(at)) };
+        send(WM_LBUTTONUP, 0);
+        seen.push(("the maximize button", lost(), ups.take()));
+        // a click made by the keyboard on a control
+        click(hwnd, pt(5.0, 5.0), Button::Left);
+        seen.push(("a click without the mouse", lost(), ups.take()));
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+            let _ = DestroyWindow(other);
+        }
+        let right = [
+            ("an ordinary drag", 0, 1),
+            ("another window took the mouse", 1, 0),
+            ("released elsewhere", 1, 0),
+            ("given back by the app", 0, 0),
+            ("the maximize button", 0, 1),
+            ("a click without the mouse", 0, 1),
+        ];
+        assert_eq!(seen, right);
+        assert!(captured.is_invalid(), "the window kept the mouse");
+    }
+
+    /// The application was in a dialog of its own when the drag was lost: it hears it right after.
+    #[test]
+    fn a_drag_lost_during_a_dialog_is_told_after_it() {
+        let during = Rc::new(Cell::new(usize::MAX));
+        let d = during.clone();
+        let (other, _) = hidden(|_, _| {});
+        let (hwnd, _) = hidden(move |ev, _| {
+            if let Event::MouseDown { .. } = ev {
+                unsafe { SetCapture(other) };
+                d.set(LOST.with(Cell::get));
+            }
+        });
+        unsafe { SendMessageW(hwnd, WM_LBUTTONDOWN, Some(WPARAM(MK_LBUTTON)), Some(LPARAM(0))) };
+        pump(1000, || LOST.with(Cell::get) == 1);
+        unsafe {
+            let _ = ReleaseCapture();
+            let _ = DestroyWindow(hwnd);
+            let _ = DestroyWindow(other);
+        }
+        assert_eq!((during.get(), LOST.with(Cell::get)), (0, 1));
+    }
+
+    /// Two pixels stay free on the edge where a taskbar hides, and only there; without one, the whole screen.
+    #[test]
+    fn a_maximized_window_leaves_an_edge_to_a_hidden_taskbar() {
+        // (1920 x 1080: Windows has taken the borders off, but not at the top, 8 pixels over the screen)
+        let r = RECT { left: 0, top: -8, right: 1920, bottom: 1080 };
+        let at = |bars| {
+            let z = zoomed(r, 8, bars);
+            (z.left, z.top, z.right, z.bottom)
+        };
+        assert_eq!(at([false; 4]), (0, 0, 1920, 1080));
+        assert_eq!(at([true, false, false, false]), (2, 0, 1920, 1080));
+        assert_eq!(at([false, true, false, false]), (0, 2, 1920, 1080));
+        assert_eq!(at([false, false, true, false]), (0, 0, 1918, 1080));
+        assert_eq!(at([false, false, false, true]), (0, 0, 1920, 1078));
+    }
+
+    #[test]
+    fn a_minimized_window_knows_it_was_maximized() {
+        let at = |show: SHOW_WINDOW_CMD, flags| maximized(&WINDOWPLACEMENT { showCmd: show.0 as u32, flags, ..Default::default() });
+        let none = WINDOWPLACEMENT_FLAGS(0);
+        assert!(at(SW_SHOWMAXIMIZED, none) && at(SW_SHOWMINIMIZED, WPF_RESTORETOMAXIMIZED));
+        assert!(!at(SW_SHOWNORMAL, none) && !at(SW_SHOWMINIMIZED, none));
+        // (a window that is back at its normal size: the flag is a memory of before)
+        assert!(!at(SW_SHOWNORMAL, WPF_RESTORETOMAXIMIZED));
+    }
+
+    /// A copy that is about to close does not take what another start hands it.
+    #[test]
+    fn a_window_about_to_close_takes_nothing() {
+        let got = Rc::new(Cell::new(0));
+        let g = got.clone();
+        // (what it is handed while it finishes something, or asks a last question)
+        let last = Rc::new(Cell::new(None));
+        let (l, at) = (last.clone(), Rc::new(Cell::new(HWND::default())));
+        let a = at.clone();
+        let (hwnd, _) = hidden(move |ev, _| match ev {
+            Event::Opened(_) => g.set(g.get() + 1),
+            Event::Close => l.set(Some(Window { hwnd: a.get() }.hand("d"))),
+            _ => {}
+        });
+        at.set(hwnd);
+        let win = Window { hwnd };
+        let before = win.hand("a");
+        win.close();
+        let closing = win.hand("b");
+        pump(1000, || gone(hwnd));
+        assert_eq!((before, closing, last.get(), win.hand("c"), got.get()), (Handed::Taken, Handed::NotNow, Some(Handed::NotNow), Handed::NotNow, 1));
+    }
+
+    /// A window still busy with a text after the time given has it; the next one, which it never heard, is not taken.
+    #[test]
+    fn a_text_is_taken_only_if_the_window_has_it() {
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let g = got.clone();
+        let (ready, wait) = std::sync::mpsc::channel();
+        let there = std::thread::spawn(move || {
+            let (hwnd, _) = hidden(move |ev, _| {
+                if let Event::Opened(text) = ev {
+                    g.lock().unwrap().push(text.clone());
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
+            });
+            ready.send(hwnd.0 as isize).unwrap();
+            pump(6000, || gone(hwnd));
+        });
+        let win = Window { hwnd: HWND(wait.recv().unwrap() as _) };
+        let answers = (win.hand_within("long", 300), win.hand_within("next", 300));
+        win.close();
+        there.join().unwrap();
+        assert_eq!(answers, (Handed::Taken, Handed::NotNow));
+        assert_eq!(*got.lock().unwrap(), ["long"]);
+    }
+
+    /// The window is back while its app is in a dialog of its own: it hears that its field has the keyboard right after.
+    #[test]
+    fn a_field_that_is_back_during_a_dialog_is_told_after_it() {
+        let at = Rc::new(Cell::new(HWND::default()));
+        let a = at.clone();
+        let (hwnd, _) = hidden(move |ev, _| {
+            if let Event::Timer(1) = ev {
+                unsafe {
+                    let _ = SetFocus(None);
+                    SendMessageW(a.get(), WM_ACTIVATE, Some(WPARAM(WA_ACTIVE as usize)), None);
+                }
+            }
+        });
+        at.set(hwnd);
+        let e = field(hwnd, "x", false);
+        unsafe { SendMessageW(hwnd, WM_TIMER, Some(WPARAM(1)), None) };
+        let (focused, during) = (unsafe { GetFocus() } == e, BACK.with(Cell::get));
+        pump(1000, || BACK.with(Cell::get) == 1);
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert_eq!((focused, during, BACK.with(Cell::get)), (true, 0, 1));
+    }
+
+    /// What follows shows real windows: run it on a desktop nobody sees (docs/ai/crates/plume-ui/tests.md).
+    fn shown(place: Option<Placement>) -> Window {
+        let o = Options {
+            title: "test".into(),
+            size: (500.0, 400.0),
+            min: (100.0, 100.0),
+            dark: false,
+            background: Color::hex(0),
+            activate: true,
+            placement: place,
+        };
+        create(&gfx(), o, |_| Box::new(quiet())).unwrap()
+    }
+
+    #[test]
+    #[ignore = "shows windows: on a desktop nobody sees"]
+    fn seen_the_place_of_a_window() {
+        for (area, dpi) in screens() {
+            for maximized in [false, true] {
+                let asked = Placement { x: area.left + 60, y: area.top + 40, w: 640, h: 420, maximized };
+                let win = shown(Some(asked));
+                pump(200, || false);
+                assert_eq!(win.placement(), Some(asked), "at {dpi} dpi");
+                win.minimize();
+                pump(200, || false);
+                assert!(win.is_minimized());
+                assert_eq!(win.placement(), Some(asked), "minimized, at {dpi} dpi");
+                unsafe {
+                    let _ = DestroyWindow(win.hwnd);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "shows windows: on a desktop nobody sees"]
+    fn seen_the_keyboard_of_a_field() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::SetActiveWindow;
+        let (win, other) = (shown(None), shown(None));
+        let to = |w: Window| {
+            unsafe {
+                let _ = SetActiveWindow(w.hwnd);
+            }
+            pump(100, || false);
+        };
+        to(win);
+        let e = field(win.hwnd, "words", false);
+        assert_eq!(unsafe { GetFocus() }, e);
+        to(other);
+        assert_eq!(unsafe { GetFocus() }, other.hwnd);
+        to(win);
+        assert_eq!(unsafe { GetFocus() }, e, "after another window");
+        let told = || BACK.with(|b| b.replace(0));
+        assert_eq!(told(), 1);
+        win.minimize();
+        pump(200, || false);
+        assert_ne!(unsafe { GetFocus() }, e, "minimized");
+        unsafe {
+            let _ = ShowWindow(win.hwnd, SW_RESTORE);
+        }
+        to(win);
+        assert_eq!((unsafe { GetFocus() }, told()), (e, 1), "after it was minimized");
+        // the client area of a maximized window, without a hidden taskbar, is the work area to the pixel
+        win.toggle_maximize();
+        pump(200, || false);
+        let mut r = RECT::default();
+        unsafe {
+            let _ = GetClientRect(win.hwnd, &mut r);
+        }
+        let a = work_area(win.hwnd).unwrap();
+        println!("hidden bars: {:?}", hidden_bars(win.hwnd));
+        assert_eq!((r.right, r.bottom), (a.right - a.left, a.bottom - a.top));
+        unsafe {
+            let _ = DestroyWindow(win.hwnd);
+            let _ = DestroyWindow(other.hwnd);
+        }
     }
 }

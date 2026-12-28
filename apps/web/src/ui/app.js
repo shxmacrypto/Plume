@@ -1,5 +1,7 @@
 // wry déclare déjà une variable globale `ipc` : ne pas la redéclarer.
 const send = (c, o) => window.ipc.postMessage(JSON.stringify(Object.assign({ c }, o || {})));
+// every « Copy » button: the program does it (clip.rs), then shows the message `ok`, or `ko` if Windows refused (arguments of toast)
+const copyText = (text, ok, ko, secret) => send('copy', { t: text, ok, ko, secret });
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u || ''; } };
@@ -224,7 +226,20 @@ function applyLang() {
 
 /* ---------- État poussé par Rust ---------- */
 window.U = (s) => { S = s; applyCfg(); render(); if (mode === 'ext') renderPanel(); if (window.onState) onState(); pgSyncTab(); };
-window.L = (l) => { H = l.hist || []; if (mode === 'hist' || (!mode && isBlank()) || (mode === 'omni' && !typed.trim())) renderPanel(); };
+// l'historique entier est cherché par Plume (H n'en a que les pages les plus récentes) : q, ce qui est trouvé pour ce texte
+const HF = { asked: null, q: null, l: [] };
+function histFind(q) {
+  if (HF.asked !== q) { HF.asked = q; send('hist-find', { q }); }
+  return HF.q === q ? HF.l : null;
+}
+window.HFOUND = (r) => {
+  if (r.q !== HF.asked) return; // un autre texte a été tapé depuis
+  HF.q = r.q; HF.l = r.hist;
+  if (mode === 'hist') renderPanel();
+  else if (mode === 'omni' && typed.trim()) renderSuggest();
+  else if (window.palFound) palFound();
+};
+window.L = (l) => { H = l.hist || []; HF.asked = null; if (mode === 'hist' || (!mode && isBlank()) || (mode === 'omni' && !typed.trim())) renderPanel(); };
 window.D = (l) => {
   const prev = DLS; DLS = l; dlSpeed(l); renderDlBtn();
   if (mode !== 'dl' && !dlPopOpen()) return;
@@ -244,7 +259,7 @@ window.D = (l) => {
 // Barre d'adresse : jamais volée à un panneau ouvert, sauf demande explicite (Ctrl+L)
 window.focusBar = (force) => { if (!force && ['set', 'hist', 'dl', 'media', 'unlock', 'menu', 'ctx', 'ext', 'pg', 'modal', 'pop'].includes(mode)) return; $('q').focus(); $('q').select(); };
 window.openPanel = (m, sub) => { if (sub) SET.sec = sub; setMode(mode === m && !sub ? null : m, true); };
-window.openUnlock = () => setMode('unlock');
+window.openUnlock = (save) => { renderUnlock.save = !!save; setMode('unlock'); }; // save: shown by « Save » on the bar of a login
 // clic dans la page pendant qu'un petit menu est ouvert → il se ferme
 window.pageClicked = () => { if (['menu', 'ext', 'ctx', 'pop'].includes(mode)) setMode(null); };
 /* Zones visibles de l'interface au-dessus de la page (le reste laisse voir la page, sans clignotement) */
@@ -460,7 +475,7 @@ let prevMode = null; // panneau (réglages, historique, téléchargements) gard�
 /* ---------- Pages plume:// en vrais onglets (option « pageTabs », comme chrome://settings) : Réglages, Historique,
    Téléchargements et pages internes s'ouvrent dans un onglet plume://… sans page web ; quand il est actif, son
    panneau occupe la page. Sans l'option, ce sont des panneaux par-dessus la page (comportement par défaut). ---------- */
-const PGT = { sync: false, bound: false };
+const PGT = { sync: false, bound: false, at: '' };
 const PGNAME = { set: 'settings', hist: 'history', dl: 'downloads' };
 const pgName = (u) => { const r = /^plume:\/\/([\w-]+)/i.exec(u || ''); return r ? r[1].toLowerCase() : ''; };
 // panneau d'une page plume:// : 'set', 'hist', 'dl', ou 'pg' pour les pages des modules (tâches, statistiques, archive…)
@@ -484,6 +499,10 @@ function pgShow() {
 }
 // à chaque état : l'onglet actif décide (sa page s'affiche, ou elle se ferme quand on change d'onglet)
 function pgSyncTab() {
+  // même onglet, même adresse : ce qui est ouvert par-dessus sa page (saisie dans la barre, menu, fenêtre…) y reste
+  const x = act(), at = x.id + ' ' + (x.u || ''), same = PGT.at === at;
+  PGT.at = at;
+  if (same && PGT.bound && ['omni', 'menu', 'ctx', 'ext', 'pop', 'modal', 'unlock', 'media'].includes(mode)) return;
   if (pgShow()) { PGT.bound = true; return; }
   if (PGT.bound) { PGT.bound = false; if (['set', 'hist', 'dl', 'pg'].includes(mode)) setMode(null); }
 }
@@ -494,6 +513,9 @@ function setMode(m, focusPage) {
   // option : Réglages, Historique et Téléchargements s'ouvrent dans leur onglet plume://
   if (C().pageTabs && !PGT.sync && PGNAME[m]) return openAsTab(PGNAME[m]);
   const was = !!mode;
+  if (mode === 'unlock') unlockDrop();
+  // (Settings leave their page as it is over a web page: not the master password typed there)
+  if (mode === 'set' && m !== 'omni') { SET.delPw = ''; if ($('pwu1')) $('pwu1').value = ''; }
   if (!was) OPENER = KBD ? focOf(document.body) : null;
   mode = m; sel = 0; confirmClear = false;
   if (!!m !== was) send('ov', { v: !!m, f: !!focusPage });
@@ -599,8 +621,9 @@ function suggest(raw) {
   if (ci) out.push(ci); // résultat d'un calcul / d'une conversion : Entrée le copie
   out.push(url ? { k: 'globe', t: raw.trim(), u: raw.trim(), sub: t('q.go') } : { k: C().search === 'google' || !C().search ? 'g' : 'search', t: raw.trim(), u: raw.trim(), sub: t('q.search', { e: engine() }) });
   const seen = new Set();
-  for (const [k, arr] of [['star', S.bm], ['clock', H]]) {
-    for (const h of arr) {
+  for (const [k, list] of [['star', () => S.bm], ['clock', () => H], ['clock', () => histFind(q) || []]]) {
+    if (out.length >= 8) break;
+    for (const h of list()) {
       if (out.length >= 8) break;
       if (seen.has(h.u) || !((h.t || '') + ' ' + h.u).toLowerCase().includes(q)) continue;
       seen.add(h.u); out.push({ k, t: h.t || host(h.u), u: h.u, sub: host(h.u), f: h.f });
@@ -751,12 +774,19 @@ function renderUnlock(under) {
     + `<form id="ulf" class="form"><input class="inp" type="password" id="ulp" placeholder="${esc(t('unlock.ph'))}" aria-label="${esc(t('unlock.ph'))}" autocomplete="off"><div class="err" id="ule" role="alert"></div></form>`
     + `<div class="acts">${S.vault && S.vault.hello ? `<button class="pill" id="ulh">${t('hl.use')}</button><span style="flex:1"></span>` : ''}<button class="pill" data-m="close-ov">${t('b.cancel')}</button><button class="pill pri" id="ulb">${t('b.unlock')}</button></div></div></div>`;
   ovLast = { mode: 'unlock', html: '', key: '', node: $('ov').firstElementChild };
-  const go = (e) => { e && e.preventDefault(); if ($('ulp').value) send('vault-unlock', { pw: $('ulp').value }); };
+  const go = (e) => { e && e.preventDefault(); if ($('ulp').value) send('vault-unlock', { pw: $('ulp').value, save: renderUnlock.save }); };
   $('ulf').onsubmit = go; $('ulb').onclick = go;
-  if ($('ulh')) $('ulh').onclick = () => send('hello-unlock');
+  if ($('ulh')) $('ulh').onclick = () => send('hello-unlock', { save: renderUnlock.save });
   setTimeout(() => $('ulp')?.focus(), 30);
   // Windows Hello configuré : demandé tout de suite (le mot de passe maître reste possible)
-  if (S.vault && S.vault.hello && !renderUnlock.asked) { renderUnlock.asked = true; send('hello-unlock'); }
+  if (S.vault && S.vault.hello && !renderUnlock.asked) { renderUnlock.asked = true; send('hello-unlock', { save: renderUnlock.save }); }
+}
+// the window is left, whatever the way: nothing of it stays, the next one is made anew
+function unlockDrop() {
+  const p = $('ulp');
+  if (p) p.value = '';
+  $('ov').innerHTML = '';
+  ovLast = { mode: null, html: '', node: null, key: '' };
 }
 window.vaultRes = (r) => {
   if (r.hello && !r.ok) return; // Windows Hello annulé : on reste sur le mot de passe
@@ -772,7 +802,8 @@ const pwErr = (e) => e === 'wrong' ? t('unlock.wrong') : e === 'short' ? t('pw.s
 function renderHist() {
   const prev = document.querySelector('.hist-q');
   const f = (prev ? prev.value : '').toLowerCase();
-  const list = H.filter((h) => !f || ((h.t || '') + h.u).toLowerCase().includes(f));
+  // (en attendant la réponse : ce que la fenêtre connaît déjà)
+  const list = (f && histFind(f)) || H.filter((h) => !f || ((h.t || '') + ' ' + h.u).toLowerCase().includes(f));
   let day = '', rows = '';
   for (const h of list.slice(0, 400)) {
     const d = new Date(h.n || 0), lbl = dayLabel(d);
@@ -921,7 +952,7 @@ q.addEventListener('keydown', (e) => {
     renderSuggest();
   } else if (e.key === 'Enter') {
     e.preventDefault();
-    if (items[sel] && items[sel].calc) { navigator.clipboard.writeText(items[sel].calc.replace(/[  ]/g, ' ')).then(() => toast('calc-copied')).catch(() => {}); return; }
+    if (items[sel] && items[sel].calc) { copyText(items[sel].calc.replace(/[  ]/g, ' '), ['calc-copied']); return; }
     go(sel > 0 && items[sel] ? items[sel].u : q.value);
   } else if (e.key === 'Escape') {
     e.preventDefault(); leaveOmni(true); q.blur();
@@ -967,7 +998,7 @@ document.addEventListener('click', (e) => {
   if (d.c) return send(d.c);
   if (d.x) { e.stopPropagation(); return send('close', { id: +d.x }); }
   if (d.del) { e.stopPropagation(); return send('bmdel', { u: d.del }); }
-  if (d.hrm) return send('histrm', { u: d.hrm });
+  if (d.hrm) { HF.l = HF.l.filter((h) => h.u !== d.hrm); return send('histrm', { u: d.hrm }); }
   if (d.info) return send('info', { a: d.info, i: +(d.i || 0) });
   if (d.bar) return d.bar === 'go' && d.bk === 'held' ? send('restart') : send('bar', { k: d.bk, a: d.bar });
   if (d.upd) return updAct(d.upd);
@@ -978,7 +1009,7 @@ document.addEventListener('click', (e) => {
     return send('ext-open', { id: d.xo, page: d.page, how: 'popup', x: anchor.getBoundingClientRect().right });
   }
   if (d.gcol) { send('grp-set', { g: ctx.g, color: d.gcol }); return; }
-  if (d.i && mode === 'omni') { const it = items[+d.i]; if (it && it.calc) { navigator.clipboard.writeText(it.calc).then(() => toast('calc-copied')).catch(() => {}); return; } return go(it.u); }
+  if (d.i && mode === 'omni') { const it = items[+d.i]; if (it && it.calc) { copyText(it.calc.replace(/[  ]/g, ' '), ['calc-copied']); return; } return go(it.u); }
   if (d.u) return go(d.u);
   if (d.z) return send('zoom', { d: +d.z });
   if (d.g && !d.m) { const g = grp(+d.g); if (g) send('grp-set', { g: g.id, col: !g.col }); return; }

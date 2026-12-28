@@ -42,7 +42,7 @@ mod ui;
 mod video;
 
 use engine::clock;
-use plume_ui::{Gfx, Handler, Window, window};
+use plume_ui::{Gfx, Handler, Window, launch, window};
 use settings::Settings;
 use std::{cell::Cell, rc::Rc, time::Duration};
 use windows::{
@@ -100,7 +100,7 @@ fn unregister() {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = launch::args();
     let has = |n: &str| args.iter().any(|a| a.eq_ignore_ascii_case(n));
     #[cfg(feature = "test-hook")]
     {

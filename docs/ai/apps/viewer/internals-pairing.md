@@ -38,9 +38,9 @@ Randomness: `getrandom`.
 
 - When a session links, the PC makes a ticket (`Gate::new_ticket`: 32 random bytes) and gives it to the device over the encrypted link itself (`{t:"can", clip, back, secs}` on the `input` channel). The relay never sees it; it is in memory only, on both sides.
 - Link cut and nobody ended the session (`rtc::LOST`): `Gate::cut` starts `BACK_FOR` = 180 s. The page reconnects by itself (`WAITS`: 0.3 s, 2 s, 4 s, 7 s, then every 10 s; at once when the phone wakes) with `{t:"hello", back: true}`; proof and offer are signed with the ticket's key, `mode: "back"`.
-- `Gate::verify` accepts only the ticket for such a viewer: never the code nor the password. Good: `Action::Start` with `Ready.back`, nobody is asked, the old session gives its place. No ticket (ended, too late): `refused`, `why: "ended"`.
+- `Gate::verify` accepts only the ticket for such a viewer: never the code nor the password. Good: `Action::Start` with `Ready.back`, nobody is asked, the old session gives its place. `Gate::cut` is called there too: the 3 minutes run from the return, whether or not the PC had noticed the cut, until the new link is made (`new_ticket`). No ticket (ended, too late): `refused`, `why: "ended"`.
 - A wrong ticket is a wrong try like any other (strike of its address).
-- `Gate::forget_ticket`: Disconnect on either side, "End" in the window, another session.
+- `Gate::forget_ticket`: Disconnect on either side, "End" in the window, another session. `Gate::password_changed`: the password was changed or removed, the ticket of a device that came in with it goes.
 
 ## The gate (`gate::Gate`)
 

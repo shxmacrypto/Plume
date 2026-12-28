@@ -16,7 +16,7 @@ The switches are matched on the first argument only, case-insensitively (`plume_
 
 ## Single instance
 
-Window mark `"PlumeCreateWindow"` (`MARK`). A second start finds it (`window::find`) and sends `"\"<path>\""` (or an empty string) with `send_text`, then exits. The receiver (`Event::Opened` in `ui/events.rs` `handle`):
+Window mark `"PlumeCreateWindow"` (`MARK`). A second start finds it, or waits for it when both start at the same moment (`plume_ui::launch::start`), and hands it `"\"<path>\""` (or an empty string), then exits. The receiver (`Event::Opened` in `ui/events.rs` `handle`):
 - a picture while editing → placed as a layer;
 - a project while the document is dirty → `Dialog::Unsaved(Then::Files)`;
 - otherwise `open_path`; then the window comes to the front.
@@ -52,7 +52,7 @@ Package `plume-create`, binary `plume-create`. Feature `test-hook` = `plume-ui/t
 
 ## Test socket (`test_hook.rs`, feature `test-hook`)
 
-TCP on `127.0.0.1:<PLUME_CREATE_TEST_PORT>`, one JSON object per line, one JSON answer per line. Each command runs on the UI thread; answer waits up to 60 s (`{"error":"timeout"}`). Unknown: `{"error":"unknown command"}`; bad JSON: `{"error":"bad json"}`.
+TCP on `127.0.0.1:<PLUME_CREATE_TEST_PORT>`, one JSON object per line, one JSON answer per line. The clipboard is then one of its own, in memory (`clip::pretend`). Each command runs on the UI thread; answer waits up to 60 s (`{"error":"timeout"}`). Unknown: `{"error":"unknown command"}`; bad JSON: `{"error":"bad json"}`.
 
 | `cmd` | Fields | Does |
 |---|---|---|
@@ -62,9 +62,11 @@ TCP on `127.0.0.1:<PLUME_CREATE_TEST_PORT>`, one JSON object per line, one JSON 
 | `click` | `id`, `clicks`, `ctrl`/`shift`/`alt` | move + down/up at the centre of that hit |
 | `move` | `x`, `y` | mouse move |
 | `drag` | `x`,`y`,`x2`,`y2`, `steps` (12), mods, `esc` | left-button drag; `esc`: Esc before letting go (cancels it) |
+| `lost` | | the window is told that the button was let go elsewhere (`Handler::drag_lost`) |
+| `mouse` | `x`, `y`, `button` (`Left`, `Middle`, `Right`), `down`, mods | one button going down or up, whatever the others do |
 | `key` | `vk`, mods | key event |
 | `wheel` | `x`,`y`,`dy` | wheel |
-| `type` | `text` | sets the open field's text, then Enter (Ctrl+Enter for the multiline text field) |
+| `type` | `text` | sets the open field's text, then Enter (Ctrl+Enter for the multiline text field); `enter`: false leaves it in the field |
 | `open` / `place` | `path` | `open_path` / `place_path` |
 | `template` / `preset` | `key` | `start_template` / `new_design` with `templates::preset` |
 | `slider` | `sl` (name of `Sl`, `Adj(n)`), `value` (as shown) | `slider_set`, one undo step when on the document |

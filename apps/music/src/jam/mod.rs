@@ -15,7 +15,14 @@ pub mod proto;
 pub mod session;
 pub mod sync;
 
-use std::time::Instant;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::Sha256;
+use std::{
+    path::Path,
+    sync::{Mutex, OnceLock},
+    time::Instant,
+};
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 
 /// Where Jams live. Another one can be given when building.
@@ -98,6 +105,60 @@ fn parse_link_of(s: &str, server: &str) -> Option<Code> {
     Code::new(s.strip_prefix(server.trim_end_matches('/'))?.strip_prefix("/j/")?)
 }
 
+/// jam.json: what this PC makes its names from.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Disk {
+    /// 32 random bytes, protected by Windows for this user.
+    key: String,
+}
+
+/// The secret kept in `dir`, made the first time. When it cannot be kept there, another one each time.
+fn secret_in(dir: &Path) -> Vec<u8> {
+    use crate::link::store::{open, seal};
+    let path = dir.join("jam.json");
+    let (disk, may_write) = crate::library::read_state::<Disk>(&path);
+    if let Some(k) = disk.and_then(|d| open(&d.key)).filter(|k| k.len() == 32) {
+        return k;
+    }
+    let new = crate::link::proof::random(32).unwrap_or_else(|| random_hex().into_bytes());
+    let key = seal(&new);
+    if may_write
+        && !key.is_empty()
+        && let Ok(b) = serde_json::to_vec(&Disk { key })
+    {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = crate::library::write_atomic(&path, &b);
+    }
+    new
+}
+
+/// The name made from this secret for the Jam of this code: the same each time, and nothing in common with the name in
+/// another Jam.
+fn name_in(secret: &[u8], code: &Code) -> String {
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(secret).expect("hmac takes any key length");
+    m.update(code.0.as_bytes());
+    m.finalize().into_bytes().iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The Jams started here since the app was opened, and the name this PC has in each.
+static STARTED: Mutex<Vec<(Code, String)>> = Mutex::new(Vec::new());
+
+/// The name of this PC in this Jam. The same each time it comes in, so that someone removed stays out. A Jam that is
+/// only starting has no code yet: a random name, kept with `started` once the code is known.
+pub fn name_here(code: Option<&Code>) -> String {
+    let Some(code) = code else { return random_hex() };
+    if let Some((_, n)) = STARTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(c, _)| c == code) {
+        return n.clone();
+    }
+    static SECRET: OnceLock<Vec<u8>> = OnceLock::new();
+    name_in(SECRET.get_or_init(|| secret_in(&crate::library::data_dir())), code)
+}
+
+pub fn started(code: &Code, name: &str) {
+    STARTED.lock().unwrap_or_else(|e| e.into_inner()).push((code.clone(), name.into()));
+}
+
 /// A random name for this PC in one Jam (never the same in another one).
 pub fn random_hex() -> String {
     let mut b = [0u8; 16];
@@ -162,6 +223,41 @@ mod tests {
         assert_eq!(format!("{c:?}"), "Code(…)");
         assert_eq!(parse_link_of(&c.link(S), S), Some(c.clone()));
         assert!(!format!("{:?}", Some(c)).contains("abcdef"));
+    }
+
+    #[test]
+    fn one_name_in_one_jam() {
+        let (a, b) = (Code::new("abcdefgh2345").unwrap(), Code::new("abcdefgh2346").unwrap());
+        let dir = std::env::temp_dir().join(format!("plume-music-test-jam-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mine = secret_in(&dir);
+        // (the same after a restart, another for another person, none of it in clear in the file)
+        assert_eq!(mine, secret_in(&dir));
+        assert!(mine.len() == 32 && mine != secret_in(&dir.join("other")));
+        let file = std::fs::read(dir.join("jam.json")).unwrap();
+        assert!(!file.windows(32).any(|w| w == mine));
+        let n = name_in(&mine, &a);
+        assert!(n.len() == 32 && n.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "{n}");
+        assert_eq!(n, name_in(&mine, &a));
+        assert_ne!(n, name_in(&mine, &b));
+        assert_ne!(n, name_in(&secret_in(&dir.join("other")), &a));
+        // a file that is not ours is replaced, one that cannot be written stops nothing
+        std::fs::write(dir.join("jam.json"), r#"{"key":"AAAA"}"#).unwrap();
+        let again = secret_in(&dir);
+        assert!(again.len() == 32 && again == secret_in(&dir));
+        std::fs::write(dir.join("file"), "x").unwrap();
+        assert_eq!(secret_in(&dir.join("file")).len(), 32);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The one who started a Jam comes back to it with the name it was started with.
+    #[test]
+    fn a_jam_started_here_keeps_its_name() {
+        let c = Code::new("startedhere2").unwrap();
+        let n = name_here(None);
+        started(&c, &n);
+        assert_eq!(name_here(Some(&c)), n);
+        assert_ne!(name_here(None), n);
     }
 
     #[test]

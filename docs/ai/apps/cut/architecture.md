@@ -12,6 +12,7 @@ Paths start at `apps/cut/src/`.
 | `render.rs` | the FFmpeg plan for export and playback |
 | `source.rs` | what FFmpeg is given for a media: the file, its PNG (HEIC, turned photo, other colour space), its HDR kind |
 | `title.rs` | the texts of the film as pictures (DirectWrite) |
+| `assets.rs` | the queue of what is drawn of each media (filmstrip, thumbnail, waveform), two files at a time |
 | `captions.rs` | `.srt` read into texts and written back |
 | `voice.rs` | the microphone (waveIn) to a WAV file; a made-up one in tests |
 | `export.rs` | export job: reserve name, run, hardware fallback, cleanup |
@@ -36,7 +37,10 @@ Paths start at `apps/cut/src/`.
 | UI | | |
 | 2 frame grabbers | `Grabber::new` | `Sender::send` → `Cache::put` / `failed` |
 | probe (one per import batch) | `App::import` | `App::imported` |
-| assets (one per media) | `App::load_assets` | thumbs/strips/waves, if `generation` unchanged |
+| a project being read | `App::open_project` | `App::opened`: at once when it is read within `READ_WAIT` (250 ms), else `read_late` (the last project asked for is the one that opens) |
+| recent projects (one each) | `App::ask_cards` | `App::cards` (`Look`) |
+| their pictures (one thread) | `App::ask_covers` | `App::covers` |
+| assets (two workers) | `App::asset_workers` and `assets::Assets` | thumbnails, filmstrips and waveforms if the project is still the same (`generation`) |
 | export | `App::start_export` | `ExportState`, Today line |
 | hardware detection | `App::check_hw` | `hw_label` |
 | FFmpeg download | `App::install_tools` | `Tools` state |
@@ -55,6 +59,8 @@ All results come back with `cx.sender()` closures run on the UI thread with `wit
 
 - `App::edit(f)`: clone, run, if changed `history.push(before)` + `changed()`.
 - Drags change `project` live from a saved `before` and `commit(before)` on release (moves commit only if something changed; a refused move says "No room there").
+- During a drag `App::project` is only what is shown; `Drag::before` is the person's project: that one is saved, and what a thread brings for the project (`imported`, `found_media`) waits in `App::later` until the mouse lets go (`do_later`, from `end_drag` and `cancel_drag`).
+- A drag whose release never comes (`Handler::drag_lost`) ends as with Esc. Leaving the project (`may_leave`) puts back what is held first.
 - Typing: first change of a session commits, later ones only `changed()` (one undo step per typing session; `typing` reset when the field closes or another opens).
 - `changed()`: `dirty = now`, drop selected ids that vanished, stop playback (playhead kept).
 - Autosave: `tick` → `save_now` when `dirty` is older than 1.5 s. Also on home, open, new, export start, Ctrl+S, close.
@@ -65,4 +71,4 @@ Each frame: `advance_play` (moves the playhead from the player or shuttle), then
 
 ## Shutdown (`Event::Close`)
 
-Stop playback, `Ctl::abandon(3 s)` on a running export (deletes the half-made file), `save_now`, `Settings::save`, drop the grabber (its threads end on the stop flag).
+Put back what the mouse holds, stop playback, `Ctl::abandon(3 s)` on a running export (deletes the half-made file), `save_now`, `Settings::save`, drop the grabber (its threads end on the stop flag).

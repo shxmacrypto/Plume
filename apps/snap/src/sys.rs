@@ -131,6 +131,15 @@ pub fn go_first() {
     }
 }
 
+/// Windows takes its own libraries (capture, encoders, reading text) out of memory when the last thread that uses them
+/// ends, some while a thread of theirs still runs, and the whole app would fall with them. They stay until the program
+/// ends.
+pub fn keep_parts() {
+    unsafe {
+        let _ = windows::Win32::System::Com::CoIncrementMTAUsage();
+    }
+}
+
 /// Tests: no window takes the keyboard from whoever is using the PC.
 pub fn no_activate() -> bool {
     std::env::var_os("PLUME_SNAP_NOACTIVATE").is_some()

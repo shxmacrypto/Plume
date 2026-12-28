@@ -16,7 +16,11 @@ mod text;
 mod ui;
 mod wic;
 
-use plume_ui::{Gfx, Pt, window};
+use plume_ui::{
+    Gfx, Pt,
+    launch::{self, Start},
+    window,
+};
 use std::{path::PathBuf, rc::Rc};
 use windows::Win32::{
     Foundation::{LRESULT, POINT},
@@ -59,7 +63,7 @@ fn dropped(drop: HDROP) -> (Vec<PathBuf>, POINT) {
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<String> = launch::args();
     // --register-defaults / --unregister-defaults: Windows default app (run by Plume Suite and the installer)
     if let Some(code) = plume_defaults::switch(&plume_defaults::CREATE, &raw) {
         std::process::exit(code);
@@ -67,12 +71,8 @@ fn main() {
     let file = raw.iter().map(PathBuf::from).find(|p| p.is_file());
     let testing = std::env::var_os("PLUME_CREATE_TEST_PORT").is_some();
     // already open: it takes the file and comes forward
-    if !testing && let Some(w) = window::find(MARK) {
-        if let Some(f) = &file {
-            w.send_text(&format!("\"{}\"", f.display()));
-        } else {
-            w.send_text("");
-        }
+    let line = file.as_ref().map(|f| format!("\"{}\"", f.display())).unwrap_or_default();
+    if !testing && launch::start(MARK, Some(&line)) == Start::Given {
         return;
     }
     unsafe {

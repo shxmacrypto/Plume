@@ -24,7 +24,7 @@ Starts after 3 DIP. Shift locks to the main axis. With snapping (setting on, Alt
 ## Scale (`scale_drag`, handles 0..7)
 
 - Handle numbering (`HANDLE_UV`): 0 TL, 1 T, 2 TR, 3 R, 4 BR, 5 B, 6 BL, 7 L; 8 = turn handle.
-- One non-group layer: works in the layer's own turned axes; others: in the axis-aligned union frame.
+- One non-group layer: works in the layer's own turned axes; others: in the axis-aligned union frame. There a turned layer's own sides take their share of the stretch (`Layer::scale_about`: w × hypot(kx cos, ky sin), h × hypot(kx sin, ky cos)): exact at quarter turns, the nearest box in between (no skew).
 - Minimum 2 doc px. Corners keep proportions when the selection holds an image, text or group, or several layers; Shift inverts that.
 - Single text: corners scale letters (`Layer::scale_about` with √(kx·ky)); left/right sides change width and refit the height; top/bottom ignored. Single shape or image: box width/height changed directly. Several: `scale_about` from the opposite side or corner.
 - Lines and arrows show only handles 3 and 7.
@@ -41,9 +41,9 @@ Non-group: toggles `flip_x`/`flip_y` and negates `rot`. Group: each child is mir
 
 ## Crop and straighten (`ops::crop`, `CropState`)
 
-`CropState { cx, cy, w, h, angle, ratio }` in document pixels; ratio index 0 free, 1 original, 2 1:1, 3 4:5, 4 9:16, 5 16:9. Handles 0..7 resize in the frame's axes (min 8 doc px; ratio forced from the dragged side), 9 (inside the frame) moves it. Straighten slider (−45..45) recentres and shrinks the frame by k = min(w / bw, h / bh) where bw, bh are the rotated canvas bounds, so no empty corner. While the angle ≠ 0 the canvas draws the whole picture turned under a still frame.
+`CropState { cx, cy, w, h, angle, ratio }` in document pixels; ratio index 0 free, 1 original, 2 1:1, 3 4:5, 4 9:16, 5 16:9. Handles 0..7 resize in the frame's axes (`crop_pulled`: min 8 doc px; ratio forced from the dragged side; at most `MAX_CANVAS`, both sides scaled down when a ratio is on), 9 (inside the frame) moves it. Straighten slider (−45..45) recentres and shrinks the frame by k = min(w / bw, h / bh) where bw, bh are the rotated canvas bounds, so no empty corner. While the angle ≠ 0 the canvas draws the whole picture turned under a still frame.
 
-`ops::crop(doc, cx, cy, w, h, angle)`: every top-level layer `rotate_about(cx, cy, −angle)` then `translate` so the frame's top left becomes (0, 0); canvas becomes round(w) × round(h). Layer pixels are kept (nothing outside is lost). `ops::resize_canvas` translates layers to stay centred.
+`ops::crop(doc, cx, cy, w, h, angle)`: every top-level layer `rotate_about(cx, cy, −angle)` then `translate` so the frame's top left becomes (0, 0); canvas becomes round(w) × round(h). Not turned, both ends of each side are rounded instead, so layers move by whole pixels and photos stay sharp. At most `MAX_CANVAS` (`crop_size` gives the size beforehand). Layer pixels are kept (nothing outside is lost). `ops::resize_canvas` translates layers by whole pixels to stay centred.
 
 ## Layer tree (`ops.rs`)
 
@@ -52,7 +52,8 @@ Non-group: toggles `flip_x`/`flip_y` and negates `rot`. Group: each child is mir
 - `group(ids, name)`: all ids must share a parent; the group takes the place of the top-most member.
 - `ungroup(id)`: children in the group's place; child opacity × group opacity, visibility ANDed. Blend mode, mask and adjustments of the group are dropped.
 - `duplicate(id, offset)`: deep clone, `renumber` (new ids for it and its children), placed just above.
-- `align(ids, to)`: 1 layer → to canvas; several → to the union of their frames. `distribute(ids, horizontal)`: 3+, equal gaps between first and last extents.
+- `onto_canvas(layers, w, h)`: layers about to be pasted whose union does not touch the canvas are brought to its middle together.
+- `align(ids, to)`: 1 layer → to canvas; several → to the union of their frames. `distribute(ids, horizontal)`: 3+, equal gaps between first and last extents. In both a locked layer counts in the boxes but does not move.
 - `ui::insert_above`: new layers go just above the selected one in its list, else on top.
 
 ## Undo (`history.rs`)

@@ -3,14 +3,17 @@
 //! seconds of small JPEG frames) and animated GIF backgrounds. Decoding is Windows' own (WIC).
 
 use crate::{
-    library::{Track, data_dir},
-    net, yt,
+    library::{self, Track, data_dir},
+    net, there, yt,
 };
 use plume_ui::Color;
 use std::{
-    os::windows::process::CommandExt,
+    collections::{HashMap, HashSet},
+    fs::Metadata,
+    os::windows::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::{Duration, Instant, SystemTime},
 };
 use windows::{
     Win32::{
@@ -20,15 +23,40 @@ use windows::{
     core::{GUID, Interface},
 };
 
+#[cfg(test)]
+thread_local! {
+    /// A test's own folder for what is kept (never the person's).
+    static TEST_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Where the covers and the animated covers are kept.
+fn home() -> PathBuf {
+    #[cfg(test)]
+    if let Some(d) = TEST_DIR.with(|d| d.borrow().clone()) {
+        return d;
+    }
+    data_dir()
+}
+
 pub fn covers_dir() -> PathBuf {
-    data_dir().join("covers")
+    home().join("covers")
+}
+
+/// The source of the picture of a music file.
+pub fn file_source(p: &Path) -> String {
+    format!("file:{}", p.display())
+}
+
+/// The names of the kept pictures a song can have, its file there or away (without extension).
+pub fn stems(t: &Track) -> impl Iterator<Item = String> {
+    t.path.as_deref().map(file_source).into_iter().chain(t.cover.clone()).map(|s| cover_stem(&s))
 }
 
 /// The cover source of a song: its URL, or "file:<path>" for a picture inside the file.
 pub fn source(t: &Track) -> Option<String> {
-    if let Some(p) = t.path.as_ref().filter(|p| p.is_file()) {
+    if let Some(p) = t.path.as_ref().filter(|p| there::file(p)) {
         // a downloaded song carries its cover; a scanned one maybe
-        return Some(format!("file:{}", p.display()));
+        return Some(file_source(p));
     }
     t.cover.clone()
 }
@@ -46,6 +74,7 @@ pub fn cached(src: &str) -> Option<PathBuf> {
 /// The picture of a source is not what it was: the kept one goes. False: none was kept.
 pub fn forget(src: &str) -> bool {
     let had = cached(src).is_some_and(|p| std::fs::remove_file(p).is_ok());
+    let _ = std::fs::remove_file(made_from(src));
     std::fs::remove_file(none_marker(src)).is_ok() || had
 }
 
@@ -53,39 +82,179 @@ fn none_marker(src: &str) -> PathBuf {
     covers_dir().join(format!("{:016x}.none", key(src)))
 }
 
-/// Fetches a cover into the cache (blocking). False: there is none.
-pub fn fetch(src: &str) -> bool {
+/// What the kept picture of a music file (or "it has none") was made from: see `stamp`.
+fn made_from(src: &str) -> PathBuf {
+    covers_dir().join(format!("{:016x}.from", key(src)))
+}
+
+/// Pictures beside a music file, the best first.
+const BESIDE: [&str; 5] = ["cover.jpg", "folder.jpg", "cover.png", "front.jpg", "album.jpg"];
+
+/// This file is a picture for the songs beside it.
+pub fn is_beside(p: &Path) -> bool {
+    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| BESIDE.iter().any(|b| b.eq_ignore_ascii_case(n)))
+}
+
+/// The picture for the songs of a folder, among the files read in it.
+pub fn beside(files: &[(PathBuf, Metadata)]) -> Option<&Metadata> {
+    let named = |b: &str| files.iter().find(|(p, m)| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(b)) && !library::online(m));
+    BESIDE.iter().find_map(|b| named(b)).map(|f| &f.1)
+}
+
+/// The same, asked for one song.
+fn beside_file(path: &Path) -> Option<(PathBuf, Metadata)> {
+    let dir = path.parent()?;
+    BESIDE.iter().map(|n| dir.join(n)).find_map(|p| std::fs::metadata(&p).ok().filter(|m| m.is_file() && !library::online(m)).map(|m| (p, m)))
+}
+
+/// A music file and the picture beside it, by their sizes and dates: another stamp, another picture maybe.
+fn stamp(file: &Metadata, beside: Option<&Metadata>) -> String {
+    let one = |m: &Metadata| format!("{} {}", m.file_size(), m.last_write_time());
+    format!("{}\n{}", one(file), beside.map(one).unwrap_or_default())
+}
+
+/// The pictures kept now, read in one go (a big library is compared with them at each launch).
+#[derive(Default)]
+pub struct Kept(HashMap<String, KeptOne>);
+
+#[derive(Default)]
+struct KeptOne {
+    /// When the picture was kept, or found missing.
+    at: Option<SystemTime>,
+    none: bool,
+    /// It says what it was made from (versions before 2.3.1 did not).
+    from: bool,
+}
+
+impl Kept {
+    pub fn read() -> Kept {
+        let mut all: HashMap<String, KeptOne> = HashMap::new();
+        for e in std::fs::read_dir(covers_dir()).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some((stem, kind)) = name.split_once('.') else { continue };
+            let one = all.entry(stem.to_string()).or_default();
+            match kind {
+                "from" => one.from = true,
+                "img" | "none" => {
+                    one.at = e.metadata().and_then(|m| m.modified()).ok();
+                    one.none = kind == "none";
+                }
+                _ => {}
+            }
+        }
+        Kept(all)
+    }
+
+    /// What is kept for this music file is not what it, or the picture beside it, says now.
+    pub fn old(&self, p: &Path, file: &Metadata, beside: Option<&Metadata>) -> bool {
+        let src = file_source(p);
+        let Some((one, at)) = self.0.get(&cover_stem(&src)).and_then(|k| Some((k, k.at?))) else { return false };
+        if one.from {
+            return std::fs::read_to_string(made_from(&src)).is_ok_and(|s| s != stamp(file, beside));
+        }
+        // (kept by an older version: by the dates, and "none" cannot be with a picture beside)
+        one.none && beside.is_some() || [Some(file), beside].into_iter().flatten().any(|m| m.modified().is_ok_and(|t| t > at))
+    }
+}
+
+/// What asking for a cover gave.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Got {
+    There,
+    /// This song has none.
+    None,
+    /// Not known now (no network, a file held or away).
+    NotNow,
+}
+
+/// The covers asked for that did not come, in this session.
+#[derive(Default)]
+pub struct Missing {
+    none: HashSet<String>,
+    later: HashMap<String, Instant>,
+}
+
+impl Missing {
+    /// One that could not be asked for is asked for again after this long.
+    const AGAIN: Duration = Duration::from_secs(60);
+
+    pub fn answered(&mut self, src: &str, got: Got, now: Instant) {
+        self.forget(src);
+        match got {
+            Got::There => {}
+            Got::None => drop(self.none.insert(src.into())),
+            Got::NotNow => drop(self.later.insert(src.into(), now)),
+        }
+    }
+
+    /// Not worth asking for now.
+    pub fn holds(&self, src: &str, now: Instant) -> bool {
+        self.none.contains(src) || self.later.get(src).is_some_and(|t| now.saturating_duration_since(*t) < Self::AGAIN)
+    }
+
+    pub fn forget(&mut self, src: &str) {
+        self.none.remove(src);
+        self.later.remove(src);
+    }
+
+    /// The music folders are there again.
+    pub fn forget_files(&mut self) {
+        self.none.retain(|s| !s.starts_with("file:"));
+        self.later.retain(|s, _| !s.starts_with("file:"));
+    }
+}
+
+/// Fetches a cover into the cache (blocking).
+pub fn fetch(src: &str) -> Got {
     if cached(src).is_some() {
-        return true;
+        return Got::There;
     }
     if none_marker(src).exists() {
-        return false;
+        return Got::None;
     }
     let _ = std::fs::create_dir_all(covers_dir());
+    let mut from = None;
     let data = if let Some(path) = src.strip_prefix("pic:") {
         // (the picture chosen in the dialog of a song's information)
         std::fs::read(path).ok()
     } else if let Some(path) = src.strip_prefix("file:") {
-        embedded(Path::new(path)).or_else(|| folder_image(Path::new(path)))
+        // (away, only online, held by another program: not known now, asked again another time)
+        let path = Path::new(path);
+        if !there::file(path) || std::fs::File::open(path).is_err() {
+            return Got::NotNow;
+        }
+        let Some(m) = std::fs::metadata(path).ok().filter(|m| !library::online(m)) else { return Got::NotNow };
+        let beside = beside_file(path);
+        from = Some(stamp(&m, beside.as_ref().map(|b| &b.1)));
+        match (embedded(path), beside) {
+            (None, Some((p, _))) => match std::fs::read(p) {
+                Ok(d) => Some(d),
+                Err(_) => return Got::NotNow,
+            },
+            (d, _) => d,
+        }
     } else if src.starts_with("http") {
         match net::get(src) {
             Ok(d) => Some(d).filter(|d| d.len() > 100),
             // the server answered "no such picture": remembered; no network (or it failed): asked again another time
-            Err(e) if e.starts_with("HTTP 4") => None,
-            Err(_) => return false,
+            Err(e) if e.starts_with("HTTP 4") && !["HTTP 408", "HTTP 429"].contains(&e.as_str()) => None,
+            Err(_) => return Got::NotNow,
         }
     } else {
         None
     };
+    if let Some(f) = from {
+        let _ = std::fs::write(made_from(src), f);
+    }
     match data {
         Some(d) => {
             let p = covers_dir().join(format!("{:016x}.img", key(src)));
             let tmp = p.with_extension("tmp");
-            std::fs::write(&tmp, d).is_ok() && std::fs::rename(&tmp, &p).is_ok()
+            if std::fs::write(&tmp, d).is_ok() && std::fs::rename(&tmp, &p).is_ok() { Got::There } else { Got::NotNow }
         }
         None => {
             let _ = std::fs::write(none_marker(src), b"");
-            false
+            Got::None
         }
     }
 }
@@ -97,12 +266,6 @@ pub fn embedded(path: &Path) -> Option<Vec<u8>> {
     let tag = f.primary_tag().or_else(|| f.first_tag())?;
     let pics = tag.pictures();
     pics.iter().find(|p| p.pic_type() == PictureType::CoverFront).or(pics.first()).map(|p| p.data().to_vec())
-}
-
-/// cover.jpg / folder.jpg next to the file.
-fn folder_image(path: &Path) -> Option<Vec<u8>> {
-    let dir = path.parent()?;
-    ["cover.jpg", "folder.jpg", "cover.png", "front.jpg", "album.jpg", "Cover.jpg", "Folder.jpg"].iter().find_map(|n| std::fs::read(dir.join(n)).ok())
 }
 
 pub fn wic() -> Option<IWICImagingFactory> {
@@ -479,67 +642,95 @@ pub fn motion(t: &Track) -> Option<Motion> {
         let frames = split_jpegs(&d);
         return (frames.len() > 4).then_some(Motion { frames, fps: 15.0 });
     }
-    if none.exists() || !yt::have_ffmpeg() || artist.is_empty() {
+    if !yt::have_ffmpeg() || artist.is_empty() || none_lately(&none) {
         return None;
     }
+    // (nobody could be asked: this album rests a few minutes, not every song of it asks again)
+    static LATER: std::sync::Mutex<Option<HashMap<String, Instant>>> = std::sync::Mutex::new(None);
+    let mut later = LATER.lock().unwrap_or_else(|e| e.into_inner());
+    if later.get_or_insert_with(HashMap::new).get(&akey).is_some_and(|t| t.elapsed() < MOTION_LATER) {
+        return None;
+    }
+    drop(later);
     let _ = std::fs::create_dir_all(file.parent()?);
-    let found = (|| -> Option<Vec<u8>> {
-        let q = net::enc(&format!("{artist} {album}"));
-        let v = net::get_json(&format!("https://itunes.apple.com/search?term={q}&entity=album&limit=5")).ok()?;
-        let page = v["results"].as_array()?.iter().find(|r| {
-            crate::yt::score(
-                &Track { title: album.clone(), artist: artist.clone(), ..Default::default() },
-                &Track {
-                    title: r["collectionName"].as_str().unwrap_or("").into(),
-                    artist: r["artistName"].as_str().unwrap_or("").into(),
-                    ..Default::default()
-                },
-            ) > 0.6
-        })?["collectionViewUrl"]
-            .as_str()?
-            .split('?')
-            .next()?
-            .to_string();
-        let html = net::get_text(&page).ok()?;
-        let cover_tag = html.find("editorial-video--cover")?;
-        let rest = &html[cover_tag..];
-        let src = rest.split("src=\"").nth(1)?.split('"').next()?.to_string();
-        // the smallest variant at least 400 px wide (the master lists up to 4K)
-        let master = net::get_text(&src).ok()?;
-        let base = &src[..src.rfind('/')? + 1];
-        let mut best: Option<(u32, String)> = None;
-        let mut lines = master.lines();
-        while let Some(l) = lines.next() {
-            if let Some(info) = l.strip_prefix("#EXT-X-STREAM-INF:") {
-                let w = info.split("RESOLUTION=").nth(1).and_then(|r| r.split('x').next()).and_then(|w| w.parse::<u32>().ok()).unwrap_or(0);
-                let uri = lines.next()?.trim().to_string();
-                let full = if uri.starts_with("http") { uri } else { format!("{base}{uri}") };
-                if w >= 400 && best.as_ref().is_none_or(|b| w < b.0) {
-                    best = Some((w, full));
-                }
-            }
-        }
-        let variant = best.map(|b| b.1).unwrap_or(src);
-        if !motion_source_ok(&variant) {
-            return None;
-        }
+    let found = motion_video(&artist, &album, &net::get_text).and_then(|v| {
+        let Some(video) = v else { return Ok(None) };
         let mut cmd = Command::new(yt::ffmpeg());
-        cmd.creation_flags(0x0800_0000).args(motion_args(&variant));
+        cmd.creation_flags(0x0800_0000).args(motion_args(&video));
         // (never more than 40 s: a site that stalls does not hold this thread)
-        let out = output_within(cmd, std::time::Duration::from_secs(40))?;
-        (out.len() > 10_000).then_some(out)
-    })();
+        output_within(cmd, Duration::from_secs(40)).filter(|out| out.len() > 10_000).map(Some).ok_or(())
+    });
     match found {
-        Some(d) => {
+        Ok(Some(d)) => {
             let _ = std::fs::write(&file, &d);
             let frames = split_jpegs(&d);
             (frames.len() > 4).then_some(Motion { frames, fps: 15.0 })
         }
-        None => {
-            let _ = std::fs::write(&none, b"");
+        Ok(None) => {
+            mark_none(&none);
+            None
+        }
+        Err(()) => {
+            LATER.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(akey, Instant::now());
             None
         }
     }
+}
+
+/// An album whose animated cover could not be asked for is asked about again after this long.
+const MOTION_LATER: Duration = Duration::from_secs(300);
+/// "This album has none" is believed this long: one may come out since.
+const MOTION_NONE: Duration = Duration::from_secs(30 * 86_400);
+
+/// Written down, with today's date. (The old one goes first: nothing written over an empty file leaves it its date.)
+fn mark_none(marker: &Path) {
+    let _ = std::fs::remove_file(marker);
+    let _ = std::fs::write(marker, b"");
+}
+
+fn none_lately(marker: &Path) -> bool {
+    let at = std::fs::metadata(marker).and_then(|m| m.modified());
+    // (a date to come, the clock was changed: believed)
+    at.is_ok_and(|t| t.elapsed().map_or(true, |d| d < MOTION_NONE))
+}
+
+/// The video of an album's animated cover at Apple Music. Ok(None): the album has none. Err: it could not be asked (no
+/// network, Apple refuses for now, an answer that is not one).
+fn motion_video(artist: &str, album: &str, get: &dyn Fn(&str) -> Result<String, String>) -> Result<Option<String>, ()> {
+    let page_of = |url: &str| match get(url) {
+        Ok(p) => Ok(Some(p)),
+        Err(e) if net::no_such_page(&e) => Ok(None),
+        Err(_) => Err(()),
+    };
+    let q = net::enc(&format!("{artist} {album}"));
+    let found = get(&format!("https://itunes.apple.com/search?term={q}&entity=album&limit=5")).map_err(|_| ())?;
+    let v: serde_json::Value = serde_json::from_str(&found).map_err(|_| ())?;
+    let want = Track { title: album.into(), artist: artist.into(), ..Default::default() };
+    let it = v["results"].as_array().ok_or(())?.iter().find(|r| {
+        let title = r["collectionName"].as_str().unwrap_or("").into();
+        yt::score(&want, &Track { title, artist: r["artistName"].as_str().unwrap_or("").into(), ..Default::default() }) > 0.6
+    });
+    let Some(page) = it.and_then(|r| r["collectionViewUrl"].as_str()?.split('?').next()) else { return Ok(None) };
+    let Some(html) = page_of(page)? else { return Ok(None) };
+    let video = html.find("editorial-video--cover").and_then(|i| html[i..].split("src=\"").nth(1)?.split('"').next());
+    let Some((src, slash)) = video.and_then(|s| Some((s, s.rfind('/')?))) else { return Ok(None) };
+    // the smallest variant at least 400 px wide (the master lists up to 4K)
+    let Some(master) = page_of(src)? else { return Ok(None) };
+    let base = &src[..slash + 1];
+    let mut best: Option<(u32, String)> = None;
+    let mut lines = master.lines();
+    while let Some(l) = lines.next() {
+        if let Some(info) = l.strip_prefix("#EXT-X-STREAM-INF:") {
+            let w = info.split("RESOLUTION=").nth(1).and_then(|r| r.split('x').next()).and_then(|w| w.parse::<u32>().ok()).unwrap_or(0);
+            let Some(uri) = lines.next().map(str::trim) else { break };
+            let full = if uri.starts_with("http") { uri.to_string() } else { format!("{base}{uri}") };
+            if w >= 400 && best.as_ref().is_none_or(|b| w < b.0) {
+                best = Some((w, full));
+            }
+        }
+    }
+    let variant = best.map_or_else(|| src.to_string(), |b| b.1);
+    Ok(Some(variant).filter(|v| motion_source_ok(v)))
 }
 
 // ───────────────────────── animated GIF ─────────────────────────
@@ -753,6 +944,159 @@ mod tests {
         let i = at("-i").unwrap();
         assert!(at("-protocol_whitelist").is_some_and(|w| w < i && a[w + 1] == "http,https,tls,tcp,crypto,hls"), "{a:?}");
         assert!(at("-rw_timeout").is_some_and(|w| w < i), "{a:?}");
+    }
+
+    fn kept_in(name: &str) -> PathBuf {
+        let d = crate::files::tests::scratch(name);
+        TEST_DIR.with(|x| *x.borrow_mut() = Some(d.join("data")));
+        d
+    }
+
+    /// A picture changed, added or removed while the app was closed is seen by the look at the folders, and only then.
+    #[test]
+    fn a_picture_that_changed_is_asked_again() {
+        let d = kept_in("covers");
+        let song = d.join("a.wav");
+        std::fs::write(&song, include_bytes!("testdata/tone.wav")).unwrap();
+        let src = file_source(&song);
+        let look = || {
+            let mut seen = library::Seen::default();
+            library::scan(std::slice::from_ref(&d), Some(&Kept::read()), &mut seen);
+            assert_eq!(seen.found.len(), 1);
+            seen.covers
+        };
+        assert!(look().is_empty(), "nothing kept yet: nothing to forget");
+        assert_eq!(fetch(&src), Got::None);
+        assert!(none_marker(&src).exists() && look().is_empty());
+        // a picture put beside it
+        std::fs::write(d.join("Folder.JPG"), b"first").unwrap();
+        assert_eq!(look(), [src.as_str()]);
+        assert!(forget(&src) && fetch(&src) == Got::There);
+        assert_eq!(std::fs::read(cached(&src).unwrap()).unwrap(), b"first");
+        assert!(look().is_empty());
+        // another one
+        std::fs::write(d.join("folder.jpg"), b"the second").unwrap();
+        assert_eq!(look(), [src.as_str()]);
+        assert!(forget(&src) && fetch(&src) == Got::There && look().is_empty());
+        // none any more
+        std::fs::remove_file(d.join("folder.jpg")).unwrap();
+        assert_eq!(look(), [src.as_str()]);
+        // kept by a version that did not say from what: only a file newer than the picture
+        std::fs::remove_file(made_from(&src)).unwrap();
+        assert!(look().is_empty());
+        let later = SystemTime::now() + Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&song).unwrap().set_modified(later).unwrap();
+        assert_eq!(look(), [src]);
+        TEST_DIR.with(|x| *x.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A file held by another program, or not there: "no picture" is not written down for it.
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_without_a_picture() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = kept_in("covers-held");
+        let song = d.join("a.wav");
+        let src = file_source(&song);
+        assert!(fetch(&src) == Got::NotNow && !none_marker(&src).exists());
+        std::fs::write(&song, include_bytes!("testdata/tone.wav")).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&song).unwrap();
+        assert!(fetch(&src) == Got::NotNow && !none_marker(&src).exists());
+        drop(held);
+        // only online (OneDrive): not opened, not known
+        let offline = |on: bool| {
+            use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE, SetFileAttributesW};
+            unsafe {
+                SetFileAttributesW(&windows::core::HSTRING::from(song.as_path()), if on { FILE_ATTRIBUTE_OFFLINE } else { FILE_ATTRIBUTE_NORMAL }).unwrap()
+            }
+        };
+        offline(true);
+        assert!(fetch(&src) == Got::NotNow && !none_marker(&src).exists());
+        offline(false);
+        assert!(fetch(&src) == Got::None && none_marker(&src).exists());
+        TEST_DIR.with(|x| *x.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A cover asked for while the network is away, or refused for a moment, is asked for again a minute later; one the
+    /// server does not have is not.
+    #[test]
+    fn a_cover_that_could_not_come_is_asked_again_later() {
+        use std::io::{Read, Write};
+        let d = kept_in("covers-net");
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for answer in ["503 Busy", "429 Slow down", "200 OK", "404 Not found"] {
+                let (mut s, _) = l.accept().unwrap();
+                let _ = s.read(&mut [0u8; 4096]);
+                let body = "x".repeat(200);
+                let _ = write!(s, "HTTP/1.1 {answer}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let (busy, gone) = (format!("{base}/busy.jpg"), format!("{base}/gone.jpg"));
+        let (mut missing, t0) = (Missing::default(), Instant::now());
+        for wait in [0, 60] {
+            let now = t0 + Duration::from_secs(wait);
+            assert!(!missing.holds(&busy, now));
+            let got = fetch(&busy);
+            assert!(got == Got::NotNow && !none_marker(&busy).exists());
+            missing.answered(&busy, got, now);
+            assert!(missing.holds(&busy, now) && missing.holds(&busy, now + Duration::from_secs(59)));
+        }
+        let later = t0 + Duration::from_secs(120);
+        assert!(!missing.holds(&busy, later));
+        assert_eq!(fetch(&busy), Got::There);
+        missing.answered(&busy, Got::There, later);
+        assert!(!missing.holds(&busy, later));
+        let got = fetch(&gone);
+        assert!(got == Got::None && none_marker(&gone).exists());
+        missing.answered(&gone, got, later);
+        assert!(missing.holds(&gone, later + Duration::from_secs(86_400)));
+        server.join().unwrap();
+        TEST_DIR.with(|x| *x.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Apple refusing for a moment, or no network, is not "this album has no animated cover".
+    #[test]
+    fn an_animated_cover_not_asked_for_is_not_missing() {
+        let album = r#"{"results":[{"collectionName":"Harbour","artistName":"Mira Holt","collectionViewUrl":"https://apple.test/a?x=1"}]}"#;
+        let page = r#"<div class="editorial-video--cover"><x src="https://apple.test/v/m.m3u8">"#;
+        let list = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=300x300\ns.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=480x480\nb.m3u8\n";
+        let ask = |search: Result<&str, &str>, html: Result<&str, &str>| {
+            motion_video("Mira Holt", "Harbour", &|url: &str| {
+                let r = if url.contains("/search?") {
+                    search
+                } else if url.ends_with(".m3u8") {
+                    Ok(list)
+                } else {
+                    html
+                };
+                r.map(String::from).map_err(String::from)
+            })
+        };
+        assert_eq!(ask(Ok(album), Ok(page)), Ok(Some("https://apple.test/v/b.m3u8".into())));
+        assert_eq!(ask(Ok(r#"{"results":[]}"#), Ok(page)), Ok(None));
+        assert_eq!(ask(Ok(album), Ok("<html>no video</html>")), Ok(None));
+        assert_eq!(ask(Ok(album), Err("HTTP 404")), Ok(None));
+        for e in ["HTTP 403", "HTTP 429", "HTTP 503", "no network"] {
+            assert_eq!(ask(Err(e), Ok(page)), Err(()), "{e}");
+            assert_eq!(ask(Ok(album), Err(e)), Err(()), "{e}");
+        }
+        assert_eq!(ask(Ok("<html>sign in to this Wi-Fi</html>"), Ok(page)), Err(()));
+        // believed for a month
+        let d = crate::files::tests::scratch("motion-none");
+        let m = d.join("x.none");
+        assert!(!none_lately(&m));
+        std::fs::write(&m, b"").unwrap();
+        assert!(none_lately(&m));
+        std::fs::File::options().write(true).open(&m).unwrap().set_modified(SystemTime::now() - MOTION_NONE - Duration::from_secs(60)).unwrap();
+        assert!(!none_lately(&m));
+        // asked again, still none: believed for another month
+        mark_none(&m);
+        assert!(none_lately(&m));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

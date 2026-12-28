@@ -4,6 +4,7 @@
 //!   {"cmd":"hits"}                               the clickable elements of the main window
 //!   {"cmd":"click","id":"Nav(History)"}          a click on one of them ("right":true: the right button)
 //!   {"cmd":"key","vk":46,"ctrl":true}            a key of the main window
+//!   {"cmd":"print_key","ctrl":true}              Print Screen let go of, with what is held
 //!   {"cmd":"type","text":"…"}                    text in the search
 //!   {"cmd":"scroll","y":300}
 //!   {"cmd":"set","key":"notice","value":false}   a setting
@@ -20,7 +21,9 @@
 
 use crate::{
     cli::Ask,
-    clip, print,
+    clip,
+    keys::Hotkey,
+    print,
     settings::Settings,
     stage::over,
     sys,
@@ -142,6 +145,11 @@ fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
         }
         "key" => {
             app.event(Event::Key { vk: cmd["vk"].as_u64().unwrap_or(0) as u16, mods: mods(cmd), repeat: false }, cx);
+            ok()
+        }
+        "print_key" => {
+            let on = |k: &str| cmd[k].as_bool().unwrap_or(false);
+            app.print_typed(Hotkey { ctrl: on("ctrl"), shift: on("shift"), alt: on("alt"), win: on("win"), vk: 0 }, cx);
             ok()
         }
         "type" => {
@@ -291,6 +299,6 @@ fn state(app: &mut App) -> Value {
         "toast": app.toast.as_ref().map(|t| t.0.clone()),
         "recording": app.going.as_ref().map(|g| json!({ "secs": g.ctl.seconds(), "paused": g.ctl.paused() })),
         "scroll": app.scroll, "content_h": app.content_h, "view_h": app.view_h,
-        "typing_key": app.typing_key,
+        "typing_key": app.typing_key, "keys_on": app.keys_on,
     })
 }

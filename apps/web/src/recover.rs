@@ -45,7 +45,7 @@ impl App {
         let of = |v: &Value| v.as_array().cloned().unwrap_or_default();
         self.lost = of(&saved["lost"]); // offered last time, and not answered before another bad end
         if falls > 0 {
-            self.clear_after_fall();
+            self.clear_after_fall(saved);
             let rest: Vec<Value> = saved["windows"].as_array().into_iter().flatten().flat_map(|w| of(&w["session"])).collect();
             if restore {
                 let n = self.tabs.len() + self.x.stash.iter().map(|s| s.1.len()).sum::<usize>() + rest.len();

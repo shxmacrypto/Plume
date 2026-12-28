@@ -24,6 +24,66 @@ pub fn wipe(v: &mut Value) {
     }
 }
 
+/// The place in `items` of a login that the interface names: `i` its place in the list it shows, `o`, `u` and `s` what it shows there.
+pub fn at(items: &[Value], v: &Value) -> Option<usize> {
+    let i = v["i"].as_u64()? as usize;
+    let x = items.get(i)?;
+    (x["o"] == v["o"] && x["u"] == v["u"] && v["s"] == crate::guard::login_scheme(x)).then_some(i)
+}
+
+/// What the open vault says of a login typed in a page.
+#[derive(Debug, PartialEq)]
+pub enum Typed {
+    /// this very login is in it: nothing to propose
+    Known,
+    /// this name is in it with another password
+    Update(String),
+    New,
+}
+
+/// `p`: the login as a tab keeps it (`o` host, `s` scheme, `u` name, `p` password). A page that asks for the password
+/// alone, once the name was given on the page before, gives no name: the only login of the site is then the one meant.
+pub fn typed(items: &[Value], p: &Value) -> Typed {
+    let text = |k: &str| p[k].as_str().unwrap_or("");
+    let page = format!("{}://{}/", text("s"), text("o"));
+    let site: Vec<&Value> = items.iter().filter(|x| crate::guard::login_fit(x, &page) == crate::guard::Fit::Exact).collect();
+    match site.iter().find(|x| x["u"] == p["u"]) {
+        Some(x) if x["p"] == p["p"] => return Typed::Known,
+        Some(_) => return Typed::Update(text("u").into()),
+        None => {}
+    }
+    match site[..] {
+        _ if !text("u").is_empty() => Typed::New,
+        _ if site.iter().any(|x| x["p"] == p["p"]) => Typed::Known,
+        [one] => Typed::Update(one["u"].as_str().unwrap_or("").into()),
+        _ => Typed::New,
+    }
+}
+
+/// The vault opens while a tab proposes to save a login (`pend`, with its `bar`). True: save it now, the person had
+/// clicked "Save" (`ask`) and only waited for the vault. Otherwise nothing is written: the bar says what the vault,
+/// readable at last, has for this site, or goes if the login is there already.
+pub fn settle(items: &[Value], pend: &mut Option<Value>, bar: &mut Option<Value>) -> bool {
+    let (Some(p), Some(b)) = (pend.as_mut().filter(|p| bar.as_ref().is_some_and(|b| p["o"] == b["host"])), bar.as_mut()) else {
+        *bar = None; // (a login is only for the host that its bar names)
+        return false;
+    };
+    let ask = b.as_object_mut().and_then(|o| o.remove("ask")).is_some_and(|a| a == true);
+    match typed(items, p) {
+        Typed::Known => {
+            wipe(p);
+            (*pend, *bar) = (None, None);
+            false
+        }
+        // (another name than the one the bar showed: the person has not said yes to that one)
+        Typed::Update(u) if !ask || p["u"] != u.as_str() => {
+            (p["u"], b["u"], b["upd"]) = (u.clone().into(), u.into(), true.into());
+            false
+        }
+        _ => ask,
+    }
+}
+
 pub struct Vault {
     path: PathBuf,
     key: Option<[u8; 32]>,
@@ -249,6 +309,81 @@ mod tests {
         vault.items.push(json!({"p": "x"}));
         vault.lock();
         assert!(vault.items.is_empty() && !vault.unlocked());
+    }
+
+    fn login(o: &str, u: &str, p: &str) -> Value {
+        json!({"o": o, "s": "https", "u": u, "p": p, "t": 1})
+    }
+
+    #[test]
+    fn a_login_is_named_by_its_place_and_by_what_it_is() {
+        let mut v = vec![login("a.example", "one", "1"), login("a.example", "two", "2"), json!({"o": "b.example", "p": "3"})];
+        let first = json!({"i": 0, "o": "a.example", "u": "one", "s": "https"});
+        assert_eq!(at(&v, &first), Some(0));
+        assert_eq!(at(&v, &json!({"i": 2, "o": "b.example", "u": null, "s": "https"})), Some(2), "as push_vault names an old login");
+        assert_eq!(at(&v, &json!({"i": 0, "o": "a.example", "u": "one", "s": "http"})), None);
+        assert_eq!(at(&v, &json!({"i": 0})), None);
+        // the same message twice, or from a list that is not up to date
+        v.remove(0);
+        assert_eq!(at(&v, &first), None);
+        assert_eq!(at(&[], &first), None);
+    }
+
+    #[test]
+    fn a_typed_login_is_compared_with_the_vault() {
+        let v = [login("bank.example", "alice", "good"), login("two.example", "a", "1"), login("two.example", "b", "2")];
+        let t = |o: &str, u: &str, p: &str| typed(&v, &login(o, u, p));
+        assert_eq!(t("bank.example", "alice", "good"), Typed::Known);
+        assert_eq!(t("bank.example", "alice", "bad"), Typed::Update("alice".into()));
+        assert_eq!(t("bank.example", "bob", "good"), Typed::New);
+        // the password alone (sign-in in two pages)
+        assert_eq!(t("bank.example", "", "good"), Typed::Known);
+        assert_eq!(t("bank.example", "", "changed"), Typed::Update("alice".into()));
+        assert_eq!(t("two.example", "", "2"), Typed::Known);
+        assert_eq!(t("two.example", "", "3"), Typed::New, "never a guess between two accounts");
+        assert_eq!(t("new.example", "", "x"), Typed::New);
+        // another host of the site, or the same one on http, is another login
+        assert_eq!(t("www2.bank.example", "alice", "good"), Typed::New);
+        assert_eq!(typed(&v, &json!({"o": "bank.example", "s": "http", "u": "alice", "p": "good"})), Typed::New);
+    }
+
+    /// Opening the vault for any reason must not write a login the person did not ask to save.
+    #[test]
+    fn only_a_click_on_save_writes_when_the_vault_opens() {
+        let v = [login("bank.example", "alice", "good")];
+        let bar_of = |host: &str, ask: bool| {
+            let mut b = json!({"k": "save", "host": host, "u": "alice", "upd": false});
+            if ask {
+                b["ask"] = json!(true);
+            }
+            Some(b)
+        };
+        let bar = |ask: bool| bar_of("bank.example", ask);
+        let (mut p, mut b) = (Some(login("bank.example", "alice", "bad")), bar(false));
+        assert!(!settle(&v, &mut p, &mut b));
+        assert_eq!(p.as_ref().unwrap()["p"], "bad", "still proposed");
+        assert_eq!(b, Some(json!({"k": "save", "host": "bank.example", "u": "alice", "upd": true})), "and the bar says it is an update");
+        // clicked on Save: that is what it waited for, once
+        let (mut p, mut b) = (Some(login("bank.example", "alice", "bad")), bar(true));
+        assert!(settle(&v, &mut p, &mut b) && p.is_some());
+        assert!(!settle(&v, &mut p, &mut b), "the click counts once");
+        let (mut p, mut b) = (Some(login("new.example", "bob", "x")), bar_of("new.example", true));
+        assert!(settle(&v, &mut p, &mut b));
+        let (mut p, mut b) = (Some(login("new.example", "bob", "x")), bar_of("new.example", false));
+        assert!(!settle(&v, &mut p, &mut b) && p.is_some() && b.unwrap()["upd"] == false);
+        // there already: nothing to propose
+        for ask in [false, true] {
+            let (mut p, mut b) = (Some(login("bank.example", "alice", "good")), bar(ask));
+            assert!(!settle(&v, &mut p, &mut b) && p.is_none() && b.is_none());
+        }
+        // a login without a name is never written over alice's without a new click
+        let (mut p, mut b) = (Some(login("bank.example", "", "changed")), bar(true));
+        assert!(!settle(&v, &mut p, &mut b));
+        assert_eq!((&p.unwrap()["u"], &b.as_ref().unwrap()["u"], &b.as_ref().unwrap()["upd"]), (&json!("alice"), &json!("alice"), &json!(true)));
+        let (mut p, mut b) = (None, bar(true));
+        assert!(!settle(&v, &mut p, &mut b) && b.is_none(), "nothing left to save");
+        let (mut p, mut b) = (Some(login("other.example", "alice", "x")), bar(true));
+        assert!(!settle(&v, &mut p, &mut b) && b.is_none(), "not for the host of the bar");
     }
 
     #[test]

@@ -3,7 +3,59 @@
 //! than the paper is turned (a setting).
 //! A test build never opens the dialog and never prints: it only reports which pages would have been printed.
 
-use std::sync::Arc;
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+/// The documents on their way to a printer. The program ends after them, even when its window is closed meanwhile.
+pub static JOBS: Jobs = Jobs { running: AtomicUsize::new(0), last: Mutex::new(None) };
+
+pub struct Jobs {
+    running: AtomicUsize,
+    /// When a job started, or a page of one was last done.
+    last: Mutex<Option<Instant>>,
+}
+
+/// A job, counted until it is dropped.
+pub struct Job<'a>(&'a Jobs);
+
+impl Jobs {
+    pub fn start(&self) -> Job<'_> {
+        self.running.fetch_add(1, Ordering::SeqCst);
+        self.moved();
+        Job(self)
+    }
+
+    fn moved(&self) {
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    /// Waits for the end of the jobs, doing `meanwhile` again and again. Given up when nothing more was printed for
+    /// `quiet`: the printer no longer answers.
+    pub fn wait(&self, quiet: Duration, mut meanwhile: impl FnMut()) {
+        let last = || *self.last.lock().unwrap_or_else(|e| e.into_inner());
+        while self.running.load(Ordering::SeqCst) > 0 && last().is_some_and(|t| t.elapsed() < quiet) {
+            meanwhile();
+        }
+    }
+}
+
+impl Job<'_> {
+    /// A page is done.
+    pub fn page(&self) {
+        self.0.moved();
+    }
+}
+
+impl Drop for Job<'_> {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// Page numbers chosen in the dialog (from 1, inclusive) → page indices, within `n` pages.
 pub fn pages_from_ranges(ranges: &[(u32, u32)], n: usize) -> Vec<usize> {
@@ -122,11 +174,16 @@ pub fn run(
     let pages = pages_from_ranges(&chosen, n);
     let hdc = pd.hDC.0 as isize;
     let title = title.to_string();
-    std::thread::spawn(move || done(print_pages(hdc, &title, &bytes, password.as_deref(), &pages, turn)));
+    let job = JOBS.start();
+    std::thread::spawn(move || {
+        let printed = print_pages(hdc, &title, &bytes, password.as_deref(), &pages, turn, &job);
+        drop(job);
+        done(printed);
+    });
 }
 
 #[cfg(not(feature = "test-hook"))]
-fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pages: &[usize], turn: bool) -> Result<Printed, String> {
+fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pages: &[usize], turn: bool, job: &Job) -> Result<Printed, String> {
     let _awake = plume_ui::awake::pc("Plume PDF");
     use windows::{
         Win32::{
@@ -195,6 +252,7 @@ fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pa
             StretchDIBits(hdc, x, y, w, h, 0, 0, px.w as i32, px.h as i32, Some(px.data.as_ptr() as _), &bi, DIB_RGB_COLORS, SRCCOPY);
             EndPage(hdc);
             printed.pages += 1;
+            job.page();
         }
         EndDoc(hdc);
         Ok(printed)
@@ -205,7 +263,8 @@ fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pa
     result
 }
 
-/// Test build: no dialog, nothing printed; the pages that would have been printed are reported.
+/// Test build: no dialog, nothing printed; the pages that would have been printed are reported. With
+/// PLUME_PDF_TEST_PRINT=<ms>, after a job of that length.
 #[cfg(feature = "test-hook")]
 pub fn run(
     _owner: windows::Win32::Foundation::HWND,
@@ -216,7 +275,15 @@ pub fn run(
     _turn: bool,
     done: impl FnOnce(Result<Printed, String>) + Send + 'static,
 ) {
-    done(Err(format!("test build: print skipped ({} pages would print)", pages_from_ranges(&[], n).len())));
+    let skipped = format!("test build: print skipped ({} pages would print)", pages_from_ranges(&[], n).len());
+    let Some(ms) = std::env::var("PLUME_PDF_TEST_PRINT").ok().and_then(|v| v.parse().ok()) else { return done(Err(skipped)) };
+    let job = JOBS.start();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        job.page();
+        drop(job);
+        done(Err(skipped));
+    });
 }
 
 #[cfg(test)]
@@ -231,6 +298,38 @@ mod tests {
         let (x, y, w, h) = fit(595.0, 842.0, 4000.0, 4000.0);
         assert_eq!((y, h), (0, 4000));
         assert!((x - (4000 - w) / 2).abs() <= 1);
+    }
+
+    /// The program waits for the jobs under way, whatever way they end, and not for a printer that no longer answers.
+    #[test]
+    fn the_end_waits_for_what_is_being_printed() {
+        let jobs = Jobs { running: AtomicUsize::new(0), last: Mutex::new(None) };
+        jobs.wait(Duration::from_secs(60), || panic!("nothing to wait for"));
+        let fails = |job: Job| -> Result<(), ()> {
+            let _job = job;
+            Err(())
+        };
+        assert!(fails(jobs.start()).is_err());
+        jobs.wait(Duration::from_secs(60), || panic!("a job that failed is over"));
+        // two at once: the end is after the second
+        std::thread::scope(|s| {
+            let (a, b) = (jobs.start(), jobs.start());
+            s.spawn(move || drop(a));
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(120));
+                b.page();
+                drop(b);
+            });
+            let from = Instant::now();
+            jobs.wait(Duration::from_secs(60), || std::thread::sleep(Duration::from_millis(5)));
+            assert!(from.elapsed() >= Duration::from_millis(110) && jobs.running.load(Ordering::SeqCst) == 0);
+        });
+        // no page for longer than the limit: given up
+        let stuck = jobs.start();
+        let from = Instant::now();
+        jobs.wait(Duration::from_millis(80), || std::thread::sleep(Duration::from_millis(5)));
+        assert!(from.elapsed() >= Duration::from_millis(80) && from.elapsed() < Duration::from_secs(30));
+        drop(stuck);
     }
 
     /// P4: a landscape page on portrait paper is turned, and then fills it.

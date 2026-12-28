@@ -47,12 +47,12 @@ Same legend as [settings-core.md](settings-core.md). `dm` = [Ultra-light, Full].
 | Key | Type | Default | Values | Effect | Where |
 |---|---|---|---|---|---|
 | `spaces` | sw | dm `[false,true]` | | Workspaces; Ctrl+Alt+1…9 | `tabs07.rs` |
-| `spacesBm` | seg | `shared` | `shared`, `separate` | `separate`: a new bookmark gets `sp` and shows only in its space | `App::toggle_star`, UI `bmShow` |
+| `spacesBm` | seg | `shared` | `shared`, `separate` | `separate`: a new bookmark gets `sp` and shows only in its space: the star, its bubble, renaming and removing act on that one | `App::bm_space`, `marks::here`, UI `bmShow` |
 | `spacesPos` | seg | `top` | `top`, `side` | Where the space switcher is | `ui/feat_tabs.js` |
-| `spacesUnload` | sw | `true` | | Leaving a space drops its pages (not one downloading) | `App::switch_space` |
+| `spacesUnload` | sw | `true` | | Leaving a space drops its pages (not one with something to lose: form, call, sound, download…) | `App::switch_space`, `App::may_unload` |
 | `pageTabs` | sw | `false` | | Settings, History, Downloads and `plume://` pages open as real tabs | UI `setMode`, `openPage` |
 | `autoClose` | sw | `false` | | Close idle tabs into the archive | `App::auto_close` |
-| `autoCloseAfter` | seg | `7d` | `12h` `1d` `3d` `7d` `30d` | Idle time (from `lv`) | `ms_of` |
+| `autoCloseAfter` | seg | `7d` | `12h` `1d` `3d` `7d` `30d` | Idle time (from `lv`: since the tab left the screen) | `ms_of` |
 | `autoCloseSkip` | sw | `true` | | Skip pinned, grouped, protected tabs | `App::auto_close` |
 | `archiveKeep` | seg | `30` | 7, 30, 90, 0 days | Archive purge (0 = keep). Applied every minute even with `autoClose` off | `App::auto_close` |
 | `archiveOpen` | btn | | `page:archive` (`free`) | Opens `plume://archive` | UI |

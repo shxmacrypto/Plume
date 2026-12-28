@@ -15,9 +15,9 @@ Read this when you call the crate from an app, add a test hook, or need to know 
 | `discover::mx`, `discover::autoconfig` | `(domain) -> Vec<String>` / `Option<Published>` | yes (DNS; up to ~15 s HTTPS) |
 | `oauth::microsoft`, `oauth::begin`, `oauth::finish`, `oauth::refresh` | see [internals-signin-discovery.md](internals-signin-discovery.md) | `finish`, `refresh` block |
 | `providers::{domain, of_domain, of_server, of_mx, Kind}` | pure | no |
-| `store::Store` | `open`, `accounts` (an error when unreadable), `save_accounts`, `new_id`, `remove_account`, `password`, `set_password`, `forget_password`, `folders`, `listing`, `body`, `contacts` | file I/O |
+| `store::Store` | `open`, `accounts` (an error when unreadable), `save_accounts`, `new_id`, `remove_account`, `clear_account`, `password`, `set_password`, `forget_password`, `folders`, `listing`, `body`, `contacts` | file I/O |
 | `store::{Account, SignIn, Contact, matching}` | `Account::guess`, `kind`, `imap_users`, `needs_web_sign_in`, `imap`, `smtp` | no |
-| `message::*` | `parse`, `summary`, `attachment`, `build`, `build_kept`, `Draft`, `addresses`, `addresses_lenient`, `people_in`, `mailto`, `threads`, `fold`, `subject_with`, `quote`, `file_name`, `can_run`, `one_line`, `visible` | no |
+| `message::*` | `parse`, `summary`, `attachment`, `build`, `build_kept`, `Draft`, `addresses`, `addresses_lenient`, `people_in`, `person`, `last_person`, `mailto`, `threads`, `fold`, `subject_with`, `quote`, `file_name`, `can_run`, `one_line`, `visible` | no |
 | `html::to_text` | `(&str) -> String` | no |
 | `imap::{Folder, Role, Flags, MESSAGE_MAX}` | data types | |
 | `trouble::{Trouble, words}` | `is_network`, `needs_the_person`, `from_io` | |

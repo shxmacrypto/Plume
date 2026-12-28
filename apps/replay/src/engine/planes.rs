@@ -22,7 +22,7 @@ use windows::{
 
 /// All in parts of the whole picture: `from`, `size`: what is kept of it; `next`: one point of the video; `edge`: the
 /// first and the last points that may be read. `…4`: for a video smaller than the picture.
-#[cfg(any(test, feature = "test-hook"))]
+#[cfg(feature = "test-hook")]
 pub const SOURCE: &str = r"
 Texture2D<float4> picture : register(t0);
 SamplerState smooth : register(s0);

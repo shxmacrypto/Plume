@@ -203,6 +203,8 @@ pub struct Video {
     pub fps: u32,
     /// Bits a second, on average.
     pub bits: u32,
+    /// How much wider than drawn the screen shows the game (`card::wider`), and so the video.
+    pub wide: f64,
 }
 
 pub fn video_type(v: &Video, format: &GUID) -> Result<IMFMediaType> {

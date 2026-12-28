@@ -55,6 +55,13 @@ pub fn start(win: Window, quitting: Rc<Cell<bool>>) {
     });
 }
 
+/// The destination of a plan being saved takes this long to answer (PLUME_TEST_SLOW, in milliseconds).
+pub fn slow_drive() {
+    if let Some(ms) = std::env::var("PLUME_TEST_SLOW").ok().and_then(|v| v.parse().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
 fn on_ui(sender: &Sender, f: impl FnOnce(&mut App, &mut plume_ui::Cx) -> Value + Send + 'static) -> Value {
     let (tx, rx) = mpsc::channel();
     let sent = sender.send(move |h, cx| {

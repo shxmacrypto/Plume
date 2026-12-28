@@ -12,7 +12,7 @@ Always: `--disable-features=msWebOOUI,msPdfOOUI,msEdgeTranslate,Translate,MediaR
 2. Unloaded (`App::discard_idle`, every minute): view dropped (`view = None`, 0 MB; the tab keeps URL, title, favicon and reloads when activated). See the skip list in [internals-tabs.md](internals-tabs.md). `tab-unload` from the task manager does it at once.
 3. Archived (`auto_close`, optional): the tab is closed into `archive.json`.
 
-`Ev::Active` (window activation) sets the active view to Normal or Low memory. Restored session tabs start unloaded except the active one. Leaving a space with `spacesUnload` unloads its tabs.
+`Ev::Active` (window activation) sets the active view to Normal or Low memory. Restored session tabs start unloaded except the active one. Leaving a space with `spacesUnload` unloads its tabs, except those `App::may_unload` protects (InPrivate, form, call, sound, read aloud, PiP, download).
 
 ## Battery and metered connection (`App::update_power`, `src/perf.rs`)
 
@@ -20,7 +20,7 @@ Always: `--disable-features=msWebOOUI,msPdfOOUI,msEdgeTranslate,Translate,MediaR
 
 ## Memory and CPU (`App::poller`, `poll_procs`, `on_procs`)
 
-- Poller thread only while `ram` is on (`ramEvery` s, clamped 1–60) or the task manager is open (2 s); it sleeps first (WebView2 crashes if asked for processes while starting) and ends when `RAM_EVERY` is 0.
+- Poller thread only while `ram` is on (`ramEvery` s, clamped 1–60) or the task manager is open (2 s); it sleeps first (WebView2 crashes if asked for processes while starting) and ends when `RAM_EVERY` is 0. No reading while every window is minimized and the task manager is closed.
 - `ICoreWebView2Environment13::GetProcessExtendedInfos`: pid, kind, and for renderers only (others crash WebView2) the frame ids and sources. Tabs are matched by their main frame id (`main_frame`, `ICoreWebView2_20::FrameId`).
 - `perf::stat(pid)`: private bytes (`K32GetProcessMemoryInfo`) and CPU time (`GetProcessTimes`); CPU % = delta / elapsed / cores. Plume's own process is listed first as `plume`.
 - Result: `RAM({tabs: {id: [bytes, shared_by_several_tabs]}, procs: [{pid, kind, mem, cpu, tabs, titles, ext, ui}]})` to all windows; `Tab.ram` updated.

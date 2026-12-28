@@ -1,6 +1,6 @@
 //! The Apps page. The installed apps as small tiles in four groups (a press opens the app; its menu, from the dots or a
 //! right click, holds the rest: card_menu.rs), then the apps that are not installed, with what each one does and its
-//! Install. Above, one card, only when there is something to do ([`Hub::notices`]). The field at the top right finds an
+//! Install, then a closed section: the apps that get no more updates (`apps::RETIRED`). Above, one card, only when there is something to do ([`Hub::notices`]). The field at the top right finds an
 //! app while typing: a letter typed anywhere starts it, Enter opens the first tile, Esc clears it.
 //!
 //! Installs wait for each other ([`Hub::queue`]): several can be asked for in a row, or all of them at once.
@@ -15,15 +15,16 @@ use crate::{
     versions,
 };
 use plume_ui::{
-    Align, Btn, Canvas, Color, Cx, EditStyle, Event, Font, PaintCx, Rect, icons,
+    Align, Btn, Canvas, Color, Cx, EditStyle, Event, Font, PaintCx, Rect, Tone, icons,
     icons::Icon,
     parts::{self, PAGE_PAD, TITLE_H, Word, word},
     rect,
 };
 
-/// The groups of the page: their name and their apps (indexes of [`ALL`]). Together: `apps::SHOWN`.
+/// The groups of the page: their name and their apps (indexes of [`ALL`]). With `apps::RETIRED` after them:
+/// `apps::SHOWN`.
 pub const GROUPS: [(&str, &[usize]); 4] =
-    [("Every day", &[0, 2, 6, 7, 16, 12, 13, 14]), ("Files", &[1, 5, 15, 11]), ("Sound and pictures", &[4, 8, 20, 21, 17, 18]), ("The PC", &[3, 9, 10, 19])];
+    [("Every day", &[0, 2, 6, 7, 12]), ("Files", &[1, 5, 15, 11]), ("Sound and pictures", &[4, 20, 21, 17, 18]), ("The PC", &[3, 10, 19])];
 
 const TILE_H: f32 = 64.0;
 const GAP: f32 = 10.0;
@@ -421,6 +422,8 @@ impl Hub {
         }
         let cols = columns(cw);
         let found = if looking { self.found() } else { apps::SHOWN.to_vec() };
+        // (a search shows them all: what the person types says what they want)
+        let (gone, found): (Vec<usize>, Vec<usize>) = found.into_iter().partition(|&i| !looking && ALL[i].retired());
         let mine: Vec<usize> = found.iter().copied().filter(|&i| !self.to_install(i)).collect();
         let others: Vec<usize> = found.iter().copied().filter(|&i| self.to_install(i)).collect();
         if looking {
@@ -440,6 +443,9 @@ impl Hub {
         }
         if !others.is_empty() {
             y = self.paint_others(c, &others, (x, y, cw), y0, looking);
+        }
+        if !gone.is_empty() {
+            y = self.paint_retired(c, &gone, (x, y, cw), cols, y0);
         }
         if found.is_empty() {
             let area = rect(x, y, cw, (self.view.bottom() - y).clamp(220.0, 420.0));
@@ -534,6 +540,37 @@ impl Hub {
         y + list.len().div_ceil(cols) as f32 * (TILE_H + GAP) - GAP + 22.0
     }
 
+    /// The apps that get no more updates: a heading that opens and closes them, then a sentence, the installed ones as
+    /// tiles, and the others with their Install. Closed, nothing of them is on the page.
+    fn paint_retired(&mut self, c: &mut Canvas, list: &[usize], (x, y, w): (f32, f32, f32), cols: usize, y0: f32) -> f32 {
+        let t = self.theme.clone();
+        let title = tr("No longer updated");
+        let id = Id::Retired;
+        let b = Btn::new(title).icon(if self.retired_open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }).tone(Tone::Ghost);
+        let r = rect(x - 8.0, y - 5.0, c.btn_w(&b), parts::BTN_H);
+        c.btn(r, &b, self.st(&id), &id);
+        self.place(r, id);
+        let mut y = r.bottom() + 8.0;
+        if !self.retired_open {
+            // (their place, for who brings one of them into view: the heading)
+            for &i in list {
+                self.cards[i] = (r.y - y0, r.bottom() - y0);
+            }
+            return y + 8.0;
+        }
+        let words = tr("These apps get no more updates. The ones you have keep working, with everything you saved in them.");
+        let h = c.text_height(words, w, Font::Small);
+        c.text_block(words, rect(x, y, w, h), Font::Small, t.t2);
+        y += h + 14.0;
+        let (mine, others): (Vec<usize>, Vec<usize>) = list.iter().copied().partition(|&i| !self.to_install(i));
+        y = self.paint_tiles(c, &mine, (x, y, w), cols, y0, None);
+        if !others.is_empty() {
+            // (as in a search: no heading, no "Install all")
+            y = self.paint_others(c, &others, (x, y, w), y0, true);
+        }
+        y
+    }
+
     /// The pointer is on something of the app `i`.
     fn over(&self, i: usize) -> bool {
         matches!(self.hover, Some(Id::Install(k) | Id::Tools(k) | Id::Open(k) | Id::More(k) | Id::AppUpdate(k)) if k == i)
@@ -557,6 +594,9 @@ impl Hub {
         let mut more = s.desc[i].to_string();
         if let Some(why) = broken {
             more = format!("{more}\n{}: {why}", s.broken);
+        }
+        if app.retired() {
+            more = format!("{more}\n{}", tr("No longer updated"));
         }
         if let Some(line) = self.fetches[i].as_ref().and_then(|f| tools::line(app, f, self.borrowed_percent(i), tr)) {
             more = line;
@@ -712,6 +752,8 @@ impl Hub {
             c.badge(x + nw + 8.0, r.y + 23.5, s.coming_soon, t.accent);
         } else if !why.is_empty() {
             c.badge(x + nw + 8.0, r.y + 23.5, s.broken, t.red);
+        } else if app.retired() && self.searching() {
+            c.badge(x + nw + 8.0, r.y + 23.5, tr("No longer updated"), t.t3);
         }
         let dh = c.text_height(&does, tw, Font::Small);
         c.text_block(&does, rect(x, r.y + 36.0, tw, dh), Font::Small, t.t2);
@@ -747,13 +789,19 @@ impl Hub {
         self.busy.is_some_and(|(_, install)| install)
     }
 
-    /// The apps "Install all" would add: every one that can be, but those that do not fully work yet.
+    /// The apps "Install all" would add: every one that can be, but those that do not fully work yet and those that get
+    /// no more updates.
     fn can_install_all(&self) -> Vec<usize> {
         apps::SHOWN
             .into_iter()
             .filter(|&i| {
                 let app = ALL[i];
-                !self.installed[i] && app.available() && app.broken().is_none() && !self.queue.contains(&i) && !matches!(self.busy, Some((k, _)) if k == i)
+                !self.installed[i]
+                    && app.available()
+                    && app.broken().is_none()
+                    && !app.retired()
+                    && !self.queue.contains(&i)
+                    && !matches!(self.busy, Some((k, _)) if k == i)
             })
             .collect()
     }
@@ -817,7 +865,8 @@ mod tests {
 
     #[test]
     fn the_groups_hold_every_app_in_the_order_of_shown() {
-        let all: Vec<usize> = GROUPS.iter().flat_map(|g| g.1.iter().copied()).collect();
+        let all: Vec<usize> = GROUPS.iter().flat_map(|g| g.1.iter().copied()).chain(apps::RETIRED.map(|a| a as usize)).collect();
+        assert!(GROUPS.iter().all(|g| g.1.iter().all(|&i| !ALL[i].retired())));
         assert_eq!(all, apps::SHOWN.to_vec());
         assert_eq!(all.len(), apps::COUNT);
         for (name, _) in GROUPS {

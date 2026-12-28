@@ -24,7 +24,7 @@ use std::{
 use symphonia::core::{
     audio::SampleBuffer,
     codecs::DecoderOptions,
-    errors::Error as SymError,
+    errors::{Error as SymError, SeekErrorKind},
     formats::{FormatOptions, SeekMode, SeekTo},
     io::{MediaSource, MediaSourceStream},
     meta::MetadataOptions,
@@ -32,6 +32,10 @@ use symphonia::core::{
     units::Time,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+/// Nothing heard and nothing asked for this long: the output rests until something plays (silence given to the sound
+/// card for ever would keep it, and on some PCs Windows itself, awake).
+const REST: Duration = Duration::from_secs(5);
 
 /// Seconds decoded ahead of what is heard.
 const AHEAD: f64 = 2.0;
@@ -343,7 +347,11 @@ fn open(spec: &Spec, sh: &Shared) -> Result<Opened, String> {
     let file = open_patiently(&spec.path, &sh.stop).map_err(|e| e.to_string())?;
     let growing = spec.growth.as_ref().is_some_and(|g| !g.done.load(Ordering::Acquire));
     let src: Box<dyn MediaSource> = match (&spec.growth, growing) {
-        (Some(g), true) => Box::new(GrowingFile { f: file, g: g.clone(), stop: sh.stop.clone() }),
+        (Some(g), true) => {
+            let mut f = GrowingFile { f: file, g: g.clone(), stop: sh.stop.clone() };
+            crate::header::check_start(&mut f)?;
+            Box::new(f)
+        }
         _ => crate::header::source(file)?,
     };
     let mss = MediaSourceStream::new(src, Default::default());
@@ -375,6 +383,21 @@ fn resampler(from: u32, to: u32) -> Option<FftFixedIn<f32>> {
         return None;
     }
     FftFixedIn::<f32>::new(from as usize, to as usize, CHUNK, 2, 2).ok()
+}
+
+/// A sample as it is given on: what is no number is silence, and no float file is louder than this (full scale is 1;
+/// some hold 16-bit numbers as they are, 32 768: the limiter deals with them). The others are not touched.
+fn sound(x: f32) -> f32 {
+    if x.is_finite() { x.clamp(-1e6, 1e6) } else { 0.0 }
+}
+
+/// A seek past the last sound of the file: its end, not an error.
+fn past_the_end(e: &SymError) -> bool {
+    match e {
+        SymError::IoError(e) => e.kind() == std::io::ErrorKind::UnexpectedEof,
+        SymError::SeekError(k) => matches!(k, SeekErrorKind::OutOfRange),
+        _ => false,
+    }
 }
 
 /// The decoding thread of a song: until the end, or until the song is dropped.
@@ -438,7 +461,9 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
                 let t = t + lead as f64 / in_rate as f64;
                 let from = (t - settle).max(0.0);
                 let to = SeekTo::Time { time: Time::from(from), track_id: Some(track.id) };
-                early = match format.seek(SeekMode::Accurate, to) {
+                let sought = format.seek(SeekMode::Accurate, to);
+                let ended = sought.as_ref().is_err_and(past_the_end);
+                early = match sought {
                     Ok(s) => {
                         let ts = s.required_ts.saturating_sub(s.actual_ts);
                         let secs = track.codec_params.time_base.map(|b| b.calc_time(ts)).map(|t| t.seconds as f64 + t.frac).unwrap_or(0.0);
@@ -454,6 +479,14 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
                     before = r.output_delay();
                 }
                 (fed, had) = (0, 0);
+                // (the bar dragged to the very end: the reader is still where it was, nothing more is read from there)
+                if ended {
+                    let mut g = sh.inner.lock().unwrap();
+                    if g.epoch == epoch {
+                        g.finished = true;
+                    }
+                    continue;
+                }
             }
         }
         if unknown && spec.growth.as_ref().is_some_and(|g| g.done.load(Ordering::Acquire)) {
@@ -526,8 +559,8 @@ fn decode(spec: &Spec, rate: u32, sh: &Shared) -> Result<(), String> {
         let first = early.min(frames as u64) as usize;
         early -= first as u64;
         for f in first..frames {
-            let l = s[f * ch];
-            let r = if ch > 1 { s[f * ch + 1] } else { l };
+            let l = sound(s[f * ch]);
+            let r = if ch > 1 { sound(s[f * ch + 1]) } else { l };
             pending[0].push(l);
             pending[1].push(r);
         }
@@ -614,9 +647,12 @@ pub struct Status {
     pub rate: u32,
     /// Peak of the last output block (for a small level meter), 0..1.
     pub level: f32,
+    /// The output is open (false: none can be, tried again every second).
     pub device_ok: bool,
     /// Times the sound card ran out of sound while a song played (0: no glitch).
     pub underruns: u64,
+    /// The output rests: nothing was heard for a while.
+    pub resting: bool,
     /// The loudness correction the current song goes to, in dB.
     pub gain_db: f32,
     /// A crossfade being heard (None: none).
@@ -729,10 +765,14 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
     let mut want: Option<String> = None;
     let mut opened: Option<String> = None;
     let mut looked = Instant::now();
+    // since when nothing is heard, and whether the output rests; a command that came while one was waited for
+    let mut quiet: Option<Instant> = None;
+    let mut resting = false;
+    let mut came: Option<Cmd> = None;
     loop {
         // commands
         loop {
-            let c = match rx.try_recv() {
+            let c = match came.take().map_or_else(|| rx.try_recv(), Ok) {
                 Ok(c) => c,
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return,
@@ -753,6 +793,8 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     failed_reported = None;
                     ready_reported = None;
                     (mixing, tail) = (None, None);
+                    // (it is about to be played: the output is made ready)
+                    quiet = None;
                     notes(Note::Started(id));
                 }
                 Cmd::Next(spec) => {
@@ -838,11 +880,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             }
         }
         // the output (again after a device change)
-        if out.is_none() {
-            if retry > Instant::now() {
-                std::thread::sleep(Duration::from_millis(50));
-                continue;
-            }
+        if out.is_none() && retry <= Instant::now() {
             // the chosen output when it is there; otherwise Windows' default one (and the loss is told once)
             let target = match crate::devices::choose(want.as_deref(), &crate::devices::is_active) {
                 crate::devices::Choice::Device(id) => Some(id),
@@ -854,7 +892,8 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     None
                 }
             };
-            match Output::open(crate::devices::real_id(target.as_deref()).as_deref()).and_then(|(o, id)| o.start().map(|_| (o, id))) {
+            let there = if crate::devices::none_left() { Err(windows::core::Error::empty()) } else { Ok(()) };
+            match there.and_then(|_| Output::open(crate::devices::real_id(target.as_deref()).as_deref())).and_then(|(o, id)| o.start().map(|_| (o, id))) {
                 Ok((o, real)) => {
                     // (pretended outputs: the one asked, or the pretended default)
                     opened = if crate::devices::pretended() { target.or_else(crate::devices::default_id) } else { Some(real) };
@@ -873,12 +912,12 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     eq.set_rate(rate);
                     lim = Limiter::new(rate);
                     out = Some(o);
+                    (quiet, resting) = (None, false);
                     status.lock().unwrap().device_ok = true;
                 }
                 Err(_) => {
                     status.lock().unwrap().device_ok = false;
                     retry = Instant::now() + Duration::from_secs(1);
-                    continue;
                 }
             }
         }
@@ -890,7 +929,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             next = Some(Source::start(spec, rate));
         }
         // once a second: the chosen output still there, Windows' default still the one playing ("Like Windows")
-        if looked.elapsed() > Duration::from_secs(1) {
+        if out.is_some() && looked.elapsed() > Duration::from_secs(1) {
             looked = Instant::now();
             let want_active = want.as_deref().is_some_and(crate::devices::is_active);
             let default_now = if want.is_none() { crate::devices::default_id() } else { None };
@@ -899,13 +938,25 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                 continue;
             }
         }
-        let Some(o) = out.as_ref() else { continue };
+        // nothing to play for a while: the output rests; it runs again as soon as something is to be heard
+        let sounds = playing || cur.is_some() && gain > 0.0;
+        quiet = if sounds { None } else { quiet.or_else(|| Some(Instant::now())) };
+        let rest = quiet.is_some_and(|t| t.elapsed() > REST);
+        if let Some(o) = out.as_ref().filter(|_| rest != resting) {
+            let done = if rest { o.stop() } else { o.start() };
+            if done.is_err() {
+                out = None;
+                retry = Instant::now();
+                continue;
+            }
+            resting = rest;
+        }
         let mut ended: Vec<Note> = Vec::new();
         let mut level = 0.0f32;
         let mut buffering = false;
-        let full = o.frames() as usize;
+        let full = out.as_ref().map_or(0, |o| o.frames()) as usize;
         let was_on = gain > 0.0 || playing && cur.as_ref().is_some_and(|c| c.pos > rate as u64 / 2);
-        let fed = o.feed(100, &mut |buf: &mut [f32]| {
+        let mut fill = |buf: &mut [f32]| {
             let n = buf.len() / 2;
             if n >= full && was_on {
                 underruns += 1;
@@ -1049,7 +1100,25 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
                     start = None;
                 }
             }
-        });
+        };
+        let fed = match &out {
+            Some(_) if crate::devices::none_left() => Err(windows::core::Error::empty()),
+            Some(o) if !resting => o.feed(100, &mut fill),
+            _ => {
+                // no output, or nothing to play: the next command is waited for (a moment only while a song gets ready)
+                let soon = out.is_none() || cur.as_ref().is_some_and(|c| ready_reported != Some(c.id) && c.error().is_none());
+                came = rx.recv_timeout(Duration::from_millis(if soon { 50 } else { 1000 })).ok();
+                // (what the visualizer shows meanwhile: nothing is heard)
+                if out.is_none()
+                    && let Some(mut w) = tap.writer(rate)
+                {
+                    (0..rate / 20).for_each(|_| w.push(0.0));
+                }
+                Ok(())
+            }
+        };
+        // (without an output, the song waits at its place)
+        buffering |= out.is_none() && playing;
         if fed.is_err() {
             out = None;
             retry = Instant::now() + Duration::from_millis(300);
@@ -1078,6 +1147,7 @@ fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(
             s.rate = rate;
             s.level = s.level * 0.7 + level * 0.3;
             s.underruns = underruns;
+            s.resting = resting;
             s.gain_db = cur.as_ref().map_or(0.0, |c| c.spec.gain_db);
             s.output = opened.clone();
             s.following = want.is_none();
@@ -1146,7 +1216,7 @@ mod tests {
             got += src.take(&mut out[got * 2..], 48_000 - got, 1.0);
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(got >= 47_000, "{got}");
+        assert!(got >= 47_000, "{got} {:?}", src.error());
         assert!((src.duration().unwrap() - 1.0).abs() < 0.01);
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         assert!(peak > 0.3 && peak < 0.4, "{peak}");
@@ -1255,6 +1325,126 @@ mod tests {
         println!("  after a jump: {} frames, tone {a} {b}", x.len());
         assert!(x.len().abs_diff(frames / 2) <= 2, "{}", x.len());
         assert!((a - loud).abs() < 0.02 && b.abs() < 0.03, "after a jump: {a} {b}");
+    }
+
+    /// A header that says what cannot be: the song is refused with a message, like any other unreadable one.
+    #[test]
+    fn a_broken_header_is_only_a_message() {
+        for (i, (what, ext, bytes)) in crate::header::tests::broken().into_iter().enumerate() {
+            let mut s = Source::start(spec(1, file(&format!("broken{i}.{ext}"), &bytes)), 48_000);
+            let (got, error) = drain(&mut s);
+            assert!(got == 0 && error.as_ref().is_some_and(|e| e.starts_with("damaged file")), "{what}: {got} {error:?}");
+        }
+    }
+
+    /// Paused for a while, the output rests; it runs again at once, and on time for a moment asked (a Jam). On the real
+    /// output, silent: PLUME_MUSIC_TEST_PORT=1 cargo test -p plume-music --features test-hook the_output_rests -- --ignored
+    #[cfg(feature = "test-hook")]
+    #[test]
+    #[ignore] // needs a sound card
+    fn the_output_rests() {
+        assert!(muted(), "set PLUME_MUSIC_TEST_PORT: a test makes no sound");
+        let path = file("rest.wav", &crate::header::tests::wav(48_000, 2, 4, 48_000 * 60));
+        let e = Engine::start(|_| {});
+        let nap = |ms| std::thread::sleep(Duration::from_millis(ms));
+        let rested = |e: &Engine| {
+            let t = Instant::now();
+            while !e.status().resting && t.elapsed() < Duration::from_secs(12) {
+                nap(20);
+            }
+            t.elapsed().as_secs_f64()
+        };
+        let t = rested(&e);
+        assert!((4.0..8.0).contains(&t), "nothing played: {t}");
+        // how far from where it should be, once it plays
+        let off = |e: &Engine, pos: f64, at: Instant| {
+            nap(700);
+            let s = e.status();
+            assert!(s.playing && !s.buffering && !s.resting, "{s:?}");
+            s.pos - (pos + s.at.unwrap().duration_since(at).as_secs_f64())
+        };
+        e.send(Cmd::Load(spec(1, path), false));
+        nap(300);
+        for wait in [0, 1] {
+            if wait == 1 {
+                e.send(Cmd::Pause);
+                let t = rested(&e);
+                assert!((4.0..8.0).contains(&t), "paused: {t}");
+                nap(1500);
+            }
+            let at = Instant::now() + Duration::from_millis(300);
+            e.send(Cmd::PlayAt(20.0, at));
+            let late = off(&e, 20.0, at);
+            println!("rested {wait}: {:.1} ms from its moment", late * 1000.0);
+            assert!(late.abs() < 0.04, "{late}");
+        }
+        e.send(Cmd::Pause);
+        rested(&e);
+        let (before, at) = (e.status(), Instant::now());
+        e.send(Cmd::Play);
+        let late = off(&e, before.pos, at);
+        println!("Play after a rest: {:.1} ms", late * 1000.0);
+        assert!(late.abs() < 0.15 && e.status().underruns == 0, "{late} {:?}", e.status());
+    }
+
+    /// A WAV of 32-bit floats (mono).
+    fn floats(name: &str, rate: u32, s: &[f32]) -> PathBuf {
+        let mut w = crate::header::tests::wav(rate, 1, 4, s.len());
+        w[20] = 3;
+        w[34] = 32;
+        w.truncate(44);
+        w.extend(s.iter().flat_map(|x| x.to_le_bytes()));
+        file(name, &w)
+    }
+
+    /// Samples that are no number are heard as silence; all the others as they are, above full scale too.
+    #[test]
+    fn samples_that_are_no_number_are_silence() {
+        let mut s: Vec<f32> = (0..9600).map(|i| (i as f32 * 0.0576).sin() * 1.5).collect();
+        let (x, _) = heard(&floats("plain.wav", 48_000, &s), 0.0);
+        assert_eq!(x, s, "nothing of a good file changes");
+        for (i, v) in [(5, f32::NAN), (4000, f32::INFINITY), (4001, f32::NEG_INFINITY), (9599, f32::NAN)] {
+            s[i] = v;
+        }
+        let (x, _) = heard(&floats("holes.wav", 48_000, &s), 0.0);
+        assert!(x.len() == s.len() && x.iter().zip(&s).all(|(a, b)| *a == if b.is_finite() { *b } else { 0.0 }));
+        // at another rate they would spread over the samples around them; and the largest number there is
+        s[7000] = f32::MAX;
+        let (x, _) = heard(&floats("holes44.wav", 44_100, &s), 0.0);
+        assert!(x.len() > 9600 && x.iter().all(|a| a.is_finite() && a * a < 1e14), "{:?}", x.iter().find(|a| !a.is_finite()));
+    }
+
+    /// The bar dragged to the very end of an M4A: the song is over, whichever way its length rounds; and it plays again
+    /// from anywhere after that.
+    #[test]
+    fn a_seek_to_the_end_ends_the_song() {
+        let good = include_bytes!("testdata/tone.m4a");
+        for less in 0..12u32 {
+            // (its last packet that much shorter: 22 050 a second, 12 049 samples)
+            let mut b = good.to_vec();
+            b[2740..2744].copy_from_slice(&(12_049 - less).to_be_bytes());
+            b[2995..2999].copy_from_slice(&(785 - less).to_be_bytes());
+            let p = file(&format!("end{less}.m4a"), &b);
+            for rate in [22_050u32, 48_000] {
+                let mut s = Source::start(spec(1, p.clone()), rate);
+                let mut out = vec![0f32; 9600];
+                let t = Instant::now();
+                while s.take(&mut out, 480, 1.0) == 0 && t.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let dur = s.duration().unwrap();
+                s.seek(dur);
+                let t = Instant::now();
+                let (got, error) = drain(&mut s);
+                assert!(got as f64 <= 0.05 * rate as f64 && error.is_none(), "{less} {rate}: {got} {error:?}");
+                assert!(s.over() && t.elapsed() < Duration::from_secs(5));
+                s.seek(dur / 2.0);
+                let (got, error) = drain(&mut s);
+                // (the last packet of an AAC sound is heard whole: at most 1 024 samples more)
+                let more = got as f64 / rate as f64 - dur / 2.0;
+                assert!((-0.001..0.047).contains(&more) && error.is_none(), "{less} {rate}: {more} s {error:?}");
+            }
+        }
     }
 
     /// With and without a tag after its sound, and at a rate that is not the output's.

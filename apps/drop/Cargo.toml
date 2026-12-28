@@ -1,6 +1,6 @@
 [package]
 name = "plume-drop"
-version = "2.0.0"  # this app's own version (see the workspace Cargo.toml)
+version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Drop: send files, photos and links between this PC and a phone, by scanning a QR code."

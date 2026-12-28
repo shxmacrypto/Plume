@@ -14,7 +14,7 @@ through `plume-ui` (`Window`, `Canvas`, `Handler`). Window mark `PlumeSuiteWindo
 2. `Start { updated: --updated, update_now: --update-now, found: None }`; `theme()`.
 3. `--startup`: COM, `startup::run(theme.dark)` (may wait minutes, see [internals-startup.md](internals-startup.md)).
    `Err(Quiet)`: `splash::wait()`, exit with the code. `Ok(found)`: `start.found`.
-4. Not at start-up and not a test port: if a window with the mark exists, `send_text(args joined)` to it and return
+4. Unless a test port is set, `launch::start` checks for another copy. At startup it leaves that copy alone. An ordinary launch passes its arguments joined by spaces to the running window
    (it comes to the front; `--update-now` starts its update).
 5. Not at start-up: `splash::open(Open | AfterUpdate)` (the feather thread).
 6. `apps::tidy()` (old programs, downloaded installers).

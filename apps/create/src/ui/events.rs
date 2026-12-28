@@ -51,7 +51,16 @@ impl App {
             }
             Event::MouseDown { p, button, clicks, mods } => {
                 self.mouse = p;
+                if self.drag.is_some() {
+                    // the wheel or the right button pressed in the middle of a gesture: it goes on
+                    if button != Button::Left {
+                        return;
+                    }
+                    // (its button was let go where this window did not hear it: what it did is kept)
+                    self.canvas_up(mods, cx);
+                }
                 self.drag_origin = p;
+                self.drag_button = button;
                 let hit = self.hits.at(p).cloned();
                 self.hover = hit.clone();
                 if button == Button::Middle && self.editing && self.stage().contains(p) {
@@ -67,14 +76,21 @@ impl App {
                 self.down(hit, p, mods, clicks, cx);
                 cx.repaint();
             }
-            Event::MouseUp { p, mods, .. } => {
+            Event::MouseUp { p, button, mods } => {
                 self.mouse = p;
+                if button == Button::Left {
+                    self.pressed = None;
+                }
+                // only the button that began a gesture ends it
+                if self.drag.is_some() && button != self.drag_button {
+                    cx.capture(true);
+                    return;
+                }
                 cx.capture(false);
-                let was = self.pressed.take();
+                self.pressed = None;
                 if self.drag.is_some() {
                     self.canvas_up(mods, cx);
                 }
-                let _ = was;
                 cx.repaint();
             }
             Event::Wheel { p, dx, dy, mods } => self.wheel(p, dx, dy, mods, cx),
@@ -120,7 +136,7 @@ impl App {
                     }
                     if self.editing && crate::wic::is_picture(&p) {
                         self.place_path(&p, cx);
-                    } else if crate::wic::ext(&p) == crate::engine::project::EXT && self.ask_unsaved(super::Then::Files(vec![p.clone()])) {
+                    } else if crate::wic::ext(&p) == crate::engine::project::EXT && self.ask_unsaved(super::Then::Files(vec![p.clone()]), cx) {
                         // (opened once the question about the changes not saved is answered)
                     } else {
                         self.open_path(&p, cx);
@@ -319,8 +335,7 @@ impl App {
             Hit::Handle(h) => self.handle_down(h, p),
             Hit::CropHandle(h) => {
                 if let Some(c) = self.crop {
-                    let (x, y) = self.to_doc(p);
-                    self.drag = Some(Drag::Crop { handle: h, start: (x, y), orig: c });
+                    self.drag = Some(Drag::Crop { handle: h, orig: c });
                 }
             }
             Hit::MenuItem(i) => self.menu_pick(i, cx),
@@ -491,10 +506,10 @@ impl App {
         let ch = char::from_u32(vk as u32).unwrap_or('\0');
         if mods.ctrl {
             match (ch, mods.shift) {
-                ('Z', false) => self.act(Act::Undo, cx),
-                ('Z', true) | ('Y', _) => self.act(Act::Redo, cx),
-                ('S', false) => self.act(Act::Save, cx),
-                ('S', true) => self.act(Act::SaveAs, cx),
+                ('Z', false) if self.editing => self.act(Act::Undo, cx),
+                ('Z', true) | ('Y', _) if self.editing => self.act(Act::Redo, cx),
+                ('S', false) if self.editing => self.act(Act::Save, cx),
+                ('S', true) if self.editing => self.act(Act::SaveAs, cx),
                 ('O', _) => self.act(Act::Open, cx),
                 ('N', _) => self.act(Act::Home, cx),
                 ('E', _) if self.editing => self.act(Act::Export, cx),
@@ -793,6 +808,17 @@ impl App {
             _ => {}
         }
         cx.repaint();
+    }
+
+    /// What is being typed belongs to the document: taken before a question about it (a field left as it was opened
+    /// changes nothing).
+    pub fn take_field(&mut self, cx: &mut Cx) {
+        let typed = self.field.as_ref().is_some_and(|f| f.number() && self.win.edit_text().is_some_and(|t| t != self.field_text(f)));
+        if typed {
+            self.field_enter(cx);
+        } else {
+            self.end_field();
+        }
     }
 
     /// Enter in a field: its value is taken.

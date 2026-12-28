@@ -7,7 +7,7 @@ use super::{
     with_app,
 };
 use crate::{
-    i18n::{fill, tr},
+    i18n::{fill, filled, tr},
     link::{self, Note, Status},
     yt,
 };
@@ -219,7 +219,7 @@ impl App {
             let ch = c.text_height(cap, tw, Font::Body);
             let ty = card.y + 26.0;
             c.text_block(cap, rect(tx, ty, tw, ch), Font::Body, p.t1);
-            let time = fill(tr("Time left: {m}:{s}"), &[&(left / 60).to_string(), &format!("{:02}", left % 60)]);
+            let time = filled("Time left: {m}:{s}", &[&(left / 60).to_string(), &format!("{:02}", left % 60)]);
             c.text(&time, rect(tx, ty + ch + 8.0, tw, 22.0), Font::Small, p.t3, Align::Left);
             let cw = c.btn_w(&Btn::new(tr("Close")));
             self.pill(c, rect(tx, ty + ch + 44.0, cw, BTN_H), tr("Close"), false, Hit::Action("phone_qr_close"));

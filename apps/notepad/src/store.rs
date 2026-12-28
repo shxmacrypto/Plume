@@ -38,13 +38,41 @@ fn lock(dir: &Path, tries: u32) -> Result<Option<std::fs::File>, ()> {
     Err(())
 }
 
+/// What to do about another Plume Notepad, that has the folder or may have it.
+pub enum Other {
+    /// It does this launch's work: nothing is left to do here.
+    Done,
+    /// It may let the folder go, or show its window, in a moment.
+    Wait,
+    /// It keeps it: this one works in a folder of its own.
+    Apart,
+}
+
 /// Two Plume Notepads at once (one as administrator, one not: neither sees nor can call the other) must not write over
 /// each other's tabs: the first one has the folder, the next one `second` in it, then `second-3`…
-/// `tries`: how many times to try for the first one, 0.1 s apart (one that is quitting lets it go in a moment).
-pub fn hold(main: &Path, tries: u32) -> Held {
-    if let Ok(f) = lock(main, tries) {
-        return Held { dir: main.to_path_buf(), _lock: f };
+/// `tries`: how many times to try for the first one, 0.1 s apart (one that is quitting lets it go in a moment). `other` is
+/// asked before each of them: one that has just started takes the files as soon as it has a window. None: `Other::Done`.
+pub fn hold(main: &Path, tries: u32, mut other: impl FnMut() -> Other) -> Option<Held> {
+    for n in 0..tries.max(1) {
+        let o = other();
+        if matches!(o, Other::Done) {
+            return None;
+        }
+        if let Ok(f) = lock(main, 1) {
+            return Some(Held { dir: main.to_path_buf(), _lock: f });
+        }
+        if matches!(o, Other::Apart) {
+            break;
+        }
+        if n + 1 < tries {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
+    Some(apart(main))
+}
+
+/// The folder of a second Plume Notepad.
+fn apart(main: &Path) -> Held {
     for n in 2..50 {
         let dir = main.join(if n == 2 { "second".to_string() } else { format!("second-{n}") });
         if let Ok(f) = lock(&dir, 1) {
@@ -75,6 +103,8 @@ fn adopt_tabs(main: &Path, from: &Path) -> usize {
         return 0;
     }
     let mut mine = match read_patiently(&main.join("session.json")) {
+        // (no list but texts: the start that follows brings them back, and these wait for the next one)
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !backup_ids(main).is_empty() => return 0,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Session::default(),
         // (not readable: the start that follows deals with it; these wait for the next one)
         r => match r.ok().and_then(|b| serde_json::from_slice::<Session>(&b).ok()) {
@@ -386,6 +416,9 @@ pub struct TabInfo {
     /// The file was not there when the tab was opened with its name.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    /// The file had bytes not valid in its encoding when the text not saved yet was read from it: saving asks first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lossy: bool,
     /// How many starts in a row its drive or its server was not there.
     #[serde(skip_serializing_if = "is_zero")]
     pub away: u32,
@@ -442,7 +475,7 @@ pub fn sweep_backups(dir: &Path, keep: &[u64]) {
 /// What the window starts from: the remembered tabs, and the backups to bring back on their own.
 pub struct Restored {
     pub session: Session,
-    /// session.json was there but could not be read.
+    /// session.json was there but could not be read, or it is not there and texts not saved are.
     pub lost: bool,
     /// Backups no remembered tab refers to, to reopen as unsaved tabs (only when the session was lost).
     pub orphans: Vec<u64>,
@@ -486,7 +519,8 @@ pub fn backup_ids(dir: &Path) -> Vec<u64> {
 }
 
 /// The remembered tabs. A session.json that is there but cannot be read or understood is kept aside, and every
-/// tab backup is then brought back as an unsaved tab: nothing is deleted on a guess.
+/// tab backup is then brought back as an unsaved tab: nothing is deleted on a guess. The same without a session.json (a
+/// start that found it damaged, and ended before it wrote a new one).
 pub fn open_session(dir: &Path) -> Restored {
     let path = dir.join("session.json");
     let bad = match read_patiently(&path) {
@@ -499,9 +533,9 @@ pub fn open_session(dir: &Path) -> Restored {
     };
     if bad {
         keep_aside(&path);
-        return Restored { session: Session::default(), lost: true, orphans: backup_ids(dir) };
     }
-    Restored { session: Session::default(), lost: false, orphans: Vec::new() }
+    let orphans = backup_ids(dir);
+    Restored { session: Session::default(), lost: bad || !orphans.is_empty(), orphans }
 }
 
 /// After the tabs are back: removes the backups nothing uses, unless the session was lost (then they are all
@@ -589,6 +623,11 @@ impl Pads {
 mod tests {
     use super::*;
 
+    /// The folder, or another one after two tries.
+    fn hold_now(main: &Path) -> Held {
+        hold(main, 2, || Other::Wait).expect("never done")
+    }
+
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("plume-notepad-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -668,11 +707,11 @@ mod tests {
     #[test]
     fn two_at_once_have_each_their_folder() {
         let d = tmp("hold");
-        let first = hold(&d, 2);
+        let first = hold_now(&d);
         assert_eq!(first.dir, d);
-        let second = hold(&d, 2);
+        let second = hold_now(&d);
         assert_eq!(second.dir, d.join("second"));
-        let third = hold(&d, 2);
+        let third = hold_now(&d);
         assert_eq!(third.dir, d.join("second-3"));
         // what the second one leaves is not taken while it runs, and comes back once it has quit
         assert!(write_backup(&second.dir, 1, "written as administrator"));
@@ -696,7 +735,7 @@ mod tests {
         assert_eq!((backup_ids(&d), backup_ids(&d.join("second"))), (vec![1, 2], vec![]));
         // the first one quits: its folder is free again
         drop(first);
-        assert_eq!(hold(&d, 2).dir, d);
+        assert_eq!(hold_now(&d).dir, d);
         drop(third);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -830,15 +869,96 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Texts not saved and no list of tabs: they come back, and are not deleted.
     #[test]
-    fn absent_session_still_sweeps() {
+    fn absent_session_brings_the_texts_back() {
         let d = tmp("nosession");
-        assert!(write_backup(&d, 5, "left over"));
+        // the very first start has nothing to say
         let r = open_session(&d);
         assert!(!r.lost && r.orphans.is_empty() && r.session.tabs.is_empty());
+        assert!(write_backup(&d, 5, "a draft"));
+        let r = open_session(&d);
+        assert!(r.lost && r.session.tabs.is_empty());
+        assert_eq!(r.orphans, [5]);
+        end_restore(&d, &[5], &r);
+        assert_eq!(read_backup(&d, 5).as_deref(), Some("a draft"));
+        // a list that can be read still sweeps what it does not name
+        assert!(Session::default().save(&d));
+        let r = open_session(&d);
+        assert!(!r.lost && r.orphans.is_empty());
         end_restore(&d, &[], &r);
         assert!(read_backup(&d, 5).is_none());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A damaged session.json is moved aside, then the program ends before it wrote a new one (the power goes): the next
+    /// start finds no list at all, and the texts are still there.
+    #[test]
+    fn a_damaged_session_and_a_power_cut_lose_nothing() {
+        let d = tmp("badtwice");
+        assert!(write_backup(&d, 4, "draft") && write_backup(&d, 9, "other draft"));
+        std::fs::write(d.join("session.json"), b"{\"tabs\": [{").unwrap();
+        for start in 0..3 {
+            let r = open_session(&d);
+            assert!(r.lost, "start {start}");
+            assert_eq!(r.orphans, [4, 9], "start {start}");
+            end_restore(&d, &r.orphans, &r);
+        }
+        assert_eq!((read_backup(&d, 4).as_deref(), read_backup(&d, 9).as_deref()), (Some("draft"), Some("other draft")));
+        // what a second Plume Notepad left waits too: a list with its texts alone would condemn the others
+        let second = d.join("second");
+        assert!(write_backup(&second, 1, "of the second"));
+        assert_eq!(adopt(&d), 0);
+        let r = open_session(&d);
+        assert_eq!(r.orphans, [4, 9]);
+        end_restore(&d, &r.orphans, &r);
+        let tabs = r.orphans.iter().map(|&id| TabInfo { id, unsaved: true, ..Default::default() }).collect();
+        assert!(Session { tabs, active: 0 }.save(&d));
+        // (its own list was not there either)
+        assert_eq!(adopt(&d), 1);
+        assert_eq!(open_session(&d).session.tabs.len(), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// While another one has the folder, it is asked again and again whether it takes the files.
+    #[test]
+    fn the_one_that_has_the_folder_is_asked_again() {
+        let d = tmp("holdask");
+        let first = hold_now(&d);
+        let start = std::time::Instant::now();
+        // its window shows after a moment
+        let mut asked = 0;
+        let r = hold(&d, 50, || {
+            asked += 1;
+            if asked == 4 { Other::Done } else { Other::Wait }
+        });
+        assert!(r.is_none() && asked == 4 && !d.join("second").exists());
+        // it does not take them: a folder of its own at once
+        let r = hold(&d, 50, || Other::Apart).unwrap();
+        assert_eq!(r.dir, d.join("second"));
+        assert!(start.elapsed().as_secs_f32() < 3.0, "{:?}", start.elapsed());
+        // it quits meanwhile
+        let mut first = Some(first);
+        let mut asked = 0;
+        let r = hold(&d, 50, || {
+            asked += 1;
+            if asked == 3 {
+                first = None;
+            }
+            Other::Wait
+        });
+        assert_eq!(r.unwrap().dir, d);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Bytes that would be lost are remembered with the tab; the list of an older version has none.
+    #[test]
+    fn a_tab_remembers_the_bytes_it_would_lose() {
+        let t = TabInfo { id: 1, unsaved: true, lossy: true, ..Default::default() };
+        let s = serde_json::to_string(&t).unwrap();
+        assert_eq!(serde_json::from_str::<TabInfo>(&s).unwrap(), t);
+        let old = serde_json::to_string(&TabInfo { lossy: false, ..t }).unwrap();
+        assert!(!old.contains("lossy") && !serde_json::from_str::<TabInfo>(&old).unwrap().lossy);
     }
 
     #[test]

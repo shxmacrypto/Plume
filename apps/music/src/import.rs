@@ -10,7 +10,7 @@
 //! "100 of 261" and how to copy the rest. Apple's page lists the first 100 and says the true count. Deezer's public
 //! API and yt-dlp give every song.
 
-use crate::{library::Track, net, yt};
+use crate::{i18n::tr, library::Track, net, yt};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -160,16 +160,25 @@ pub struct Found {
     pub declared: Option<usize>,
 }
 
+fn no_songs() -> String {
+    tr("No songs found at this link. Is the playlist public?").into()
+}
+
+/// The service's page is not made as it was.
+fn not_read() -> String {
+    tr("The page behind this link could not be read.").into()
+}
+
 pub fn read(url: &str) -> Result<Found, String> {
     let url = url.trim();
-    match service(url).ok_or("This link is not from Spotify, Apple Music, Deezer, SoundCloud or YouTube.")? {
+    match service(url).ok_or(tr("This link is not from Spotify, Apple Music, Deezer, SoundCloud or YouTube."))? {
         Service::Spotify => spotify(url),
         Service::Apple => apple(url),
         Service::Deezer => deezer(url),
         s @ (Service::SoundCloud | Service::YouTube) => {
             let (name, tracks) = yt::list(url)?;
             if tracks.is_empty() {
-                return Err("No songs found at this link.".into());
+                return Err(no_songs());
             }
             let cover = tracks.first().and_then(|t| t.cover.clone());
             Ok(Found { name, cover, tracks, service: s, declared: None })
@@ -181,11 +190,11 @@ pub fn read(url: &str) -> Result<Found, String> {
 /// and the public page, which says how many there are (and lists the first ones: what is used when the embed page
 /// changed, and the whole of an album when it gives more than the embed page). The songs after those: `spotify_more`.
 fn spotify(url: &str) -> Result<Found, String> {
-    let path = url.split("open.spotify.com/").nth(1).ok_or("bad Spotify link")?;
+    let path = url.split("open.spotify.com/").nth(1).ok_or(tr("Use a Spotify playlist, album or song link."))?;
     let parts: Vec<&str> = path.split(['/', '?', '#']).filter(|p| !p.is_empty() && !p.starts_with("intl-")).collect();
     let (kind, id) = match parts.as_slice() {
         [k, id, ..] if matches!(*k, "playlist" | "album" | "track") => (*k, *id),
-        _ => return Err("Use a Spotify playlist, album or song link.".into()),
+        _ => return Err(tr("Use a Spotify playlist, album or song link.").into()),
     };
     let embed = spotify_embed(kind, id);
     let page = if kind == "track" { None } else { spotify_page(kind, id) };
@@ -213,11 +222,11 @@ fn spotify(url: &str) -> Result<Found, String> {
 
 fn spotify_embed(kind: &str, id: &str) -> Result<Found, String> {
     let html = net::get_text(&format!("{}/embed/{kind}/{id}", spotify_base()))?;
-    let start = html.find(r#"<script id="__NEXT_DATA__" type="application/json">"#).ok_or("Spotify: page not understood")?;
+    let start = html.find(r#"<script id="__NEXT_DATA__" type="application/json">"#).ok_or_else(not_read)?;
     let rest = &html[start..];
-    let json = &rest[rest.find('>').ok_or("Spotify")? + 1..rest.find("</script>").ok_or("Spotify")?];
-    let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let e = v.pointer("/props/pageProps/state/data/entity").ok_or("Spotify: playlist not found (is it public?)")?;
+    let json = &rest[rest.find('>').ok_or_else(not_read)? + 1..rest.find("</script>").ok_or_else(not_read)?];
+    let v: Value = serde_json::from_str(json).map_err(|_| not_read())?;
+    let e = v.pointer("/props/pageProps/state/data/entity").ok_or_else(no_songs)?;
     let name = e["name"].as_str().or(e["title"].as_str()).unwrap_or("Spotify").to_string();
     let cover = e["coverArt"]["sources"]
         .as_array()
@@ -251,7 +260,7 @@ fn spotify_embed(kind: &str, id: &str) -> Result<Found, String> {
         });
     }
     if tracks.is_empty() {
-        return Err("Spotify: no songs found (is the playlist public?)".into());
+        return Err(no_songs());
     }
     Ok(Found { name, cover, tracks, service: Service::Spotify, declared: None })
 }
@@ -474,11 +483,12 @@ fn deezer_track(t: &Value, album: Option<&str>, cover: Option<&str>) -> Option<T
 fn deezer(url: &str) -> Result<Found, String> {
     // a short sharing link (deezer.page.link/…) leads to the real address
     let found = deezer_ref(url).or_else(|| net::get_text(url).ok().and_then(|page| deezer_ref(&page.replace("\\/", "/"))));
-    let (kind, id) = found.ok_or("Use a Deezer playlist, album or song link.")?;
+    let (kind, id) = found.ok_or(tr("Use a Deezer playlist, album or song link."))?;
     let api = |path: &str| -> Result<Value, String> {
         let v = net::get_json(&format!("{}/{path}", deezer_api()))?;
         if let Some(e) = v["error"]["message"].as_str() {
-            return Err(format!("Deezer: {e}"));
+            // (800: "no data", nothing public there)
+            return Err(if v["error"]["code"] == 800 { no_songs() } else { format!("Deezer: {e}") });
         }
         Ok(v)
     };
@@ -526,7 +536,7 @@ fn deezer(url: &str) -> Result<Found, String> {
         }
     };
     if tracks.is_empty() {
-        return Err("Deezer: no songs found (is the playlist public?)".into());
+        return Err(no_songs());
     }
     Ok(Found { name, cover, tracks, service: Service::Deezer, declared })
 }
@@ -535,9 +545,9 @@ fn deezer(url: &str) -> Result<Found, String> {
 fn apple(url: &str) -> Result<Found, String> {
     let html = net::get_text(&apple_url(url))?;
     let marker = r#"id="serialized-server-data">"#;
-    let start = html.find(marker).ok_or("Apple Music: page not understood")? + marker.len();
-    let end = start + html[start..].find("</script>").ok_or("Apple Music")?;
-    let v: Value = serde_json::from_str(&html[start..end]).map_err(|e| e.to_string())?;
+    let start = html.find(marker).ok_or_else(not_read)? + marker.len();
+    let end = start + html[start..].find("</script>").ok_or_else(not_read)?;
+    let v: Value = serde_json::from_str(&html[start..end]).map_err(|_| not_read())?;
     let mut tracks = Vec::new();
     collect_apple(&v, &mut tracks);
     // the page's own title: "Name - Playlist - Apple Music"
@@ -559,7 +569,7 @@ fn apple(url: &str) -> Result<Found, String> {
     // the share picture has white borders: the first song's square artwork is the cover
     let cover = tracks.first().and_then(|t| t.cover.clone()).or(cover);
     if tracks.is_empty() {
-        return Err("Apple Music: no songs found (is the playlist public?)".into());
+        return Err(no_songs());
     }
     Ok(Found { name, cover, tracks, service: Service::Apple, declared })
 }
@@ -619,6 +629,21 @@ fn html_unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the window says when a link gives nothing is said in the person's language.
+    #[test]
+    fn why_a_link_gave_nothing_has_its_french() {
+        let (code, words) = (include_str!("import.rs"), include_str!("i18n.rs"));
+        let code = code.split("mod tests").next().unwrap();
+        for bare in ["Err(\"", "ok_or(\""] {
+            assert!(!code.contains(bare), "{bare}");
+        }
+        let said: Vec<&str> = code.split("tr(\"").skip(1).filter_map(|t| t.split('"').next()).collect();
+        assert!(said.len() >= 5);
+        for t in said {
+            assert!(words.contains(&format!("\"{t}\" =>")), "{t}");
+        }
+    }
 
     /// A Deezer album whose answers always say "next page" stops after 100 pages, as a playlist does (audit #12).
     #[test]

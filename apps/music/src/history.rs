@@ -49,13 +49,18 @@ pub struct History {
     frozen: bool,
 }
 
-fn clean(s: &str) -> String {
-    s.chars().map(|c| if c == '\t' || c.is_control() { ' ' } else { c }).take(FIELD).collect::<String>().trim().to_string()
+fn clean(s: &str, most: usize) -> String {
+    s.chars().map(|c| if c == '\t' || c.is_control() { ' ' } else { c }).take(most).collect::<String>().trim().to_string()
+}
+
+/// A song's key, whole: it holds the path of a file, and two long paths can begin alike.
+fn whole(key: &str) -> String {
+    clean(key, usize::MAX)
 }
 
 /// One line of the file: "at \t heard \t key \t title \t artist".
 fn line(at: u64, heard: u32, key: &str, title: &str, artist: &str) -> String {
-    format!("{at}\t{heard}\t{}\t{}\t{}\n", clean(key), clean(title), clean(artist))
+    format!("{at}\t{heard}\t{}\t{}\t{}\n", whole(key), clean(title, FIELD), clean(artist, FIELD))
 }
 
 fn parse(l: &str) -> Option<(u64, u32, &str, &str, &str)> {
@@ -163,7 +168,7 @@ impl History {
 
     /// A song heard: in memory, and one line at the end of the file.
     pub fn add(&mut self, at: u64, heard: u32, key: &str, title: &str, artist: &str) {
-        let (key, title, artist) = (clean(key), clean(title), clean(artist));
+        let (key, title, artist) = (whole(key), clean(title, FIELD), clean(artist, FIELD));
         if key.is_empty() {
             return;
         }
@@ -177,19 +182,76 @@ impl History {
         let _ = append(&self.path, &line(at, heard, &key, &title, &artist));
     }
 
-    /// Everything forgotten, the file deleted.
-    pub fn erase(&mut self) {
+    /// Everything forgotten, the file deleted. False: another program holds it, and nothing was forgotten.
+    pub fn erase(&mut self) -> bool {
+        // (the history last: when it says no, nothing of it is gone)
+        if ![self.path.with_extension("tmp"), self.path.clone()].iter().all(|p| emptied(p)) {
+            return false;
+        }
         self.plays.clear();
         self.songs.clear();
         self.index.clear();
-        let _ = fs::remove_file(&self.path);
         // (nothing left to keep: the file is this session's again)
         self.frozen = false;
+        true
+    }
+
+    /// These songs have another key (old to new: their files were moved): what was heard of them follows.
+    pub fn rekey(&mut self, moved: &HashMap<String, String>) {
+        let mut any = false;
+        for (from, to) in moved {
+            let (from, to) = (whole(from), whole(to));
+            let Some(i) = self.index.remove(&from) else { continue };
+            any = true;
+            match self.index.get(&to).copied() {
+                // (heard under both: one song from now on)
+                Some(n) => self.plays.iter_mut().filter(|p| p.song == i).for_each(|p| p.song = n),
+                None => {
+                    self.songs[i as usize].key.clone_from(&to);
+                    self.index.insert(to, i);
+                }
+            }
+        }
+        if any && !self.frozen {
+            self.rewrite();
+        }
+    }
+
+    /// Versions before 2.3.1 cut a file's key: whole again when one song only of the library (`known`) begins with it.
+    pub fn complete<'a>(&mut self, known: impl Iterator<Item = &'a String> + Clone) {
+        let cut: Vec<String> = self.songs.iter().map(|s| &s.key).filter(|k| k.starts_with("f:") && k.chars().count() == FIELD).cloned().collect();
+        let whole = |c: String| {
+            let mut like = known.clone().filter(|k| k.starts_with(&c));
+            match (like.next(), like.next()) {
+                (Some(k), None) if *k != c => Some((c, k.clone())),
+                _ => None,
+            }
+        };
+        self.rekey(&cut.into_iter().filter_map(whole).collect());
     }
 
     pub fn song(&self, p: &Play) -> &Song {
         &self.songs[p.song as usize]
     }
+}
+
+/// The file is not there any more, or is empty when it cannot be deleted. A few tries, as to read it: another program
+/// holds it a moment. (Under half a second: the window waits.)
+fn emptied(p: &Path) -> bool {
+    for n in 0..4 {
+        if n > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+        }
+        match fs::remove_file(p) {
+            Ok(()) => return true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+            Err(_) => {}
+        }
+        if fs::OpenOptions::new().write(true).truncate(true).open(p).is_ok() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Adds a line at the end of the file; a last line left without its end gets one first, so the new line stays whole.
@@ -284,9 +346,70 @@ mod tests {
         assert!(text.starts_with(&format!("{T}\t200\tyt:a\tPaper Crowns\tDee Ombre\n")));
         // erased: nothing left, not even the file
         let mut again = again;
-        again.erase();
-        assert!(again.plays.is_empty() && !f.exists());
+        fs::write(d.join("history.tmp"), b"left by a rename that was refused").unwrap();
+        assert!(again.erase() && again.plays.is_empty() && !f.exists() && !d.join("history.tmp").exists());
+        assert!(again.erase(), "nothing there: a success");
         assert!(History::load_from(&f, 1000, 1 << 20).plays.is_empty());
+    }
+
+    /// "Listening history erased" is only said when it is: a file held by another program would come back.
+    #[test]
+    fn erased_or_not_at_all() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("erase");
+        let f = d.join("history.tsv");
+        let mut h = History::load_from(&f, 1000, 1 << 20);
+        h.add(T, 200, "yt:a", "A", "B");
+        // held against writing and deleting
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap();
+        assert!(!h.erase());
+        assert_eq!(h.plays.len(), 1, "still in memory");
+        drop(held);
+        // held against deleting alone: emptied
+        let held = fs::OpenOptions::new().read(true).share_mode(3).open(&f).unwrap();
+        assert!(h.erase() && h.plays.is_empty());
+        drop(held);
+        assert!(History::load_from(&f, 1000, 1 << 20).plays.is_empty());
+    }
+
+    /// Two files deep in folders of the same long name are two songs.
+    #[test]
+    fn a_long_path_is_kept_whole() {
+        let d = dir("long");
+        let f = d.join("history.tsv");
+        let key = |n: &str| format!("f:C:\\Music\\{}\\{n}.mp3", "a very long album name ".repeat(12));
+        let mut h = History::load_from(&f, 1000, 1 << 20);
+        h.add(T, 200, &key("one"), "One", "B");
+        h.add(T + 300, 200, &key("two"), &"t".repeat(900), "B");
+        let again = History::load_from(&f, 1000, 1 << 20);
+        for h in [&h, &again] {
+            assert_eq!(h.songs.iter().map(|s| s.key.clone()).collect::<Vec<_>>(), [key("one"), key("two")]);
+            assert_eq!(h.songs[1].title.len(), FIELD);
+        }
+        // written by an older version, cut: found again when one song only can be it
+        let cut: String = key("one").chars().take(FIELD).collect();
+        fs::write(&f, format!("{T}\t200\t{cut}\tOne\tB\n")).unwrap();
+        let mut h = History::load_from(&f, 1000, 1 << 20);
+        h.complete([key("one"), key("two")].iter());
+        assert_eq!(h.songs[0].key, cut);
+        h.complete([key("one"), "f:other".into(), "yt:a".into()].iter());
+        assert_eq!(History::load_from(&f, 1000, 1 << 20).songs[0].key, key("one"));
+    }
+
+    /// A file moved keeps what was heard of it, on the disk too.
+    #[test]
+    fn a_song_moved_keeps_its_plays() {
+        let d = dir("rekey");
+        let f = d.join("history.tsv");
+        let mut h = History::load_from(&f, 1000, 1 << 20);
+        for (i, k) in ["f:a", "f:b", "f:a", "f:c"].iter().enumerate() {
+            h.add(T + i as u64 * 300, 200, k, k, "B");
+        }
+        h.rekey(&HashMap::from([("f:a".into(), "f:z".into()), ("f:b".into(), "f:c".into()), ("f:none".into(), "f:x".into())]));
+        let again = History::load_from(&f, 1000, 1 << 20);
+        for h in [&h, &again] {
+            assert_eq!(h.plays.iter().map(|p| h.song(p).key.as_str()).collect::<Vec<_>>(), ["f:z", "f:c", "f:z", "f:c"]);
+        }
     }
 
     #[test]

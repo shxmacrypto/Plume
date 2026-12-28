@@ -48,6 +48,8 @@ pub struct Want {
     pub fps: u32,
     /// The height of the clip at most (0: as the game).
     pub tall: u32,
+    /// The clip has the shape the screen gives to the game, when it stretches it.
+    pub stretch: bool,
     /// "light", "normal", "best".
     pub sharp: String,
     /// Seconds kept.
@@ -530,6 +532,15 @@ fn monitor_of(t: Target) -> HMONITOR {
     }
 }
 
+/// How much wider than drawn the screen shows this. (Made-up pictures are on no screen: a test says.)
+fn wider(t: Target, monitor: HMONITOR) -> f64 {
+    match t {
+        Target::Window(_) | Target::Screen(_) => card::wider(monitor),
+        #[cfg(any(test, feature = "test-hook"))]
+        Target::Fake { .. } => std::env::var("PLUME_REPLAY_WIDER").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
+    }
+}
+
 /// The screen where a new capture of everything would start: the main one.
 pub fn main_screen() -> isize {
     unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) }.0 as isize
@@ -613,8 +624,10 @@ fn watch(w: &Want, i: &Arc<Inside>, k: &Arc<Mutex<Kept>>, tell: &Teller, way: &m
     way.good = true;
     way.ready = 0;
     let from = first.size();
-    let (vw, vh) = convert::size_for(from.0, from.1, w.tall);
-    let v = Video { w: vw, h: vh, fps: w.fps, bits: encode::bits(vw, vh, w.fps, &w.sharp) };
+    // (a change of the screens opens all again: what is asked here stays true)
+    let wide = if w.stretch { wider(w.target, monitor) } else { 1.0 };
+    let (vw, vh) = convert::size_for(from.0, from.1, wide, w.tall);
+    let v = Video { w: vw, h: vh, fps: w.fps, bits: encode::bits(vw, vh, w.fps, &w.sharp), wide };
     let mut convert = convert::Convert::new(&card, &v, &manager, white).map_err(|_| End::Failed(Trouble::NoEncoder))?;
     {
         let mut k = lock(k);
@@ -698,7 +711,7 @@ fn watch(w: &Want, i: &Arc<Inside>, k: &Arc<Mutex<Kept>>, tell: &Teller, way: &m
             if n > last {
                 // (another size for good: the encoder has to be opened again; for an instant, the picture is fitted)
                 let size = shot.size();
-                if size != from && convert::size_for(size.0, size.1, w.tall) != (vw, vh) {
+                if size != from && convert::size_for(size.0, size.1, wide, w.tall) != (vw, vh) {
                     match changed {
                         Some((s, t)) if s == size && clock::now() - t > SECOND => return Err(End::Again),
                         Some((s, _)) if s == size => {}

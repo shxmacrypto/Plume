@@ -291,5 +291,7 @@
  "286": "Skopiowane klipy: {}. Pozostałych już nie ma.",
  "317": "Do montażu: sam twój głos, obok ścieżki, na której jest wszystko.",
  "318": "Twój głos w klipach. To, co odtwarza komputer, już w nich jest, razem z rozmowami.",
- "319": "Próba nagra pięć sekund tego ekranu razem z dźwiękiem, zapisze je jako klip i go odtworzy."
+ "319": "Próba nagra pięć sekund tego ekranu razem z dźwiękiem, zapisze je jako klip i go odtworzy.",
+ "320": "Takie proporcje jak na ekranie",
+ "321": "Jeśli ekran rozciąga obraz gry w formacie 4:3, obraz w klipie też będzie rozciągnięty."
 }

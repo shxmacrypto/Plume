@@ -287,7 +287,7 @@ impl App {
         let slow = matches!(tab.load, Load::Loading(since) if since.elapsed().as_millis() > 150);
         let dim = tab.stale && slow;
         let renaming = match &self.edit {
-            Some(EditKind::Rename { tab: id, name }) if *id == tab.id => Some(name.as_str()),
+            Some(EditKind::Rename { tab: id, name, path, .. }) if *id == tab.id => Some((name.as_str(), path)),
             _ => None,
         };
         // la ligne où Tab s'arrête : celle qui a le clavier, sinon la première montrée
@@ -329,7 +329,7 @@ impl App {
                         self.icons.draw(c, icon, rect(x + 8.0, y + (ROW_H - 16.0) / 2.0, 16.0, 16.0), fade, it.is_shortcut());
                         let name = display_name(it, self.set.hide_ext);
                         let (tx, tw) = (x + 32.0, (w - 40.0).max(0.0));
-                        if renaming != Some(it.name.as_str()) {
+                        if !renaming.is_some_and(|(name, path)| name == it.name && (path.is_none() || *path == tab.path_of(r))) {
                             for q in mark::ranges(name, &terms) {
                                 let a = c.text_width(&name[..q.start], Font::Body);
                                 let b = c.text_width(&name[..q.end], Font::Body);

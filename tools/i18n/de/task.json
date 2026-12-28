@@ -162,5 +162,8 @@
 "160": "30 Sekunden",
 "161": "2 Minuten",
 "162": "Zeitanteil, in dem er aktiv ist",
-"163": "Freier Speicher"
+"163": "Freier Speicher",
+"164": "Schließen Sie stattdessen das Fenster.",
+"165": "Windows schließt {} noch.",
+"166": "{} nutzt {} des Prozessors."
 }

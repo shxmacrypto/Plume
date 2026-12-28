@@ -71,8 +71,14 @@ fn local(ts: i64) -> Option<Moment> {
 
 /// Combien de jours séparent ce moment d'aujourd'hui (0 : aujourd'hui, 1 : hier ; None : à venir, ou une semaine et plus).
 fn days_ago(ts: i64) -> Option<i64> {
-    let now = unsafe { GetLocalTime() };
-    (0..7).find(|k| local(ts + k * 86_400).is_some_and(|m| (m.y, m.mo, m.d) == (now.wYear, now.wMonth, now.wDay)))
+    let (now, then) = (unsafe { GetLocalTime() }, local(ts)?);
+    days_between((then.y, then.mo, then.d), (now.wYear, now.wMonth, now.wDay))
+}
+
+/// The same between two dates of here. (A day is not always 24 hours: twice a year, the clocks change.)
+fn days_between(then: (u16, u16, u16), today: (u16, u16, u16)) -> Option<i64> {
+    let day = |(y, m, d): (u16, u16, u16)| message::days_from_civil(y.into(), m.into(), d.into());
+    Some(day(today) - day(then)).filter(|n| (0..7).contains(n))
 }
 
 /// La place d'un bouton rond au-dessus du message.
@@ -895,5 +901,16 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
         assert_eq!(days_ago(now), Some(0));
         assert_eq!(days_ago(now - 40 * 86_400), None);
+        // the clocks of France changed on 28 March 2027; the end of a year; a week and more, and the future
+        for (then, today, days) in [
+            ((2027, 3, 27), (2027, 3, 28), Some(1)),
+            ((2027, 3, 27), (2027, 3, 29), Some(2)),
+            ((2026, 12, 31), (2027, 1, 1), Some(1)),
+            ((2027, 1, 1), (2027, 1, 7), Some(6)),
+            ((2027, 1, 1), (2027, 1, 8), None),
+            ((2027, 1, 2), (2027, 1, 1), None),
+        ] {
+            assert_eq!(days_between(then, today), days, "{then:?} {today:?}");
+        }
     }
 }

@@ -54,6 +54,7 @@ Channel: `send(c, o)` in `src/ui/app.js` posts `JSON.stringify({c, ...o})` with 
 | `bm-export`, `bm-import` | | Favorites file (`bookfile.rs`) |
 | `open-all` | `l` | Open these addresses, the first in front, 25 at most |
 | `bar` | `k`, `a` | Answer to the bar above the page (`App::bar_act`) |
+| `hist-find` | `q` (lower case) | Search the whole history → `HFOUND` |
 | `histdel`, `histrm` | `u` for `histrm` | Clear all history (the interface asks for a second click, `p.clearConfirm`) / remove one address |
 | `clear` | | `App::clear_everything`: all engine data of the normal profile and of every container, history, closed tabs (UI asks twice) |
 | `nosleep` | `id` | Toggle the tab's host in `sleepList` |
@@ -64,7 +65,7 @@ Channel: `send(c, o)` in `src/ui/app.js` posts `JSON.stringify({c, ...o})` with 
 |---|---|---|
 | `reader`, `speak` | | `__plume.reader(o)`, `__plume.speak(rate)` in the active tab |
 | `translate` | | Opens Google Translate for the page (`tl` = Plume language, `zh` → `zh-CN`) |
-| `dark-site`, `ab-site` | | Toggle host in `dark` (or `light` with `darkAll`) / in `allow`; `ab-site` also drives uBOL (`ubol_shield`) then reloads |
+| `dark-site`, `ab-site` | | Toggle host in `dark` (or `light` with `darkAll`) / in `allow`; `ab-site` also drives uBOL (`ubol_follow`) then reloads |
 | `site-search` | | Reads the page's search form (`SITE_SEARCH_JS`) → `siteSearchFound` |
 | `info` | `a`, `i` | Info bar button: `save` `never` `unlock` `fill` (`i` = index in the bar's `ids`) `store` `ext-ok` `reload` `gen` `ext-enable`; anything else dismisses (drops pending password, `ext_drop`) |
 | `media-probe` | `u` | yt-dlp `-J` (or `MEDIA({state:'need'})` when yt-dlp is missing) |
@@ -78,14 +79,17 @@ Channel: `send(c, o)` in `src/ui/app.js` posts `JSON.stringify({c, ...o})` with 
 | `c` | Params | Effect |
 |---|---|---|
 | `vault-create` | `pw` (≥ 8 chars) | New vault, or new master password when unlocked; refused (`exists`) over a locked one; deletes `hello.bin` |
-| `vault-unlock` | `pw` | Unlock → `vaultRes` |
-| `vault-lock`, `vault-list` | | Lock / push `P(list)` |
-| `vault-reveal` | `i` | `R(i, password)` |
-| `vault-del` | `i` | Delete one login |
+| `vault-unlock` | `pw`, `save` (opened by Save on the bar) | Unlock → `vaultRes` |
+| `vault-lock`, `vault-list` | | Lock (all windows) / push `P(list)` |
+| `vault-reveal` | `i`, `o`, `u`, `s` | `R(i, password)`; not this login at `i`: `P(list)` again |
+| `vault-copy` | `i`, `o`, `u`, `s` | Copy the password, cleared after 30 s; toast `copied` |
+| `copy` | `t`, `ok`, `ko`, `secret` | Copy a text (`copyText` in app.js), then `toast(...ok)`, or `toast(...ko)` when Windows refused |
+| `copy-qr` | `n`, `k`, `m`, `ok` | Copy a QR code as a picture: `m` = `n`×`n` modules `0`/`1`, `k` pixels each |
+| `vault-del` | `i`, `o`, `u`, `s` | Delete this login (nothing if another one is at `i`) |
 | `vault-add` | `o`, `u`, `p` | Add a login (scheme from `o`, default https) |
 | `vault-reset` | | Delete `vault.bin` and `hello.bin` (UI asks twice) |
 | `pw-csv` | | Open-file dialog, `import::parse_csv`, `pwImported(n)` |
-| `hello-unlock` | | Windows Hello unlock |
+| `hello-unlock` | `save` | Windows Hello unlock |
 | `pw-gen`, `pw-audit`, `pw-hibp` | | `pwGen`, `pwAuditRes`, `pwBreach` |
 | `imp-detect` | | `IMPL(list)` with real browser icons (`bicon`) |
 | `imp-run` | `ids`, `h`, `b` | Import thread → `Ev::Imported` → `impDone` |
@@ -112,10 +116,10 @@ Channel: `send(c, o)` in `src/ui/app.js` posts `JSON.stringify({c, ...o})` with 
 | `space` (`sp`), `space-new` (`name` ≤ 30, `color`, `icon`), `space-set` (`sp` + `name` `color` `icon` `cont`), `space-del` (`sp`, never 0), `tab-space` (`id`, `sp`) | | Workspaces |
 | `archive-get`, `archive-open` (`i`), `archive-del` (`i`), `archive-clear` | | `ARCH(list)` |
 | `split-with` (`id`), `split-close`, `split-toggle`, `split-ratio` (`r`), `split-swap` | | Split screen |
-| `all-tabs`, `goto-tab` (`id`), `reopen-url` (`u`) | | Tab search (`ALLTABS`) |
+| `all-tabs`, `goto-tab` (`id`), `reopen-url` (`u`, `cn` its container) | | Tab search (`ALLTABS`) |
 | `peek-close`, `peek-tab` | | Close peek / open it as a tab (same container, private in a private window) |
 | `sess-list`, `sess-save` (`name`, `g`), `sess-open` (`sid`), `sess-rename` (`sid`, `name` ≤ 60), `sess-del` (`sid`), `sess-export`, `sess-import` | | Sessions (`SESS`); open restores into a new window |
-| `note-get` (`id`/`u`), `note-set` (`id`/`u`, `text` ≤ 20,000 chars, empty deletes) | | `NOTE(o)` |
+| `note-get` (`id`/`u`), `note-set` (`u` the address it was opened for, else `id`, `text` ≤ 20,000 chars, empty deletes) | | `NOTE(o)` |
 | `cont-add` (`name`, `color`, `open`, `id`), `cont-set` (`cn`, `name`, `color`), `cont-del` (`cn`), `cont-open` (`id`, `cn`), `cont-new` (`cn`), `cont-site` (`id`), `cont-site-del` (`h`) | | Containers |
 | `priv-report` | | Ask the page for its report (answer `priv-page` accepted 30 s) |
 | `si-open`, `si-close` (`bar`), `si-about`, `si-site` (`o`), `si-all`, `si-set` (`k`, `v`, `o`), `si-reset` (`o`), `si-clear` (`o`), `si-reload` | `id` | Site panel → `siData` |

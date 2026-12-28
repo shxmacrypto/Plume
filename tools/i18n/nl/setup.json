@@ -30,5 +30,8 @@
  "28": "Opnieuw proberen",
  "29": "Deze apps sluiten om ze te verwijderen?",
  "30": "Nu open: {apps}.\n\nEen app met niet-opgeslagen werk vraagt het je eerst.",
- "31": "Plume Suite is geïnstalleerd, maar deze apps houden de versie die ze hadden: {apps}.\n\n{error}"
+ "31": "Plume Suite is geïnstalleerd, maar deze apps houden de versie die ze hadden: {apps}.\n\n{error}",
+ "32": "Sommige Windows-instellingen zijn nog gewijzigd",
+ "33": "Plume Boost kon niet alle wijzigingen in Windows ongedaan maken. Misschien zijn beheerdersrechten nodig. Bevestig in dat geval het verzoek van Windows.\n\nAls je Plume Boost verwijdert, blijven deze instellingen zoals ze zijn. Installeer Plume Boost opnieuw om ze later te herstellen.",
+ "34": "Toch verwijderen"
 }

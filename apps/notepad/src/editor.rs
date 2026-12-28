@@ -72,6 +72,8 @@ pub struct Editor {
     /// Where the editor was drawn last.
     pub area: Rect,
     drag: Drag,
+    /// The version of the text a selection by the mouse was begun in.
+    drag_version: u64,
     pub focused: bool,
     pub blink_on: bool,
     /// The caret on screen (DIP), for the input method window.
@@ -104,6 +106,7 @@ impl Editor {
             goal: None,
             area: rect(0.0, 0.0, 600.0, 400.0),
             drag: Drag::None,
+            drag_version: 0,
             focused: true,
             blink_on: true,
             caret_rect: None,
@@ -264,7 +267,7 @@ impl Editor {
     }
 
     /// A point just inside the character at a position on screen.
-    #[cfg(feature = "test-hook")]
+    #[cfg(any(test, feature = "test-hook"))]
     pub fn point_of(&self, p: Pos) -> Pt {
         let tr = self.text_rect();
         let to = self.vpos(p);
@@ -595,6 +598,7 @@ impl Editor {
         }
         self.goal = None;
         self.blink_on = true;
+        self.drag_version = self.doc.version;
         let at = self.hit(p);
         // the gutter selects whole lines
         if self.numbers && p.x < self.area.x + self.gutter_w() {
@@ -633,6 +637,11 @@ impl Editor {
         let hot = self.on_bar(p);
         let mut changed = hot != self.hover_bar;
         self.hover_bar = hot;
+        // (a key pressed with the button still down changed the text: the places the selection began at are of another
+        // text)
+        if matches!(self.drag, Drag::Text { .. }) && self.drag_version != self.doc.version {
+            self.drag = Drag::None;
+        }
         match self.drag {
             Drag::None => return changed,
             Drag::VBar { grab } => {
@@ -914,5 +923,76 @@ impl Editor {
         if let Some(t) = self.hthumb() {
             thumb(c, rect(t.x, t.y + 2.0, t.w, t.h - 4.0).inset_xy(-2.0, 0.0));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLICK: Mods = Mods { ctrl: false, shift: false, alt: false };
+
+    fn editor(text: &str) -> Editor {
+        Editor::new(Doc::new(text), Rc::new(Measure::fixed(8.0)))
+    }
+
+    fn valid(e: &Editor) -> bool {
+        let _ = e.doc.selected();
+        let s = e.doc.sel;
+        s == Sel { anchor: e.doc.clamp(s.anchor), caret: e.doc.clamp(s.caret) }
+    }
+
+    /// The text changes while the button of a selection is still down: the next move of the mouse does not select what
+    /// is no longer there.
+    #[test]
+    fn a_selection_by_the_mouse_ends_when_the_text_changes() {
+        // a word selected by a double click, then Delete, a letter, a cut
+        for left in [false, true] {
+            for how in ["delete", "letter", "undo"] {
+                let mut e = editor("foo");
+                e.doc.sel = Sel::at(e.doc.end());
+                e.type_text(" hello", Kind::Other);
+                let (on, to) = (e.point_of(pos(0, 6)), e.point_of(pos(0, if left { 1 } else { 3 })));
+                assert!(e.mouse_down(on, 2, CLICK));
+                assert_eq!(e.doc.selected(), "hello");
+                match how {
+                    "delete" => e.doc.delete_fwd(false),
+                    "letter" => e.char('x'),
+                    _ => assert!(e.doc.undo()),
+                }
+                let sel = e.doc.sel;
+                e.mouse_move(to);
+                assert!(valid(&e), "{how}: {:?}", e.doc.sel);
+                assert_eq!(e.doc.sel, sel, "{how}");
+            }
+        }
+        // lines, from the bottom up, in the margin
+        let mut e = editor("0\n1\n2\n3\n4\n5\n6\n7\n8\n9");
+        e.numbers = true;
+        let margin = |e: &Editor, l: usize| Pt { x: e.area.x + 2.0, y: e.point_of(pos(l, 0)).y };
+        let (nine, two) = (margin(&e, 9), margin(&e, 2));
+        e.mouse_down(nine, 1, CLICK);
+        e.mouse_move(two);
+        assert_eq!(e.doc.selected(), "2\n3\n4\n5\n6\n7\n8\n9");
+        e.doc.delete_fwd(false);
+        e.mouse_move(two);
+        assert!(valid(&e), "{:?}", e.doc.sel);
+    }
+
+    /// Without a key, a selection by words goes on as the mouse moves; a scroll bar is dragged on while the text changes.
+    #[test]
+    fn a_drag_goes_on() {
+        let mut e = editor("one two three");
+        let (two, three) = (e.point_of(pos(0, 5)), e.point_of(pos(0, 10)));
+        e.mouse_down(two, 2, CLICK);
+        e.mouse_move(three);
+        assert_eq!(e.doc.selected(), "two three");
+        assert!(e.mouse_up() && !e.dragging());
+        let mut e = editor(&"line\n".repeat(500));
+        let t = e.vthumb().expect("a scroll bar");
+        e.mouse_down(Pt { x: t.x + 4.0, y: t.y + 4.0 }, 1, CLICK);
+        e.char('x');
+        e.mouse_move(Pt { x: t.x + 4.0, y: t.y + 104.0 });
+        assert!(e.dragging() && e.top.0 > 50, "{:?}", e.top);
     }
 }

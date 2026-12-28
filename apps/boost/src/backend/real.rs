@@ -28,7 +28,7 @@ use windows::{
             Threading::{GetCurrentProcess, OpenProcessToken},
         },
     },
-    core::{GUID, HSTRING, PCWSTR},
+    core::{GUID, HSTRING, PCWSTR, w},
 };
 
 pub struct Real {
@@ -94,7 +94,7 @@ pub fn for_other_user() -> bool {
 /// An account's SID in the strict form Windows writes for user accounts: "S-1-5-" then 1 to 15 numbers of 32 bits,
 /// nothing else.
 pub fn valid_sid(s: &str) -> bool {
-    let Some(rest) = s.strip_prefix("S-1-5-") else { return false };
+    let Some(rest) = s.strip_prefix("S-1-5-").or_else(|| s.strip_prefix("S-1-12-1-")) else { return false };
     let parts: Vec<&str> = rest.split('-').collect();
     (1..=15).contains(&parts.len()) && parts.iter().all(|p| (1..=10).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u32>().is_ok())
 }
@@ -465,8 +465,10 @@ impl Backend for Real {
         }
     }
 
-    fn restore_point(&self, desc: &str) -> Res {
+    fn restore_point(&self, desc: &str) -> Res<bool> {
         may_write()?;
+        // (Windows says yes too when it makes none, having one of the last 24 hours: only its list tells)
+        let before = last_restore_point();
         let mut info = RESTOREPOINTINFOW { dwEventType: BEGIN_SYSTEM_CHANGE, dwRestorePtType: MODIFY_SETTINGS, llSequenceNumber: 0, szDescription: [0; 256] };
         for (i, c) in desc.encode_utf16().take(255).enumerate() {
             info.szDescription[i] = c;
@@ -490,7 +492,9 @@ impl Backend for Real {
             let mut st2 = STATEMGRSTATUS::default();
             let _ = SRSetRestorePointW(&end, &mut st2);
         }
-        Ok(())
+        // (the number Windows gave with its answer counts too: its list may be late)
+        let given = u32::try_from(st.llSequenceNumber).ok();
+        Ok(is_new_point(before, last_restore_point().map(|n| given.map_or(n, |g| g.max(n)))))
     }
 
     fn reg_values(&self, hive: Hive, path: &str) -> Option<Vec<Raw>> {
@@ -595,6 +599,57 @@ impl Backend for Real {
             iso_utc(to)
         );
         system_events(&q, false, 100).len() as u32
+    }
+}
+
+/// Whether a restore point was made, from the highest number of Windows' list before and after. A list that can't be read,
+/// or that is empty, says nothing: Windows' own yes is then believed.
+fn is_new_point(before: Option<u32>, after: Option<u32>) -> bool {
+    match (before, after) {
+        (Some(b), Some(a)) => a > b,
+        _ => true,
+    }
+}
+
+/// The highest number of System Restore's list of points (WMI: `SystemRestore` in `root\default`, where Windows' own
+/// Checkpoint-Computer looks too). None: no point, or the list can't be read (it takes administrator rights).
+fn last_restore_point() -> Option<u32> {
+    wmi_highest(r"root\default", "SELECT SequenceNumber FROM SystemRestore", w!("SequenceNumber"))
+}
+
+/// The highest number `name` has in the answer to a WMI query. None: nothing found, or the answer can't be read to its
+/// end. COM must be ready on this thread.
+fn wmi_highest(space: &str, query: &str, name: PCWSTR) -> Option<u32> {
+    use windows::{
+        Win32::Foundation::S_FALSE,
+        Win32::System::{
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE},
+            Variant::VARIANT,
+            Wmi::{IWbemLocator, WBEM_FLAG_CONNECT_USE_MAX_WAIT, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WbemLocator},
+        },
+        core::BSTR,
+    };
+    // RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE
+    const WINNT: u32 = 10;
+    const NONE: u32 = 0;
+    unsafe {
+        let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).ok()?;
+        let no = BSTR::new();
+        // (a service that does not answer is given up after two minutes, not waited for without end)
+        let wmi = locator.ConnectServer(&BSTR::from(space), &no, &no, &no, WBEM_FLAG_CONNECT_USE_MAX_WAIT.0, &no, None).ok()?;
+        CoSetProxyBlanket(&wmi, WINNT, NONE, PCWSTR::null(), RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE).ok()?;
+        let flags = WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY;
+        let list = wmi.ExecQuery(&BSTR::from("WQL"), &BSTR::from(query), flags, None).ok()?;
+        let mut last = None;
+        loop {
+            let (mut one, mut n) = ([None], 0u32);
+            // (10 s at most for each; a list that stops before its end is not read)
+            let r = list.Next(10_000, &mut one, &mut n);
+            let Some(row) = one[0].take().filter(|_| r.is_ok() && n == 1) else { return if r == S_FALSE { last } else { None } };
+            let mut v = VARIANT::default();
+            row.Get(name, 0, &mut v, None, None).ok()?;
+            last = last.max(u32::try_from(&v).ok());
+        }
     }
 }
 
@@ -816,6 +871,8 @@ mod tests {
         for ok in ["S-1-5-18", "S-1-5-21-1004336348-1177238915-682003330-1001"] {
             assert!(super::valid_sid(ok), "{ok}");
         }
+        // a work or school account (Entra ID)
+        assert!(super::valid_sid("S-1-12-1-1234567890-1234567890-1234567890-1234567890") && !super::valid_sid("S-1-12-1-"));
         for bad in ["", "S-1-5-", "S-1-1-0", "S-1-5-21-", "S-1-5--1", "S-1-5-21-x", "S-1-5-21-4294967296", "S-1-5-21-1\\..\\x", "s-1-5-21-1", "S-1-5-21-1 "] {
             assert!(!super::valid_sid(bad), "{bad}");
         }
@@ -835,6 +892,27 @@ mod tests {
         let alive = r.last_alive(now + 60);
         assert!(alive == 0 || (alive <= now + 60 && alive > now - 30 * 86_400), "{alive}");
         assert_eq!(r.driver_resets(now + 1000, now + 2000), 0);
+    }
+
+    /// Read only: Windows' list of restore points is read the way this list of processes is.
+    #[test]
+    fn a_restore_point_counts_only_when_it_is_new() {
+        use super::{is_new_point, last_restore_point, wmi_highest};
+        use windows::core::w;
+        assert!(is_new_point(Some(7), Some(8)));
+        assert!(!is_new_point(Some(7), Some(7)));
+        for (before, after) in [(None, None), (None, Some(1)), (Some(7), None)] {
+            assert!(is_new_point(before, after), "Windows' own yes counts when its list can't be read, or was empty");
+        }
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let id = |s| wmi_highest(r"root\cimv2", s, w!("ProcessId"));
+        assert_eq!(id("SELECT ProcessId FROM Win32_Process WHERE ProcessId = 4"), Some(4));
+        assert!(id("SELECT ProcessId FROM Win32_Process") >= Some(std::process::id()));
+        assert_eq!(id("SELECT ProcessId FROM Win32_Process WHERE ProcessId = 1"), None);
+        assert_eq!(id("SELECT ProcessId FROM Plume_Nothing"), None);
+        println!("last restore point: {:?}", last_restore_point());
     }
 
     #[test]

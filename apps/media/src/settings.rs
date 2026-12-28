@@ -62,6 +62,9 @@ pub struct Settings {
     pub subtitles: bool,
     /// Folders pinned to the sidebar, in their order.
     pub pins: Vec<Pin>,
+    /// The file is there but could be neither read nor moved aside: nothing is saved this session.
+    #[serde(skip)]
+    pub hold: bool,
 }
 
 /// A folder pinned to the sidebar, and how its timeline shows.
@@ -145,16 +148,30 @@ impl Default for Settings {
             strip: true,
             subtitles: true,
             pins: vec![],
+            hold: false,
         }
     }
+}
+
+/// Writes a file whole: beside it and down to the disk first, then in its place. A power cut leaves the old or the new one.
+pub fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
 }
 
 impl Settings {
     fn file() -> PathBuf {
         data_dir().join("settings.json")
     }
+    /// The settings kept from last time. A file another program holds is waited for a moment; one that stays held is not
+    /// written over this session (`hold`); a damaged one is kept aside as "settings.json.bad" before the defaults take over.
     pub fn load() -> Settings {
-        let mut s: Settings = std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut s = Self::read(&Self::file());
         if let Ok(list) = std::env::var("PLUME_MEDIA_LIBRARY") {
             s.folders = list.split(';').filter(|x| !x.trim().is_empty()).map(PathBuf::from).collect();
         }
@@ -165,13 +182,33 @@ impl Settings {
         s.volume = s.volume.clamp(0.0, 1.0);
         s
     }
+    fn read(f: &std::path::Path) -> Settings {
+        // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+        let busy = |e: &std::io::Error| matches!(e.raw_os_error(), Some(32 | 33));
+        let mut found = std::fs::read(f);
+        for _ in 0..10 {
+            if !found.as_ref().is_err_and(busy) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            found = std::fs::read(f);
+        }
+        match found {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+            // (it is not damaged: the next start finds it)
+            Err(e) if busy(&e) => Settings { hold: true, ..Settings::default() },
+            r => {
+                r.ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| Settings { hold: !crate::library::keep_aside(f), ..Settings::default() })
+            }
+        }
+    }
     pub fn save(&self) {
+        if self.hold {
+            return;
+        }
         let _ = std::fs::create_dir_all(data_dir());
-        let tmp = Self::file().with_extension("tmp");
-        if let Ok(b) = serde_json::to_vec_pretty(self)
-            && std::fs::write(&tmp, b).is_ok()
-        {
-            let _ = std::fs::rename(&tmp, Self::file());
+        if let Ok(b) = serde_json::to_vec_pretty(self) {
+            let _ = write_whole(&Self::file(), &b);
         }
     }
 }
@@ -212,6 +249,44 @@ mod tests {
         // a settings file from before pins: none
         let old: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
         assert!(old.pins.is_empty());
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_not_lost() {
+        let _l = crate::library::tests::STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = crate::library::tests::fresh_store().with_file_name("settings.json");
+        // no file: the defaults, and they are written
+        Settings::load().save();
+        assert!(f.is_file());
+        assert!(!std::fs::read_to_string(&f).unwrap().contains("hold"));
+        // cut short, or a field of another kind: kept byte for byte
+        for (i, damaged) in [r#"{"theme":"dark","pins":[{"path":"C:\\Trips","na"#, r#"{"pins":[{"path":"D:\\Family"}],"tiles":"x"}"#].into_iter().enumerate() {
+            std::fs::write(&f, damaged).unwrap();
+            let s = Settings::load();
+            assert!(s.pins.is_empty() && !s.hold);
+            s.save();
+            let kept = f.with_file_name(["settings.json.bad", "settings.json.bad1"][i]);
+            assert_eq!(std::fs::read_to_string(kept).unwrap(), damaged);
+            assert_eq!(Settings::load(), s);
+        }
+        // held by another program: left alone, and there again at the next start
+        let good = r#"{"pins":[{"path":"D:\\Family","name":"Home"}]}"#;
+        std::fs::write(&f, good).unwrap();
+        let held = crate::library::tests::hold(&f);
+        let s = Settings::load();
+        drop(held);
+        s.save();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), good);
+        assert_eq!(Settings::load().pins[0].label(), "Home");
+        // held for a moment only: read
+        let held = crate::library::tests::hold(&f);
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        let s = Settings::load();
+        t.join().unwrap();
+        assert!(!s.hold && s.pins.len() == 1);
     }
 
     #[test]

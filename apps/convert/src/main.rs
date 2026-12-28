@@ -22,7 +22,7 @@ mod today;
 mod tools;
 mod ui;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{Gfx, launch, window};
 use std::{path::PathBuf, rc::Rc};
 use windows::{
     Win32::{
@@ -71,7 +71,7 @@ fn dropped(drop: HDROP) -> Vec<PathBuf> {
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<String> = launch::args();
     // --install-tools: FFmpeg, without a window (run by Plume Suite after it installed the app)
     if let Some(code) = tools::command(&raw) {
         std::process::exit(code);

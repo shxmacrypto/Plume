@@ -768,6 +768,21 @@
    "fr": "Plume Convert travaille sur ce PC : vos fichiers ne sont jamais envoyés. Le seul téléchargement est FFmpeg, depuis GitHub."
   },
   {
+   "id": 179,
+   "en": "This time cannot be read. Write it like 1:15.",
+   "fr": "Ce temps est illisible. Écrivez-le comme 1:15."
+  },
+  {
+   "id": 180,
+   "en": "Pass 1 of 2",
+   "fr": "Passe 1 sur 2"
+  },
+  {
+   "id": 181,
+   "en": "Pass 2 of 2",
+   "fr": "Passe 2 sur 2"
+  },
+  {
    "id": 133,
    "en": "A little too big: trying again smaller",
    "fr": "Un peu trop gros : nouvel essai plus léger"

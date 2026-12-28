@@ -24,7 +24,8 @@
 // impossibles à écrire ; 3 fichiers écrits mais raccourcis ou entrée de Windows ratés ; 4 une application ouverte
 // n'a pas pu être retirée ; 5 cet installeur est abîmé (--list, --repair) ; 6 Plume Notepad gardé, parce que le
 // Bloc-notes de Windows est encore remplacé par lui (autorisation d'administrateur refusée) ; 7 another installer was
-// still writing after two minutes. Avec --quiet (ou /s), aucune fenêtre ne s'ouvre, même en cas d'échec (winget s'en sert).
+// still writing after two minutes ; 8 Plume Boost was kept: it could not put back the Windows settings it had changed.
+// Avec --quiet (ou /s), aucune fenêtre ne s'ouvre, même en cas d'échec (winget s'en sert).
 //
 // Whatever interrupts an installation, each program in the folder is the one before or the new one, whole
 // (crates/plume-update/src/place.rs), and the next run finishes what a power cut left. An app that cannot be written
@@ -304,6 +305,8 @@ fn write_suite(dir: &Path, files: &mut Payload) -> io::Result<Put> {
     let me = env::current_exe()?;
     let copy = dir.join("PlumeSetup.exe");
     if !same_dir(&me, &copy) {
+        // (never stops an installation)
+        let _ = keep_before(&copy, &dir.join("PlumeSetup.previous.exe"), &suite_data().join("previous.json"));
         write_file(&copy, &fs::read(&me)?)?;
     }
     let done = put(dir, "plume-suite.exe", files)?;
@@ -311,6 +314,26 @@ fn write_suite(dir: &Path, files: &mut Payload) -> io::Result<Put> {
     put(dir, "InterVariable.ttf", files)?;
     put(dir, "InterVariable-OFL.txt", files)?;
     Ok(done)
+}
+
+/// The installer kept in the folder is about to be replaced by this newer one: it becomes the one of the version before
+/// (Plume Suite's Settings › Repair › Go back), whoever started the update. One version back only; not when the same
+/// version is installed again, nor when an older one is. `record`: its version and SHA-256, removed first and written
+/// last, so that a half-written pair never looks valid (apps/suite/src/pages/repair_core.rs reads it).
+fn keep_before(copy: &Path, kept: &Path, record: &Path) -> io::Result<bool> {
+    let Some(version) = desk::version_of(copy).filter(|v| desk::newer(VERSION, v)) else { return Ok(false) };
+    let bytes = fs::read(copy)?;
+    if let Err(e) = fs::remove_file(record)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return Err(e);
+    }
+    write_file(kept, &bytes)?;
+    if let Some(d) = record.parent() {
+        fs::create_dir_all(d)?;
+    }
+    write_file(record, format!("{{\"version\":\"{version}\",\"sha256\":\"{}\"}}", sha256::hex(&bytes)).as_bytes())?;
+    Ok(true)
 }
 
 /// Writes Plume Suite, then the `apps`, and says what happened to each. An app that cannot be written (its file held
@@ -541,6 +564,56 @@ fn notepad_off(present: bool, still_on: &dyn Fn() -> bool, rewrite: &mut dyn FnM
     !still_on()
 }
 
+/// Exit code: Plume Boost was kept, because Windows settings it had changed could not be put back (the administrator's
+/// permission was refused, or one of them failed). Only Plume Boost can still do it.
+const BOOST_STILL_ON: i32 = 8;
+
+/// The answer to "Some Windows settings are still changed".
+#[derive(Clone, Copy, PartialEq)]
+enum StillChanged {
+    TryAgain,
+    RemoveAnyway,
+    Keep,
+}
+
+/// Puts back what Plume Boost had changed in Windows (`undo`: true once nothing is left to put back). When it cannot,
+/// the person says what to do (`ask`; None: nobody to ask). True: its program can go.
+fn boost_off(undo: &mut dyn FnMut() -> bool, mut ask: Option<&mut dyn FnMut() -> StillChanged>) -> bool {
+    loop {
+        if undo() {
+            return true;
+        }
+        match ask.as_mut().map_or(StillChanged::Keep, |ask| ask()) {
+            StillChanged::TryAgain => {}
+            StillChanged::RemoveAnyway => return true,
+            StillChanged::Keep => return false,
+        }
+    }
+}
+
+/// Plume Boost's log (`undo.json`) still holds changes to put back.
+fn changes_left(log: &str) -> bool {
+    let list = log.split_once("\"entries\"").and_then(|(_, rest)| rest.trim_start().strip_prefix(':')).and_then(|v| v.trim_start().strip_prefix('['));
+    list.is_some_and(|v| !v.trim_start().starts_with(']') && !v.trim().is_empty())
+}
+
+/// [`changes_left`] on this account.
+fn boost_changes() -> bool {
+    changes_left(&fs::read_to_string(local_appdata().join(r"Plume\Boost\undo.json")).unwrap_or_default())
+}
+
+/// Waits until `path` is gone (a program that deletes itself does it a moment after its end), at most `limit`.
+fn gone_within(path: &Path, limit: Duration) -> bool {
+    let until = std::time::Instant::now() + limit;
+    while path.exists() {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
 /// Le chargeur que Plume Music partageait avec le navigateur part avec le dernier des deux.
 fn shared_loader(app: App, dir: &Path) {
     if app.key() == "music" && !App::Web.installed(dir) {
@@ -635,6 +708,25 @@ fn web_cleanup(root: &str, start_menu: &Path, desktop: Option<&Path>, suite: boo
     }
 }
 
+/// The suite removed while its own program was missing and could not be written back: what `plume-suite.exe
+/// --unregister` undoes (apps/suite/src/apps.rs) goes anyway: its entry in Settings › Apps (the one named "Plume
+/// Suite"), its start with Windows, and the shortcuts. `root`: as in [`web_cleanup`].
+fn suite_cleanup(root: &str, start_menu: &Path, desktop: Option<&Path>) {
+    for name in std::iter::once("Plume Suite").chain(apps().map(App::name)) {
+        for folder in std::iter::once(start_menu).chain(desktop) {
+            let _ = fs::remove_file(folder.join(format!("{name}.lnk")));
+        }
+    }
+    start_cleanup(&format!("{root}{RUN}"), &format!("{root}{RUN_APPROVED}"), "Plume Suite", "plume-suite.exe");
+    let entry = format!(r"{root}Software\Microsoft\Windows\CurrentVersion\Uninstall\Plume");
+    if reg_text(&entry, "DisplayName").is_some_and(|n| n == "Plume Suite") {
+        unsafe {
+            RegDeleteTreeW(HKCU, wide(&entry).as_ptr());
+            RegDeleteKeyW(HKCU, wide(&entry).as_ptr());
+        }
+    }
+}
+
 /// The files Plume writes in the programs folder: the programs this installer carries or ever carried (Plume Mail
 /// included), the font and its licence, the WebView2 loader, the kept installer and the one of the version before
 /// (Plume Suite's Settings › Repair).
@@ -708,8 +800,9 @@ fn clear_asides(app: App, dir: &Path) {
     }
 }
 
-/// Retire une application. Rend un code de sortie (0 : retirée).
-fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
+/// Retire une application. Rend un code de sortie (0 : retirée). `ask`: the person can answer a question, even when the
+/// rest is `quiet` (the whole suite is being removed).
+fn uninstall(app: App, dir: &Path, quiet: bool, ask: bool, t: &Strings) -> i32 {
     // Windows Notepad still replaced by Plume Notepad: its program stays until the replacement is off
     if app.key() == "notepad" && !sandbox() {
         let present = app.installed(dir);
@@ -724,6 +817,19 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
             return NOTEPAD_STILL_ON;
         }
         // (a program written back only for this is removed below like an installed one)
+    }
+    let mut still_changed = || match desk::ask(t.boost_title, t.boost_text, &[t.try_again, t.boost_anyway, t.cancel], 0, true) {
+        Some(0) => StillChanged::TryAgain,
+        Some(1) => StillChanged::RemoveAnyway,
+        _ => StillChanged::Keep,
+    };
+    // Plume Boost missing (deleted, quarantined) with Windows settings still to put back: written back first, to do it
+    if app.key() == "boost" && !sandbox() && !app.installed(dir) && boost_changes() {
+        let mut back = || app.write(dir, &mut unpacker()).is_ok() && app.installed(dir);
+        // (nobody to ask: its program is gone already, there is nothing to keep)
+        if !boost_off(&mut back, ask.then_some(&mut still_changed)) && ask {
+            return BOOST_STILL_ON;
+        }
     }
     if !app.installed(dir) {
         // the program is already gone (deleted, quarantined): what it had set up in Windows goes anyway
@@ -757,6 +863,11 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
             if code != 0 {
                 return code;
             }
+            // it deletes its files a moment after its end: only then is it removed, for the card of Plume Suite and for
+            // whoever installs it again at once
+            if !gone_within(&app.exe(dir), Duration::from_secs(6)) && fs::remove_file(app.exe(dir)).is_ok() && !dir.join("plume-music.exe").is_file() {
+                let _ = fs::remove_file(dir.join("WebView2Loader.dll"));
+            }
             clear_asides(app, dir);
             cleanups(app);
         }
@@ -774,7 +885,16 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
             if defaults.is_some() && !sandbox() {
                 run_within(&app.exe(dir), &["--unregister-defaults"], UNDO_LIMIT);
             }
-            if !ONES[i].unregister.is_empty() && !sandbox() {
+            if app.key() == "boost" && !sandbox() {
+                // (-1: it could not run; that keeps it here only if it has something to put back)
+                let mut undo = || match run_within(&app.exe(dir), &[ONES[i].unregister], UNDO_LIMIT) {
+                    -1 => !boost_changes(),
+                    code => code == 0,
+                };
+                if !boost_off(&mut undo, ask.then_some(&mut still_changed)) {
+                    return BOOST_STILL_ON;
+                }
+            } else if !ONES[i].unregister.is_empty() && !sandbox() {
                 run_within(&app.exe(dir), &[ONES[i].unregister], UNDO_LIMIT);
             }
             if app.key() == "fex" && !sandbox() {
@@ -816,6 +936,26 @@ fn uninstall(app: App, dir: &Path, quiet: bool, t: &Strings) -> i32 {
     0
 }
 
+/// Writes a program of the folder again when it is missing.
+fn write_back(dir: &Path, name: &str) -> io::Result<()> {
+    if !dir.join(name).is_file() {
+        fs::create_dir_all(dir)?;
+        put(dir, name, &mut unpacker())?;
+    }
+    Ok(())
+}
+
+/// The apps in the order the suite removes them. Plume Web comes last when Plume Suite's program could be neither found
+/// nor written back: its own removal then takes itself for the only one in the folder, and the others must have undone
+/// what they set up in Windows by then.
+fn removal_order(dir: &Path) -> Vec<App> {
+    let mut v: Vec<App> = apps().collect();
+    if !dir.join("plume-suite.exe").is_file() {
+        v.sort_by_key(|a| *a == App::Web);
+    }
+    v
+}
+
 /// Retire toute la suite (Paramètres › Applications › Plume Suite › Désinstaller). Les données restent.
 fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 {
     if !quiet && !alert(t.uninstall_ask, 0x24 | 0x100) {
@@ -828,10 +968,14 @@ fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 {
     }
     let hub = || desk::running(dir).into_iter().filter(|r| r.file.starts_with("plume-suite.")).collect::<Vec<_>>();
     desk::close(hub(), Duration::from_secs(5));
-    for app in apps() {
-        let code = uninstall(app, dir, true, t);
+    // its program missing (deleted, quarantined): written back, as only it undoes what it set up in Windows, and as
+    // Plume Web's own removal looks for it to know that it is not alone in the folder
+    let _ = write_back(dir, "plume-suite.exe");
+    for app in removal_order(dir) {
+        let code = uninstall(app, dir, true, !quiet, t);
         if code != 0 {
-            if !quiet {
+            // (Plume Boost kept: the person has just chosen it)
+            if !quiet && code != BOOST_STILL_ON {
                 if code == NOTEPAD_STILL_ON {
                     alert(t.notepad_still_on, 0x30);
                 } else {
@@ -841,8 +985,8 @@ fn uninstall_all(dir: &Path, quiet: bool, t: &Strings) -> i32 {
             return code;
         }
     }
-    if !sandbox() {
-        run(&dir.join("plume-suite.exe"), &["--unregister"]);
+    if !sandbox() && run(&dir.join("plume-suite.exe"), &["--unregister"]) != 0 {
+        suite_cleanup("", &start_menu(), desktop().as_deref());
     }
     // (one that waits, without a window, for the right moment after Windows started)
     desk::end_hidden(&hub());
@@ -1026,7 +1170,7 @@ fn main() {
     }
     if has("--uninstall") {
         let Some(app) = after("--uninstall") else { std::process::exit(2) };
-        std::process::exit(uninstall(app, &dir, quiet, t));
+        std::process::exit(uninstall(app, &dir, quiet, !quiet, t));
     }
 
     if let Some(at) = args.iter().position(|a| a == "--repair") {
@@ -1544,6 +1688,143 @@ mod tests {
         // the program is missing (quarantined): written back so that it can give Notepad back
         assert_eq!(case(true, false, true, true), (true, true, true));
         assert_eq!(case(true, false, false, true), (false, true, false));
+    }
+
+    #[test]
+    fn plume_boost_is_removed_only_once_windows_has_its_settings_back() {
+        use std::cell::Cell;
+        // `works`: the undo that works (0: none does); the answers of the person (None: nobody to ask)
+        let case = |works: u32, answers: Option<&[StillChanged]>| {
+            let (undone, asked) = (Cell::new(0), Cell::new(0));
+            let mut undo = || {
+                undone.set(undone.get() + 1);
+                undone.get() == works
+            };
+            let mut ask = || {
+                asked.set(asked.get() + 1);
+                answers.unwrap()[asked.get() - 1]
+            };
+            let off = boost_off(&mut undo, answers.is_some().then_some(&mut ask));
+            (off, undone.get(), asked.get())
+        };
+        use StillChanged::{Keep, RemoveAnyway, TryAgain};
+        assert_eq!(case(1, None), (true, 1, 0));
+        assert_eq!(case(1, Some(&[])), (true, 1, 0));
+        // refused: kept, without a window when nobody can answer
+        assert_eq!(case(0, None), (false, 1, 0));
+        assert_eq!(case(0, Some(&[Keep])), (false, 1, 1));
+        assert_eq!(case(2, Some(&[TryAgain])), (true, 2, 1));
+        // a setting that can never be put back does not keep Plume Boost there for ever
+        assert_eq!(case(0, Some(&[TryAgain, RemoveAnyway])), (true, 2, 2));
+        // what its log says
+        assert!(changes_left(r#"{"format": 1, "entries": [{"tweak": "gpu"}]}"#) && changes_left("{\n  \"entries\" : [\n    {"));
+        for none in ["", "{}", r#"{"entries":[]}"#, "{\n  \"entries\": [\n  ]\n}", r#"{"entries":null}"#, r#"{"entries": ["#] {
+            assert!(!changes_left(none), "{none}");
+        }
+    }
+
+    /// The installer that is replaced becomes the one of the version before, with the record Plume Suite reads.
+    #[test]
+    fn the_installer_of_the_version_before_is_kept_by_the_one_that_replaces_it() {
+        let dir = env::temp_dir().join(format!("plume-setup-before-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (copy, kept, record) = (dir.join("PlumeSetup.exe"), dir.join("PlumeSetup.previous.exe"), dir.join("data").join("previous.json"));
+        let mut files = unpacker();
+        // no installer yet, or one that is not a program
+        assert!(!keep_before(&copy, &kept, &record).unwrap());
+        fs::write(&copy, b"no version").unwrap();
+        assert!(!keep_before(&copy, &kept, &record).unwrap() && !kept.exists());
+        // programs with a version, older than this installer's, of this one, and newer
+        let program = files.get("plume-fex.exe").unwrap().to_vec();
+        let with = |v: &str| {
+            let n: Vec<u32> = v.split('.').map(|x| x.parse().unwrap()).collect();
+            let mut b = program.clone();
+            let at = b.windows(4).position(|w| w == [0xBD, 0x04, 0xEF, 0xFE]).unwrap();
+            b[at + 8..at + 12].copy_from_slice(&(n[0] << 16 | n[1]).to_le_bytes());
+            b[at + 12..at + 16].copy_from_slice(&(n[2] << 16).to_le_bytes());
+            b
+        };
+        let old = with("1.2.3");
+        fs::write(&copy, &old).unwrap();
+        assert!(keep_before(&copy, &kept, &record).unwrap());
+        let said = format!("{{\"version\":\"1.2.3\",\"sha256\":\"{}\"}}", sha256::hex(&old));
+        assert!(fs::read(&kept).unwrap() == old && fs::read_to_string(&record).unwrap() == said);
+        // the update did not reach its end and runs again (this installer is there by now), or an older version is
+        // installed over a newer one: what is kept stays
+        for v in [VERSION, "99.0.0"] {
+            fs::write(&copy, with(v)).unwrap();
+            assert!(!keep_before(&copy, &kept, &record).unwrap());
+            assert!(fs::read(&kept).unwrap() == old && fs::read_to_string(&record).unwrap() == said);
+        }
+        // one version back only
+        fs::write(&copy, with("1.3.0")).unwrap();
+        assert!(keep_before(&copy, &kept, &record).unwrap());
+        assert!(fs::read(&kept).unwrap() == with("1.3.0") && fs::read_to_string(&record).unwrap().contains("1.3.0"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_that_deletes_itself_is_waited_for() {
+        let dir = env::temp_dir().join(format!("plume-setup-gone-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("plume.exe");
+        assert!(gone_within(&file, Duration::ZERO));
+        fs::write(&file, b"x").unwrap();
+        assert!(!gone_within(&file, Duration::from_millis(300)) && file.exists());
+        let f = file.clone();
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            fs::remove_file(f).unwrap();
+        });
+        assert!(gone_within(&file, Duration::from_secs(30)));
+        later.join().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Without its program, what Plume Suite had set up in Windows goes too; another program's entry of that key stays.
+    #[test]
+    fn the_suites_registration_goes_even_without_its_program() {
+        let k = TestKey::new("suite");
+        let root = format!(r"{}\", k.0);
+        let entry = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Plume";
+        let run = r"Software\Microsoft\Windows\CurrentVersion\Run";
+        k.set(entry, "DisplayName", "Plume Web");
+        k.set(run, "Plume Suite", r"C:\Programs\Plume\plume-suite.exe --startup");
+        k.set(run, "Other", "other.exe");
+        let dir = env::temp_dir().join(format!("plume-setup-suite-{}", std::process::id()));
+        let (menu, desk) = (dir.join("menu"), dir.join("desk"));
+        for d in [&menu, &desk] {
+            fs::create_dir_all(d).unwrap();
+            for f in ["Plume Suite.lnk", "Plume Music.lnk", "mine.lnk"] {
+                fs::write(d.join(f), b"x").unwrap();
+            }
+        }
+        suite_cleanup(&root, &menu, Some(&desk));
+        for d in [&menu, &desk] {
+            let left: Vec<_> = fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();
+            assert_eq!(left, ["mine.lnk"]);
+        }
+        assert!(reg_text(&format!("{root}{run}"), "Plume Suite").is_none() && reg_text(&format!("{root}{run}"), "Other").is_some());
+        assert!(reg_text(&format!("{root}{entry}"), "DisplayName").is_some());
+        k.set(entry, "DisplayName", "Plume Suite");
+        suite_cleanup(&root, &menu, None);
+        assert!(reg_text(&format!("{root}{entry}"), "DisplayName").is_none());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_program_is_written_back_and_one_that_is_there_stays() {
+        let dir = env::temp_dir().join(format!("plume-setup-back-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(removal_order(&dir).last() == Some(&App::Web) && removal_order(&dir).len() == apps().count());
+        write_back(&dir, "plume-suite.exe").unwrap();
+        assert!(removal_order(&dir).first() == Some(&App::Web));
+        assert_eq!(fs::read(dir.join("plume-suite.exe")).unwrap(), unpacker().get("plume-suite.exe").unwrap());
+        fs::write(dir.join("plume-suite.exe"), b"another build").unwrap();
+        write_back(&dir, "plume-suite.exe").unwrap();
+        assert_eq!(fs::read(dir.join("plume-suite.exe")).unwrap(), b"another build");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

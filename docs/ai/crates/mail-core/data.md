@@ -45,11 +45,11 @@ An entry missing a required key or with a port outside u16 is skipped by `Store:
 
 `Store::new_id(accounts)`: first `a<n>` not used by an account and with no folder on disk.
 
-`Store::remove_account(id)`: forgets the secret, deletes `<id>\` (only if the id is alphanumeric). Nothing changes on the server.
+`Store::remove_account(id)`: forgets the secret, deletes `<id>\` (only if the id is alphanumeric). Nothing changes on the server. `Store::clear_account(id)`: the folder only, the secret stays (the account leads to another mailbox).
 
 ## `folders.json`
 
-Array of `{ "raw", "name", "path", "role", "no_select", "depth" }`. `role` is one of `inbox`, `drafts`, `sent`, `archive`, `junk`, `trash`, `all`, `other`. Written by `save_folders` after each `Sync`.
+Array of `{ "raw", "name", "path", "role", "no_select", "depth", "chosen" }`. `chosen` (2.3.1; absent reads as false) marks, among the folders with the same role, the one where things are put (`imap::folder_of`). `role` is one of `inbox`, `drafts`, `sent`, `archive`, `junk`, `trash`, `all`, `other`. Written by `save_folders` after each `Sync`.
 
 ## Folder cache name (`stable_hash`)
 
@@ -79,7 +79,7 @@ Raw bytes from `UID FETCH BODY.PEEK[]`, written by `save_body` when a message is
 - Reading: a pointer blob reads its pieces (all must be there); otherwise the blob, followed by `<target>#2`, `#3`... as written by 1.9.0 and before.
 - `delete` removes the pointed pieces, old-style pieces and the entry.
 - `set_password` writes nothing once the account's store is dead (`Store::until`).
-- Writes of the kept mailbox and secrets (`save_folders`, `save_listing`, `save_body`, `set_password`) take the global lock `WRITING` and check the dead flag under it (`Store::writing`); `remove_account` takes the same lock, so an old account thread cannot recreate files after its account is removed.
+- Writes of the kept mailbox and secrets (`save_folders`, `save_listing`, `save_body`, `set_password`, `clear_folder`, `prune_bodies`) take the global lock `WRITING` and check the dead flag under it (`Store::writing`); `remove_account` and `clear_account` take the same lock, so an old account thread cannot recreate files, nor erase the new ones, afterwards.
 
 ## Contacts (`Store::contacts`, `matching`)
 

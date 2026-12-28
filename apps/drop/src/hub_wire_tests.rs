@@ -31,13 +31,18 @@ fn rig_in(dir: PathBuf) -> Rig {
     Rig { hub, port, dir, events }
 }
 
-/// Until the PC takes a file in (a PC that compiles something else at the same time is slow).
-fn wait_incoming(r: &Rig) {
+/// Until `ok` (a PC that compiles something else at the same time is slow).
+fn wait_for(what: &str, ok: impl Fn() -> bool) {
     let end = Instant::now() + Duration::from_secs(20);
-    while count(r, "Incoming") == 0 {
-        assert!(Instant::now() < end, "the upload never began");
+    while !ok() {
+        assert!(Instant::now() < end, "waited in vain: {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Until the PC takes a file in.
+fn wait_incoming(r: &Rig) {
+    wait_for("the upload begins", || count(r, "Incoming") > 0);
 }
 
 fn rig(tag: &str) -> Rig {
@@ -514,6 +519,9 @@ fn transfers_left_by_a_crash_are_removed_at_start_and_nothing_else() {
     std::fs::create_dir(inbox.join(".plumedrop-4-AbCd1234.part")).unwrap();
     let _r = rig_in(dir);
     let there = |n: &str| inbox.join(n).exists();
+    // (the start does not wait for the folder)
+    wait_for("the cleaning", || !stale.iter().any(|n| there(n)));
+    clean_parts(&inbox);
     let gone: Vec<&str> = stale.iter().copied().filter(|n| there(n)).collect();
     assert!(gone.is_empty(), "left by a crash and still there: {gone:?}");
     for n in others.iter().copied().chain(recent.map(|(n, _)| n)) {
@@ -549,6 +557,7 @@ fn a_transfer_in_progress_is_never_removed_even_when_its_file_looks_old() {
     }
     // a second Plume Drop starts on the same folder (two test builds can run side by side)
     let _other = Hub::new(TOKEN.into(), inbox.clone(), r.dir.join("devices2.json"), |_| {});
+    clean_parts(&inbox);
     assert!(part.exists(), "the transfer's file was removed");
     s.write_all(&[b'b'; 60]).unwrap();
     let a = read_answer(&mut s);
@@ -857,4 +866,391 @@ fn the_pc_stays_awake_during_a_transfer() {
     assert!(held);
     s.write_all(&[1u8; 50]).unwrap();
     assert_eq!(read_answer(&mut s).status, 200);
+}
+
+/// An hour and a second ago (None: this PC started less than an hour ago, Windows' clock does not go back that far).
+fn long_ago() -> Option<Instant> {
+    Instant::now().checked_sub(Duration::from_secs(3601))
+}
+
+/// The head of an upload that can go on, from its beginning; its bytes are for the caller to send.
+fn begin_upload(r: &Rig, (id, key): (&str, &str), name: &str, size: usize) -> TcpStream {
+    let mut s = connect(r.port);
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    write!(
+        s,
+        "POST /api/upload?name={name}&up={UP}&at=0&size={size} HTTP/1.1\r\nContent-Length: {size}\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\n"
+    )
+    .unwrap();
+    s
+}
+
+/// The Save link the phone's page shows for the newest offer.
+fn save_link(r: &Rig, (id, key): (&str, &str)) -> (String, String) {
+    let a = call(r.port, "GET", "/api/poll?since=0", Some((id, key)), b"");
+    let ticket = a.json()["offers"][0]["ticket"].as_str().unwrap().to_string();
+    (format!("/api/dl/{ticket}"), ticket)
+}
+
+/// The phone's page lives longer than a launch and knows an offer by its number.
+#[test]
+fn two_launches_never_give_the_same_number() {
+    let hub = || Hub::new(TOKEN.into(), std::env::temp_dir().join("plume-drop-none"), std::env::temp_dir().join("plume-drop-none.json"), |_| {});
+    let first = hub();
+    let old: Vec<u64> = (0..3).map(|_| first.offer_text("old").id).collect();
+    std::thread::sleep(Duration::from_millis(20));
+    let new = hub().offer_text("new").id;
+    assert!(old.iter().all(|id| *id < new), "{old:?} {new}");
+    // nor the number of a line of the history read from its file; and small enough for the page and the pictures
+    let read = crate::settings::OLD_IDS..crate::settings::OLD_IDS + crate::settings::HISTORY_MAX as u64;
+    assert!(!read.contains(&old[0]) && !read.contains(&new) && new < 1 << 48, "{new}");
+}
+
+/// The folder for received files is on a network that is gone: Windows takes its time to say so.
+#[test]
+fn a_disk_that_does_not_answer_holds_neither_the_window_nor_the_other_phones() {
+    let r = rig("dead");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let data = [7u8; 300];
+    let mut held = Some(r.hub.disk.lock().unwrap());
+    std::thread::scope(|s| {
+        // the same sending twice at once: still one file
+        let sent: Vec<_> = (0..2).map(|_| s.spawn(|| send_part(&r, who, "a.bin", UP, 0, &data, None).status)).collect();
+        wait_for("both ask", || r.hub.doors().proven == 2);
+        std::thread::sleep(Duration::from_millis(200));
+        // (the window's calls, then a phone's: on a thread, or a lock held would hold this test too)
+        let (tx, rx) = mpsc::channel();
+        let (hub, port) = (&r.hub, r.port);
+        s.spawn(move || {
+            let seen = hub.devices().len();
+            hub.prune();
+            let a = call(port, "GET", "/api/poll?since=0", Some(who), b"");
+            let _ = tx.send((seen, a.status));
+        });
+        let answered = rx.recv_timeout(Duration::from_secs(5));
+        drop(held.take());
+        assert_eq!(answered, Ok((1, 200)));
+        let all: Vec<u16> = sent.into_iter().map(|t| t.join().unwrap()).collect();
+        assert!(all.contains(&200) && all.iter().all(|a| [200, 409].contains(a)), "{all:?}");
+    });
+    assert_eq!((inbox(&r), count(&r, "Incoming"), count(&r, "Failed")), (vec!["a.bin".to_string()], 1, 0));
+    assert_eq!(r.hub.lock().incoming, 0);
+}
+
+/// The phone's screen is dark: its page sleeps and only the bytes of the transfer still come and go.
+#[test]
+fn a_transfer_of_more_than_an_hour_keeps_its_phone_and_its_link() {
+    let Some(past) = long_ago() else { return };
+    let r = rig("hour");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let big = r.dir.join("big.bin");
+    let size = 48 * 1024 * 1024;
+    std::fs::write(&big, vec![7u8; size]).unwrap();
+    r.hub.offer_files(std::slice::from_ref(&big));
+    let (link, ticket) = save_link(&r, who);
+    let back = |hub: &Hub| {
+        let mut i = hub.lock();
+        i.devices.get_mut(&id).unwrap().seen = past;
+        i.tickets.get_mut(&ticket).unwrap().at = past;
+    };
+    let mut s = connect(r.port);
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    s.write_all(format!("GET {link} HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
+    let mut buf = vec![0u8; 1 << 20];
+    s.read_exact(&mut buf).unwrap();
+    back(&r.hub);
+    let mut got = buf.len();
+    let fresh = |hub: &Hub| hub.lock().devices.get(&id).is_some_and(|d| d.seen.elapsed() < Duration::from_secs(60));
+    while !fresh(&r.hub) {
+        std::thread::sleep(Duration::from_millis(250));
+        s.read_exact(&mut buf).unwrap();
+        got += buf.len();
+        assert!(got < size / 2, "the bytes that go through are no sign of life");
+    }
+    assert!(!r.hub.prune(), "the phone was forgotten");
+    // cut there: the browser asks the same link for the rest
+    drop(s);
+    let (head, rest) = get(&r, &link, "Range: bytes=1000-\r\n");
+    assert!(head.starts_with("HTTP/1.1 206"), "{head}");
+    assert_eq!(rest.len(), size - 1000);
+    // an upload keeps its phone too
+    let mut up = begin_upload(&r, who, "up.bin", 2000);
+    up.write_all(&[1; 500]).unwrap();
+    wait_incoming(&r);
+    r.hub.lock().devices.get_mut(&id).unwrap().seen = past;
+    std::thread::sleep(Duration::from_millis(300));
+    up.write_all(&[1; 500]).unwrap();
+    wait_for("the bytes are a sign of life", || fresh(&r.hub));
+    assert!(!r.hub.prune());
+    up.write_all(&[1; 1000]).unwrap();
+    assert_eq!(read_answer(&mut up).status, 200);
+    // a link nobody used for an hour is dead, and so is one whose save ended long ago
+    let (link, ticket) = save_link(&r, who);
+    r.hub.lock().tickets.get_mut(&ticket).unwrap().at = past;
+    assert!(get(&r, &link, "").0.starts_with("HTTP/1.1 404"));
+    // nothing goes on: the phone is forgotten after an hour, as before
+    r.hub.lock().devices.get_mut(&id).unwrap().seen = past;
+    assert!(r.hub.prune());
+}
+
+#[test]
+fn closing_the_window_leaves_no_beginning_of_a_file() {
+    let r = rig("close");
+    let (id, key) = approved_phone(&r);
+    let mut s = begin_upload(&r, (&id, &key), "film.mp4", 1000);
+    s.write_all(&[1; 400]).unwrap();
+    wait_incoming(&r);
+    wait_for("its file", || inbox(&r).len() == 1);
+    let begun = Instant::now();
+    assert!(r.hub.close().is_empty());
+    assert!(begun.elapsed() < Duration::from_secs(2), "{:?}", begun.elapsed());
+    assert_eq!((inbox(&r).len(), count(&r, "Failed"), count(&r, "Waiting")), (0, 1, 0));
+    // nothing new comes in until the program ends
+    let a = send_part(&r, (&id, &key), "b.bin", "abcdefabcdefabcdefabcdef", 0, &[1; 10], None);
+    assert_eq!((a.status, a.json()["status"].as_str(), inbox(&r).len()), (400, Some("cut"), 0), "{}", a.body);
+    // nothing on its way: at once
+    let begun = Instant::now();
+    r.hub.close();
+    assert!(begun.elapsed() < Duration::from_millis(500));
+}
+
+/// Its last byte is here when the window closes: the file takes its name, and the window knows it.
+#[test]
+fn closing_the_window_does_not_lose_a_file_that_has_come() {
+    let r = rig("closewhole");
+    let (id, key) = approved_phone(&r);
+    let mut s = begin_upload(&r, (&id, &key), "photo.jpg", 1000);
+    s.write_all(&[1; 999]).unwrap();
+    wait_incoming(&r);
+    let held = r.hub.disk.lock().unwrap();
+    s.write_all(&[1]).unwrap();
+    wait_for("the last byte", || r.hub.lock().halves.iter().all(|h| h.live.is_none()));
+    // the disk takes longer than Windows would wait: the window closes all the same
+    let begun = Instant::now();
+    assert!(r.hub.close().is_empty());
+    assert!((2..8).contains(&begun.elapsed().as_secs()), "{:?}", begun.elapsed());
+    // a little time only
+    let done = std::thread::scope(|t| {
+        // (asked again: on a PC busy with something else, the disk of the test may really be too slow the first time)
+        let closing = t.spawn(|| (0..5).map(|_| r.hub.close()).find(|l| !l.is_empty()).unwrap_or_default());
+        std::thread::sleep(Duration::from_millis(300));
+        drop(held);
+        closing.join().unwrap()
+    });
+    assert_eq!(done.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), [r.dir.join("in").join("photo.jpg")]);
+    assert_eq!(inbox(&r), ["photo.jpg"]);
+    assert_eq!(std::fs::read(&done[0].1).unwrap(), [1; 1000]);
+    // (its connection was left open: the phone has its answer)
+    assert_eq!(read_answer(&mut s).status, 200);
+}
+
+/// What is written already is no longer free on the disk: it must not be counted a second time.
+#[test]
+fn only_the_bytes_still_to_come_are_counted_against_the_free_space() {
+    let r = rig("due");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let mut s = begin_upload(&r, who, "film.mp4", 1_000_000);
+    s.write_all(&vec![1; 100_000]).unwrap();
+    wait_incoming(&r);
+    assert!(r.hub.lock().incoming >= 900_000);
+    std::thread::sleep(Duration::from_millis(300));
+    s.write_all(&vec![1; 500_000]).unwrap();
+    // (a last piece, or what came in the last 200 ms would not be taken off yet)
+    std::thread::sleep(Duration::from_millis(500));
+    s.write_all(&vec![1; 100_000]).unwrap();
+    wait_for("what is written is taken off", || r.hub.lock().incoming <= 400_000);
+    assert!(r.hub.lock().incoming >= 300_000);
+    // cut, gone on, whole: each byte is given back once
+    let at = stopped_at(&r, who, UP)["at"].as_u64().unwrap() as usize;
+    wait_for("the cut", || r.hub.lock().incoming == 0);
+    assert_eq!(send_part(&r, who, "film.mp4", UP, at, &vec![1; 1_000_000], None).status, 200);
+    wait_for("the end", || r.hub.lock().incoming == 0);
+}
+
+/// Cancelled on the phone while the PC is still writing the last bytes to its disk.
+#[test]
+fn a_file_cancelled_at_the_last_moment_is_not_kept() {
+    let r = rig("late");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let mut s = begin_upload(&r, who, "video.mp4", 1000);
+    s.write_all(&[1; 999]).unwrap();
+    wait_incoming(&r);
+    let held = r.hub.disk.lock().unwrap();
+    s.write_all(&[1]).unwrap();
+    wait_for("the last byte", || r.hub.lock().halves.iter().all(|h| h.live.is_none()));
+    let a = std::thread::scope(|t| {
+        let cancel = t.spawn(|| call(r.port, "POST", &format!("/api/upload/cancel?up={UP}"), Some(who), b""));
+        wait_for("the cancel", || r.hub.lock().halves.iter().all(|h| h.cancelled));
+        drop(held);
+        cancel.join().unwrap()
+    });
+    assert_eq!(a.status, 200);
+    assert_eq!(read_answer(&mut s).json()["status"], "cut");
+    assert_eq!((inbox(&r).len(), count(&r, "Received"), count(&r, "Failed")), (0, 0, 1));
+    let i = r.hub.lock();
+    assert!(i.ended.is_empty() && i.halves.is_empty() && i.incoming == 0);
+}
+
+/// Cancelled on the phone while the PC still waits for its disk, before the first byte is taken.
+#[test]
+fn a_file_cancelled_before_it_begins_is_not_kept() {
+    let r = rig("early");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let held = r.hub.disk.lock().unwrap();
+    let a = std::thread::scope(|t| {
+        // (a small one: all its bytes are on their way already)
+        let sent = t.spawn(|| send_part(&r, who, "a.jpg", UP, 0, &[1; 10], None));
+        wait_for("the upload", || r.hub.doors().proven == 1);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(call(r.port, "POST", &format!("/api/upload/cancel?up={UP}"), Some(who), b"").status, 200);
+        drop(held);
+        sent.join().unwrap()
+    });
+    assert_eq!((a.status, a.json()["status"].as_str()), (400, Some("cut")), "{}", a.body);
+    assert_eq!((inbox(&r).len(), count(&r, "Incoming"), r.hub.lock().incoming), (0, 0, 0));
+    // tried again: it comes
+    assert_eq!(send_part(&r, who, "a.jpg", UP, 0, &[1; 10], None).status, 200);
+    assert_eq!(inbox(&r), ["a.jpg"]);
+    assert!(r.hub.lock().asking.is_empty());
+}
+
+/// Disconnected from the PC while its file still waits for the disk, before the first byte is taken.
+#[test]
+fn a_phone_disconnected_before_its_file_begins_leaves_nothing() {
+    let r = rig("gone");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let held = r.hub.disk.lock().unwrap();
+    let a = std::thread::scope(|t| {
+        let sent = t.spawn(|| send_part(&r, who, "a.jpg", UP, 0, &[1; 10], None));
+        wait_for("the upload", || !r.hub.lock().asking.is_empty());
+        r.hub.revoke(&id);
+        drop(held);
+        sent.join().unwrap()
+    });
+    assert_eq!((a.status, a.json()["status"].as_str()), (400, Some("cut")), "{}", a.body);
+    assert_eq!((inbox(&r).len(), count(&r, "Incoming"), r.hub.lock().incoming), (0, 0, 0));
+}
+
+#[test]
+fn stopping_an_offer_stops_the_phone_that_is_saving_it() {
+    let r = rig("stop");
+    let (id, key) = approved_phone(&r);
+    let who = (id.as_str(), key.as_str());
+    let size = 48 * 1024 * 1024;
+    let file = |n: &str| {
+        let p = r.dir.join(n);
+        std::fs::write(&p, vec![7u8; size]).unwrap();
+        p
+    };
+    // a save that has begun, its link, and its first bytes
+    let begin = |p: &Path| {
+        let offer = r.hub.offer_files(&[p.to_path_buf()])[0].id;
+        let (link, _) = save_link(&r, who);
+        let mut s = connect(r.port);
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        s.write_all(format!("GET {link} HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
+        s.read_exact(&mut vec![0u8; 1 << 20]).unwrap();
+        (offer, link, s)
+    };
+    let (wrong, link, mut first) = begin(&file("wrong.bin"));
+    let (kept, _, mut second) = begin(&file("kept.bin"));
+    std::thread::sleep(Duration::from_millis(300));
+    r.hub.withdraw(wrong);
+    // sixty newer offers: the other one is no longer on the list, and is saved to its end
+    for n in 0..OFFERS_MAX {
+        r.hub.offer_text(&n.to_string());
+    }
+    assert!(!r.hub.offer_ids().contains(&kept));
+    let rest = |s: &mut TcpStream| {
+        let mut v = Vec::new();
+        let _ = s.read_to_end(&mut v);
+        v.len() + (1 << 20)
+    };
+    let got = rest(&mut first);
+    assert!(got < size, "{got}: the whole file went through");
+    assert!(rest(&mut second) > size);
+    assert!(get(&r, &link, "Range: bytes=5-\r\n").0.starts_with("HTTP/1.1 404"));
+    wait_for("the save is said", || r.events.lock().unwrap().iter().any(|e| e.starts_with(&format!("Saved {{ offer: {kept},")) && e.contains("done: true")));
+    let events = r.events.lock().unwrap();
+    assert!(!events.iter().any(|e| e.starts_with(&format!("Saved {{ offer: {wrong},")) && e.contains("done: true")));
+}
+
+/// What was written each time the writer was told to send it.
+#[derive(Default)]
+struct Sent {
+    all: Vec<u8>,
+    at: Vec<usize>,
+}
+
+impl Write for Sent {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.all.extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.at.push(self.all.len());
+        Ok(())
+    }
+}
+
+#[test]
+fn a_phone_sees_the_save_of_a_folder_begin_before_its_files_are_read() {
+    let r = rig("begins");
+    let (id, _) = approved_phone(&r);
+    let root = r.dir.join("Films");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), b"small").unwrap();
+    std::fs::write(root.join("b.bin"), vec![3u8; 5 << 20]).unwrap();
+    let tree = zip::walk(&root).unwrap();
+    let offer = r.hub.offer_folder(&root, &tree);
+    let req = http::read_head(&mut io::Cursor::new(b"GET /api/file/1 HTTP/1.1\r\n\r\n".to_vec())).unwrap().unwrap();
+    let mut w = Sent::default();
+    assert!(r.hub.download(&req, &mut w, offer.id, "Pixel", &id, Aim::Save).unwrap());
+    let head = w.all.windows(4).position(|x| x == b"\r\n\r\n").unwrap() + 4;
+    assert_eq!(w.at[0], head, "the head goes at once");
+    // then what comes before the big file, before it is read for its checksum; never once for each small file
+    let items = zip::tests::unzip(&w.all[head..]);
+    assert_eq!(items.iter().map(|i| i.0.as_str()).collect::<Vec<_>>(), ["Films/", "Films/a.txt", "Films/b.bin"]);
+    let small = w.all.windows(5).position(|x| x == b"small").unwrap() + 5;
+    assert_eq!(w.at, [head, small, w.all.len()]);
+    assert_eq!((w.all.len() - head) as u64, tree.len());
+}
+
+/// A phone whose Wi-Fi stalls for longer than a request's head may take: the file goes on by the same connection.
+#[test]
+fn a_file_may_stall_for_longer_than_a_head() {
+    let r = rig("stall");
+    let (id, key) = approved_phone(&r);
+    let mut s = connect(r.port);
+    write!(s, "POST /api/upload?name=a.txt HTTP/1.1\r\nContent-Length: 10\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\nhello")
+        .unwrap();
+    std::thread::sleep(HEAD_TIME + Duration::from_secs(1));
+    s.write_all(b"world").unwrap();
+    assert_eq!(read_answer(&mut s).status, 200);
+    assert_eq!(std::fs::read(r.dir.join("in").join("a.txt")).unwrap(), b"helloworld");
+}
+
+/// The list of allowed phones is held by another program when Plume Drop starts.
+#[test]
+fn a_list_of_phones_that_cannot_be_read_now_is_not_lost() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let r = rig("held");
+    let (id, _) = approved_phone(&r);
+    let file = r.dir.join("devices.json");
+    let before = std::fs::read(&file).unwrap();
+    let held = File::options().read(true).share_mode(6).open(&file).unwrap();
+    let next = Hub::new(TOKEN.into(), r.dir.join("in"), file.clone(), |_| {});
+    assert!(next.devices().is_empty());
+    next.lock().touch("anotherPhone0123456789", Some("Other"), None, false);
+    assert!(next.answer("anotherPhone0123456789", true));
+    drop(held);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    let later = Hub::new(TOKEN.into(), r.dir.join("in"), file, |_| {});
+    assert_eq!(later.devices().iter().map(|d| d.id.clone()).collect::<Vec<_>>(), [id]);
 }

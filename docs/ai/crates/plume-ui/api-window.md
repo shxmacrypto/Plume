@@ -12,12 +12,16 @@ pub trait Handler: 'static {
     fn event(&mut self, ev: Event, cx: &mut Cx);
     fn area(&self, p: Pt) -> Area;
     fn cursor(&self, _p: Pt) -> Cursor { Cursor::Arrow }
+    fn drag_lost(&mut self, _cx: &mut Cx) {}   // the left button went down here, and no MouseUp will come
+    fn field_back(&mut self, _cx: &mut Cx) {}  // the open field has the keyboard again
     fn as_any(&mut self) -> &mut dyn Any;   // always `self`: tasks and test hooks downcast with it
 }
 ```
 
 - `paint` draws the **whole** window from the app state each time (DIP, origin top left, size `cx.w` x `cx.h`).
 - `area` is called on every `WM_NCHITTEST` with `&self` (no mutation). Return `Area::Caption` for empty title-bar space, `Area::Control` for title-bar buttons and tabs, `Area::MaxButton` for the maximise button, `Area::Client` elsewhere. Usual pattern: look up `self.hits.at(p)`, then `None if p.y < TITLE_H => Area::Caption` (see `apps/boost/src/ui/mod.rs` `impl Handler for App`).
+- `drag_lost`: the button was released where the window hears nothing (a question of Windows, the lock screen, another program in front), or another window took the mouse (a menu, a drag and drop). An app that drags puts what it holds back where it was, without an undo step, and forgets the pressed control. It comes at the latest with the first move of the pointer over the window.
+- `field_back`: the window is in front again and the text field that had the keyboard has it once more (after `Active(true)`; `EditBlur` came when the window was left). For an app that keeps where the keyboard is. A field closed on `EditBlur` is not concerned.
 - `cursor` is asked on `WM_SETCURSOR` over the client area: `Arrow`, `Hand`, `SizeWE`, `SizeNS` only.
 
 ## `Event`
@@ -78,7 +82,7 @@ pub trait Handler: 'static {
 | `to_screen(Pt) -> (i32, i32)` / `from_screen(x, y) -> Pt` | DIP client point to screen pixels and back (menus, drag) |
 | `scale()` | pixels per DIP |
 | `rezoom()` | apply a new `set_zoom` to this open window: canvas DPI, grows to its minimum if needed (kept on screen), sends `Scale`, repaints. Call outside an event (`cx.after`) |
-| `placement() -> Option<Placement>` | restored rect (workspace pixels) and `maximized`, to save on `Close` |
+| `placement() -> Option<Placement>` | restored rect (workspace pixels) and `maximized` (also true for a window minimised from there), to save on `Close` |
 | `timer(id, Option<ms>)` | same as `Cx::timer`, immediate |
 | `bring_to_front()` | restore if minimised, `SetForegroundWindow`. It does not show a hidden window |
 | `rest()` | for a window that was just hidden, maybe for hours: gives its drawing surface, its pictures and its glass back to Windows. Nothing is drawn until the window is shown; the first image makes them again. The graphics card's driver stays loaded. Call it after `ShowWindow(SW_HIDE)`, not from `paint` |
@@ -87,8 +91,9 @@ pub trait Handler: 'static {
 | `edit_show`, `edit_place`, `edit_hide`, `edit_visible`, `edit_text`, `edit_mask`, `edit_focus`, `edit_set_text` | the text field: `api-edit.md` |
 | `copy_text(&str) -> bool` | clipboard, `CF_UNICODETEXT` (13); tries for 90 ms when another program holds it. False: say so, never "Copied" |
 | `open(&str) -> bool` | `ShellExecuteW("open")`: a file or a URL with its default program; true if the result is > 32 |
-| `mark(id)` | window property used by `find` |
-| `send_text(&str) -> bool` | `WM_COPYDATA` to that window (5 s timeout); also grants it the foreground |
+| `mark(id)` | window property used by `find` and `launch::start` |
+| `unmark(id)` | takes it off, before this copy starts another in its place (as administrator); `mark` again if that fails |
+| `send_text(&str) -> bool` | `WM_COPYDATA` to that window (5 s timeout); also grants it the foreground. False: it did not take it (closing, stuck, or run as administrator) |
 | `set_hook(Option<Hook>)` | message hook (`architecture.md`) |
 
 ## Free functions
@@ -121,13 +126,15 @@ pub trait Handler: 'static {
 ## Single instance pattern
 
 ```rust
-if let Some(w) = window::find(MARK) { w.send_text(&args.join("\n")); return; }   // MARK: e.g. "PlumeBoostWindow"
+let args = launch::args();   // never std::env::args: it ends the program on a file name that is not valid text
+// --unregister and the commands without a window: here, before
+if launch::start(MARK, Some(&args.join("\n"))) != Start::Open { return; }   // MARK: e.g. "PlumeBoostWindow"
 // ... create the window ...
 win.mark(MARK);
 // in event(): Event::Opened(text) => { parse text; cx.window.bring_to_front(); }
 ```
 
-Apps skip `find` when their test port variable is set, so a test can run next to a real copy.
+`text` is `None` for a start that only wants the program to be running (`--background`). An app without data to lose may open on `Start::Silent` (`== Start::Given` in the condition). Apps skip `start` when their test port variable is set, so a test can run next to a real copy. The rules: `architecture.md`.
 
 ## `Hits<T>` (`src/lib.rs`)
 

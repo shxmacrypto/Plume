@@ -15,12 +15,12 @@ Package `plume-backup`, binary `plume-backup.exe` (`src/main.rs`), GUI subsystem
 | `--run` | running instance: sends `run` (every non-paused plan queued); else starts and queues them | |
 | `--versions "<path>"` | the window on the backups of that file or folder (sent to the running one). Used by "Previous versions" of Plume FEx | |
 | `--unregister` | deletes the Run value, sends `quit` to the running instance and waits up to 5 s for its window to go | 0 |
-| `--ensure-plan "<name>" --source "<dir>" --dest "<dir>" [--keep <n>]` | create or update a plan (below) | 0 ok, 1 refused, 2 bad arguments |
+| `--ensure-plan "<name>" --source "<dir>" --dest "<dir>" [--keep <n>]` | create or update a plan (below) | 0 ok, 1 refused (or `plans.json` cannot be read or written now), 2 bad arguments |
 | `--run-plan "<name>"` | back up that plan now and wait | 0 ok (summary on stdout), 1 failure (reason on stderr), 2 bad arguments |
 
 Flags are matched case-insensitively. `cli::parse` takes the value after a flag unless it starts with `--`. For `--ensure-plan` and `--run-plan`, the language of messages is the app's (`i18n::set` from settings) because Plume Boost shows them.
 
-### `--ensure-plan` (`cli::ensure`)
+### `--ensure-plan` (`cli::ensure` = `ensure_known`, then `new_plan`)
 
 - Name trimmed, not empty; source and dest absolute; source must be a folder.
 - A plan with that name (trimmed, case-insensitive) exists → its sources become exactly `[source]`; destination, schedule and versions kept (the user may have changed them); refused if that makes it overlap (`Overlap`, `NoDest`). Changed or not is reported ("Plan saved." / "Plan already up to date.").
@@ -35,11 +35,11 @@ Unknown plan → "No plan named ..."; paused → refused. The summary is "Files:
 `main` looks for the window mark first.
 
 - Window found (`handed`): sends `ensure-plan <nonce>\n<JSON of Ensure>` or `run-plan <nonce>\n<name>` (nonce = `<pid>-<nanos>`), then polls `<data>\cli\<nonce>.json` every 150 ms for an `Answer { ok, message }` (written through a `.tmp` and renamed, then deleted by the reader). Limits: 20 s for ensure, 30 min for run; the window closing → error. The window queues the plan again if it is already running ("it runs once more afterwards, so the answer covers files written just now") and answers in `on_done`. A successful run asked this way shows no balloon.
-- No window (`here`): loads `plans.json`, does the work in this process, saves. After a run it reloads `plans.json` and records only that plan's state.
+- No window (`here`): loads `plans.json`, does the work in this process, saves. `plans.json` held by another program for more than 2 s: exit code 1, nothing is written; a running window answers the same. After a run it reloads `plans.json` and records only that plan's state.
 
 Plume Boost uses this for the plan `Plume Boost settings` (`apps/boost/src/backup_link.rs`, named in `src/today.rs`).
 
-## Window messages (`Event::Opened` text through plume-ui `send_text`)
+## Window messages (`Event::Opened` text through plume-ui `launch::start`)
 
 | Text | Effect |
 |---|---|

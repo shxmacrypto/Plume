@@ -6,7 +6,7 @@ Read this when you need the command line, window messages, what other programs a
 
 | Argument | Effect |
 |---|---|
-| none | open the window (or bring the running one forward with `send_text("open")`) |
+| none | open the window (or bring the running one forward with `launch::start(MARK, Some("open"))`) |
 | `--background` | start hidden with only the tray icon (the Run value uses it); a running instance is left as is |
 | `--unregister` | remove the Run value, tell a running instance `quit`, exit. The installer (`launcher/src/main.rs`, entry `passwords`) and Plume Suite call it on removal |
 
@@ -67,7 +67,7 @@ One JSON object per line on `127.0.0.1:<PLUME_PASSWORDS_TEST_PORT>`, one JSON an
 
 | `cmd` | Fields | Does |
 |---|---|---|
-| `state` | | screen, view, busy, error, unlocked, entries (id, kind, title, folder, favorite, has_password, has_totp, tags count), visible, folders, selected (code_digits, password_len), form, modal, modal_error, restoring, changing, locks, edit_for, edit_shown, masked, pick, bin, copies, offer_copy, unsaved, rescued, hotkey_used, pending_autotype, query, type_target, shown, generated_len, generated_strength, report, toast, clip_pending, hello_on, hello_ok, subs, settings, dark, page_h, log, search_field, hwnd, paints, menu_lang, lang_list, lang, text |
+| `state` | | screen, view, busy, error, unlocked, entries (id, kind, title, folder, favorite, has_password, has_totp, tags count), visible, folders, selected (code_digits, password_len), form, modal, modal_error, restoring, changing, locks, edit_for, edit_shown, masked, pick, bin, folder_scroll (scroll, its end), copies, offer_copy, unsaved, rescued, hotkey_used, pending_autotype, query, type_target, shown, generated_len, generated_strength, report, toast, clip_pending, hello_on, hello_ok, subs, settings, dark, page_h, log, search_field, hwnd, paints, menu_lang, lang_list, lang, text |
 | `hits` | | every hit as `{id: "<Debug of Hit>", rect}` |
 | `click`, `rclick` | `id` | press the hit whose Debug text equals `id` (e.g. `Nav(Generator)`) |
 | `type` | `text` | set the open field (`error: "wait"` if the field has not moved yet) |
@@ -79,7 +79,9 @@ One JSON object per line on `127.0.0.1:<PLUME_PASSWORDS_TEST_PORT>`, one JSON an
 | `restore` | `path` | open the Restore dialog for that file |
 | `select` | `i` | select the i-th visible row |
 | `scroll` | `y` | page scroll |
+| `wheel` | `x`, `y`, `dy` | the mouse wheel at a point of the window |
 | `clipboard_now` | | the time to clear a copied password has come |
 | `hide` | | as if the close button had hidden the window |
 | `end_session` | | as if Windows were closing |
 | `lock`, `quit`, `repaint` | | |
+| `shot` | `file` | a picture of the window (.bmp), taken where it is drawn: works on an invisible desktop too; the native field is not in it |

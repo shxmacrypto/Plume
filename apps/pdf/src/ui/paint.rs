@@ -26,6 +26,13 @@ use windows::{
     core::Interface,
 };
 
+/// The pixels asked for a page that takes `w` × `h` on the screen: as many, but at most 6000 wide and `most` on a side
+/// (what the graphics card holds in one picture). A larger page is shown stretched.
+fn picture_size(w: f32, h: f32, most: f32) -> (u32, u32) {
+    let lim = (most.min(6000.0) / w.max(1.0)).min(most / h.max(1.0)).min(1.0);
+    ((w * lim).round().max(1.0) as u32, (h * lim).round().max(1.0) as u32)
+}
+
 /// What a selection of text looks like (over white or dark paper).
 const SELECTION: Color = Color::hexa(0x3b82f6, 0.32);
 
@@ -639,6 +646,8 @@ impl App {
         let (ver, sx, sy, dark) = (t.ver, t.sx, t.sy, self.set.dark_pages);
         let rects = t.rects.clone();
         let scale = c.scale();
+        // SAFETY: the target being drawn on, asked for a number.
+        let most = unsafe { c.target().GetMaximumBitmapSize() }.clamp(2048, 16384) as f32;
         let settled = self.zoom_changed.elapsed() > Duration::from_millis(160);
         let center = sy + area.h / 2.0;
         let mut wanted: Vec<(f32, Job)> = Vec::new();
@@ -649,9 +658,8 @@ impl App {
             if !near {
                 continue;
             }
-            // pixels: at most 6000 wide (larger is shown stretched)
-            let lim = (6000.0 / (sr.w * scale).max(1.0)).min(1.0);
-            let job = Job { ver, page: i, w: (sr.w * scale * lim).round().max(1.0) as u32, h: (sr.h * scale * lim).round().max(1.0) as u32, dark };
+            let (jw, jh) = picture_size(sr.w * scale, sr.h * scale, most);
+            let job = Job { ver, page: i, w: jw, h: jh, dark };
             let visible = sr.bottom() >= area.y && sr.y <= area.bottom();
             if !visible {
                 // just above or below: asked for ahead of time
@@ -787,7 +795,7 @@ impl App {
                         c.unclip();
                     }
                 }
-                Some(FieldValue::Check(on)) if f.kind == FieldKind::Check => {
+                Some(FieldValue::Check(_) | FieldValue::Radio(_)) if f.kind == FieldKind::Check => {
                     c.fill(fr.inset(1.0), Color::hex(0xffffff));
                     if on {
                         let s = fr.w.min(fr.h);
@@ -1153,20 +1161,19 @@ impl App {
                 None,
                 36.0,
             ),
-            Modal::ConfirmSave { changed } => (
-                tr("Replace the original file?"),
-                fill(
-                    if *changed {
-                        tr("“{name}” was changed by another program since you opened it. Replacing it loses those changes. You can save a copy instead.")
-                    } else {
-                        tr("“{name}” will be overwritten with your changes. You can save a copy instead.")
-                    },
-                    &[&name],
-                ),
-                Some(ok(tr("Replace"))),
-                Some((tr("Save a copy…").into(), Hit::ModalAlt, Tone::Plain)),
-                0.0,
-            ),
+            Modal::ConfirmSave { changed, signed } => {
+                let words = if *changed {
+                    tr("“{name}” was changed by another program since you opened it. Replacing it loses those changes. You can save a copy instead.")
+                } else {
+                    tr("“{name}” will be overwritten with your changes. You can save a copy instead.")
+                };
+                let mut words = fill(words, &[&name]);
+                if *signed {
+                    words = format!("{words}\n{}", tr("This file is digitally signed: once it is replaced, its signature will no longer be valid."));
+                }
+                let copy = (tr("Save a copy…").into(), Hit::ModalAlt, Tone::Plain);
+                (tr("Replace the original file?"), words, Some(ok(tr("Replace"))), Some(copy), 0.0)
+            }
             Modal::ConfirmClose(i) => {
                 let tab = self.tabs.get(*i);
                 let n = tab.map(|t| t.name.clone()).unwrap_or_default();
@@ -1386,4 +1393,28 @@ fn field_text(c: &mut Canvas, s: &str, fr: Rect, k: f32, multiline: bool, ink: C
     let s = if multiline { s } else { &one_line };
     draw::text(c, s, (fr.x + 2.0 * k, fr.y + edit::field_top(h, multiline) * k), multiline.then_some(fr.w - 4.0 * k), size, size * 1.15, ink);
     c.unclip();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::picture_size;
+
+    /// A page never asks for a picture the graphics card refuses, keeps its proportions, and an ordinary one its pixels.
+    #[test]
+    fn page_pictures_stay_within_what_the_card_holds() {
+        for (w, h) in [(876.0, 1239.7), (2380.0, 3368.0), (5999.4, 8490.0)] {
+            assert_eq!(picture_size(w, h, 16384.0), (w.round() as u32, h.round() as u32));
+        }
+        // a web page kept as one page of 600 × 14400 points, at 100 to 800 %, and a very wide one
+        for k in [1.0f32, 1.46, 2.69, 10.7] {
+            for (w, h) in [(600.0 * k, 14400.0 * k), (14400.0 * k, 600.0 * k)] {
+                for most in [8192.0, 16384.0] {
+                    let (pw, ph) = picture_size(w, h, most);
+                    assert!(pw <= 6000 && pw as f32 <= most && ph as f32 <= most, "{pw} × {ph}");
+                    assert!((pw as f32 / ph as f32 / (w / h) - 1.0).abs() < 0.01, "{pw} × {ph} for {w} × {h}");
+                }
+            }
+        }
+        assert_eq!(picture_size(0.2, 0.0, 16384.0), (1, 1));
+    }
 }

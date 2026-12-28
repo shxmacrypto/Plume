@@ -2,9 +2,9 @@
 
     python apps/boost/tests/e2e.py <plume-boost.exe built with --features test-hook> [folder for the pictures] [part]
 
-Parts: changes (with the graphics card), looks, slow; all of them, one after the other, when none is given. Each has its
-own port, so they can run at the same time.
-A test build changes nothing on this PC. Ports 9532 to 9534. Its files are in %TEMP%\\plume-next\\boost and go away at the
+Parts: changes (with the graphics card), looks, slow, undo (snapshots and --undo-all when something goes wrong), gpu (the crash guard, the stability test, profiles, a minimized
+window); all of them, one after the other, when none is given. Each has its own port, so they can run at the same time.
+A test build changes nothing on this PC. Ports 9532 to 9536. Its files are in %TEMP%\\plume-next\\boost and go away at the
 end; only the windows it started are closed, by PID."""
 import ctypes
 import ctypes.wintypes as wt
@@ -20,14 +20,14 @@ import time
 sys.stdout.reconfigure(encoding="utf-8")
 EXE = os.path.abspath(sys.argv[1])
 SHOTS = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
-PARTS = ["changes", "looks", "slow"]
+PARTS = ["changes", "looks", "slow", "undo", "gpu"]
 PART = sys.argv[3] if len(sys.argv) > 3 else None
 PORT = 9532 + (PARTS.index(PART) if PART else 0)
 ROOT = os.path.join(tempfile.gettempdir(), "plume-next", "boost")
 os.makedirs(ROOT, exist_ok=True)
 DIR = tempfile.mkdtemp(prefix="e2e-", dir=ROOT)
 FAKE = os.path.join(DIR, "pc")
-u32, g32, k32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
+u32 = ctypes.windll.user32
 good, bad = 0, []
 started = []
 
@@ -51,10 +51,10 @@ def until(f, secs=15):
 
 
 class App:
-    def __init__(self, lang="en", theme="dark", admin=True, fake=FAKE):
+    def __init__(self, lang="en", theme="dark", admin=True, fake=FAKE, cards="nvidia"):
         self.fake = fake
         env = dict(os.environ, PLUME_BOOST_TEST_PORT=str(PORT), PLUME_BOOST_NOACTIVATE="1", PLUME_BOOST_FAKE=fake, PLUME_BOOST_DIR=os.path.join(fake, "data"),
-                   PLUME_BOOST_FAKE_ADMIN="1" if admin else "0", PLUME_BOOST_FAKE_GPU="nvidia", PLUME_BOOST_BACKUP_EXE=os.path.join(DIR, "none.exe"),
+                   PLUME_BOOST_FAKE_ADMIN="1" if admin else "0", PLUME_BOOST_FAKE_GPU=cards, PLUME_BOOST_BACKUP_EXE=os.path.join(DIR, "none.exe"),
                    PLUME_BOOST_STRESS_SECS="3", PLUME_SUITE_LANG=lang, PLUME_SUITE_THEME=theme, PLUME_CRASH_LOG=os.path.join(DIR, "crashes.log"))
         if not admin:
             env.pop("PLUME_BOOST_FAKE_ADMIN")
@@ -123,21 +123,11 @@ class App:
         from PIL import Image
         os.makedirs(SHOTS, exist_ok=True)
         time.sleep(0.6)
-        h, r = wt.HWND(self()["hwnd"]), wt.RECT()
-        u32.GetWindowRect(h, ctypes.byref(r))
-        w, hh = r.right - r.left, r.bottom - r.top
-        dc = u32.GetDC(h)
-        mem = g32.CreateCompatibleDC(dc)
-        bmp = g32.CreateCompatibleBitmap(dc, w, hh)
-        g32.SelectObject(mem, bmp)
-        u32.PrintWindow(h, mem, 2)
-        buf = ctypes.create_string_buffer(w * hh * 4)
-        head = (ctypes.c_byte * 40).from_buffer_copy(b"".join([(40).to_bytes(4, "little"), w.to_bytes(4, "little"), (-hh).to_bytes(4, "little", signed=True), (1).to_bytes(2, "little"), (32).to_bytes(2, "little"), bytes(24)]))
-        g32.GetDIBits(mem, bmp, 0, hh, buf, ctypes.byref(head), 0)
-        Image.frombuffer("RGBA", (w, hh), buf, "raw", "BGRA", 0, 1).convert("RGB").save(os.path.join(SHOTS, name + ".png"))
-        g32.DeleteObject(bmp)
-        g32.DeleteDC(mem)
-        u32.ReleaseDC(h, dc)
+        bmp = os.path.join(DIR, name + ".bmp")
+        self.cmd("shot", file=bmp)
+        if until(lambda: os.path.exists(bmp), 10):
+            Image.open(bmp).convert("RGB").save(os.path.join(SHOTS, name + ".png"))
+
 
 
 TWEAKS = ["plan_ultimate", "plan_high", "plan_balanced", "game_mode", "hags", "windowed_opt", "vrr", "gamedvr_off"]
@@ -177,6 +167,8 @@ def changes():
         app.click("ModalOk")
     s = app.wait(lambda s: s["statuses"]["gamedvr_off"] == "on" and not s["drifted"] and not s["busy"])
     ok("Apply again puts it back in place", s["statuses"]["gamedvr_off"] == "on" and not s["drifted"], [s["drifted"], s["toast"]])
+    ok("one restore point a day, and it is said", s["restore_points"] == 1 == len(app.pc()["restore_points"]) and "older_point: true" in (s["modal"] or ""), [s["restore_points"], s["modal"]])
+    app.shot("older-point-dark")
 
     # ---- everything undone: the PC as it was ----
     app.free()
@@ -320,6 +312,314 @@ def slow():
             app.cmd("scroll", y=i * 480)
             app.shot("slow-%s-%s-%02d" % (lang, theme, i))
         app.close()
+
+
+def undo():
+    """What a restore refused in part, a snapshot that is gone and a damaged undo list leave."""
+    fake = os.path.join(DIR, "pc-undo")
+    file, log = os.path.join(fake, "fake_system.json"), os.path.join(fake, "data", "undo.json")
+
+    def entries():
+        return [e["tweak"] for e in json.load(open(log, encoding="utf-8"))["entries"]]
+
+    def undo_all():
+        env = dict(os.environ, PLUME_BOOST_FAKE=fake, PLUME_BOOST_DIR=os.path.join(fake, "data"), PLUME_BOOST_FAKE_GPU="nvidia", PLUME_SUITE_LANG="en",
+                   PLUME_BOOST_BACKUP_EXE=os.path.join(DIR, "none.exe"), PLUME_CRASH_LOG=os.path.join(DIR, "crashes.log"))
+        env.pop("PLUME_BOOST_TEST_PORT", None)
+        return subprocess.run([EXE, "--undo-all"], env=env, timeout=60).returncode
+
+    def restore(app, i=0):
+        """The question of snapshot `i`."""
+        app.free()
+        app.cmd("go", page="changes")
+        for y in (99999, 99999):
+            app.cmd("scroll", y=y)
+            time.sleep(0.4)
+        app.click("SnapRestore(%d)" % i)
+        return app.wait(lambda s: s["modal"] or s["toast"], 5)
+
+    app = App(admin=False, fake=fake)
+    fresh = app.pc()
+    stock = app()["gpu"]["now"]
+    app.cmd("set", key="restore_point", value=False)
+    app.cmd("go", page="tweaks")
+    app.click("Tick(%d)" % TWEAKS.index("gamedvr_off"))
+    app.click("Apply")
+    app.wait(lambda s: s["modal"])
+    app.click("ModalOk")
+    app.wait(lambda s: s["statuses"]["gamedvr_off"] == "on" and not s["busy"])
+    app.free()
+    app.cmd("go", page="gpu")
+    app.cmd("knob", key="power", value=next(k for k in app()["gpu"]["cards"][0]["knobs"] if k[0] == "power")[1])
+    app.click("GpuTry")
+    app.wait(lambda s: s["gpu"]["trying"])
+    app.click("ModalOk")
+    app.idle()
+    app.cmd("go", page="changes")
+    app.click("UndoAll")
+    app.wait(lambda s: s["modal"], 5)
+    app.click("ModalOk")
+    s = app.wait(lambda s: not s["changed"] and not s["busy"])
+    ok("a tweak and a power limit, then everything undone", not s["log_entries"] and s["gpu"]["now"] == stock, [s["changed"], s["toast"]])
+    app.close()
+
+    # ---- the driver wants rights for the power limit, only now ----
+    pc = json.load(open(file, encoding="utf-8"))
+    pc["gpu_refuses"] = "power"
+    json.dump(pc, open(file, "w", encoding="utf-8"))
+    app = App(admin=False, fake=fake)
+    s = restore(app)
+    ok("the snapshot of before Undo everything is offered", (s["modal"] or "").startswith("Restore"), [s["modal"], s["toast"]])
+    app.click("ModalOk")
+    s = app.wait(lambda s: not s["busy"] and s["statuses"]["gamedvr_off"] == "on")
+    s = app.wait(lambda s: "Elevate" in (s["modal"] or ""), 5)
+    ok("refused in part: the rights are asked for", "Elevate" in (s["modal"] or "") and s["gpu"]["now"] == stock, [s["modal"], s["toast"]])
+    ok("what it did put back can be undone", "gamedvr_off" in s["changed"] and "gamedvr_off" in entries(), [s["changed"], entries()])
+    app.shot("restore-refused-dark")
+
+    # ---- the snapshot goes while its question is open ----
+    had = entries()
+    s = restore(app)
+    folder = s["snapshots"][0]["dir"]
+    ok("a snapshot is asked about", (s["modal"] or "").startswith("Restore"), [s["modal"], s["toast"]])
+    shutil.rmtree(folder)
+    app.click("ModalOk")
+    s = app.wait(lambda s: not s["busy"] and "can no longer be read" in (s["toast"] or ""))
+    ok("it is said, and nothing changes", "can no longer be read" in (s["toast"] or "") and entries() == had and s["log_entries"] == len(had), [s["toast"], s["modal"], entries()])
+    app.shot("restore-gone-dark")
+    app.close()
+
+    # ---- the uninstaller ----
+    ok("--undo-all puts it back", undo_all() == 0 and not entries())
+    now = json.load(open(file, encoding="utf-8"))
+    ok("the PC is as it was", now["reg"] == fresh["reg"] and now["plans"] == fresh["plans"], [k for k in fresh["reg"] if now["reg"].get(k) != fresh["reg"][k]])
+    ok("nothing left: 0 again", undo_all() == 0)
+    open(log, "w").write("{ damaged")
+    ok("a damaged undo list is not called done", undo_all() == 1 and undo_all() == 1)
+    app = App(admin=False, fake=fake)
+    s = app.wait(lambda s: "undo.bad.json" in (s["toast"] or ""), 20)
+    ok("the next window says it", "undo.bad.json" in (s["toast"] or ""), s["toast"])
+    app.close()
+    app = App(admin=False, fake=fake)
+    s = app.wait(lambda s: s["toast"], 5)
+    ok("once", "undo.bad.json" not in (s["toast"] or ""), s["toast"])
+    app.close()
+    ok("then the uninstaller may go on", undo_all() == 0)
+    # (the file is deleted: a later one of the same name is told again)
+    os.remove(os.path.join(fake, "data", "undo.bad.json"))
+    app = App(admin=False, fake=fake)
+    app.wait(lambda s: s["live"]["samples"])
+    app.close()
+    open(log, "w").write("{ damaged")
+    ok("a list damaged later is not called done", undo_all() == 1 and undo_all() == 1)
+
+
+def gpu():
+    """The graphics card's own dangers: resets, a slow Windows, a minimized window, a damaged guard, Intel's waiver."""
+    fake = os.path.join(DIR, "pc-gpu")
+    guard = os.path.join(fake, "data", "gpu_guard.json")
+
+    def become(**kw):
+        """The imaginary PC is changed while Plume Boost is closed."""
+        p = os.path.join(fake, "fake_system.json")
+        pc = json.load(open(p, encoding="utf-8"))
+        pc.update(kw)
+        json.dump(pc, open(p, "w", encoding="utf-8"))
+
+    def core(s):
+        return s["gpu"]["now"]["knobs"]["CoreOffset"]
+
+    def attempt(app, mhz):
+        app.free()
+        app.cmd("go", page="gpu")
+        app.cmd("knob", key="core_offset", value=mhz)
+        app.click("GpuTry")
+        return app.wait(lambda s: s["gpu"]["trying"], 25)
+
+    def kept(app, mhz):
+        attempt(app, mhz)
+        app.click("ModalOk")
+        return app.wait(lambda s: not s["gpu"]["trying"])
+
+    def slowest(app, secs):
+        """The longest answer of the window over that time (s)."""
+        end, worst = time.time() + secs, 0
+        while time.time() < end:
+            t = time.time()
+            app()
+            worst = max(worst, time.time() - t)
+            time.sleep(0.05)
+        return worst
+
+    # ---- profiles: idle, then while Windows makes a restore point ----
+    app = App(fake=fake)
+    app.cmd("go", page="gpu")
+    app.click("ProfileSave")
+    s = app.wait(lambda s: s["gpu"]["profiles"])
+    ok("a profile is saved", s["gpu"]["profiles"] == ["Profile 1"], s["toast"])
+    app.click("ProfileSignin(0)")
+    s = app.wait(lambda s: s["gpu"]["signin"])
+    ok("chosen for sign-in", s["gpu"]["signin"] == "Profile 1" and "gpu_signin" in s["changed"], [s["gpu"]["signin"], s["toast"]])
+    app.click("ProfileSignin(0)")
+    s = app.wait(lambda s: not s["gpu"]["signin"])
+    ok("and no longer", not s["gpu"]["signin"] and "gpu_signin" not in json.dumps(app.pc()["reg"]), s["toast"])
+    app.close()
+    become(slow_point=6000)
+    app = App(fake=fake)
+    app.cmd("go", page="tweaks")
+    app.click("Tick(%d)" % TWEAKS.index("gamedvr_off"))
+    app.click("Apply")
+    app.wait(lambda s: s["modal"])
+    app.click("ModalOk")
+    app.cmd("go", page="gpu")
+    time.sleep(3)
+    s, t = app(), time.time()
+    app.click("ProfileSignin(0)")
+    took, now = time.time() - t, app()
+    ok("At sign-in does not freeze the window during an Apply", s["busy"] and now["busy"] and took < 1.5 and not now["gpu"]["signin"], [s["busy"], now["busy"], took, now["gpu"]["signin"]])
+    ok("nor does Delete", "error" in app.click("ProfileDelete(0)") and app()["gpu"]["profiles"] == ["Profile 1"])
+    app.shot("gpu-profiles-busy-dark")
+    app.idle()
+    app.free()
+    app.cmd("go", page="gpu")
+    app.click("ProfileSignin(0)")
+    s = app.wait(lambda s: s["gpu"]["signin"])
+    ok("it works again after", s["gpu"]["signin"] == "Profile 1", s["toast"])
+
+    # ---- a try that resets the driver, over settings that were kept ----
+    s = kept(app, 100)
+    ok("+100 is kept and watched", core(s) == 100 and s["gpu"]["guard"], s["gpu"]["now"])
+    attempt(app, 200)
+    app.click("GpuTest")
+    s = app.wait(lambda s: "StressDone" in (s["modal"] or ""), 20)
+    ok("the test of +200 fails and goes back to +100", "reverted: true" in (s["modal"] or "") and core(s) == 100, [s["modal"], s["gpu"]["now"]])
+    app.shot("gpu-not-stable-dark")
+    app.free()
+    time.sleep(13)
+    s = app()
+    ok("+100 is not blamed for it", core(s) == 100 and s["gpu"]["guard"] and not s["gpu"]["signin_blocked"] and not s["modal"], [s["gpu"]["now"], s["gpu"]["notice"], s["modal"]])
+
+    # ---- a test that is stopped ----
+    app.cmd("go", page="gpu")
+    app.click("GpuTest")
+    app.wait(lambda s: s["gpu"]["stress"])
+    time.sleep(0.6)
+    app.click("ModalOk")
+    s = app.wait(lambda s: "StressDone" in (s["modal"] or ""))
+    ok("a test stopped by hand ends as stopped", "stopped: true" in (s["modal"] or "") and "reverted: false" in (s["modal"] or ""), s["modal"])
+    app.shot("gpu-stopped-dark")
+
+    # ---- minimized: nothing is read, but the guard goes on ----
+    app.free()
+    app.click("Min")
+    time.sleep(2.5)
+    a = app()["live"]["samples"]
+    time.sleep(8)
+    b = app()["live"]["samples"]
+    ok("minimized: nothing is read", a == b, [a, b])
+    app.cmd("event", what="reset")
+    s = app.wait(lambda s: not s["gpu"]["guard"], 15)
+    ok("the crash guard goes on: back to stock", core(s) == 0 or core(app.wait(lambda s: core(s) == 0, 3)) == 0, [s["gpu"]["now"], s["modal"]])
+    ok("and the sign-in is stopped", app()["gpu"]["signin_blocked"], app()["gpu"])
+    samples, t = app()["live"]["samples"], time.time()
+    u32.ShowWindow(wt.HWND(app()["hwnd"]), 4)
+    s = app.wait(lambda s: s["live"]["samples"] > samples, 5)
+    ok("shown again: read within two seconds, from an empty curve", time.time() - t < 2 and s["live"]["cpu_points"] <= 2, [time.time() - t, s["live"]])
+    app.shot("gpu-put-back-dark")
+    app.free()
+    attempt(app, 60)
+    app.click("Min")
+    s = app.wait(lambda s: not s["gpu"]["trying"], 25)
+    ok("a try nobody answers goes back while minimized", not s["gpu"]["trying"] and core(app.wait(lambda s: core(s) == 0, 5)) == 0, s["gpu"]["now"])
+    u32.ShowWindow(wt.HWND(app()["hwnd"]), 4)
+    app.cmd("go", page="gpu")
+    app.click("Monitor")
+    s = app.wait(lambda s: s["gpu"]["monitor"])
+    app.click("Min")
+    time.sleep(1.5)
+    a = app()["live"]["samples"]
+    time.sleep(4)
+    ok("minimized with the monitor open: read as before", app()["live"]["samples"] >= a + 3, [a, app()["live"]["samples"]])
+    u32.ShowWindow(wt.HWND(app()["hwnd"]), 4)
+    app.cmd("go", page="gpu")
+    app.click("Monitor")
+    app.close()
+
+    # ---- Windows takes three seconds to search its log ----
+    become(slow_log=3000)
+    app = App(fake=fake)
+    kept(app, 100)
+    worst = slowest(app, 14)
+    s = app()
+    ok("the window answers while Windows searches its log", worst < 1.2 and s["gpu"]["guard"], worst)
+    app.cmd("event", what="reset")
+    # (a new try begins while the log is searched)
+    until(lambda: app()["gpu"]["guard_looking"], 8)
+    s = attempt(app, 120)
+    ok("a try that began meanwhile is not touched", s["gpu"]["trying"] and s["modal"] == "Keep" and core(s) == 120, [s["modal"], s["gpu"]["now"]])
+    time.sleep(4)
+    s = app()
+    ok("nor by the answer that comes late", s["gpu"]["trying"] and core(s) == 120, [s["modal"], s["gpu"]["now"]])
+    app.click("ModalCancel")
+    s = app.wait(lambda s: "DriverReset" in (s["modal"] or ""), 20)
+    ok("undone: the reset of before the try is still blamed on +100", core(s) == 0 and not s["gpu"]["guard"], [s["modal"], s["gpu"]["now"]])
+    app.close()
+
+    # ---- the guard was being written when the PC stopped ----
+    become(slow_log=0)
+    set_file = os.path.join(fake, "data", "settings.json")
+    st = json.load(open(set_file, encoding="utf-8"))
+    st.update(gpu_signin_blocked=False, gpu_notice="", page="gpu")
+    json.dump(st, open(set_file, "w", encoding="utf-8"))
+    open(guard, "wb").write(bytes(300))
+    app = App(fake=fake)
+    s = app.wait(lambda s: s["gpu"]["signin_blocked"], 10)
+    ok("a damaged guard stops the sign-in, and it is said", s["gpu"]["notice"] == "unclean_restart" and not s["gpu"]["guard"] and "without shutting down" in (s["toast"] or ""), [s["gpu"]["notice"], s["toast"]])
+    ok("not that the card was put back", not s["modal"], s["modal"])
+    app.shot("gpu-guard-damaged-dark")
+    ok("it closes", app.close() == 0)
+
+    # ---- Intel's waiver ----
+    app = App(fake=os.path.join(DIR, "pc-arc"), cards="arc")
+    app.cmd("go", page="gpu")
+    stock = app()["gpu"]["now"]
+    app.cmd("knob", key="core_offset", value=90)
+    app.click("GpuStock")
+    s = app.wait(lambda s: s["modal"])
+    ok("Stock settings asks for Intel's waiver", "Waiver" in (s["modal"] or ""), s["modal"])
+    app.click("ModalOk")
+    app.idle()
+    time.sleep(1)
+    s = app()
+    ok("accepted: the stock settings, not the sliders'", s["gpu"]["now"] == stock and not s["gpu"]["trying"] and not s["modal"] and not any("+90" in w for w in app.pc()["writes"] if w.startswith("gpu ")), [s["gpu"]["now"], s["modal"], app.pc()["writes"]])
+    app.close()
+    app = App(fake=os.path.join(DIR, "pc-arc2"), cards="arc")
+    app.cmd("go", page="gpu")
+    app.cmd("knob", key="core_offset", value=90)
+    app.click("GpuTry")
+    app.wait(lambda s: "Waiver" in (s["modal"] or ""))
+    app.click("ModalOk")
+    s = app.wait(lambda s: s["gpu"]["trying"])
+    ok("asked by Try: the try goes on", s["gpu"]["trying"] and core(s) == 90, [s["modal"], s["gpu"]["now"]])
+    app.click("ModalCancel")
+    app.idle()
+    app.close()
+
+    # ---- two cards ----
+    app = App(fake=os.path.join(DIR, "pc-two"), cards="nvidia,amd")
+    app.cmd("go", page="gpu")
+    s = app.wait(lambda s: s["live"]["card_points"] >= 6, 15)
+    all_ = s["live"]["cpu_points"]
+    app.click("Card(1)")
+    s = app.wait(lambda s: s["live"]["card_points"] < 6, 5)
+    ok("another card: its curves start empty, the processor's go on", s["live"]["card_points"] <= 2 and s["live"]["cpu_points"] >= all_, s["live"])
+    ok("it closes", app.close() == 0)
+    # (sentences that were in English everywhere)
+    app = App("fr", "light", fake=os.path.join(DIR, "pc-arc-fr"), cards="arc")
+    app.cmd("go", page="gpu")
+    app.click("GpuStock")
+    app.shot("gpu-waiver-fr-light")
+    app.close()
 
 
 try:

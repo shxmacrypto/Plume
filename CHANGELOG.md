@@ -2,6 +2,87 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 2.3.1 - 2026-12-28
+
+**This update fixes more than 300 issues across the 22 apps.** We focused on keeping your files, drafts and settings intact. Plume Replay also has a new setting to match the shape of your clips to your screen.
+
+### Five apps get no more updates
+Plume PDF, Plume Media, Plume Calendar, Plume Notepad and Plume Task get their last corrections in this version. At the end of its Apps page, Plume Suite now keeps them in a section that stays closed until you open it: *No longer updated*.
+- **If you have one of them**, it keeps working with everything you saved in it. Nothing is removed from your PC, and you can still open it, repair it, take its data to another PC or remove it.
+- **If you don't**, you can still install it from that section. *Install all* leaves these five out.
+
+### Good to know
+- **Before restarting apps to finish an update**, save any event, snippet or login you are editing in Plume Calendar, Clipboard or Passwords. Closing a window can leave the draft open in the background.
+- **Plume FEx and Plume Launcher read your drives in full once** after this update, because their list of files has a new form.
+- **Plume Cut** puts new projects and exports in the Documents and Videos folders that Windows shows, also when you moved them to OneDrive or another disk. Your old Plume Cut folder stays, and its projects are still in the recent list.
+- **Plume Convert** proposes 10, 20 or 50 MB for Discord (25 MB matches no limit any more) and no longer reads playlists such as .m3u8.
+- **If Plume Notepad replaces Windows Notepad**, turn that switch off and on once in its settings to get the correction for git, below.
+- **Plume Calendar**: if moved events of a calendar you imported still show on the wrong day, import it again. Subscriptions repair themselves.
+
+### Plume Replay
+- **Clips in the shape you see.** When the graphics card stretches a game to fill a wide screen (a game in 4:3, for example), new clips are stretched too. Turn off *Same shape as on the screen* to keep the game's own shape. Existing clips stay as they are.
+- Memory no longer grows while the PC is locked, and a copy "under 20 MB" is always the whole clip.
+
+### Plume Suite
+- **Moving to another PC and restoring**: closing Plume Suite or losing power in the middle no longer leaves data half replaced. Messages that Plume Mail had not sent yet and the extensions of Plume Web come along, phones stay linked to Plume Drop, and the file is smaller.
+- **Going back a version** works again, whoever started the update, and says which app could not.
+- **Automatic updates** are tried again another day after a passing problem, and tools for a new app are asked about first on a metered connection.
+- Repair sees more missing files, and *Startup and shortcuts* shows every shortcut in use.
+
+### Plume Web
+- **Tabs**: changing space no longer empties a form nor cuts a call or a song. Tabs come back after closing a normal window while an InPrivate one is open. Duplicated and reopened pages stay in their container.
+- **Passwords**: the Copy buttons really copy, deleting asks for a second click, two windows show the same list, and what is saved, suggested and cleared was made stricter.
+- **Search** in the history, the address bar and the palette looks in the whole history.
+- **Memory**: a day with the memory of tabs on display could take hundreds of MB. Fixed.
+- Dark mode leaves sites that are already dark alone, and recorded shortcuts always work, on a French keyboard too.
+- *Reset all settings* no longer deletes your containers.
+
+### Plume Music
+- **Songs keep their likes, plays and playlists** when you move or rename them, even while Plume Music is closed.
+- **Damaged files** give a message instead of closing the app, and a song that failed can be tried again.
+- **When no sound output is left** (headphones unplugged), Plume Music says so and pauses. Press Play when it is back.
+- The queue comes back whole on its song, the speaker button gives the volume back, and a network drive that is off no longer freezes the window.
+- Songs that OneDrive keeps online are no longer downloaded just by opening the app.
+- Import errors and numbers in messages are right in every language.
+
+### Plume FEx
+- **In search results, your selection stays on the files you chose** when the list refreshes, even when several files share a name. Rename and Delete act on those.
+- **Servers (SFTP)**: a rename onto a name already used is refused, a whole folder arrives even with a link or a file that cannot be read, and work saved in an opened file is never overwritten.
+- Date and size filters work with *Search inside files*, new files of every drive and folders kept by OneDrive are found, and an address that does not answer no longer freezes the window.
+
+### Plume Mail
+- **Drafts** keep an address half written and come back when their file could not be read at the start.
+- **Removing an account** no longer loses a message on its way.
+- Pictures placed inside a message can be saved and forwarded. Newsletters keep their links, and names such as "Dupont, Jean" can be answered.
+- Sent and trash folders are recognised in the 11 languages, and a refused message is announced even when the window is hidden.
+
+### Plume Notepad, PDF, Create and Cut
+- **Plume Notepad**: unsaved texts come back even if the list of tabs is lost twice. git and other programs wait until you close the tab. A log left open no longer fills the memory.
+- **Plume PDF**: closing with Alt+F4, from the taskbar or by shutting Windows down now asks before losing your changes. Files can be dropped on the window, two merged forms can still be filled, and words you replace are really gone from the file.
+- **Plume Create**: painting on a large photo is about five times faster and takes far less memory. A crop stays as sharp as it was, and a recovery copy is kept in more cases.
+- **Plume Cut**: files that finish importing while you hold a clip are no longer lost, transparent logos stay transparent, sound that begins late stays in sync, and a network disk that is off no longer freezes the start screen.
+
+### Plume Snap and Media
+- **Plume Snap** no longer closes by itself at the end of a recording. A recording survives a PC that sleeps, a screen unplugged and headphones connected, and a capture that cannot be saved in your folder is kept in the history.
+- **Plume Media**: pins and folders are no longer lost when the settings file is damaged, full screen covers the whole screen, long paths open, a still photo no longer keeps the graphics card busy, and moving in a paused video always shows the new picture, on a slow processor too.
+
+### Plume Backup, Passwords, Clipboard and Calendar
+- **Plume Backup**: a new plan never uses the folder of a deleted one, plans survive a power cut, a mirror whose drive is pulled out is tried again, and a file too big for a FAT32 stick is listed instead of stopping everything.
+- **Plume Passwords**: KeePass files come in whole, Excel's CSV keeps its accents, importing twice no longer doubles the cards, and a login being written is still there after the vault locks.
+- **Plume Clipboard**: the chosen line stays the same item when a copy arrives, unpinning no longer makes an old item vanish, and text of several lines keeps its lines.
+- **Plume Calendar**: one occurrence of an invitation can be changed alone, changing a series and its calendar together works, and reminders set more than 30 days ahead ring.
+
+### Plume Boost, Task and Clean
+- **Plume Boost**: after a freeze or a power cut, the undo list and the crash guard are still there. A snapshot restored in part can be undone, and Intel Arc cards can go back to stock settings.
+- **Plume Task**: it warns before ending what Windows needs to stay open, opens with real numbers when refreshing is paused, and says that a program was ended only when it was.
+- **Plume Clean**: with temporary files and the Recycle Bin both ticked, the bin is emptied first, so what was just cleaned can still be taken back. A new scan no longer changes the list you are reading.
+
+### Plume Launcher, Drop, Convert and Viewer
+- **Plume Launcher**: a pinned folder of an unplugged USB key keeps its pin, files kept by OneDrive are found, and settings are not lost when their file cannot be read.
+- **Plume Drop**: long downloads are no longer cut after an hour, a sleeping disk no longer freezes the window, and a file cut by closing the window leaves nothing behind.
+- **Plume Convert**: films and GIFs with odd sizes can be cut and turned, short films give their pictures, icons are read at their largest size, and pictures are made while FFmpeg downloads.
+- **Plume Viewer**: a tap is a left click on a PC whose mouse buttons are swapped, and pasted text goes to the window it was meant for.
+
 ## 2.3.0 - 2026-12-25
 
 **A new app, Plume Replay: press a key and keep what just happened in your game.** With it, Plume Suite now has 22 apps. The others are not touched by this update.

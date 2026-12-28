@@ -524,14 +524,11 @@ def part_p():
         p.go(url("/files"), "Page files")
         pg = cdpws.session(CDP, "/files")
         def click(sel):
-            # by Windows, on the page's own window: the engine questions a second download that no real click asked for
-            x, y, w, h = json.loads(pg.eval("(() => { const r = document.querySelector('%s').getBoundingClientRect(), d = devicePixelRatio; return JSON.stringify([r.x + 5, r.y + 5, innerWidth, innerHeight].map((v) => Math.round(v * d))) })()" % sel))
-            for n, c in children(windows_of(p.proc.pid)[0]):
-                b = wintypes.RECT()
-                user32.GetClientRect(c, ctypes.byref(b))
-                if n == "Chrome_RenderWidgetHostHWND" and abs(b.right - w) < 4 and abs(b.bottom - h) < 4:
-                    for m, k in [(0x0200, 0), (0x0201, 1), (0x0202, 0)]:
-                        user32.PostMessageW(c, m, k, x | y << 16)
+            # as the engine's own mouse: it questions a second download that no real click asked for
+            # (a message of Windows to the page's window does not reach it on a desktop nobody sees)
+            x, y = json.loads(pg.eval("(() => { const r = document.querySelector('%s').getBoundingClientRect(); return JSON.stringify([r.x + 5, r.y + 5]) })()" % sel))
+            for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+                pg.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "none" if kind == "mouseMoved" else "left", "clickCount": 1})
             return wait_for(lambda: p.js("DLS.length===1 && DLS[0].state === 'run' && DLS[0].recv > 300000"), 15)
 
         click("#dl")

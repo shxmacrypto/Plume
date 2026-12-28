@@ -32,38 +32,38 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 238: Engine::pub fn owes(&self) -> bool — Something asked for is not done on the server yet (a message leaving and its copy, a move, a mark): a window that closes waits for
 244: Engine::fn drop(&mut self)
 252: fn watch(keys: Arc<Keys>, store: Store, stop: Arc<AtomicBool>, notify: Notify) — Le guet d'un compte : une seconde connexion, ouverte sur la boîte de réception, qui attend que le serveur annonce du nouveau (IDLE
-325: enum Secret — De quoi s'identifier, partagé par le fil du compte et son guet.
-331: struct Keys
-342: Keys::fn secret(&self) -> Result<Secret, Trouble>
-377: Keys::fn forget(&self) — Le jeton a été refusé : le prochain essai en demandera un neuf.
-382: Keys::fn imap(&self) -> Result<Imap, Trouble> — Une connexion au serveur de réception, identifiée.
-403: pub fn sign_in(a: &Account, server: &Endpoint, password: &str) -> Result<Imap, Trouble> — Une connexion au serveur de réception `server`, identifiée par mot de passe.
-418: type Done = Result<(), Trouble>;
-420: struct Worker
-442: fn now() -> i64
-447: Worker::fn tell(&self, news: News)
-451: Worker::fn working(&self, work: Work)
-456: Worker::fn next(&mut self) -> Option<Command> — The next command: one already taken, or the next the window gives.
-461: Worker::fn take_waiting(&mut self)
-468: Worker::fn waits(&mut self, like: impl Fn(&Command) -> bool) -> bool — Such a command waits.
-473: Worker::fn settle(&self, command: &Command)
-479: Worker::fn hang_up(&mut self)
-486: Worker::fn twice(&mut self, f: impl Fn(&mut Worker, bool) -> Done) -> Done — Does something with the server;
-496: Worker::fn handle(&mut self, command: Command)
-524: Worker::fn imap(&mut self) -> Result<&mut Imap, Trouble> — La connexion au serveur, ouverte et identifiée au besoin.
-534: Worker::fn ask<T>(&mut self, f: impl FnOnce(&mut Imap) -> imap::Result<T>) -> Result<T, Trouble> — Demande quelque chose au serveur de réception.
-541: Worker::fn open(&mut self, folder: &str) -> Done — Ouvre le dossier sur le serveur s'il ne l'est pas déjà.
-556: Worker::fn look_for(&mut self, folder: &str, id: &str) -> Result<Option<u32>, Trouble> — The number of the message that has this Message-ID in a folder.
-567: Worker::fn update(&self, folder: &str, change: impl FnOnce(&mut Vec<Summary>)) — Change la liste gardée d'un dossier et l'annonce à la fenêtre.
-576: Worker::fn left(&self, folder: &str, uids: &[u32]) — Messages have left a folder: the kept list and the window know it.
-582: Worker::fn run(&mut self, command: &Command, again: bool) -> Done — `again`: the connection fell the first time, and part of it may have been done.
-638: Worker::fn drop_message(&mut self, folder: &str, uid: u32) -> Done — Retire un message d'un dossier sur le serveur et de la liste gardée.
-647: Worker::fn save_draft(&mut self, draft: &Draft, replace: Option<&(String, u32)>, again: bool) -> Done
-673: Worker::fn keep_copy(&mut self, draft: &Draft, again: bool) -> Done — Puts the copy of a message that has just left in "Sent".
-693: Worker::fn search(&mut self, folder: &str, text: &str) -> Done — Cherche dans le texte des messages : d'abord ceux gardés sur ce PC (la réponse vient tout de suite, même sans connexion), puis le 
-741: Worker::fn sync(&mut self, wanted: &str) -> Done
-795: Worker::fn read(&mut self, folder: &str, uid: u32) -> Done
-825: Worker::fn send(&mut self, draft: &Draft) -> Done
+333: enum Secret — De quoi s'identifier, partagé par le fil du compte et son guet.
+339: struct Keys
+350: Keys::fn secret(&self) -> Result<Secret, Trouble>
+385: Keys::fn forget(&self) — Le jeton a été refusé : le prochain essai en demandera un neuf.
+390: Keys::fn imap(&self) -> Result<Imap, Trouble> — Une connexion au serveur de réception, identifiée.
+411: pub fn sign_in(a: &Account, server: &Endpoint, password: &str) -> Result<Imap, Trouble> — Une connexion au serveur de réception `server`, identifiée par mot de passe.
+426: type Done = Result<(), Trouble>;
+428: struct Worker
+450: fn now() -> i64
+455: Worker::fn tell(&self, news: News)
+459: Worker::fn working(&self, work: Work)
+464: Worker::fn next(&mut self) -> Option<Command> — The next command: one already taken, or the next the window gives.
+469: Worker::fn take_waiting(&mut self)
+476: Worker::fn waits(&mut self, like: impl Fn(&Command) -> bool) -> bool — Such a command waits.
+481: Worker::fn settle(&self, command: &Command)
+487: Worker::fn hang_up(&mut self)
+494: Worker::fn twice(&mut self, f: impl Fn(&mut Worker, bool) -> Done) -> Done — Does something with the server;
+504: Worker::fn handle(&mut self, command: Command)
+532: Worker::fn imap(&mut self) -> Result<&mut Imap, Trouble> — La connexion au serveur, ouverte et identifiée au besoin.
+542: Worker::fn ask<T>(&mut self, f: impl FnOnce(&mut Imap) -> imap::Result<T>) -> Result<T, Trouble> — Demande quelque chose au serveur de réception.
+549: Worker::fn open(&mut self, folder: &str) -> Done — Ouvre le dossier sur le serveur s'il ne l'est pas déjà.
+564: Worker::fn look_for(&mut self, folder: &str, id: &str) -> Result<Option<u32>, Trouble> — The number of the message that has this Message-ID in a folder.
+575: Worker::fn update(&self, folder: &str, change: impl FnOnce(&mut Vec<Summary>)) — Change la liste gardée d'un dossier et l'annonce à la fenêtre.
+584: Worker::fn left(&self, folder: &str, uids: &[u32]) — Messages have left a folder: the kept list and the window know it.
+590: Worker::fn run(&mut self, command: &Command, again: bool) -> Done — `again`: the connection fell the first time, and part of it may have been done.
+648: Worker::fn drop_message(&mut self, folder: &str, uid: u32) -> Done — Retire un message d'un dossier sur le serveur et de la liste gardée.
+657: Worker::fn save_draft(&mut self, draft: &Draft, replace: Option<&(String, u32)>, again: bool) -> Done
+683: Worker::fn keep_copy(&mut self, draft: &Draft, again: bool) -> Done — Puts the copy of a message that has just left in "Sent".
+703: Worker::fn search(&mut self, folder: &str, text: &str) -> Done — Cherche dans le texte des messages : d'abord ceux gardés sur ce PC (la réponse vient tout de suite, même sans connexion), puis le
+751: Worker::fn sync(&mut self, wanted: &str) -> Done
+805: Worker::fn read(&mut self, folder: &str, uid: u32) -> Done
+835: Worker::fn send(&mut self, draft: &Draft) -> Done
 
 ## crates/mail-core/src/fuzz.rs
 7: pub struct Rng(u64); — Un générateur simple et rejouable (xorshift).
@@ -82,11 +82,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 19: fn find_no_case(text: &str, needle: &str) -> Option<usize> — Où commence `needle` (en minuscules) dans `text`, sans tenir compte de la casse.
 26: fn tag_end(tag: &str) -> Option<usize> — La fin d'une balise (sa place, après « < ») : le premier « > » hors des guillemets d'un attribut.
 42: fn link_address(href: &str) -> String — L'adresse d'un lien, d'un seul tenant : sans espace, retour à la ligne ni caractère invisible qui la déguiserait.
-47: fn attribute(tag: &str, name: &str) -> Option<String> — La valeur d'un attribut d'une balise : `attribute("a href=\"x\" id=y", "href")` donne `x`.
-67: fn entity(name: &str) -> Option<char> — Le caractère d'une entité : « &eacute;
-144: fn push_text(out: &mut String, raw: &str, keep_lines: bool) — Le texte entre deux balises : entités remplacées, espaces et retours à la ligne ramenés à un espace.
-177: fn new_line(out: &mut String, blank: bool) — Commence une nouvelle ligne (une seule ligne vide de suite au plus).
-193: pub fn to_text(html: &str) -> String — Rend un message en HTML en texte à lire.
+54: fn attribute(tag: &str, name: &str) -> Option<String> — La valeur d'un attribut d'une balise : `attribute("a href=\"x\" id=y", "href")` donne `x`.
+74: fn entity(name: &str) -> Option<char> — Le caractère d'une entité : « &eacute;
+151: fn entity_at(rest: &str) -> Option<(char, usize)> — L'entité par laquelle commence `rest`, si elle se termine vite par un point-virgule : son caractère, sa longueur écrite.
+158: fn push_text(out: &mut String, raw: &str, keep_lines: bool) — Le texte entre deux balises : entités remplacées, espaces et retours à la ligne ramenés à un espace.
+186: fn new_line(out: &mut String, blank: bool) — Commence une nouvelle ligne (une seule ligne vide de suite au plus).
+202: pub fn to_text(html: &str) -> String — Rend un message en HTML en texte à lire.
 
 ## crates/mail-core/src/imap.rs
 16: const LINE_MAX: usize = 16 * 1024 * 1024; — Ce qu'un serveur peut nous envoyer au plus : il ne doit pas pouvoir remplir la mémoire ni nous tenir pour toujours.
@@ -105,53 +106,55 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 99: Tok::fn text(&self) -> Option<String> — Le texte d'un mot ou d'une chaîne (NIL : rien).
 111: pub enum Role — Ce à quoi sert un dossier.
 124: pub struct Folder
-140: pub struct Mailbox — L'état d'un dossier au moment où on l'ouvre.
-148: pub struct Flags
-157: Flags::fn of(list: &[Tok]) -> Flags
-164: fn quoted(s: &str) -> Option<String> — Un texte entre guillemets pour une commande.
-169: pub fn decode_name(raw: &str) -> String — Un nom de dossier en « UTF-7 modifié » (la façon d'IMAP d'écrire les accents) rendu lisible.
-216: fn role_of(flags: &[Tok], name: &str) -> Role — À quoi sert un dossier : d'après les marques du serveur, sinon d'après son nom (en anglais et en français).
-244: pub fn uid_set(uids: &[u32]) -> String — Une suite de numéros de messages pour une commande : « 3,5:9,12 ».
-265: enum Part<'a> — Un morceau d'une commande : du texte, ou des octets que le serveur doit accepter avant qu'on les envoie.
-270: pub struct Imap
-291: fn greets_like_microsoft(greeting: &[u8]) -> bool — Un mot d'accueil de Microsoft 365 : « ...
-299: Imap::pub fn connect(server: &Endpoint) -> Result<Imap> — Se connecte et lit le mot d'accueil du serveur.
-303: Imap::fn greeted(conn: Conn, server: &Endpoint) -> Result<Imap>
-326: Imap::fn over(conn: Conn, tag: u32) -> Imap
-342: Imap::pub fn certificate(&self) -> String — L'empreinte du certificat du serveur.
-347: Imap::fn begin(&mut self) -> String — Une commande commence : le compte de ce qu'elle reçoit repart de zéro.
-354: Imap::fn capabilities(&mut self) -> Result<()>
-364: Imap::pub fn can(&self, what: &str) -> bool
-370: Imap::fn fill(&mut self) -> io::Result<()>
-394: Imap::fn line(&mut self) -> io::Result<Vec<u8>> — Une ligne, sans son retour à la ligne.
-413: Imap::fn exact(&mut self, n: usize) -> io::Result<Vec<u8>>
-427: Imap::fn tokens(&mut self, first: Vec<u8>) -> io::Result<Vec<Tok>> — Découpe une réponse (une ligne, et les octets annoncés qu'elle contient) en morceaux.
-497: Imap::fn command(&mut self, text: &str) -> Result<Vec<Vec<Tok>>> — Envoie une commande et renvoie les réponses de données (« * ...
-501: Imap::fn send(&mut self, parts: &[Part]) -> Result<Vec<Vec<Tok>>>
-547: Imap::fn status(&self, tag: &str, line: &[u8]) -> Option<Result<()>> — Le compte rendu de la commande `tag`, si cette ligne l'est.
-559: Imap::fn arg<'a>(parts: &mut Vec<Part<'a>>, text: &'a str) — Un nom de dossier ou un mot de passe dans une commande.
-569: Imap::pub fn login(&mut self, user: &str, password: &str) -> Result<()> — S'identifie.
-588: Imap::fn try_login(&mut self, user: &str, password: &str) -> Result<()>
-618: Imap::pub fn login_token(&mut self, user: &str, token: &str) -> Result<()> — S'identifie par un jeton du fournisseur (XOAUTH2), comme l'exige Microsoft.
-646: Imap::pub fn folders(&mut self) -> Result<Vec<Folder>> — Tous les dossiers du compte, la boîte de réception d'abord, puis par rôle, puis par nom.
-687: Imap::pub fn select(&mut self, folder: &str) -> Result<Mailbox> — Ouvre un dossier : les commandes suivantes portent sur lui.
-712: Imap::fn fetched(data: &[Vec<Tok>]) -> impl Iterator<Item = &[Tok]> — Les éléments (nom, valeur) de chaque réponse FETCH.
-719: Imap::fn item<'a>(items: &'a [Tok], name: &str) -> Option<&'a Tok>
-724: Imap::pub fn recent_flags(&mut self, exists: u32, limit: u32) -> Result<Vec<(u32, Flags)>> — Le numéro et les drapeaux des `limit` messages les plus récents du dossier ouvert, qui en compte `exists`.
-742: Imap::pub fn summaries(&mut self, uids: &[u32]) -> Result<Vec<Summary>> — Ce qu'il faut pour afficher ces messages dans la liste : expéditeur, objet, date, taille, drapeaux.
-772: Imap::pub fn body(&mut self, uid: u32) -> Result<Vec<u8>> — Le message entier, tel que le serveur le garde.
-783: Imap::pub fn set_flag(&mut self, uids: &[u32], flag: &str, on: bool) -> Result<()> — Pose ou retire un drapeau (« \Seen », « \Flagged ») sur des messages du dossier ouvert.
-791: Imap::pub fn move_to(&mut self, uids: &[u32], folder: &str) -> Result<()> — Déplace des messages du dossier ouvert vers un autre.
-807: Imap::pub fn remove(&mut self, uids: &[u32]) -> Result<()> — Retire pour de bon des messages du dossier ouvert.
-832: Imap::fn search_uids(&mut self, command: &str) -> Result<Vec<u32>> — Les numéros que donne une recherche (« * SEARCH 4 2 »), triés.
-846: Imap::pub fn find_message_id(&mut self, id: &str) -> Result<Vec<u32>> — Les messages du dossier ouvert dont l'en-tête « Message-ID » est celui-là (un brouillon que le serveur n'a pas numéroté en le dépo
-862: Imap::pub fn append(&mut self, folder: &str, message: &[u8]) -> Result<()> — Dépose un message dans un dossier (la copie d'un message envoyé, par exemple), déjà lu.
-871: Imap::pub fn append_draft(&mut self, folder: &str, message: &[u8]) -> Result<Option<u32>> — Dépose un brouillon dans un dossier.
-883: Imap::pub fn search_text(&mut self, words: &[String]) -> Result<Vec<u32>> — Les messages du dossier ouvert dont le texte (en-têtes compris) contient chacun de ces mots.
-913: Imap::pub fn idle(&mut self, stop: &dyn Fn() -> bool, changed: &mut dyn FnMut()) -> Result<()> — Attend que le dossier ouvert change (IDLE) : un message arrive, part, change de marque.
-966: Imap::pub fn noop(&mut self) -> Result<()> — Rien à demander : garde la connexion en vie, et dit si elle l'est encore.
-970: Imap::pub fn logout(mut self)
-977: fn passing(message: &str) -> bool — Un refus qui peut passer tout seul (serveur occupé, trop de connexions), et qui ne dit rien du mot de passe.
+141: pub fn folder_of(folders: &[Folder], role: Role) -> Option<&Folder> — The folder of an account where what has this role goes (sent copies, drafts, deleted messages...).
+148: pub struct Mailbox — L'état d'un dossier au moment où on l'ouvre.
+156: pub struct Flags
+165: Flags::fn of(list: &[Tok]) -> Flags
+172: fn quoted(s: &str) -> Option<String> — Un texte entre guillemets pour une commande.
+177: pub fn decode_name(raw: &str) -> String — Un nom de dossier en « UTF-7 modifié » (la façon d'IMAP d'écrire les accents) rendu lisible.
+225: fn role_of(flags: &[Tok], name: &str) -> (Role, bool) — À quoi sert un dossier, et si c'est le serveur qui le dit : d'après ses marques, sinon d'après son nom.
+264: fn choose(folders: &mut [(String, Folder)], marked: &std::collections::HashSet<String>) — Settles what each folder is for, now that they are all known (`marked`: the server says so).
+284: pub fn uid_set(uids: &[u32]) -> String — Une suite de numéros de messages pour une commande : « 3,5:9,12 ».
+305: enum Part<'a> — Un morceau d'une commande : du texte, ou des octets que le serveur doit accepter avant qu'on les envoie.
+310: pub struct Imap
+331: fn greets_like_microsoft(greeting: &[u8]) -> bool — Un mot d'accueil de Microsoft 365 : « ...
+339: Imap::pub fn connect(server: &Endpoint) -> Result<Imap> — Se connecte et lit le mot d'accueil du serveur.
+343: Imap::fn greeted(conn: Conn, server: &Endpoint) -> Result<Imap>
+366: Imap::fn over(conn: Conn, tag: u32) -> Imap
+382: Imap::pub fn certificate(&self) -> String — L'empreinte du certificat du serveur.
+387: Imap::fn begin(&mut self) -> String — Une commande commence : le compte de ce qu'elle reçoit repart de zéro.
+394: Imap::fn capabilities(&mut self) -> Result<()>
+404: Imap::pub fn can(&self, what: &str) -> bool
+410: Imap::fn fill(&mut self) -> io::Result<()>
+434: Imap::fn line(&mut self) -> io::Result<Vec<u8>> — Une ligne, sans son retour à la ligne.
+453: Imap::fn exact(&mut self, n: usize) -> io::Result<Vec<u8>>
+467: Imap::fn tokens(&mut self, first: Vec<u8>) -> io::Result<Vec<Tok>> — Découpe une réponse (une ligne, et les octets annoncés qu'elle contient) en morceaux.
+537: Imap::fn command(&mut self, text: &str) -> Result<Vec<Vec<Tok>>> — Envoie une commande et renvoie les réponses de données (« * ...
+541: Imap::fn send(&mut self, parts: &[Part]) -> Result<Vec<Vec<Tok>>>
+587: Imap::fn status(&self, tag: &str, line: &[u8]) -> Option<Result<()>> — Le compte rendu de la commande `tag`, si cette ligne l'est.
+599: Imap::fn arg<'a>(parts: &mut Vec<Part<'a>>, text: &'a str) — Un nom de dossier ou un mot de passe dans une commande.
+609: Imap::pub fn login(&mut self, user: &str, password: &str) -> Result<()> — S'identifie.
+628: Imap::fn try_login(&mut self, user: &str, password: &str) -> Result<()>
+658: Imap::pub fn login_token(&mut self, user: &str, token: &str) -> Result<()> — S'identifie par un jeton du fournisseur (XOAUTH2), comme l'exige Microsoft.
+686: Imap::pub fn folders(&mut self) -> Result<Vec<Folder>> — Tous les dossiers du compte, la boîte de réception d'abord, puis par rôle, puis par nom.
+733: Imap::pub fn select(&mut self, folder: &str) -> Result<Mailbox> — Ouvre un dossier : les commandes suivantes portent sur lui.
+758: Imap::fn fetched(data: &[Vec<Tok>]) -> impl Iterator<Item = &[Tok]> — Les éléments (nom, valeur) de chaque réponse FETCH.
+765: Imap::fn item<'a>(items: &'a [Tok], name: &str) -> Option<&'a Tok>
+770: Imap::pub fn recent_flags(&mut self, exists: u32, limit: u32) -> Result<Vec<(u32, Flags)>> — Le numéro et les drapeaux des `limit` messages les plus récents du dossier ouvert, qui en compte `exists`.
+788: Imap::pub fn summaries(&mut self, uids: &[u32]) -> Result<Vec<Summary>> — Ce qu'il faut pour afficher ces messages dans la liste : expéditeur, objet, date, taille, drapeaux.
+818: Imap::pub fn body(&mut self, uid: u32) -> Result<Vec<u8>> — Le message entier, tel que le serveur le garde.
+829: Imap::pub fn set_flag(&mut self, uids: &[u32], flag: &str, on: bool) -> Result<()> — Pose ou retire un drapeau (« \Seen », « \Flagged ») sur des messages du dossier ouvert.
+837: Imap::pub fn move_to(&mut self, uids: &[u32], folder: &str) -> Result<()> — Déplace des messages du dossier ouvert vers un autre.
+853: Imap::pub fn remove(&mut self, uids: &[u32]) -> Result<()> — Retire pour de bon des messages du dossier ouvert.
+878: Imap::fn search_uids(&mut self, command: &str) -> Result<Vec<u32>> — Les numéros que donne une recherche (« * SEARCH 4 2 »), triés.
+892: Imap::pub fn find_message_id(&mut self, id: &str) -> Result<Vec<u32>> — Les messages du dossier ouvert dont l'en-tête « Message-ID » est celui-là (un brouillon que le serveur n'a pas numéroté en le dépo
+908: Imap::pub fn append(&mut self, folder: &str, message: &[u8]) -> Result<()> — Dépose un message dans un dossier (la copie d'un message envoyé, par exemple), déjà lu.
+917: Imap::pub fn append_draft(&mut self, folder: &str, message: &[u8]) -> Result<Option<u32>> — Dépose un brouillon dans un dossier.
+929: Imap::pub fn search_text(&mut self, words: &[String]) -> Result<Vec<u32>> — Les messages du dossier ouvert dont le texte (en-têtes compris) contient chacun de ces mots.
+959: Imap::pub fn idle(&mut self, stop: &dyn Fn() -> bool, changed: &mut dyn FnMut()) -> Result<()> — Attend que le dossier ouvert change (IDLE) : un message arrive, part, change de marque.
+1012: Imap::pub fn noop(&mut self) -> Result<()> — Rien à demander : garde la connexion en vie, et dit si elle l'est encore.
+1016: Imap::pub fn logout(mut self)
+1023: fn passing(message: &str) -> bool — Un refus qui peut passer tout seul (serveur occupé, trop de connexions), et qui ne dit rien du mot de passe.
 
 ## crates/mail-core/src/message.rs
 9: pub struct Summary — Ce qu'il faut d'un message pour l'afficher dans la liste.
@@ -159,48 +162,59 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 39: pub struct Parsed — Un message lu en entier.
 57: fn deceiving(c: char) -> bool — Les caractères qui ne se voient pas mais changent ce qui se lit : ceux qui retournent le sens du texte (un nom de fichier « annexe
 62: pub fn visible(text: &str) -> String — Un texte sans caractère de commande ni caractère trompeur.
-68: pub fn one_line(text: &str, most: usize) -> String — Un texte d'en-tête sur une seule ligne, montrable et réutilisable dans un en-tête : pas de retour à la ligne qui en ajouterait un 
+68: pub fn one_line(text: &str, most: usize) -> String — Un texte d'en-tête sur une seule ligne, montrable et réutilisable dans un en-tête : pas de retour à la ligne qui en ajouterait un
 87: fn body_text(text: &str) -> (String, bool) — Le texte d'un message, montrable : une fin de ligne est « \n », rien n'y commande l'affichage.
 111: const TEXT_MAX: usize = 1024 * 1024; — Texte d'un message gardé pour l'affichage au plus (le message entier reste dans la boîte).
 113: const PEOPLE_MAX: usize = 500; — Personnes d'un champ d'adresses, références d'un message, pièces jointes : au-delà, ce n'est plus du courrier.
-114: const REFERENCES_MAX: usize = 60;
-115: const FILES_MAX: usize = 200;
-119: const RUNS: [&str; 47] = [ — Les extensions que Windows exécute ou qui en lancent d'autres : elles se disent avant d'être enregistrées.
-126: pub fn can_run(name: &str) -> bool — Ouvrir ce fichier peut lancer un programme.
-133: pub fn file_name(name: &str) -> String — Le nom d'un fichier joint, sans rien qui vise un autre endroit ni qui trompe : pas de dossier, de caractère interdit par Windows, 
-156: fn show(name: Option<&str>, address: Option<&str>) -> String
-168: fn quoted_name(name: &str) -> String — Un nom qui contient une virgule ou un chevron s'écrit entre guillemets : il ne doit pas se lire comme une autre personne quand on 
-172: fn people(list: Option<mail_parser::AddressList<'_>>) -> String
-177: fn message_id(text: &str) -> String — Un identifiant de message (« Message-ID ») : sans espace ni chevron, d'une longueur raisonnable.
-182: fn summary_of(m: &mail_parser::Message<'_>) -> Summary
-208: fn parser() -> MessageParser — Le lecteur de messages, avec des limites : un message piégé (des milliers de parties emboîtées) ne l'occupe pas.
-213: pub fn summary(header: &[u8]) -> Summary — Lit les en-têtes d'un message (ceux que le serveur donne pour la liste).
-218: pub fn parse(raw: &[u8]) -> Parsed — Lit un message entier.
-251: pub fn attachment(raw: &[u8], index: usize) -> Option<Vec<u8>> — Le contenu d'une pièce jointe d'un message.
-257: pub fn parse_internal_date(text: &str) -> Option<i64> — « 10-Nov-2026 12:00:05 +0000 » (la date où le serveur a reçu un message) en secondes depuis 1970.
-278: fn days_from_civil(y: i64, m: i64, d: i64) -> i64 — Jours depuis le 1er janvier 1970.
-287: fn civil(t: i64) -> (i64, i64, i64, i64, i64, i64, i64) — (année, mois, jour, heure, minute, seconde, jour de la semaine avec dimanche = 0) d'un instant en UTC.
-300: fn rfc5322_date(t: i64) -> String — La date d'un message à envoyer : « Tue, 10 Nov 2026 12:00:00 +0000 ».
-311: pub struct Draft — Un message à envoyer.
-328: fn pieces(field: &str) -> Vec<&str> — Découpe un champ d'adresses aux virgules et aux points-virgules, sauf ceux d'un nom entre guillemets.
-345: pub fn addresses(field: &str) -> Vec<String> — Les adresses d'un champ « À » : ce que le serveur d'envoi doit recevoir.
-365: pub fn on_the_wire(address: &str) -> String — An address as the servers know it: a domain written with accents goes by its other name (« xn--...
-380: fn encoded(text: &str) -> String — Un texte d'en-tête : tel quel s'il est en ASCII, sinon sous la forme « =?UTF-8?B?...?= », par mots de 36 octets au plus pour que l
-400: fn starred(name: &str) -> String — The name of a file as the standard wants it (RFC 2231): « filename*=UTF-8''%C3%A9t%C3%A9.pdf ».
-407: fn address_header(field: &str) -> String — Un champ d'adresses pour l'en-tête : les noms qui ont des accents sont encodés, les adresses restent telles quelles.
-429: fn base64_lines(data: &[u8]) -> String — Un texte en base64, par lignes de 76 caractères.
-439: fn plain_part(text: &str) -> String
-452: pub fn build(draft: &Draft, now: i64, unique: u64) -> Vec<u8> — Le message tel qu'il part : en-têtes puis corps.
-458: pub fn build_kept(draft: &Draft, now: i64, unique: u64) -> Vec<u8> — Le même message, gardé pour soi (Brouillons, Envoyés) : la copie cachée y figure, pour s'en souvenir.
-462: fn write(draft: &Draft, now: i64, unique: u64, keep_bcc: bool) -> Vec<u8>
-509: pub fn addresses_lenient(field: &str) -> Vec<String> — Les adresses bien écrites d'un champ, en passant celles qui ne le sont pas (encore en train d'être tapées).
-514: pub fn people_in(field: &str) -> Vec<(String, String)> — Les personnes d'un champ d'adresses : (nom, adresse), dans l'ordre, sans celles qui sont mal écrites.
-529: pub struct Mailto — Ce qu'un lien « mailto: » demande d'écrire.
-538: pub fn mailto(link: &str) -> Option<Mailto> — Lit un lien « mailto:ann@example.com?subject=...
-577: pub fn fold(s: &str) -> String — Minuscules et sans les accents les plus courants : pour chercher sans y penser.
-597: pub fn threads(messages: &[Summary]) -> Vec<usize> — Les conversations d'une liste de messages : pour chacun, le numéro de sa conversation (le même pour tous les messages qui se répon
-654: pub fn subject_with(prefix: &str, subject: &str) -> String — L'objet d'une réponse ou d'un transfert : un seul « Re: », un seul « Fwd: ».
-660: pub fn quote(who: &str, when: &str, text: &str) -> String — Le texte d'un message, cité : chaque ligne précédée de « > », sous une ligne qui dit de qui et de quand il est.
+116: const UNFINISHED_MAX: usize = 20_000; — What is not an address yet in a field, at most: a whole list of addresses, where the commas are missing, is one piece.
+119: const FIELD_MAX: usize = 300_000; — The people of a field shown at most, in bytes.
+120: const REFERENCES_MAX: usize = 60;
+121: const FILES_MAX: usize = 200;
+125: const RUNS: [&str; 57] = [ — Les extensions que Windows exécute ou qui en lancent d'autres : elles se disent avant d'être enregistrées.
+133: pub fn can_run(name: &str) -> bool — Ouvrir ce fichier peut lancer un programme.
+140: pub fn file_name(name: &str) -> String — Le nom d'un fichier joint, sans rien qui vise un autre endroit ni qui trompe : pas de dossier, de caractère interdit par Windows,
+165: pub fn person(name: &str, address: &str) -> String — Une personne telle qu'elle s'écrit dans un champ d'adresses : « Ann <ann@example.com> », ou son adresse seule si elle n'a pas de n
+177: fn quoted_name(name: &str) -> String — Un nom qui contient une virgule s'écrit entre guillemets, sans chevrons ni guillemets à lui : il ne doit pas se lire comme une aut
+183: fn people(list: Option<mail_parser::AddressList<'_>>) -> String
+196: fn message_id(text: &str) -> String — Un identifiant de message (« Message-ID ») : sans espace ni chevron, d'une longueur raisonnable.
+201: fn summary_of(m: &mail_parser::Message<'_>) -> Summary
+227: fn parser() -> MessageParser — Le lecteur de messages, avec des limites : un message piégé (des milliers de parties emboîtées) ne l'occupe pas.
+232: pub fn summary(header: &[u8]) -> Summary — Lit les en-têtes d'un message (ceux que le serveur donne pour la liste).
+238: fn readable(m: &mail_parser::Message<'_>) -> (String, bool) — The text to read of a message, and whether some of it was HTML.
+264: fn files<'m>(m: &'m mail_parser::Message<'_>) -> impl Iterator<Item = mail_parser::MessagePart<'m>> — The files that come with a message, in its order: `Attachment::index` is a place in this list.
+274: fn unnamed(kind: &str) -> &'static str — The name of a file that came without one.
+286: pub fn parse(raw: &[u8]) -> Parsed — Lit un message entier.
+310: pub fn attachment(raw: &[u8], index: usize) -> Option<Vec<u8>> — Le contenu d'une pièce jointe d'un message.
+316: pub fn parse_internal_date(text: &str) -> Option<i64> — « 10-Nov-2026 12:00:05 +0000 » (la date où le serveur a reçu un message) en secondes depuis 1970.
+337: pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 — Jours depuis le 1er janvier 1970.
+346: fn civil(t: i64) -> (i64, i64, i64, i64, i64, i64, i64) — (année, mois, jour, heure, minute, seconde, jour de la semaine avec dimanche = 0) d'un instant en UTC.
+359: fn rfc5322_date(t: i64) -> String — La date d'un message à envoyer : « Tue, 10 Nov 2026 12:00:00 +0000 ».
+370: pub struct Draft — Un message à envoyer.
+387: fn pieces(field: &str) -> Vec<&str> — Découpe un champ d'adresses aux virgules et aux points-virgules, sauf ceux d'un nom entre guillemets.
+395: fn separators(field: &str) -> impl Iterator<Item = usize> — The places of the commas and semicolons that stand between two people.
+404: pub fn last_person(field: &str) -> usize — Where the last person of an address field begins, the one being typed.
+409: fn is_address(address: &str) -> bool — « ann@example.com »: written as an address is.
+415: fn split_person(piece: &str) -> Option<(&str, &str)> — « Nom <adresse> » coupé en (nom, adresse).
+424: fn one_person(piece: &str, name: &str, address: &str) -> bool — This « Name <address> » is about one person only.
+439: pub fn addresses(field: &str) -> Vec<String> — Les adresses d'un champ « À » : ce que le serveur d'envoi doit recevoir.
+456: pub fn on_the_wire(address: &str) -> String — An address as the servers know it: a domain written with accents goes by its other name (« xn--...
+471: fn encoded(text: &str) -> String — Un texte d'en-tête : tel quel s'il est en ASCII, sinon sous la forme « =?UTF-8?B?...?= », par mots de 36 octets au plus pour que l
+476: fn encoded_words(text: &str) -> String
+492: fn starred(name: &str) -> String — The name of a file as the standard wants it (RFC 2231): « filename*=UTF-8''%C3%A9t%C3%A9.pdf ».
+500: fn address_header(field: &str) -> String — Un champ d'adresses pour l'en-tête : les noms qui ont des accents sont encodés, les adresses restent telles quelles.
+530: fn base64_lines(data: &[u8]) -> String — Un texte en base64, par lignes de 76 caractères.
+540: fn plain_part(text: &str) -> String
+553: pub fn build(draft: &Draft, now: i64, unique: u64) -> Vec<u8> — Le message tel qu'il part : en-têtes puis corps.
+559: pub fn build_kept(draft: &Draft, now: i64, unique: u64) -> Vec<u8> — Le même message, gardé pour soi (Brouillons, Envoyés) : la copie cachée y figure, pour s'en souvenir.
+563: fn write(draft: &Draft, now: i64, unique: u64, keep_bcc: bool) -> Vec<u8>
+613: pub fn addresses_lenient(field: &str) -> Vec<String> — Les adresses bien écrites d'un champ, en passant celles qui ne le sont pas (encore en train d'être tapées).
+618: pub fn people_in(field: &str) -> Vec<(String, String)> — Les personnes d'un champ d'adresses : (nom, adresse), dans l'ordre, sans celles qui sont mal écrites.
+630: pub struct Mailto — Ce qu'un lien « mailto: » demande d'écrire.
+639: pub fn mailto(link: &str) -> Option<Mailto> — Lit un lien « mailto:ann@example.com?subject=...
+678: pub fn fold(s: &str) -> String — Minuscules et sans les accents les plus courants : pour chercher sans y penser.
+698: pub fn threads(messages: &[Summary]) -> Vec<usize> — Les conversations d'une liste de messages : pour chacun, le numéro de sa conversation (le même pour tous les messages qui se répon
+755: pub fn subject_with(prefix: &str, subject: &str) -> String — L'objet d'une réponse ou d'un transfert : un seul « Re: », un seul « Fwd: ».
+761: pub fn quote(who: &str, when: &str, text: &str) -> String — Le texte d'un message, cité : chaque ligne précédée de « > », sous une ligne qui dit de qui et de quand il est.
 
 ## crates/mail-core/src/net.rs
 17: pub enum Security — Comment la connexion est protégée.
@@ -330,27 +344,29 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 365: Store::pub fn save_accounts(&self, accounts: &[Account]) -> std::io::Result<()>
 371: Store::pub fn new_id(&self, accounts: &[Account]) -> String — Un identifiant libre pour un nouveau compte.
 376: Store::pub fn remove_account(&self, id: &str) — Retire un compte de ce PC : ses messages gardés et son mot de passe.
-387: Store::fn secrets_file(&self) -> PathBuf
-391: Store::pub fn password(&self, id: &str) -> Option<String>
-399: Store::pub fn set_password(&self, id: &str, user: &str, password: &str) -> bool
-410: Store::pub fn forget_password(&self, id: &str)
-426: Store::fn folder_dir(&self, account: &str, folder: &str) -> PathBuf — Le dossier du disque pour un dossier du compte : son nom peut contenir n'importe quoi, on n'en garde qu'une empreinte.
-430: Store::pub fn folders(&self, account: &str) -> Vec<Folder>
-451: Store::pub fn save_folders(&self, account: &str, folders: &[Folder])
-460: Store::pub fn listing(&self, account: &str, folder: &str) -> Listing
-469: Store::pub fn save_listing(&self, account: &str, folder: &str, listing: &Listing)
-477: Store::pub fn body(&self, account: &str, folder: &str, uid: u32) -> Option<Vec<u8>> — Un message déjà lu, tel que le serveur l'a donné.
-481: Store::pub fn save_body(&self, account: &str, folder: &str, uid: u32, raw: &[u8])
-487: Store::pub fn prune_bodies(&self, account: &str, folder: &str, keep: &[u32]) — Oublie les messages gardés qui ne sont plus dans la liste (supprimés ou déplacés sur le serveur).
-501: Store::pub fn contacts(&self, account: &str, me: &str) -> Vec<Contact> — Les personnes que la boîte gardée connaît (expéditeurs et destinataires de tous les dossiers), les plus fréquentes et les plus réc
-528: Store::pub fn clear_folder(&self, account: &str, folder: &str) — Les numéros de messages ne valent plus (le serveur a refait le dossier) : tout ce qu'on en gardait part.
-540: static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(()); — L'empreinte d'un nom, qui ne changera jamais : elle nomme les dossiers gardés sur le disque.
-542: pub fn stable_hash(name: &str) -> u64
-578: fn target(id: &str) -> String
+384: Store::pub fn clear_account(&self, id: &str) — Forgets the folders and messages kept for an account, not the account nor its password: it leads to another mailbox now, where the
+389: Store::fn drop_account(&self, id: &str)
+398: Store::fn secrets_file(&self) -> PathBuf
+402: Store::pub fn password(&self, id: &str) -> Option<String>
+410: Store::pub fn set_password(&self, id: &str, user: &str, password: &str) -> bool
+421: Store::pub fn forget_password(&self, id: &str)
+437: Store::fn folder_dir(&self, account: &str, folder: &str) -> PathBuf — Le dossier du disque pour un dossier du compte : son nom peut contenir n'importe quoi, on n'en garde qu'une empreinte.
+441: Store::pub fn folders(&self, account: &str) -> Vec<Folder>
+463: Store::pub fn save_folders(&self, account: &str, folders: &[Folder])
+474: Store::pub fn listing(&self, account: &str, folder: &str) -> Listing
+483: Store::pub fn save_listing(&self, account: &str, folder: &str, listing: &Listing)
+491: Store::pub fn body(&self, account: &str, folder: &str, uid: u32) -> Option<Vec<u8>> — Un message déjà lu, tel que le serveur l'a donné.
+495: Store::pub fn save_body(&self, account: &str, folder: &str, uid: u32, raw: &[u8])
+501: Store::pub fn prune_bodies(&self, account: &str, folder: &str, keep: &[u32]) — Oublie les messages gardés qui ne sont plus dans la liste (supprimés ou déplacés sur le serveur).
+516: Store::pub fn contacts(&self, account: &str, me: &str) -> Vec<Contact> — Les personnes que la boîte gardée connaît (expéditeurs et destinataires de tous les dossiers), les plus fréquentes et les plus réc
+543: Store::pub fn clear_folder(&self, account: &str, folder: &str) — Les numéros de messages ne valent plus (le serveur a refait le dossier) : tout ce qu'on en gardait part.
+556: static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(()); — L'empreinte d'un nom, qui ne changera jamais : elle nomme les dossiers gardés sur le disque.
+558: pub fn stable_hash(name: &str) -> u64
+594: fn target(id: &str) -> String
 
 ## crates/mail-core/src/trouble.rs
 8: pub enum Trouble
-47: Trouble::pub fn from_io(host: &str, e: &io::Error) -> Trouble — Une panne de réseau en parlant à `host`.
-66: Trouble::pub fn is_network(&self) -> bool — Le réseau est en cause : se reconnecter, ou attendre, peut suffire.
-71: Trouble::pub fn needs_the_person(&self) -> bool — Réessayer tout seul ne servirait à rien (et un serveur bloque qui insiste avec un mauvais mot de passe).
-78: pub fn words(text: &str) -> String — Les mots d'un serveur, montrables : sur une ligne, sans caractère de commande, pas trop longs.
+49: Trouble::pub fn from_io(host: &str, e: &io::Error) -> Trouble — Une panne de réseau en parlant à `host`.
+68: Trouble::pub fn is_network(&self) -> bool — Le réseau est en cause : se reconnecter, ou attendre, peut suffire.
+73: Trouble::pub fn needs_the_person(&self) -> bool — Réessayer tout seul ne servirait à rien (et un serveur bloque qui insiste avec un mauvais mot de passe).
+80: pub fn words(text: &str) -> String — Les mots d'un serveur, montrables : sur une ligne, sans caractère de commande, pas trop longs.

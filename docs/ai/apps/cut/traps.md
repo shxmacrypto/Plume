@@ -8,16 +8,19 @@ Paths start at `apps/cut/src/`.
 - **Clips of a track are sorted by start and never overlap.** Every edit in `model.rs` checks with `Project::fits` and re-sorts; moves are all or nothing.
 - **Positions are whole frames.** Converting the frame rate goes through `Project::set_fps` (rounding then removing overlaps), and the playhead through `props::frame_at_rate`.
 - **Ids only grow.** `History::undo`/`redo` keep the larger `next_id`; `project::from_json` raises it. Thumbnails, filmstrips, waveforms and frames are cached by media id; a reused id would show another file's pictures (test `undone_ids_are_never_given_again`).
-- **Worker results check `generation`.** Media ids restart in every project, so `load_assets` results from a project closed meanwhile are dropped.
+- **The mouse may hold the project.** During a drag `App::project` is made again from `Drag::before` at each move: what is saved is `before`, and an answer that edits the project waits for the end of the drag (`App::later`), else the next move takes it away.
+- **The disk is not asked on the window's thread** for a project: `project::load` and `project::card` run on threads (a network disk that is off answers after many seconds). `Hit::Recent(i)` is a place in `App::cards`, which does not move while the start screen shows.
+- **Every file of the person is given with `ffmpeg::MEDIA`** before its `-i`.
+- **Worker results check `generation`.** Media ids restart in every project, so `asset_workers` results from a project closed meanwhile are dropped.
 - **The preview and the export must agree.** Paused frames are drawn by the window (`compose`, `draw_text_layer`, `preview::adjust`), playing and export by FFmpeg (`render::plan`). Ramps (the `fade` filters vs `Project::layers`), text motion (`render::text_motion` vs `motion_expr`) and placement (`render::place`) are shared or mirrored; change both sides together.
 - **Nothing the user typed goes inside the filter graph.** Texts are pictures drawn by `title.rs`, numbers pass `render::n`; media paths are separate arguments.
 - **Main track.** The first `TrackKind::Video` track is the main one (`is_main`); it can be neither removed nor duplicated (`ONE_MAIN`). A dip on it goes through black; on other tracks the picture fades.
-- **Read a media through `source::input`, not `Media::path`,** wherever FFmpeg is given a file: a HEIC, a photo turned by its camera or one in Display P3 is read from its PNG. `source::look` must have run for it (`App::load_assets`, `export::run`).
+- **Read a media through `source::input`, not `Media::path`,** wherever FFmpeg is given a file: a HEIC, a photo turned by its camera or one in Display P3 is read from its PNG. `source::look` must have run for it (`App::asset_workers`, `export::run`).
 - **A command line stays short.** Windows takes 32 767 characters: a run holds at most 48 clips (`render::CLIPS`, `play_to`, `parts`). Never plan the whole of a project for a run without going through them.
 - **A photo is read once and repeated by the graph** (`render::still`), never with `-loop 1`, which some picture readers do not know.
 - **`setpts` drops what follows the point.** 1.333333 s at 30 frames a second is frame 39.99999: a clip moved without `round` (`render::moved`) comes one frame early and leaves a black one before the next cut; and what is laid over the film is enabled half a frame early (`render::since`). Test `a_film_made_in_parts_is_whole` looks at every frame.
 - **The box of a text on screen is what was drawn** (`App::text_boxes`), so a click finds the text it sees.
-- **Late answers are dropped**: `imported`, `found_media` and `load_assets` compare `generation`.
+- **Late answers are dropped**: `imported`, `found_media` and `asset_workers` compare `generation`.
 - **An export never overwrites** (`reserve` creates the file) and never leaves a half-made file (deleted on error, cancel, and by `Ctl::abandon` at close).
 
 ## Decisions and their reason

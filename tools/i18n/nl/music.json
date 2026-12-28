@@ -650,7 +650,7 @@
  "657": "Gewijzigde nummers: {a}. Niet gewijzigd: {b}.",
  "658": "Nummerinfo opgeslagen",
  "659": "In het bestand zelf geschreven: elke speler toont het.",
- "660": "Alleen wat u wijzigt, wordt in elk ervan geschreven.",
+ "660": "Alleen wat je wijzigt, wordt in elk ervan opgeslagen.",
  "661": "Opslaan…",
  "662": "Afbeelding behouden",
  "663": "Afbeelding verwijderen",
@@ -661,5 +661,13 @@
  "668": "Meerdere nummers achter elkaar konden niet worden afgespeeld: {s}",
  "669": "Nummers die daar worden toegevoegd, hernoemd of verwijderd, verschijnen hier vanzelf.",
  "670": "Deze pc kan geen Opus-nummers lezen: de decoder van Windows ontbreekt.",
- "671": "Alle nummers klinken even luid, van YouTube, SoundCloud of je eigen bestanden."
+ "671": "Alle nummers klinken even luid, van YouTube, SoundCloud of je eigen bestanden.",
+ "672": "Deze link komt niet van Spotify, Apple Music, Deezer, SoundCloud of YouTube.",
+ "673": "Gebruik een link naar een afspeellijst, album of nummer op Spotify.",
+ "674": "Gebruik een link naar een afspeellijst, album of nummer op Deezer.",
+ "675": "Geen nummers gevonden via deze link. Is de afspeellijst openbaar?",
+ "676": "De pagina achter deze link kon niet worden gelezen.",
+ "677": "De luistergeschiedenis kon niet worden gewist omdat een ander programma die gebruikt.",
+ "678": "Er is geen audio-uitgang beschikbaar om het geluid af te spelen.",
+ "679": "Een ander programma gebruikt Ctrl+Shift+L: gebruik deze schakelaar of sluit dat programma."
 }

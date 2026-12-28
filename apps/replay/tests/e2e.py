@@ -2,7 +2,7 @@
 
   python apps/replay/tests/e2e.py <plume-replay.exe> [part ...] [--shots DIR]
 
-The parts: clip, page, library, settings, first, away, quit, held, card, lacks (all of them when none is named; each has a
+The parts: clip, shape, page, library, tray, settings, first, away, quit, held, card, lacks (all of them when none is named; each has a
 folder and a port of its own, so several can run at the same time).
 
 Everything happens on a Windows desktop that nobody sees: the script starts itself again there. No window on the screen,
@@ -14,7 +14,7 @@ started is ended. The files are read by this script itself, and decoded whole by
 import ctypes, hashlib, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 from ctypes import wintypes as w
 
-PARTS = ["clip", "page", "library", "settings", "first", "away", "quit", "held", "card", "lacks"]
+PARTS = ["clip", "shape", "page", "library", "tray", "settings", "first", "away", "quit", "held", "card", "lacks"]
 SAFE = 0x08000000 | 0x00004000  # no console window, below normal priority
 
 ok = fail = 0
@@ -194,9 +194,9 @@ class App:
         while not os.path.exists(file) and time.time() < end:
             time.sleep(0.05)
 
-    def game(self, name="Test: the Game", secs=3.0, pid=1):
+    def game(self, name="Test: the Game", secs=3.0, pid=1, **more):
         """The made-up game comes in front, and is kept for that long."""
-        self.cmd("seen", what="game", name=name, exe="test.exe", pid=pid)
+        self.cmd("seen", what="game", name=name, exe="test.exe", pid=pid, **more)
         self.wait(lambda s: s["live"]["state"] == "Ready", 20)
         time.sleep(secs)
 
@@ -254,13 +254,18 @@ def facts(file):
     return out
 
 
+def ffmpeg():
+    """FFmpeg's program, or None when there is none here."""
+    tools = os.environ.get("PLUME_TOOLS_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "Plume", "tools")
+    p = os.path.join(tools, "ffmpeg.exe")
+    return p if os.path.isfile(p) else None
+
+
 def decodes(file):
     """FFmpeg reads it whole without a word (True too when there is no FFmpeg here)."""
-    tools = os.environ.get("PLUME_TOOLS_DIR") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Plume", "tools")
-    ffmpeg = os.path.join(tools, "ffmpeg.exe")
-    if not os.path.isfile(ffmpeg):
+    if not ffmpeg():
         return True
-    r = subprocess.run([ffmpeg, "-v", "error", "-xerror", "-i", file, "-f", "null", "-"], capture_output=True, text=True, creationflags=SAFE)
+    r = subprocess.run([ffmpeg(), "-v", "error", "-xerror", "-i", file, "-f", "null", "-"], capture_output=True, text=True, creationflags=SAFE)
     return r.returncode == 0 and not r.stderr.strip()
 
 
@@ -328,6 +333,38 @@ def part_clip():
         a.cmd("press")
         s = a.wait(lambda s: s["live"]["state"] == "Ready", 20)
         check(s["set"]["games"][0]["take"] and s["chimes"] == [0, 1], "the key says yes, and the sound that no clip was saved", s["chimes"])
+    # no key is chosen: there is nothing to press, so nothing is said over the screen, and it does not count as asked
+    with App("clip-ask-no-key", {"key_save": ""}) as a:
+        a.cmd("seen", what="unknown", name="Some Program", exe="some.exe")
+        s = a.state()
+        check(s["live"]["state"] == 'Ask("Some Program")' and not s["set"]["met"] and not s["toast"], "without a key, only the window asks", s["set"]["met"], s["toast"])
+        a.cmd("seen", what="gone")
+        a.cmd("set", key="key_save", value="F9")
+        a.cmd("seen", what="unknown", name="Some Program", exe="some.exe")
+        s = a.state()
+        check((s["toast"] or {}).get("title") == "Is Some Program a game?" and s["set"]["met"] == ["some.exe"], "once there is one, it is asked over the screen", s["set"]["met"], s["toast"])
+
+
+def part_shape():
+    """A desktop in 4:3 on a wide screen: the card widens everything on its way out, after what can be captured."""
+    wide = {"PLUME_REPLAY_WIDER": "1.3333"}
+    for name, more, set_, size in [("shape", wide, {}, (1920, 1080)), ("shape-way", {**wide, "PLUME_REPLAY_BLT": "1"}, {}, (1920, 1080)),
+                                   ("shape-off", wide, {"stretch": False}, (1440, 1080)), ("shape-same", {}, {}, (1440, 1080))]:
+        with App(name, set_, env=more) as a:
+            a.game(secs=3, w=1440, h=1080)
+            c = a.clip()["path"]
+            v = facts(c)["tracks"]["vide"]
+            check(v["size"] == size and decodes(c), "%s: the clip is %d x %d" % (name, *size), v)
+            sides = edges(c)
+            check(sides is None or min(sides) > 20, "%s: no black on its sides" % name, sides)
+
+
+def edges(file):
+    """How bright the left and the right side of a picture are (0 to 255). None: no FFmpeg here."""
+    if not ffmpeg():
+        return None
+    r = subprocess.run([ffmpeg(), "-v", "error", "-i", file, "-frames:v", "1", "-vf", "scale=64:36", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, creationflags=SAFE).stdout
+    return [sum(r[y * 64 + x] for y in range(36)) / 36 for x in (0, 63)]
 
 
 def part_page():
@@ -398,6 +435,102 @@ def part_page():
         tw, th = facts(tall["path"])["tracks"]["vide"]["size"]
         check(abs(tw / th - 9 / 16) < 0.01 and decodes(tall["path"]), "a tall clip for phones", (tw, th))
         check(digest(c["path"]) == was, "the first clip is still as it was")
+        # a clip that another program holds as it is listed: its length is not known, and a copy of it is whole all the same
+        a.cmd("go", to="Clips")
+        time.sleep(2.5)
+        path = os.path.join(os.path.dirname(c["path"]), "Held by another.mp4")
+        shutil.copyfile(c["path"], path + ".part")
+        os.rename(path + ".part", path)
+        with held(path):
+            a.cmd("clip", do="look")
+            s = a.wait(lambda s: any(k["path"] == path for k in s["clips"]), 10)
+            time.sleep(0.5)
+            k = next(k for k in a.state()["clips"] if k["path"] == path)
+            check(k["secs"] == 0 and k["size"] > 10_000_000, "a clip that cannot be opened yet: its length is not known", k)
+        before = a.state()["copied"]
+        a.click("Card(%d)" % k["id"], right=True)
+        a.click("Menu:Copy under 10 MB")
+        s = a.wait(lambda s: s["making"] is None and s["copied"] != before, 90)
+        new = facts(s["copied"][0])
+        check(next(q for q in s["clips"] if q["id"] == k["id"])["secs"] == 0, "(it is still not known)")
+        check(abs(new["tracks"]["vide"]["secs"] - full) < 0.06 and 5_000_000 < new["bytes"] <= 10_000_000, "the copy under the limit is as long as the clip", new["tracks"]["vide"], full)
+        # it is gone before the list knows
+        os.remove(path)
+        a.click("Card(%d)" % k["id"], right=True)
+        a.click("Menu:Copy under 10 MB")
+        s = a.state()
+        check(s["words"] == "This clip is no longer there." and s["making"] is None, "one that is gone is not copied, and that is said", s["words"], s["making"])
+
+
+class held:
+    """A file nobody else can open meanwhile."""
+
+    def __init__(self, path):
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = w.HANDLE
+        self.h = k.CreateFileW(path, 0x80000000, 0, None, 3, 0, None)
+        assert self.h != ctypes.c_void_p(-1).value, ctypes.get_last_error()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        ctypes.WinDLL("kernel32").CloseHandle(w.HANDLE(self.h))
+
+
+def part_tray():
+    """The menu of the icon near the clock, while the window is closed: the last clip, the folder of the clips."""
+    line = lambda a, n: next(l for l in a.cmd("menu") if l["id"] == n)
+    toast = lambda s: (s["toast"] or {}).get("words")
+    with App("tray", env={"PLUME_REPLAY_SLOW": "2"}) as a:
+        check(line(a, 2)["off"], "no clip yet: there is none to copy")
+        a.game(secs=2)
+        c = a.clip()
+        a.cmd("seen", what="gone")
+        a.cmd("tray", n=2)
+        check(not line(a, 2)["off"] and a.state()["copied"] == [c["path"]], "the last clip is copied")
+        # another folder: that clip is no longer in the list
+        other = os.path.join(a.dir, "Other clips")
+        a.cmd("set", key="folder", value=other)
+        a.wait(lambda s: s["library"]["ready"], 10)
+        check(line(a, 2)["off"], "another folder is chosen: that clip is not offered any more", line(a, 2))
+        time.sleep(1.1)
+        d = a.clip()
+        a.cmd("tray", n=2)
+        check(d["path"].startswith(other) and not line(a, 2)["off"] and a.state()["copied"] == [d["path"]], "the next clip is", a.state()["copied"])
+        # the window is closed: what cannot be done is said over the screen
+        ctypes.WinDLL("user32").PostMessageW(w.HWND(main_window(a.p.pid)), 0x10, 0, 0)
+        a.wait(lambda s: not s["seen"], 10)
+        os.rename(d["path"], os.path.join(a.dir, "moved.mp4"))
+        a.cmd("tray", n=2)
+        s = a.state()
+        check(toast(s) == "This clip is no longer there." and s["toast"]["kind"] == "Failed" and not s["seen"], "the clip is gone: it is said over the screen", s["toast"])
+        s = a.wait(lambda s: not s["clips"], 10)
+        check(line(a, 2)["off"], "and it is not offered any more", line(a, 2))
+        # the folder of the clips: made if it is not there, and never waited for
+        new = os.path.join(a.dir, "Not yet")
+        a.cmd("set", key="folder", value=new)
+        start = time.time()
+        a.cmd("tray", n=5)
+        check(time.time() - start < 1 and "folder " + new in a.state()["asked"], "the folder is asked for, and the window does not wait", "%.1f s" % (time.time() - start), a.state()["asked"])
+        end = time.time() + 10
+        while not os.path.isdir(new) and time.time() < end:
+            time.sleep(0.1)
+        time.sleep(0.5)
+        check(os.path.isdir(new) and toast(a.state()) == "This clip is no longer there.", "it is made, and nothing more is said", a.state()["toast"])
+        free = next(x for x in "QRSTUVWXYZ" if not os.path.exists(x + ":\\"))
+        a.cmd("set", key="folder", value=free + ":\\Clips")
+        a.cmd("tray", n=5)
+        s = a.wait(lambda s: toast(s) == "The folder of the clips cannot be opened.", 10)
+        check(s["words"] == toast(s) and not s["seen"], "a folder that cannot be opened: it is said over the screen", s["words"])
+        a.cmd("ask", args=[])
+        a.wait(lambda s: s["seen"], 5)
+        was = s["toast"]
+        a.cmd("go", to="Settings")
+        a.cmd("tray", n=2)
+        a.cmd("tray", n=5)
+        time.sleep(3)
+        check(a.state()["words"] == "The folder of the clips cannot be opened." and a.state()["toast"] == was, "the window is seen: it alone says it", a.state()["toast"])
 
 
 def part_library():

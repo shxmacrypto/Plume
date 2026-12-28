@@ -26,6 +26,8 @@ Read this before changing anything in the mail engine: rules that look odd but a
 - `passing` keeps a busy-server `NO` from being reported as a wrong password (`[UNAVAILABLE]`, `[INUSE]`, `[LIMIT]`, `[SERVERBUG]`, ...). Reporting it as wrong password would make the person retype a good password. (comment)
 - The watcher stops for good on `needs_the_person` troubles: hammering a server with a bad password gets the account blocked. (comment)
 - `Send` is never retried automatically after a network failure (a retry could send twice). (code: `Worker::handle`)
+- **`attachment(raw, index)` and `parse` walk the same list (`files`)**: a part listed by one and not by the other gives the person another file than the one clicked.
+- **Several folders can have the same role**: what is put somewhere goes through `imap::folder_of`.
 - `News::Sent { Ok }` is sent before the Sent-folder copy; a failed copy is `News::NoCopy`, not a failed send. (comment)
 - **After the final dot of a message, a lost connection is `MaybeSent`**, not an ordinary network trouble: `is_network` must stay false for it, or something would send it again.
 - **A second try of an `APPEND` first looks for the Message-ID**: same `stamp` for both tries, so same identifier.

@@ -271,7 +271,7 @@ const favAt = () => {
 };
 window.favBubble = () => {
   if (mode === 'pop' && POP.html === favPop) return setMode(null, true);
-  const x = act(), b = S.bm.find((y) => y.u === x.u);
+  const x = act(), b = S.bm.find((y) => y.u === x.u && bmShow(y));
   if (!x.u) return;
   Object.assign(FAV, { u: x.u, t: b ? b.t : x.t || host(x.u), d: b ? b.d || '' : '', added: !S.star });
   FAV.nt = FAV.t; FAV.nd = FAV.d;

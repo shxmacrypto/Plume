@@ -11,6 +11,7 @@ Python standard library only (`tomllib` needs 3.11+), Windows for `file_version`
 | `ROOT` | the repository (parent of `tools/`) |
 | `REPO_NAME` | the GitHub repository, kept equal to `REPO` of `crates/plume-update/src/lib.rs` (comment) |
 | `APPS` | key → (folder under `apps/`, package, exe); `web` → (`web`, `plume`, `plume.exe`), others `plume-<key>` |
+| `RETIRED` | key → last version of the apps that get no more updates; `judge` refuses another version once it is published |
 | `VERSION_RE` | `^\d{1,5}\.\d{1,5}\.\d{1,5}$` |
 | `store_dir()` | `PLUME_RELEASED_STORE` or `~\.plume\released` |
 | `Fail` | the one exception: printed as `ERROR: ...`, exit 1 |

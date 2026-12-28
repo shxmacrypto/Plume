@@ -34,6 +34,7 @@ mod sys;
 mod test_hook;
 mod text;
 mod ui;
+mod wait;
 
 use model::Shared;
 use plume_ui::{Gfx, window};
@@ -200,7 +201,8 @@ fn parse_args(raw: &str, args: &[String]) -> Args {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // (`args` would end the program on a file name that is not valid text)
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     // --register-defaults / --unregister-defaults: Windows default app (run by Plume Suite and the installer)
     if let Some(code) = plume_defaults::switch(&plume_defaults::NOTEPAD, &args) {
         std::process::exit(code);
@@ -217,13 +219,16 @@ fn main() {
         _ => {}
     }
     let a = parse_args(&sys::raw_args(), &args);
-    // the protected copy started by Windows, in an ordinary process: the person's own Plume Notepad does the work
-    if a.ifeo
-        && let Some(own) = protect::handoff_target(protect::privileged(), protect::user_exe().as_deref(), std::path::Path::new(&model::exe()))
-    {
-        use std::os::windows::process::CommandExt;
-        if std::process::Command::new(&own).raw_arg(sys::raw_args()).spawn().is_ok() {
-            return;
+    // started by one that waits until the file is closed (`wait`)
+    let waited = wait::asked().filter(|_| a.ifeo);
+    // the protected copy started by Windows, in an ordinary process: the person's own Plume Notepad does the work. With a
+    // file to edit, another process does it in every case: this one is the one the caller waits for
+    if a.ifeo && waited.is_none() {
+        let me = std::path::PathBuf::from(model::exe());
+        let own = protect::handoff_target(protect::privileged(), protect::user_exe().as_deref(), &me);
+        let next = own.or_else(|| (!a.files.is_empty() && a.print.is_none()).then_some(me));
+        if let Some(code) = next.and_then(|p| wait::start(&p, &sys::raw_args(), !a.files.is_empty())) {
+            std::process::exit(code);
         }
     }
     // the paths as this launch sees them (the running Plume Notepad has another current folder)
@@ -237,11 +242,11 @@ fn main() {
     // the running Plume Notepad would not take the message (it runs as administrator: Windows drops messages
     // sent up to it), or has fewer rights than this one: this launch opens its own window. Its tabs are its own too
     // (`store::hold`), so the two never write over each other
-    if !testing
-        && let Some(w) = window::find(MARK)
+    let hand_over = |w: window::Window| {
         // ("Run as administrator" while an ordinary one runs: the files asked for go to a window that may write them)
-        && (a.pad || a.background || !protect::privileged() || sys::window_elevated(w.hwnd))
-    {
+        if testing || !(a.pad || a.background || !protect::privileged() || sys::window_elevated(w.hwnd)) {
+            return false;
+        }
         let msg = if a.pad {
             "pad".to_string()
         } else if a.background {
@@ -249,18 +254,39 @@ fn main() {
         } else {
             std::iter::once("open".to_string()).chain(files.iter().cloned()).collect::<Vec<_>>().join("\n")
         };
-        if msg.is_empty() || w.send_text(&msg) {
-            return;
+        let done = msg.is_empty() || w.send_text(&msg);
+        if done
+            && a.ifeo
+            && let Some(f) = files.first()
+        {
+            wait::until_closed(w, f);
         }
-    }
+        done
+    };
+    // the window is looked for again as long as another one has the data folder: several files opened at once start as
+    // many Plume Notepads, and the first one takes a moment to show its window
+    let main_dir = store::dir();
+    let mut asked = None;
+    let mut left = 5;
+    let held = store::hold(&main_dir, 50, || match window::find(MARK) {
+        None => store::Other::Wait,
+        // (asked once: it did not take the files, or it is quitting)
+        Some(w) if asked == Some(w.hwnd) => {
+            left -= 1;
+            if left > 0 { store::Other::Wait } else { store::Other::Apart }
+        }
+        Some(w) => {
+            asked = Some(w.hwnd);
+            if hand_over(w) { store::Other::Done } else { store::Other::Wait }
+        }
+    });
+    let Some(held) = held else { return };
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = OleInitialize(None);
     }
     let gfx = Rc::new(Gfx::new().expect("Direct2D"));
-    let main_dir = store::dir();
     let set = store::Settings::load(&main_dir);
-    let held = store::hold(&main_dir, if window::find(MARK).is_some() { 5 } else { 50 });
     let came = if held.dir == main_dir { store::adopt(&main_dir) } else { 0 };
     let dir = held.dir.clone();
     i18n::set(&set.lang);
@@ -279,7 +305,7 @@ fn main() {
         main: None,
         pad_measure,
         quitting: false,
-        save_armed: false,
+        save_due: None,
         noactivate,
         log: Vec::new(),
     }));
@@ -316,15 +342,20 @@ fn main() {
             }
         });
     }
-    if !files.is_empty() {
-        win.with(|h, cx| {
-            if let Some(app) = ui::with_app(h) {
-                for f in &files {
-                    app.open_path(std::path::Path::new(f), cx);
+    win.with(|h, cx| {
+        if let Some(app) = ui::with_app(h) {
+            // the list of tabs was lost: a new one names the texts that came back
+            if app.session_saved.is_none() {
+                app.touch(cx);
+            }
+            for f in &files {
+                app.open_path(std::path::Path::new(f), cx);
+                if let Some(name) = &waited {
+                    app.wait_for(name, std::path::Path::new(f));
                 }
             }
-        });
-    }
+        }
+    });
     pads::reopen(&sh);
     if a.pad {
         pads::new_pad(&sh, !noactivate);
@@ -344,6 +375,8 @@ fn main() {
                     win.with(|h, cx| {
                         if let Some(app) = ui::with_app(h) {
                             app.keep_texts(cx);
+                            // (closed, for those who wait for a file)
+                            app.waits.clear();
                         }
                     });
                     sys::show(hwnd, false, false);

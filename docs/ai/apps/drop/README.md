@@ -33,5 +33,6 @@ Program `plume-drop.exe`, crate `plume-drop` in `apps/drop`, window mark `PlumeD
 1. Code, device id and key travel in headers only; never in a URL (except the one-use Save ticket).
 2. Every `/api/` route acts only after the code, device and key checks; upload/text/file need `Allowed` + key.
 3. Received files: `.part` with `create_new`, final name claimed with `create_new`; never write under the final name directly.
-4. Page texts from the PC or a phone go in with `textContent`; the CSP forbids inline script.
-5. Changing `KEY_LEN` or the device id format forgets every allowed phone.
+4. Never hold the server's lock during a disk call; ids never come twice across launches ([traps.md](traps.md)).
+5. Page texts from the PC or a phone go in with `textContent`; the CSP forbids inline script.
+6. Changing `KEY_LEN` or the device id format forgets every allowed phone.

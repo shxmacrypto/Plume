@@ -10,7 +10,7 @@ Read this when you need a path, a setting with its default, or the registry valu
 
 ## Registry
 
-`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (test builds: `PLUME_CLIPBOARD_RUN_KEY`), value `Plume Clipboard` = `"<exe>" --background` (`sys::set_autostart`). The toggle shows `sys::autostart()` (`plume_ui::startup::on`: the value exists and Windows' own list of startup apps has not switched it off), not a setting. `--unregister` removes it.
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (test builds: `PLUME_CLIPBOARD_RUN_KEY`), value `Plume Clipboard` = `"<exe>" --background` (`sys::set_autostart`). The toggle shows `sys::autostart()` (`plume_ui::startup::on`: the value exists and Windows' own list of startup apps has not switched it off), not a setting. It is read again when the Settings page is shown and when the window comes back to the front there. `--unregister` removes it.
 
 ## `settings.json` (`Settings`, `#[serde(default)]`)
 

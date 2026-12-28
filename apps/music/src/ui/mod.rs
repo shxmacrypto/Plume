@@ -534,7 +534,6 @@ pub struct App {
     opened: Option<Opened>,
     pub sleep_at: Option<Instant>,
     pub sleep_end_of_song: bool,
-    pub muted_volume: Option<f32>,
     // pages
     pub view: View,
     pub back: Vec<View>,
@@ -676,10 +675,10 @@ pub struct App {
     pub cover_check: bool,
     // pictures
     pub covers_pending: HashSet<String>,
-    /// Covers asked for that have no picture (or could not come) in this session: not asked again, nothing redrawn
-    /// for them (before, each answer repainted the window, whose paint asked again: a loop of 30 to 120 images a
+    /// Covers asked for that have no picture in this session (not asked again) or could not come (asked again later, when
+    /// something is drawn): nothing redrawn for them (before, each answer repainted the window, whose paint asked again: a loop of 30 to 120 images a
     /// second while such a song was on screen).
-    pub covers_none: HashSet<String>,
+    pub covers_missing: art::Missing,
     pub palettes: HashMap<u64, Vec<Color>>,
     /// How much of each cover is near black (`art::palette`), by `art::key`.
     pub darks: HashMap<u64, f32>,
@@ -705,6 +704,8 @@ pub struct App {
     /// The folders changed while they were scanned.
     scan_again: bool,
     watcher: Option<crate::watch::Watcher>,
+    /// Changes of the folders being read now (a file gone may be in one of them, at its new place).
+    folder_reads: Arc<AtomicUsize>,
     /// The playlist file being read, by number (an older answer is not listened to).
     list_import: u32,
     /// Pictures that changed: dropped at the next drawing.
@@ -793,6 +794,18 @@ pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
 
 impl App {
     pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App {
+        // (first: the window never waits for a network share)
+        let sender = win.sender();
+        crate::there::window(move || {
+            sender.send(|h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.rows_for = None;
+                    // (a picture not found because its share was away)
+                    app.covers_missing.forget_files();
+                    cx.repaint();
+                }
+            });
+        });
         let lib = Library::load();
         let set = Settings::load();
         crate::i18n::set(&set.lang);
@@ -863,7 +876,6 @@ impl App {
             opened: None,
             sleep_at: None,
             sleep_end_of_song: false,
-            muted_volume: None,
             view: View::Home,
             back: Vec::new(),
             fwd: Vec::new(),
@@ -962,7 +974,7 @@ impl App {
             queue_dirty: false,
             cover_check: true,
             covers_pending: HashSet::new(),
-            covers_none: HashSet::new(),
+            covers_missing: Default::default(),
             palettes: HashMap::new(),
             darks: HashMap::new(),
             drawn: Vec::new(),
@@ -983,6 +995,7 @@ impl App {
             scanning: false,
             scan_again: false,
             watcher: None,
+            folder_reads: Default::default(),
             list_import: 0,
             stale_images: Vec::new(),
             resolving: HashSet::new(),
@@ -1221,20 +1234,20 @@ impl App {
 
     /// Asks for a cover (downloaded or taken from the file); the window is repainted when it arrives.
     pub fn request_cover(&mut self, src: &str) {
-        if self.covers_pending.contains(src) || self.covers_none.contains(src) || art::cached(src).is_some() {
+        if self.covers_pending.contains(src) || self.covers_missing.holds(src, Instant::now()) || art::cached(src).is_some() {
             return;
         }
         self.covers_pending.insert(src.to_string());
         let s = src.to_string();
         let sender = self.win.sender();
         self.pool.run(move || {
-            let ok = art::fetch(&s);
+            let got = art::fetch(&s);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.covers_pending.remove(&s);
-                    if !ok {
+                    app.covers_missing.answered(&s, got, Instant::now());
+                    if got != art::Got::There {
                         // the placeholder already on screen stays: nothing to redraw
-                        app.covers_none.insert(s);
                         return;
                     }
                     // (the current song's cover, or the next one's: ready before a crossfade shows it)
@@ -1728,7 +1741,7 @@ impl App {
                     app.note(format!("imported {} {} missing {:?} again {:?} stopped {stopped}", name, keys.len(), missing, again));
                     if stopped {
                         // the dialog was closed: a word, and the playlist as far as it got
-                        app.say(crate::i18n::fill(tr("Import stopped: {n} songs kept in {name}."), &[&keys.len().to_string(), &name]), cx);
+                        app.say(crate::i18n::filled("Import stopped: {n} songs kept in {name}.", &[&keys.len().to_string(), &name]), cx);
                     } else if matches!(
                         app.modal,
                         None | Some(Modal::Import { stage: ImportStage::Matching { .. } | ImportStage::Reading | ImportStage::Scrolling { .. } })
@@ -1805,32 +1818,30 @@ impl App {
 
     pub fn rescan(&mut self) {
         self.watch_folders();
-        if self.lib.folders.is_empty() {
-            return;
-        }
         if self.scanning {
             // (a folder added meanwhile)
             self.scan_again = true;
             return;
         }
+        let (folders, files) = (self.lib.folders.clone(), self.lib.files());
+        if folders.is_empty() && files.is_empty() {
+            return;
+        }
         self.scanning = true;
-        let folders = self.lib.folders.clone();
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            let mut found = Vec::new();
-            crate::library::scan(&folders, |t| found.push(t));
+            use crate::library;
+            let mut seen = library::Seen::default();
+            library::scan(&folders, Some(&art::Kept::read()), &mut seen);
+            let read: HashSet<&std::path::Path> = seen.found.iter().chain(&seen.named).filter_map(|t| t.path.as_deref()).collect();
+            let rest = files.into_iter().filter(|p| !read.contains(p.as_path())).collect();
+            seen.missing = library::missing(rest, &folders);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.scanning = false;
-                    let n = found.len();
-                    for t in found {
-                        // a scanned file of a song known by its source: the file joins that song
-                        app.lib.upsert(t);
-                    }
-                    app.lib.forget_missing();
-                    app.lib.save();
+                    app.note(format!("scanned {}", seen.found.len() + seen.named.len()));
+                    app.disk_told(seen, cx);
                     app.rows_for = None;
-                    app.note(format!("scanned {n}"));
                     if std::mem::take(&mut app.scan_again) {
                         app.rescan();
                     }
@@ -1841,6 +1852,9 @@ impl App {
     }
 
     pub fn toggle_like(&mut self, key: &str, cx: &mut Cx) {
+        if self.jam_only(key, cx) {
+            return;
+        }
         if let Some(t) = self.lib.tracks.get_mut(key) {
             t.liked = !t.liked;
             if t.added == 0 {
@@ -1864,6 +1878,9 @@ impl App {
     }
 
     pub fn add_to_playlist(&mut self, key: &str, id: &str, cx: &mut Cx) {
+        if self.jam_only(key, cx) {
+            return;
+        }
         if let Some(t) = self.lib.tracks.get_mut(key)
             && t.added == 0
         {
@@ -1884,6 +1901,9 @@ impl App {
 
     /// Saves a song to the download folder (in the background, two at a time).
     pub fn download(&mut self, key: &str, cx: &mut Cx) {
+        if self.jam_only(key, cx) {
+            return;
+        }
         let Some(t) = self.lib.tracks.get(key).cloned() else { return };
         if t.local() || matches!(self.downloads.get(key), Some(Dl::Queued | Dl::Running)) {
             return;
@@ -2218,6 +2238,9 @@ impl App {
                 if let Some(h) = &h
                     && let Some(d) = self.drag_start(h, p)
                 {
+                    if matches!(d, Drag::Volume) {
+                        self.set.keep_volume();
+                    }
                     self.drag = Some(d.clone());
                     cx.capture(true);
                     self.drag_to(d, p, cx);
@@ -2381,7 +2404,11 @@ impl App {
             if p.is_file()
                 && let Some(t) = crate::library::read_file(&p)
             {
-                keys.push(self.lib.upsert(t));
+                // (its tags as they are now; the song known by this file, whatever its capitals)
+                if self.lib.tracks.contains_key(&t.key) {
+                    self.lib.upsert(t.clone());
+                }
+                keys.extend(self.lib.take_in(vec![t]));
             }
         }
         if keys.is_empty() {
@@ -2404,6 +2431,7 @@ impl App {
             self.overlay_tried = true;
             self.overlay_init();
         }
+        self.overlay_keys_tick(cx);
         let st = self.engine.status();
         let changed = (st.pos - self.st.pos).abs() > 0.2 || st.playing != self.st.playing || st.buffering != self.st.buffering || st.dur != self.st.dur;
         self.st = st;
@@ -2415,12 +2443,13 @@ impl App {
             t.update(self.st.playing, any);
         }
         self.tools_tick();
+        self.output_tick(cx);
         self.wait_tick(cx);
         self.ahead_tick();
         self.words_tick();
         self.foryou_tick(cx);
         self.homemix_tick();
-        self.community_tick();
+        self.community_tick(cx);
         self.recap_tick();
         if changed {
             // (the animations repaint by themselves)

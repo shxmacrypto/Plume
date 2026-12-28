@@ -29,7 +29,7 @@ The encoder takes one picture at a time, at no regular pace (Intel's looks at it
 - `close` copies a piece to its exact size: a buffer that grows holds up to twice what it needs.
 - Kept: the length asked plus `MORE`, because a clip is taken a little after the key and starts on the whole picture before. `most` limits the bytes too: an encoder may go over its average.
 - `before(until, long)`: starts at the whole picture before, so up to one second earlier than asked, and ends at the moment of the key.
-- A hole longer than `HOLE` empties it: the PC slept, or the capture was away; what was before and after are not one clip. Even a still game has a picture every second.
+- A hole longer than `HOLE` empties it: the PC slept, or the capture was away; what was before and after are not one clip. Even a still game has a picture every second. Sound alone is taken for `HOLE` + `MORE` after the newest picture, no longer: while no picture can be had (the PC is locked), the memory stays as it is, and what was kept can still be saved.
 - It is also emptied when the size changes, when the encoder's first words (SPS, PPS) differ after an opening, and after a pause.
 - The length can change at any time without losing anything (`Engine::keep`): read `Ring::keep`, not `Want::keep`, once started.
 

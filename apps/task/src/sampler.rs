@@ -24,6 +24,10 @@ pub struct Sample {
     pub groups: Option<Vec<Group>>,
     /// New icons: (key, width, height, premultiplied BGRA).
     pub icons: Vec<(u64, u32, u32, Vec<u8>)>,
+    /// The processes have their rates: they were read a first time before this one.
+    pub rates: bool,
+    /// The very first reading: the numbers that need two (processor, disks, network, graphics) say nothing yet.
+    pub first: bool,
     /// How long reading took, in microseconds (for the test socket).
     pub took_us: u64,
 }
@@ -49,6 +53,16 @@ pub fn icon_key(path: &str) -> u64 {
     h.finish() | 1 << 63
 }
 
+/// How soon the rates come after a reading that has none (the first one, or the window coming back).
+const SETTLE: Duration = Duration::from_millis(500);
+
+/// The wait before the next reading: `ms` between two (0: paused, only a wake-up reads again), less the time this one took
+/// (`spent`). `settle`: this one had no rates, the next one gives them, even when paused.
+fn wait(ms: u32, spent: Duration, settle: bool) -> Duration {
+    let normal = if ms == 0 { Duration::from_secs(3600) } else { Duration::from_millis(ms as u64).saturating_sub(spent) };
+    if settle { normal.min(SETTLE) } else { normal }
+}
+
 /// Work for the window's thread, made from a sample.
 pub type Deliver = Box<dyn FnOnce(&mut dyn plume_ui::Handler, &mut plume_ui::Cx) + Send>;
 /// An icon: width, height, premultiplied BGRA pixels.
@@ -65,18 +79,20 @@ pub fn start(sender: Sender, interval_ms: u32, deliver: fn(Sample) -> Deliver) -
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
             }
             let mut s = Sampler::new();
+            let mut settling = false;
             loop {
                 let t = Instant::now();
                 let visible = c.visible.load(Ordering::Relaxed);
                 let mut sample = s.sample(visible);
                 sample.took_us = t.elapsed().as_micros() as u64;
+                // (once: a list Windows doesn't give would otherwise be asked for again and again)
+                settling = visible && !sample.rates && !settling;
                 let f = deliver(sample);
                 if !sender.send(move |h, cx| f(h, cx)) {
                     return;
                 }
                 let ms = c.interval.load(Ordering::Relaxed);
-                let wait = if ms == 0 { Duration::from_secs(3600) } else { Duration::from_millis(ms as u64).saturating_sub(t.elapsed()) };
-                match rx.recv_timeout(wait) {
+                match rx.recv_timeout(wait(ms, t.elapsed(), settling)) {
                     Ok(()) => {
                         // several wake-ups at once count as one
                         while rx.try_recv().is_ok() {}
@@ -157,6 +173,7 @@ impl Sampler {
     fn sample(&mut self, visible: bool) -> Sample {
         let now = Instant::now();
         let wall = sys::now_100ns();
+        let first = self.last.is_none();
         let dt = self.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0);
         let dwall = if self.last_wall > 0 { wall - self.last_wall } else { 0 };
         self.last = Some(now);
@@ -166,7 +183,9 @@ impl Sampler {
         // the whole PC
         let t = sys::system_times();
         let o = self.sys_times;
-        out.cpu = model::system_cpu((o.0, t.0), (o.1, t.1), (o.2, t.2));
+        if !first {
+            out.cpu = model::system_cpu((o.0, t.0), (o.1, t.1), (o.2, t.2));
+        }
         self.sys_times = t;
         let m = sys::memory();
         (out.mem_used, out.mem_total, out.commit, out.commit_limit, out.cached) = (m.used, m.total, m.commit, m.commit_limit, m.cached);
@@ -216,15 +235,17 @@ impl Sampler {
                 let (per, total) = pdh::gpu_split(&self.items);
                 gpu_pid = per;
                 out.gpu = total;
+                out.gpu_read = true;
             }
         }
 
         if !visible {
             // nothing per process: the next visible sample starts the rates again
             self.prev.clear();
-            return Sample { sys: out, groups: None, icons: Vec::new(), took_us: 0 };
+            return Sample { sys: out, groups: None, icons: Vec::new(), rates: false, first, took_us: 0 };
         }
 
+        let rates = !self.prev.is_empty() && dwall > 0;
         let raw = sys::processes(&mut self.buf);
         let windows = self.windows.read();
         if self.services.0.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
@@ -276,11 +297,16 @@ impl Sampler {
         let k = (dt / 20.0).clamp(0.05, 1.0) as f32;
         let mut keep = HashSet::new();
         for g in &mut groups {
+            keep.insert(g.key.clone());
+            if !rates {
+                // (nothing to judge by yet: what is known of it stays)
+                g.impact = self.impact.get(&g.key).copied().unwrap_or(0.0);
+                continue;
+            }
             let score = model::impact_score(g.cpu, g.gpu, g.disk());
             let e = self.impact.entry(g.key.clone()).or_insert(score);
             *e += (score - *e) * k;
             g.impact = *e;
-            keep.insert(g.key.clone());
         }
         self.impact.retain(|k, _| keep.contains(k));
 
@@ -296,7 +322,7 @@ impl Sampler {
                 icons.push((icon_key(path), w, h, px));
             }
         }
-        Sample { sys: out, groups: Some(groups), icons, took_us: 0 }
+        Sample { sys: out, groups: Some(groups), icons, rates, first, took_us: 0 }
     }
 }
 
@@ -312,4 +338,44 @@ fn own_busy() -> i64 {
     }
     let v = |f: FILETIME| ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64;
     v(k) + v(u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_long_until_the_next_reading() {
+        let ms = Duration::from_millis;
+        assert_eq!(wait(1000, ms(100), false), ms(900));
+        assert_eq!(wait(500, ms(700), false), ms(0), "a slow reading is not waited for twice");
+        assert_eq!(wait(0, ms(100), false), Duration::from_secs(3600), "paused");
+        // a reading without rates: the next one comes soon, paused or not
+        assert_eq!(wait(0, ms(100), true), ms(500));
+        assert_eq!(wait(2000, ms(100), true), ms(500));
+        assert_eq!(wait(500, ms(100), true), ms(400));
+    }
+
+    /// Reads this PC (nothing is changed): what a reading says of itself.
+    #[test]
+    fn a_reading_says_what_it_knows() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        }
+        let mut s = Sampler::new();
+        let mut read = |visible| {
+            std::thread::sleep(Duration::from_millis(20));
+            let r = s.sample(visible);
+            assert_eq!(r.sys.gpu_read, visible && r.sys.has_gpu);
+            (r.first, r.rates, r.sys.cpu, r.groups.is_some())
+        };
+        assert_eq!(read(true), (true, false, 0.0, true), "the first one: a list, no rates");
+        let r = read(true);
+        assert!(!r.0 && r.1);
+        let r = read(false);
+        assert!(!r.0 && !r.1 && !r.3, "minimized: the whole PC only");
+        let r = read(true);
+        assert!(!r.0 && !r.1, "the window comes back: the rates start again");
+        assert!(read(true).1);
+    }
 }

@@ -324,6 +324,10 @@ async function tests() {
   const c2 = await P.open(base, "/ws", { "x-jam-code": a.jam });
   c2.send("hello", { v: 1, name: "Late", dev: c.dev, resume: { id: c.me, key: c.key } });
   ok((await c2.until("ended")).why === "removed" && (await c2.closed) === 4003, "removed stays removed");
+  // (the app started again: the same `dev` for this Jam, and nothing to come back with)
+  const c3 = await P.open(base, "/ws", { "x-jam-code": a.jam });
+  c3.send("hello", { v: 1, name: "New", dev: c.dev });
+  ok((await c3.until("ended")).why === "removed" && (await c3.closed) === 4003, "removed, without the key either");
 
   // ── locked
   a.send("rules", { locked: true });

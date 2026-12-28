@@ -33,7 +33,7 @@ Signature: `(start: Wall, zone: &Zone, dur, (from, to), max, budget: &mut u32) -
 4. Days not after the start are skipped. Stop at UNTIL (`passed_until`: date, UTC instant or local wall time), at `to`, at year 9999, at `COUNT`, or at `max` results.
 5. Kept when `s < to && s + max(dur, 1) > from` (multi-day occurrences that started before the range still show).
 
-Safety limits: `guard` 200,000 periods; 2,000 empty periods in a row ends a rule that never matches (31 February); a shared `budget` of periods per view (`Store::occurrences` starts it at 1,000,000) so a calendar full of old COUNT rules cannot freeze the window. Each series returns at most 2,000 occurrences per view.
+Safety limits: `guard` 200,000 periods; 2,000 empty periods in a row ends a rule that never matches (31 February); a shared `budget` of periods per view (`Store::occurrences` starts it at 1,000,000; `occurrences_within` takes the caller's) so a calendar full of old COUNT rules cannot freeze the window. Each series returns at most 2,000 occurrences per view.
 
 ## Occurrences on screen (`Store::occurrences`)
 
@@ -45,7 +45,7 @@ For each visible calendar and event:
 
 ## Editing a series
 
-The UI asks "only this / this and following / all" (`Span::This | Following | All`; `Scope`, `ScopeAct::Save | Move | Delete`) when the occurrence belongs to a series and has an `rid`.
+The UI asks "only this / this and following / all" (`Span::This | Following | All`; `Scope`, `ScopeAct::Save | Move | Delete`) when the occurrence belongs to a series (`Store::in_series`) and has an `rid`. A changed occurrence whose series is not in the calendar (an invitation to that one alone) is an event like any other: `replace_event`, `delete_event`, no question; given a repetition on the card it becomes a series of its own, with a new UID.
 
 | Action | This event | All events |
 |---|---|---|
@@ -57,7 +57,7 @@ The UI asks "only this / this and following / all" (`Span::This | Following | Al
 
 - `change_occurrence`: new event with the master's UID, no rule, no EXDATE/RDATE, `recurrence_id = rid`, fresh `stamp`; replaces an earlier change of the same rid.
 - `shift_series`: on the wall clock of the series' zone, so that an hour stays the same hour on both sides of a clock change; moves start, end, every EXDATE and RDATE; the days of the rule follow a change of day (`RRule::moved`: BYDAY, BYMONTHDAY); UNTIL follows; changed occurrences move with their rid (`shift_overrides`).
-- `save_series`: the card was built for occurrence `occ_start`; the series moves by `ev.start - occ_start` and takes the new details. RDATEs stay (shifted) unless the series loses its rule. If the series stops repeating or switches all-day/timed, all its changed occurrences are dropped; otherwise they shift. When the form or the rule changed, `drop_unmatched_overrides` removes changed occurrences whose rid is no longer an occurrence (kept when the budget ran out).
+- `save_series`: the card was built for occurrence `occ_start`; the series moves by `ev.start - occ_start` and takes the new details. RDATEs stay (shifted) unless the series loses its rule. If the series stops repeating or switches all-day/timed, all its changed occurrences are dropped; otherwise they shift. When the form or the rule changed, `drop_unmatched_overrides` removes changed occurrences whose rid is no longer an occurrence (kept when the budget ran out). It returns where the series is now: the occurrences that went may have been before it in the list.
 - Dragging an occurrence that is already a changed occurrence moves it without asking.
 
 ## The card's repetition controls (`src/ui/editor.rs`)
@@ -66,8 +66,8 @@ The UI asks "only this / this and following / all" (`Span::This | Following | Al
 
 ## Reading from files
 
-See [internals-ics.md](internals-ics.md): EXDATE/RDATE are converted to the series' form (date versus time), cancelled changed occurrences become EXDATEs, and an all-day series with a UTC UNTIL keeps its last day.
+See [internals-ics.md](internals-ics.md): EXDATE/RDATE are converted to the series' form (date versus time), RECURRENCE-ID too, cancelled changed occurrences become EXDATEs, and an all-day series with a UTC UNTIL keeps its last day.
 
 ## Tests
 
-`src/recur.rs`: `parse_and_write`, `non_ascii_rules_are_refused`, `daily`, `count_and_until`, `weekly_byday_and_interval`, `monthly`, `yearly`, `dst_keeps_the_wall_clock`, `until_in_utc_against_local_times`, `multi_day_occurrences_touch_the_range`, `max_limits_output`. `src/model.rs`: `series_exceptions_and_overrides`, `moving_a_series_moves_its_changed_occurrences`, `moving_a_series_keeps_its_last_occurrence`, `counted_rules_from_long_ago_cannot_freeze_the_view`, `exdates_in_the_other_form_still_remove_their_occurrence`, `rdates_add_occurrences`, `a_series_given_another_form_drops_the_changes_that_no_longer_match`. `src/ui/editor.rs`: `rules_from_the_card`, `describes`.
+`src/recur.rs`: `parse_and_write`, `non_ascii_rules_are_refused`, `daily`, `count_and_until`, `weekly_byday_and_interval`, `monthly`, `yearly`, `dst_keeps_the_wall_clock`, `until_in_utc_against_local_times`, `multi_day_occurrences_touch_the_range`, `max_limits_output`. `src/model.rs`: `series_exceptions_and_overrides`, `moving_a_series_moves_its_changed_occurrences`, `moving_a_series_keeps_its_last_occurrence`, `counted_rules_from_long_ago_cannot_freeze_the_view`, `exdates_in_the_other_form_still_remove_their_occurrence`, `rdates_add_occurrences`, `a_series_given_another_form_drops_the_changes_that_no_longer_match`, `an_occurrence_without_its_series_is_an_event_of_its_own`, `a_series_changed_and_sent_elsewhere_at_once`. `src/ui/editor.rs`: `rules_from_the_card`, `describes`.

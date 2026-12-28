@@ -70,7 +70,7 @@ Under the pointer, for the time of a double click after a clip came or filled th
 
 ## The icon near the clock (`src/tray.rs`)
 
-`Look`: `Off` grey, `Waiting` a ring, `Ready` a green dot, `Problem` an orange triangle. Click: the window. Right click: `App::tray_menu` (save, copy the last clip, on or off, open, folder, settings, quit), with the state of that instant. The icon follows `App::tick`: once a second while the window is seen or a capture starts, every five seconds while a game is kept, never otherwise. Windows may refuse an icon while it starts: tried again for a while; put back when the taskbar is made again.
+`Look`: `Off` grey, `Waiting` a ring, `Ready` a green dot, `Problem` an orange triangle. Click: the window. Right click: `App::tray_menu` (save, copy the last clip, on or off, open, folder, settings, quit), with the state of that instant. What goes wrong with one of its lines is said over the screen when the window is not seen (`App::aloud`). The icon follows `App::tick`: once a second while the window is seen or a capture starts, every five seconds while a game is kept, never otherwise. Windows may refuse an icon while it starts: tried again for a while; put back when the taskbar is made again.
 
 ## Words over the game (`src/toast.rs`)
 

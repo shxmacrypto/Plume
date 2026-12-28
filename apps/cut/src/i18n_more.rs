@@ -985,7 +985,7 @@ fn to_nl(en: &str) -> Option<&'static str> {
         "Open…" => "Openen…",
         "Export the texts as captions (.srt)" => "Teksten exporteren als ondertitels (.srt)",
         "Find…" => "Zoeken…",
-        "Captions made elsewhere (.srt) come in as texts; those of the timeline can be saved the same way." => "Ondertitels die elders zijn gemaakt (.srt) komen binnen als teksten; die van de tijdlijn slaat u net zo op.",
+        "Captions made elsewhere (.srt) come in as texts; those of the timeline can be saved the same way." => "Ondertitels uit een ander programma (.srt) worden als tekst ingevoegd. Die op de tijdlijn kun je op dezelfde manier opslaan.",
         "A video is being exported" => "Er wordt een video geëxporteerd",
         "Closing now stops it: the video would not be made." => "Nu sluiten stopt het: de video wordt dan niet gemaakt.",
         "Stop and close" => "Stoppen en sluiten",

@@ -1,5 +1,7 @@
 # Plume Media
 
+> **No longer updated.** Version 2.0.1, in Plume Suite 2.3.1, is the last one. The app keeps working and can still be installed from Plume Suite (*Apps*, *No longer updated*).
+
 Photos and videos in one light native app: an instant photo viewer, a library of your pictures, and a video player.
 Rust, Direct2D and Windows' own codecs (WIC for pictures, Media Foundation for videos). Eleven languages: English, French,
 Spanish, German, Italian, Portuguese, Dutch, Polish, Turkish, Japanese and Chinese.

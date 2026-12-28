@@ -20,8 +20,10 @@ Read this before changing the kit or when an app's window behaves oddly: events 
 14. **Using `T` in an icon path**: unsupported command, the path stops there (debug assert).
 15. **Two icons with the same `name`**: they share the cached geometry of the first one drawn.
 16. **Counting on a timer while a page draws without end** (`cx.animate = true` on every image: a film, a level that moves). Windows hands out `WM_TIMER` only when nothing else waits, `WM_PAINT` included, and here an image always waits: `Event::Timer` may not come for as long as it lasts, and neither do the kit's own timers (tooltips). The kit does nothing about it. Either do the timed work in `paint` from an `Instant`, or let one timer pass before each image, as Plume Replay does in its `WM_PAINT` hook (`apps/replay/src/main.rs`): `PeekMessageW` for `WM_TIMER` only, `DispatchMessageW`, then look whether the window still exists (a timer may have closed it).
-17. **Calling `Window::rest` on a window that is on the screen**: it stays there with its last image. Hide it first.
-18. **Expecting `create_hidden` to open maximised**: `Placement::maximized` is not kept. The app must maximise the window itself when it shows it.
+17. **Relying on `MouseUp` to end a drag**: it never comes when the button is released on another desktop (a question of Windows, the lock screen) or over another program. Implement `Handler::drag_lost`.
+18. **Looking for the open window with `find` alone at the start**: two starts at the same moment both see nobody. `launch::start`. A program that starts itself again as administrator calls `Window::unmark` first.
+19. **Calling `Window::rest` on a window that is on the screen**: it stays there with its last image. Hide it first.
+20. **Expecting `create_hidden` to open maximised**: `Placement::maximized` is not kept. The app must maximise the window itself when it shows it.
 
 ## Invariants of the kit
 
@@ -44,6 +46,11 @@ Read this before changing the kit or when an app's window behaves oddly: events 
 | Emoji typed as two `WM_CHAR` | `State::high` | surrogates joined |
 | Empty bands during live resize | `WM_SIZE` | paint at once |
 | Shell submenus | hook | `IContextMenu2/3::HandleMenuMsg` in FEx |
+| The keyboard goes to the window, not to its field, when it is activated | `WM_ACTIVATE` | the field that had it is focused instead of calling `DefWindowProcW` |
+| `ReleaseCapture` sends `WM_CAPTURECHANGED` at once | `release` | `left` is cleared first, or every drag would be told lost |
+| `WM_SETFONT` gives an EDIT margins of its own | `Edit::set_font` | `EM_SETMARGINS` 0 after it |
+| `SetWindowPlacement` towards a screen of another scale resizes | `create_as` | called twice |
+| A hidden taskbar cannot come up over a window that covers its edge | `WM_NCCALCSIZE` | 2 pixels left free |
 | Flicker of an EDIT on glass | `paint_whole` | double-buffered paint, then `BitBlt` with caret hidden |
 | `f32::round`, `powf` slow with the GNU toolchain | `glass/shape.rs` | `round_u8`, `pow_1_2` table |
 | Bitmap of another DPI smeared by effects | `Stage` | resize by effects at the surface DPI |

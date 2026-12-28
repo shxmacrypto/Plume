@@ -5,9 +5,10 @@
 use super::{
     App, Drag, Id,
     actions::with_app,
+    i18n::Strings,
     load::{self, ListOpts, Listing, LoadError},
     m,
-    model::{Item, Location},
+    model::{Item, Location, Quiet},
 };
 use crate::{
     shell::{self, menu::Picked},
@@ -20,7 +21,10 @@ use crate::{
 use fex_core::SortKey;
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -49,6 +53,9 @@ pub struct Panel {
     pub load: PLoad,
     sig: u64,
     generation: u64,
+    /// Stops the read under way when the panel closes or shows another folder.
+    cancel: Arc<AtomicBool>,
+    quiet: Quiet,
     pub scroll: f32,
     /// Place de la carte dans la fenêtre.
     pub rect: Rect,
@@ -67,6 +74,51 @@ pub struct PanelLay {
 }
 
 impl Panel {
+    fn new(id: usize, dir: PathBuf, rect: Rect) -> Panel {
+        Panel {
+            id,
+            dir,
+            items: vec![],
+            load: PLoad::Loading,
+            sig: 0,
+            generation: 0,
+            cancel: Arc::default(),
+            quiet: Quiet::default(),
+            scroll: 0.0,
+            rect,
+            max_h: rect.h,
+            anchor: None,
+            checked: Instant::now(),
+        }
+    }
+
+    /// What was read of the folder. `s`: the texts of the interface.
+    fn loaded(&mut self, result: Result<Listing, LoadError>, s: &Strings) {
+        match result {
+            Ok(l) if l.unchanged => {}
+            Ok(l) => {
+                let keep: Vec<String> = self.items.iter().filter(|it| it.sel).map(|it| it.name.clone()).collect();
+                self.items = l.items;
+                self.items.iter_mut().for_each(|it| it.sel = keep.contains(&it.name));
+                self.sig = l.sig;
+                self.load = PLoad::Ready;
+                // la carte n'est pas plus haute que ce qu'elle montre
+                self.rect.h = (HEAD_H + CRUMB_H + 18.0 + self.items.len() as f32 * PROW_H).clamp(PANEL_MIN_H, self.max_h.max(PANEL_MIN_H));
+                self.scroll = self.scroll.min(self.max_scroll());
+            }
+            Err(e) => {
+                self.items.clear();
+                // the same folder read again is not "unchanged": its items are to be shown once more
+                self.sig = 0;
+                self.load = PLoad::Failed(match e {
+                    LoadError::Denied => s.denied.to_string(),
+                    LoadError::NotFound => s.gone.to_string(),
+                    LoadError::Other(msg) => format!("{} {msg}", s.cant_open),
+                });
+            }
+        }
+    }
+
     pub fn lay(&self) -> PanelLay {
         let r = self.rect;
         let head = rect(r.x, r.y, r.w, HEAD_H);
@@ -125,24 +177,15 @@ impl App {
         let x = x.clamp(8.0, (w - pw - 8.0).max(8.0));
         let id = self.next_panel;
         self.next_panel += 1;
-        self.panels.push(Panel {
-            id,
-            dir,
-            items: vec![],
-            load: PLoad::Loading,
-            sig: 0,
-            generation: 0,
-            scroll: 0.0,
-            rect: rect(x, y, pw, ph),
-            max_h: ph,
-            anchor: None,
-            checked: Instant::now(),
-        });
+        self.panels.push(Panel::new(id, dir, rect(x, y, pw, ph)));
         self.load_panel(id, false);
         self.win.repaint();
     }
 
     pub(super) fn close_panel(&mut self, id: usize) {
+        if let Some(p) = self.panel_mut(id) {
+            p.cancel.store(true, Ordering::Relaxed);
+        }
         self.panels.retain(|p| p.id != id);
         if matches!(self.drop_hl, Some(Id::Panel(_) | Id::PanelRow(..))) {
             self.drop_hl = None;
@@ -180,19 +223,30 @@ impl App {
         let opts = ListOpts { show_hidden: self.set.show_hidden, show_system: self.set.show_system, sort: SortKey::Name, asc: true };
         let sender = self.win.sender();
         let Some(p) = self.panel_mut(id) else { return };
+        if !silent {
+            p.quiet.end();
+        }
+        p.cancel.store(true, Ordering::Relaxed);
+        p.cancel = Arc::default();
         p.generation += 1;
         p.checked = Instant::now();
-        let (dir, generation, prev) = (p.dir.clone(), p.generation, silent.then_some(p.sig));
+        let (dir, generation, prev, cancel) = (p.dir.clone(), p.generation, silent.then_some(p.sig), p.cancel.clone());
         std::thread::spawn(move || {
             load::com_init();
-            let result = load::list(&Location::Path(dir.clone()), &opts, &AtomicBool::new(false), prev);
+            let result = load::list(&Location::Path(dir.clone()), &opts, &cancel, prev);
             // les icônes propres (programmes, raccourcis) des premiers éléments
             if let Ok(l) = &result {
                 for it in l.items.iter().filter(|it| it.wants_exact_icon()).take(300) {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
                     if let Some(i) = shell::icons::exact(&dir.join(&it.name)) {
                         it.icon.set(i.icon);
                     }
                 }
+            }
+            if cancel.load(Ordering::Relaxed) {
+                return;
             }
             sender.send(move |h, cx| {
                 if let Some(app) = h.as_any().downcast_mut::<App>() {
@@ -209,26 +263,18 @@ impl App {
         if p.generation != generation {
             return;
         }
-        match result {
-            Ok(l) if l.unchanged => {}
-            Ok(l) => {
-                let keep: Vec<String> = p.items.iter().filter(|it| it.sel).map(|it| it.name.clone()).collect();
-                p.items = l.items;
-                p.items.iter_mut().for_each(|it| it.sel = keep.contains(&it.name));
-                p.sig = l.sig;
-                p.load = PLoad::Ready;
-                // la carte n'est pas plus haute que ce qu'elle montre
-                p.rect.h = (HEAD_H + CRUMB_H + 18.0 + p.items.len() as f32 * PROW_H).clamp(PANEL_MIN_H, p.max_h.max(PANEL_MIN_H));
-                p.scroll = p.scroll.min(p.max_scroll());
-            }
-            Err(e) => {
-                p.items.clear();
-                p.load = PLoad::Failed(match e {
-                    LoadError::Denied => s.denied.to_string(),
-                    LoadError::NotFound => s.gone.to_string(),
-                    LoadError::Other(msg) => format!("{} {msg}", s.cant_open),
-                });
-            }
+        p.checked = Instant::now();
+        let again = p.quiet.end();
+        p.loaded(result, s);
+        if again {
+            self.check_panel(id, false);
+        }
+    }
+
+    /// Reads a panel again in the background, unless that is being done (see `Quiet`).
+    fn check_panel(&mut self, id: usize, follow: bool) {
+        if self.panel_mut(id).is_some_and(|p| p.load != PLoad::Loading && p.quiet.start(follow)) {
+            self.load_panel(id, true);
         }
     }
 
@@ -236,7 +282,7 @@ impl App {
     pub(super) fn refresh_panels(&mut self) {
         let ids: Vec<usize> = self.panels.iter().map(|p| p.id).collect();
         for id in ids {
-            self.load_panel(id, true);
+            self.check_panel(id, true);
         }
     }
 
@@ -244,7 +290,7 @@ impl App {
     pub(super) fn poll_panels(&mut self) {
         let due: Vec<usize> = self.panels.iter().filter(|p| p.load != PLoad::Loading && p.checked.elapsed().as_millis() > 1500).map(|p| p.id).collect();
         for id in due {
-            self.load_panel(id, true);
+            self.check_panel(id, false);
         }
     }
 
@@ -495,10 +541,7 @@ impl App {
                 }
                 Picked::Done(verb) => {
                     if verb == "delete" && !extended {
-                        let gone: Vec<std::path::PathBuf> = paths.into_iter().filter(|p| !p.exists()).collect();
-                        if !gone.is_empty() {
-                            app.remember(super::undo::Undo::Recycled { paths: gone, since });
-                        }
+                        app.remember_binned(paths, since);
                     }
                     app.check_now();
                     app.refresh_panels();
@@ -511,5 +554,39 @@ impl App {
     /// Le mini-panneau sous le point `p` (le plus en avant).
     pub(super) fn panel_at(&self, p: Pt) -> Option<usize> {
         self.panels.iter().rev().find(|q| q.rect.contains(p)).map(|q| q.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::i18n;
+
+    /// One read that fails, then the same folder as before: its items come back.
+    #[test]
+    fn a_panel_recovers_from_a_failed_read() {
+        let dir = std::env::temp_dir().join(format!("fex-panel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), b"a").unwrap();
+        let s = i18n::strings(i18n::Lang::En);
+        let mut p = Panel::new(1, dir.clone(), rect(0.0, 0.0, 300.0, 340.0));
+        let read = |p: &Panel, silent: bool| {
+            let o = ListOpts { show_hidden: false, show_system: false, sort: SortKey::Name, asc: true };
+            load::list(&Location::Path(p.dir.clone()), &o, &AtomicBool::new(false), silent.then_some(p.sig))
+        };
+        let first = read(&p, false);
+        p.loaded(first, s);
+        assert_eq!((p.items.len(), &p.load), (1, &PLoad::Ready));
+        let same = read(&p, true);
+        assert!(same.as_ref().is_ok_and(|l| l.unchanged));
+        p.loaded(same, s);
+        assert_eq!(p.items.len(), 1);
+        p.loaded(Err(LoadError::Other("the network path was not found".into())), s);
+        assert!(p.items.is_empty() && matches!(p.load, PLoad::Failed(_)));
+        let again = read(&p, true);
+        p.loaded(again, s);
+        assert_eq!((p.items.len(), &p.load), (1, &PLoad::Ready));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

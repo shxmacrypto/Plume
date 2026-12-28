@@ -81,8 +81,11 @@ impl Drop for Group {
     }
 }
 
-/// The person's Downloads folder, wherever they moved it.
+/// The person's Downloads folder, wherever they moved it (in the sandbox: its own).
 fn downloads_dir() -> PathBuf {
+    if let Some(d) = crate::setup::sandbox_downloads() {
+        return d;
+    }
     let known = unsafe {
         SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok().map(|p| {
             let s = p.to_string().unwrap_or_default();
@@ -323,71 +326,160 @@ fn format_args(kind: &str, fmt: &str, h: u64) -> Vec<String> {
     }
 }
 
-/// Lance un téléchargement ; la progression arrive dans le panneau Téléchargements.
-pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, p: EventLoopProxy<Ev>) {
+/* ---------- Unfinished files ---------- */
+
+/// The folders of unfinished files of this profile (setup.rs `OWN_FILES`): a download stopped with Plume Web is
+/// cleaned at the next start.
+pub const PARTS: &str = "media-parts.json";
+static PARTS_FILE: Mutex<()> = Mutex::new(());
+
+/// The start of the name of such a folder, followed by hexadecimal digits.
+const PART_PREFIX: &str = ".plume-";
+
+fn is_part(dir: &Path) -> bool {
+    let hex = dir.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix(PART_PREFIX));
+    dir.is_absolute() && hex.is_some_and(|h| h.len() >= 8 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn parts_edit(file: &Path, change: impl FnOnce(&mut Vec<String>)) {
+    let _held = PARTS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut l = parts_list(file);
+    change(&mut l);
+    if l.is_empty() {
+        let _ = std::fs::remove_file(file);
+    } else {
+        crate::store::write(file, json!(l).to_string().as_bytes());
+    }
+}
+fn parts_list(file: &Path) -> Vec<String> {
+    let v = crate::store::json(file).good().unwrap_or_default();
+    v.as_array().into_iter().flatten().filter_map(|d| d.as_str().map(String::from)).collect()
+}
+
+/// A folder of its own for the unfinished files of one download, in `home`: on the drive of the finished file, which
+/// is then moved and not copied. Written in `file` before it is made.
+fn part_open(file: &Path, home: &Path, id: u32) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(home)?;
+    let dir = home.join(format!("{PART_PREFIX}{:x}{id:04x}", crate::now_ms()));
+    parts_edit(file, |l| l.push(dir.to_string_lossy().into_owned()));
+    std::fs::create_dir(&dir).inspect_err(|_| part_forget(file, &dir))?;
+    Ok(dir)
+}
+
+fn part_forget(file: &Path, dir: &Path) {
+    parts_edit(file, |l| l.retain(|d| Path::new(d) != dir));
+}
+
+/// Removes the folder of a download that ended. The programs that were stopped may hold its files a moment longer; what
+/// cannot go now stays in `file` for the next start.
+fn part_close(file: &Path, dir: &Path) {
+    for wait in [0, 100, 300, 1000, 3000] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {}
+            _ => return part_forget(file, dir),
+        }
+    }
+}
+
+/// At the start of the browser, before any download: the folders left by a run that did not end by itself. A folder
+/// whose drive is away waits for it.
+pub fn sweep(file: &Path) {
+    for d in parts_list(file) {
+        let dir = Path::new(&d);
+        if !is_part(dir) {
+            part_forget(file, dir);
+        } else if dir.parent().is_some_and(Path::is_dir) {
+            part_close(file, dir);
+        }
+    }
+}
+
+/// Where yt-dlp writes: the finished file in `home`, everything before in `part`. (It ignores these folders when the
+/// name given with -o is a whole path.)
+fn place_args(home: &Path, part: &Path) -> Vec<std::ffi::OsString> {
+    let at = |kind: &str, d: &Path| {
+        let mut s = std::ffi::OsString::from(kind);
+        s.push(d);
+        s
+    };
+    vec!["--paths".into(), at("home:", home), "--paths".into(), at("temp:", part), "-o".into(), "%(title).120B [%(id)s].%(ext)s".into()]
+}
+
+/// Lance un téléchargement ; la progression arrive dans le panneau Téléchargements (celui des fenêtres InPrivate si
+/// `private`).
+pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, private: bool, p: EventLoopProxy<Ev>) {
     let id = DL_ID.fetch_add(1, Ordering::Relaxed) + 1;
-    let dir = downloads_dir();
     let label = format!("{title} ({})", kind.to_uppercase());
-    let _ = p.send_event(Ev::Dl(
-        json!({"id": id, "name": label, "path": "", "url": url, "total": 0, "recv": 0, "state": "run", "media": true, "t": crate::now_ms()}),
-    ));
+    let _ = p.send_event(Ev::Dl(json!({"id": id, "name": label, "path": "", "url": url, "total": 0, "recv": 0, "state": "run", "media": true,
+        "t": crate::now_ms(), "priv": private})));
     std::thread::spawn(move || {
+        let send = move |v: Value| {
+            let _ = p.send_event(Ev::Dl(v));
+        };
+        let (home, file) = (downloads_dir(), crate::tabs07::data_file(PARTS));
+        let part = match part_open(&file, &home, id) {
+            Ok(d) => d,
+            Err(e) => return send(json!({"id": id, "state": "fail", "err": e.to_string()})),
+        };
         let mut c = cmd();
         c.args(format_args(&kind, &fmt, if h == 0 { 4320 } else { h }))
             .args(["--newline", "--progress", "--quiet", "--no-warnings", "--no-mtime", "--windows-filenames", "--progress-template"])
             .arg("download:P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s")
-            .args(["--print", "after_move:F|%(filepath)s", "-o"])
-            .arg(dir.join("%(title).120B [%(id)s].%(ext)s"))
+            .args(["--print", "after_move:F|%(filepath)s"])
+            .args(place_args(&home, &part))
             .arg("--")
-            .arg(&url)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = match c.spawn() {
-            Ok(ch) => ch,
-            Err(e) => {
-                let _ = p.send_event(Ev::Dl(json!({"id": id, "state": "fail", "err": e.to_string()})));
-                return;
-            }
-        };
-        let out = child.stdout.take();
-        let err = child.stderr.take();
-        let group = Group::of(&child);
-        JOBS.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, (child, group));
-        // la progression peut arriver sur stderr (mode --quiet) : on la lit des deux côtés
-        let pe = p.clone();
-        let errt = std::thread::spawn(move || {
-            let mut last = None;
-            for l in err.into_iter().flat_map(|e| BufReader::new(e).lines().map_while(Result::ok)) {
-                if let Some(r) = l.strip_prefix("P|") {
-                    let mut it = r.split('|').map(|x| x.trim().parse::<f64>().unwrap_or(0.0));
-                    let (got, tot) = (it.next().unwrap_or(0.0), it.next().unwrap_or(0.0));
-                    let _ = pe.send_event(Ev::Dl(json!({"id": id, "recv": got as i64, "total": tot as i64})));
-                } else if l.contains("ERROR") {
-                    last = Some(l);
-                }
-            }
-            last
-        });
-        let mut path = String::new();
-        if let Some(o) = out {
-            for line in BufReader::new(o).lines().map_while(Result::ok) {
-                if let Some(r) = line.strip_prefix("P|") {
-                    let mut it = r.split('|').map(|x| x.trim().parse::<f64>().unwrap_or(0.0));
-                    let (got, tot) = (it.next().unwrap_or(0.0), it.next().unwrap_or(0.0));
-                    let _ = p.send_event(Ev::Dl(json!({"id": id, "recv": got as i64, "total": tot as i64})));
-                } else if let Some(f) = line.strip_prefix("F|") {
-                    path = f.trim().to_string();
-                }
+            .arg(&url);
+        run(id, c, label, send);
+        part_close(&file, &part);
+    });
+}
+
+/// Runs yt-dlp to its end (or until `cancel`), telling what it says of the download `id`.
+fn run(id: u32, mut c: Command, label: String, send: impl Fn(Value) + Clone + Send + 'static) {
+    let mut child = match c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+        Ok(ch) => ch,
+        Err(e) => return send(json!({"id": id, "state": "fail", "err": e.to_string()})),
+    };
+    let out = child.stdout.take();
+    let err = child.stderr.take();
+    let group = Group::of(&child);
+    JOBS.lock().unwrap().get_or_insert_with(HashMap::new).insert(id, (child, group));
+    // la progression peut arriver sur stderr (mode --quiet) : on la lit des deux côtés
+    let progress = move |r: &str| {
+        let mut it = r.split('|').map(|x| x.trim().parse::<f64>().unwrap_or(0.0));
+        let (got, tot) = (it.next().unwrap_or(0.0), it.next().unwrap_or(0.0));
+        json!({"id": id, "recv": got as i64, "total": tot as i64})
+    };
+    let tell = send.clone();
+    let errt = std::thread::spawn(move || {
+        let mut last = None;
+        for l in err.into_iter().flat_map(|e| BufReader::new(e).lines().map_while(Result::ok)) {
+            if let Some(r) = l.strip_prefix("P|") {
+                tell(progress(r));
+            } else if l.contains("ERROR") {
+                last = Some(l);
             }
         }
-        let child = JOBS.lock().unwrap().as_mut().and_then(|m| m.remove(&id));
-        let ok = child.map(|(mut c, _group)| c.wait().is_ok_and(|s| s.success())).unwrap_or(false);
-        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        let name = Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned());
-        let msg = if ok { Value::Null } else { json!(errt.join().ok().flatten().unwrap_or_else(|| "cancelled".into()).replace("ERROR: ", "")) };
-        let _ = p.send_event(Ev::Dl(json!({"id": id, "state": if ok && !path.is_empty() { "done" } else { "fail" },
-            "path": path, "name": name.unwrap_or(label), "recv": size, "total": size, "err": msg})));
+        last
     });
+    let mut path = String::new();
+    if let Some(o) = out {
+        for line in BufReader::new(o).lines().map_while(Result::ok) {
+            if let Some(r) = line.strip_prefix("P|") {
+                send(progress(r));
+            } else if let Some(f) = line.strip_prefix("F|") {
+                path = f.trim().to_string();
+            }
+        }
+    }
+    let child = JOBS.lock().unwrap().as_mut().and_then(|m| m.remove(&id));
+    let ok = child.map(|(mut c, _group)| c.wait().is_ok_and(|s| s.success())).unwrap_or(false);
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let name = Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned());
+    let msg = if ok { Value::Null } else { json!(errt.join().ok().flatten().unwrap_or_else(|| "cancelled".into()).replace("ERROR: ", "")) };
+    send(json!({"id": id, "state": if ok && !path.is_empty() { "done" } else { "fail" },
+        "path": path, "name": name.unwrap_or(label), "recv": size, "total": size, "err": msg}));
 }
 
 /// Annule un téléchargement média (renvoie false si ce n'en est pas un).
@@ -404,14 +496,23 @@ pub fn cancel(id: u32) -> bool {
 
 /// Mise à jour silencieuse de yt-dlp (YouTube change souvent) — au plus une fois par jour.
 pub fn self_update() {
-    let stamp = tools_dir().join("yt-dlp.updated");
-    let fresh = std::fs::metadata(&stamp).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 86_400));
-    if have_ytdlp() && !fresh {
-        let _ = std::fs::write(&stamp, b"");
+    if have_ytdlp() && update_due(&tools_dir().join("yt-dlp.updated")) {
         std::thread::spawn(|| {
+            // (another Plume program is installing or updating it: not this time)
+            let Ok(Some(_held)) = plume_update::tools::try_lock(&tools_dir(), "yt-dlp") else { return };
             let _ = Command::new(ytdlp()).creation_flags(NO_WINDOW).arg("-U").stdout(Stdio::null()).stderr(Stdio::null()).status();
         });
     }
+}
+
+/// Whether a day has gone by since the date of the file `stamp`, which then becomes now. The time is written in it:
+/// writing nothing in an empty file leaves its date as it was.
+fn update_due(stamp: &Path) -> bool {
+    let fresh = std::fs::metadata(stamp).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 86_400));
+    if !fresh {
+        let _ = std::fs::write(stamp, (crate::now_ms() / 1000).to_string());
+    }
+    !fresh
 }
 
 #[cfg(test)]
@@ -432,6 +533,85 @@ mod tests {
         out.read_to_end(&mut vec![]).unwrap();
         assert!(t0.elapsed().as_secs() < 5);
         c.wait().unwrap();
+    }
+
+    /// Runs `script` (cmd) as yt-dlp would be, in a folder of its own of `home`, and gives the last event.
+    fn pretend(id: u32, home: &Path, file: &Path, script: &str, then: impl FnOnce(&Path) + Send) -> Value {
+        let part = part_open(file, home, id).unwrap();
+        assert!(is_part(&part) && part.is_dir());
+        assert_eq!(parts_list(file), [part.to_string_lossy()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut c = Command::new("cmd");
+        c.args(["/v:off", "/c", script]).env("PART", &part).env("HOME_DIR", home).creation_flags(NO_WINDOW).stdin(Stdio::null());
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let send = move |v| {
+                    let _ = tx.send(v);
+                };
+                run(id, c, "label".into(), send);
+                part_close(file, &part);
+            });
+            then(&part);
+        });
+        rx.into_iter().last().unwrap()
+    }
+
+    #[test]
+    fn a_download_leaves_only_its_finished_file() {
+        let d = fresh("parts");
+        let (home, file) = (d.join("Downloads"), d.join("media-parts.json"));
+        let names = || std::fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>();
+        // stopped while it writes (a second process holds the unfinished file)
+        let e = pretend(9001, &home, &file, "ping -n 40 127.0.0.1 > %PART%\\v.f137.mp4.part", |part| {
+            let begun = part.join("v.f137.mp4.part");
+            for _ in 0..500 {
+                if begun.exists() && JOBS.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(&9001)) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert!(begun.exists() && cancel(9001));
+        });
+        assert_eq!((e["state"].as_str(), e["err"].as_str()), (Some("fail"), Some("cancelled")));
+        assert!(names().is_empty() && !file.exists(), "{:?}", names());
+        // to its end: the finished file alone
+        let script = "echo x> %PART%\\a.part& echo done> %PART%\\a.mp4& move %PART%\\a.mp4 %HOME_DIR%\\a.mp4 >nul& echo F^|%HOME_DIR%\\a.mp4";
+        let e = pretend(9002, &home, &file, script, |_| {});
+        assert_eq!((e["state"].as_str(), e["name"].as_str()), (Some("done"), Some("a.mp4")), "{e}");
+        assert_eq!(names(), ["a.mp4"]);
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn unfinished_files_of_the_last_run_go_at_the_next_start() {
+        let d = fresh("sweep");
+        let (home, mine, other) = (d.join("Downloads"), d.join("a.json"), d.join("b.json"));
+        let left = part_open(&mine, &home, 1).unwrap();
+        std::fs::write(left.join("v.part"), b"x").unwrap();
+        let running = part_open(&other, &home, 2).unwrap(); // (of another profile)
+        let (own, away) = (home.join("holidays"), d.join("unplugged").join(".plume-19b5c0ffee0001"));
+        std::fs::create_dir(&own).unwrap();
+        parts_edit(&mine, |l| l.extend([own.to_string_lossy().into_owned(), away.to_string_lossy().into_owned()]));
+        sweep(&mine);
+        assert!(!left.exists() && running.is_dir() && own.is_dir());
+        assert_eq!(parts_list(&mine), [away.to_string_lossy()], "waits for its drive");
+        assert_eq!(parts_list(&other), [running.to_string_lossy()]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn ytdlp_updates_itself_once_a_day() {
+        let d = fresh("stamp");
+        std::fs::create_dir_all(&d).unwrap();
+        let s = d.join("yt-dlp.updated");
+        assert!(update_due(&s) && !update_due(&s));
+        // an empty one, as versions up to 2.3.0 wrote it, of two days ago
+        std::fs::write(&s, b"").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+        std::fs::File::options().write(true).open(&s).unwrap().set_modified(old).unwrap();
+        assert!(update_due(&s) && !update_due(&s));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// A local HTTP server answering each path it is given (one request per entry, in any order); a path not

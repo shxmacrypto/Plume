@@ -211,6 +211,8 @@ impl Target {
     pub fn files(self) -> Vec<&'static str> {
         match self {
             Target::App(App::Web) => vec!["plume.exe", "WebView2Loader.dll"],
+            // (it opens pages with it; there without Plume Web too)
+            Target::App(App::Music) => vec!["plume-music.exe", "WebView2Loader.dll"],
             Target::App(a) => vec![a.exe_name()],
             Target::Suite => vec!["plume-suite.exe"],
             Target::Font => vec!["InterVariable.ttf", "InterVariable-OFL.txt"],
@@ -329,7 +331,12 @@ impl Report {
 
 /// The app is installed, or was (its Start menu shortcut is still there while its program is gone).
 fn expected(app: App) -> bool {
-    app.installed() || (app != App::Web && !sandbox() && apps::start_menu().join(app.shortcut()).is_file())
+    app.installed() || (!sandbox() && was_installed(app, &apps::start_menu()))
+}
+
+/// Removing an app removes its shortcut (`menu`: the Start menu): one that is still there says the program is lost.
+fn was_installed(app: App, menu: &Path) -> bool {
+    menu.join(app.shortcut()).is_file()
 }
 
 /// Runs the kept installer with `--list` (only an installer that knows it: its version is read first, without
@@ -406,13 +413,11 @@ fn shortcuts_state() -> LineState {
 
 // ───────────────────────── repairing ─────────────────────────
 
-/// A file of the app is held by a running program (an open app cannot have its program checked out from under it).
+/// The app's program is held by a running one (an open app cannot have its program checked out from under it). Only
+/// the program: the WebView2 loader is Plume Web's and Plume Music's, and the installer sets it aside if it is held.
 pub fn in_use(app: App) -> bool {
-    let dir = apps::install_dir();
-    Target::App(app).files().iter().any(|f| {
-        let p = dir.join(f);
-        p.is_file() && std::fs::OpenOptions::new().write(true).open(&p).is_err()
-    })
+    let p = app.exe();
+    p.is_file() && std::fs::OpenOptions::new().write(true).open(&p).is_err()
 }
 
 /// Why a repair did not work.
@@ -431,6 +436,7 @@ pub fn repair(what: &[&str]) -> Result<(), RepairError> {
     }
     let mut args = vec!["--repair"];
     args.extend_from_slice(what);
+    let _hold = apps::must_finish().ok_or(RepairError::Failed("closing".into()))?;
     match apps::run_setup(&args) {
         Ok(0 | plume_update::EXIT_REGISTRATION) => Ok(()),
         Ok(5) => Err(RepairError::Setup),
@@ -553,17 +559,26 @@ pub fn mark_gone_back(state: &mut State, from: &str) {
 }
 
 /// Goes back to the version before: verified, run as an update runs (all installed apps, same choices), then the
-/// record of the version before goes (there is no version before any more). Returns the version now installed.
-pub fn go_back() -> Result<String, BackError> {
+/// record of the version before goes (there is no version before any more). Returns the version now installed, and the
+/// apps that could not go back, in words ("": none).
+pub fn go_back() -> Result<(String, String), BackError> {
     let (copy, version) = verified_previous(&previous_exe(), &previous_record(), &apps::data_dir().join("updates"))?;
-    let r = plume_update::install(&copy);
+    let _hold = apps::must_finish().ok_or(BackError::Failed("closing".into()))?;
+    let r = crate::outcome::after(|| plume_update::install(&copy));
     let _ = std::fs::remove_file(&copy);
+    gone_back(r, &previous_exe(), &previous_record(), |from| {
+        State::change(|s| mark_gone_back(s, from));
+    })?;
+    Ok((version, crate::outcome::load().map(|o| o.failed_line()).unwrap_or_default()))
+}
+
+/// The end of [`go_back`]: `r` is Ok when Plume Suite itself went back (an app may not have).
+fn gone_back(r: Result<(), String>, exe: &Path, record: &Path, mark: impl FnOnce(&str)) -> Result<(), BackError> {
     r.map_err(BackError::Failed)?;
-    let _ = std::fs::remove_file(previous_record());
-    let _ = std::fs::remove_file(previous_exe());
-    let from = plume_update::SUITE_VERSION;
-    State::change(|s| mark_gone_back(s, from));
-    Ok(version)
+    let _ = std::fs::remove_file(record);
+    let _ = std::fs::remove_file(exe);
+    mark(plume_update::SUITE_VERSION);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -787,9 +802,49 @@ mod tests {
         assert!(!State { seen: "1.6.1".into(), ..State::default() }.unseen("1.6.0"));
     }
 
+    /// Plume Suite went back, one app did not (its file was held): it worked. Plume Suite itself was not written:
+    /// nothing is forgotten, and nothing is skipped.
+    #[test]
+    fn going_back_with_one_app_left_is_done_and_a_failed_one_changes_nothing() {
+        let dir = temp("gone-back");
+        let (exe, record, last) = (dir.join("PlumeSetup.previous.exe"), dir.join("previous.json"), dir.join("last-update.json"));
+        let run = |suite: &str| {
+            std::fs::write(&exe, b"kept").unwrap();
+            std::fs::write(&record, b"{}").unwrap();
+            // what the installer writes, then its code
+            let text = json!({"format": 1, "version": "2.2.0", "finished": true, "time": 5, "apps": [
+                {"key": "suite", "state": suite, "was": "2.3.0", "now": "2.2.0", "why": "in_use"},
+                {"key": "cut", "state": "failed", "was": "2.3.0", "now": "2.2.0", "why": "in_use"}]});
+            let r = crate::outcome::after_in(&last, || {
+                std::fs::write(&last, text.to_string()).unwrap();
+                Err("the installer failed (code 2)".into())
+            });
+            let mut marked = String::new();
+            let r = gone_back(r, &exe, &record, |v| marked = v.into());
+            (r.is_ok(), marked, exe.exists() || record.exists())
+        };
+        assert_eq!(run("updated"), (true, plume_update::SUITE_VERSION.to_string(), false));
+        assert_eq!(run("failed"), (false, String::new(), true));
+        assert!(exe.exists() && record.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Plume Web's program is gone and its shortcut is there: it has its line, as every other app.
+    #[test]
+    fn an_app_whose_shortcut_is_left_is_expected() {
+        let menu = temp("menu");
+        for app in ALL {
+            assert!(!was_installed(app, &menu), "{}", app.name());
+            std::fs::write(menu.join(app.shortcut()), b"x").unwrap();
+            assert!(was_installed(app, &menu), "{}", app.name());
+        }
+        let _ = std::fs::remove_dir_all(&menu);
+    }
+
     #[test]
     fn targets_name_their_files() {
         assert_eq!(Target::App(App::Web).files(), ["plume.exe", "WebView2Loader.dll"]);
+        assert_eq!(Target::App(App::Music).files(), ["plume-music.exe", "WebView2Loader.dll"]);
         assert_eq!(Target::App(App::Fex).files(), ["plume-fex.exe"]);
         assert_eq!(Target::App(App::Boost).files(), ["plume-boost.exe"]);
         assert_eq!(Target::Suite.key(), Some("suite"));

@@ -540,20 +540,24 @@ impl Store {
 
     /// Occurrences of the visible calendars touching [from, to) (UTC instants), sorted by start.
     pub fn occurrences(&self, from: i64, to: i64) -> Vec<Occ> {
+        // periods the series may walk in all (a few hundred milliseconds at most; real calendars use far less)
+        self.occurrences_within(from, to, &mut 1_000_000, |_| true)
+    }
+
+    /// The same for the events that `wanted` keeps, for several looks that share one `budget` of periods.
+    pub fn occurrences_within(&self, from: i64, to: i64, budget: &mut u32, wanted: impl Fn(&Event) -> bool) -> Vec<Occ> {
         let local = Zone::local();
         let mut out = Vec::new();
         // floating range for all-day dates
         let f_from = tz::date_at(&local, from).days() * DAY;
         let f_to = (tz::date_at(&local, to - 1).days() + 1) * DAY;
-        // periods the series may walk in all (a few hundred milliseconds at most; real calendars use far less)
-        let mut budget: u32 = 1_000_000;
         for (ci, cal) in self.cals.iter().enumerate() {
             if !cal.visible {
                 continue;
             }
             let evs = &self.events[ci];
             let overridden: HashSet<(&str, i64)> = evs.iter().filter_map(|e| e.recurrence_id.map(|r| (e.uid.as_str(), r))).collect();
-            for (ei, e) in evs.iter().enumerate() {
+            for (ei, e) in evs.iter().enumerate().filter(|(_, e)| wanted(e)) {
                 let dur = (e.end - e.start).max(0);
                 let to_local = |s: i64| -> (i64, i64) {
                     if e.all_day {
@@ -570,7 +574,7 @@ impl Store {
                     let mut starts = match &e.rrule {
                         Some(r) => {
                             let zone = e.zone();
-                            r.expand_within(zone.to_wall(e.start), &zone, dur, (a, b), 2_000, &mut budget)
+                            r.expand_within(zone.to_wall(e.start), &zone, dur, (a, b), 2_000, budget)
                         }
                         // dates alone (RDATE): the start is the first occurrence
                         None => [e.start].into_iter().filter(|&s| touches(s)).collect(),
@@ -603,6 +607,48 @@ impl Store {
 
     pub fn color(&self, o: &Occ) -> String {
         self.event(o).color.clone().unwrap_or_else(|| self.cals[o.cal].color.clone())
+    }
+
+    /// Part of a series: it repeats, or it is a changed occurrence whose series is in this calendar (an invitation to a
+    /// single occurrence comes without its series: it is then an event like any other).
+    pub fn in_series(&self, cal: usize, ev: usize) -> bool {
+        let e = &self.events[cal][ev];
+        match e.recurrence_id {
+            Some(_) => self.series_of(cal, &e.uid).is_some(),
+            None => e.repeats(),
+        }
+    }
+
+    /// Where the series `uid` is in this calendar (its own event, not a changed occurrence).
+    pub fn series_of(&self, cal: usize, uid: &str) -> Option<usize> {
+        self.events[cal].iter().position(|e| e.uid == uid && e.recurrence_id.is_none())
+    }
+
+    /// Replaces a single event by what the card holds; it may go to another calendar (`to`).
+    pub fn replace_event(&mut self, cal: usize, ev: usize, mut new: Event, to: usize) {
+        let old = self.events[cal][ev].clone();
+        if old.recurrence_id.is_some() && new.rrule.is_some() && new.rrule != old.rrule {
+            // an occurrence without its series, now repeating: a series of its own, that the other one never replaces
+            (new.uid, new.recurrence_id) = (new_uid(), None);
+        } else {
+            (new.uid, new.recurrence_id) = (old.uid, old.recurrence_id);
+        }
+        // the lines of its file that the card does not show stay
+        new.extra = old.extra;
+        new.exdates = if new.rrule.is_some() { old.exdates } else { Vec::new() };
+        // the same moments, written in the zone it was written in
+        if new.all_day == old.all_day && new.rrule.is_none() {
+            new.tzid = old.tzid;
+        }
+        if to != cal && !self.cals[to].read_only() {
+            // there first: a cut in between leaves it twice, never nowhere
+            self.merge(to, vec![new]);
+            self.delete_event(cal, ev);
+        } else {
+            self.events[cal][ev] = new;
+            self.save_cal(cal);
+            self.touch();
+        }
     }
 
     /// Removes one occurrence of a series (it becomes an exception). Returns what it takes away, for Undo.
@@ -737,8 +783,9 @@ impl Store {
 
     /// "All events" of a series saved from the editor: `ev` was built for the occurrence that started at `occ_start`
     /// (store terms); the series moves by as much, on the wall clock, and takes its new details. `keep_days`: the person
-    /// did not touch the days it repeats on, they are the series' own, moved with it.
-    pub fn save_series(&mut self, cal: usize, master: usize, mut ev: Event, occ_start: i64, keep_days: bool) {
+    /// did not touch the days it repeats on, they are the series' own, moved with it. Returns where the series is now:
+    /// the changed occurrences that go may have been before it.
+    pub fn save_series(&mut self, cal: usize, master: usize, mut ev: Event, occ_start: i64, keep_days: bool) -> usize {
         let m = self.events[cal][master].clone();
         let dur = ev.end - ev.start;
         let local = Zone::local();
@@ -798,13 +845,16 @@ impl Store {
             let zone = ev.zone();
             self.shift_overrides(cal, &m.uid, &zone, by, zone.to_wall(m.start).secs);
         }
-        let master = self.events[cal].iter().position(|e| e.uid == m.uid && e.recurrence_id.is_none()).unwrap_or(0);
-        self.events[cal][master] = ev;
+        match self.series_of(cal, &m.uid) {
+            Some(k) => self.events[cal][k] = ev,
+            None => self.events[cal].push(ev),
+        }
         if reformed {
             self.drop_unmatched_overrides(cal, &m.uid);
         }
         self.save_cal(cal);
         self.touch();
+        self.series_of(cal, &m.uid).unwrap_or(master)
     }
 
     /// "This and the following ones": the series ends before its occurrence `rid`, and a new one like it starts there
@@ -869,7 +919,7 @@ impl Store {
         self.merge(to, gone);
         self.save_cal(cal);
         self.touch();
-        self.events[to].iter().position(|e| e.uid == uid && e.recurrence_id.is_none()).unwrap_or(0)
+        self.series_of(to, &uid).unwrap_or(0)
     }
 
     /// What changed in calendars since `before` (their ids and events then), for Undo.
@@ -1687,6 +1737,104 @@ mod tests {
         let c = s.changes_since(before);
         s.undo_change(c);
         assert_eq!((s.events[0].len(), s.events[to].len()), (2, 0));
+    }
+
+    /// A changed occurrence without its series (an invitation to that one alone) is an event like any other: changed,
+    /// moved to another calendar and deleted alone, without a question; no other event is touched.
+    #[test]
+    fn an_occurrence_without_its_series_is_an_event_of_its_own() {
+        tz::set_local_for_test(paris());
+        let one = |uid: &str, start: i64, rid: Option<i64>| Event {
+            uid: uid.into(),
+            title: uid.into(),
+            start,
+            end: start + 3600,
+            tzid: "Europe/Paris".into(),
+            recurrence_id: rid,
+            extra: vec!["X-NOTE:1".into()],
+            ..Default::default()
+        };
+        let t = Date::new(2026, 11, 10).days() * DAY + 9 * 3600;
+        // the card, saved with another title
+        let card = |rule: Option<&str>| Event { uid: new_uid(), extra: vec![], rrule: rule.and_then(RRule::parse), title: "New".into(), ..one("", t, None) };
+        for others in [vec![], vec![one("dentist", t - DAY, None)]] {
+            let n = others.len();
+            let fresh = || {
+                let mut s = store_with([others.clone(), vec![one("inv", t, Some(t + 7200))]].concat());
+                s.dir = Some(temp("orphan"));
+                s
+            };
+            let mut s = fresh();
+            assert!(!s.in_series(0, n));
+            s.replace_event(0, n, card(None), 0);
+            assert_eq!((s.events[0].len(), &s.events[0][..n]), (n + 1, &others[..]));
+            let e = &s.events[0][n];
+            assert_eq!((e.title.as_str(), e.uid.as_str(), e.recurrence_id, e.extra.len()), ("New", "inv", Some(t + 7200), 1));
+            // with a repetition, it repeats
+            let mut s = fresh();
+            s.replace_event(0, n, card(Some("FREQ=WEEKLY;COUNT=3")), 0);
+            assert!(s.in_series(0, n) && s.occurrences(t - 3 * DAY, t + 60 * DAY).len() == n + 3);
+            // to another calendar
+            let mut s = fresh();
+            let to = s.add_calendar("B", None);
+            s.replace_event(0, n, card(None), to);
+            assert_eq!((&s.events[0][..], s.events[to][0].recurrence_id), (&others[..], Some(t + 7200)));
+            // even asked for "all events", nothing else is written over
+            let mut s = fresh();
+            let k = s.save_series(0, n, card(None), t, true);
+            assert_eq!((&s.events[0][..n], s.events[0][k].title.as_str(), s.events[0].len()), (&others[..], "New", n + 1));
+            let mut s = fresh();
+            s.delete_event(0, n);
+            assert_eq!(s.events[0], others);
+        }
+        // its series is there: part of it; a series of dates alone is one too
+        let mut own = one("inv", t + 7200 - 7 * DAY, None);
+        own.rdates = vec![t + 7200];
+        let s = store_with(vec![one("inv", t, Some(t + 7200)), own]);
+        assert!(s.in_series(0, 0) && s.in_series(0, 1));
+    }
+
+    /// The card changes a series and its calendar together: the series goes there, wherever its changed occurrences were
+    /// in the list; the others stay.
+    #[test]
+    fn a_series_changed_and_sent_elsewhere_at_once() {
+        let first = Date::new(2026, 1, 5);
+        let look = |s: &Store, c: usize| s.events[c].iter().map(|e| (e.title.clone(), e.recurrence_id.is_some())).collect::<Vec<_>>();
+        let changes: [fn(&Event) -> Event; 4] = [
+            |m| Event { rrule: None, title: "New".into(), ..m.clone() },
+            |m| Event { rrule: RRule::parse("FREQ=WEEKLY;INTERVAL=2"), title: "New".into(), ..m.clone() },
+            |m| {
+                let day = m.start.div_euclid(DAY) * DAY;
+                Event { all_day: true, tzid: String::new(), start: day, end: day + DAY, title: "New".into(), ..m.clone() }
+            },
+            |m| Event { title: "New".into(), ..m.clone() },
+        ];
+        for (k, change) in changes.into_iter().enumerate() {
+            // the changed occurrence (of the third week) is before its series, another event after it
+            let mut s = series("Europe/Paris", "Europe/Paris", first, "FREQ=WEEKLY");
+            let rids: Vec<i64> = s.occurrences(0, i64::from(u32::MAX)).iter().take(6).map(|o| o.rid.unwrap()).collect();
+            let m = s.events[0][0].clone();
+            s.change_occurrence(0, 0, rids[3], Event { title: "Other".into(), ..m.clone() });
+            s.events[0].swap(0, 1);
+            s.events[0].push(Event { uid: "x".into(), title: "X".into(), start: 0, end: 60, ..Default::default() });
+            let to = s.add_calendar("B", None);
+            let now = s.save_series(0, 1, change(&m), m.start, false);
+            assert_eq!(s.events[0][now].title, "New", "{k}");
+            s.send_to(0, now, to);
+            assert_eq!(look(&s, 0), [("X".to_string(), false)], "{k}");
+            assert!(look(&s, to).contains(&("New".into(), false)) && s.events[to].iter().all(|e| e.uid == "s"), "{k}");
+            assert_eq!(s.events[to].len(), if k == 3 { 2 } else { 1 }, "{k}");
+            // cut before that occurrence: the new series is last, its changed occurrence before it
+            let mut s = series("Europe/Paris", "Europe/Paris", first, "FREQ=WEEKLY");
+            s.change_occurrence(0, 0, rids[3], Event { title: "Other".into(), ..m.clone() });
+            let to = s.add_calendar("B", None);
+            let new = s.split_series(0, 0, rids[2]).unwrap();
+            let own = s.events[0][new].clone();
+            let now = s.save_series(0, new, change(&own), own.start, false);
+            s.send_to(0, now, to);
+            assert_eq!(look(&s, 0), [("S".to_string(), false)], "{k}");
+            assert!(look(&s, to).contains(&("New".into(), false)), "{k}");
+        }
     }
 
     /// Undo touches only what the change touched, even with two events of the same UID in a file.

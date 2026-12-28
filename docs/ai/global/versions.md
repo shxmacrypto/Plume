@@ -18,6 +18,7 @@ Run by `build.ps1` (stops on exit 1) and, as `table`, by `release.ps1`. Since th
 - **ERROR** when an app's folder `apps/<folder>/` has a changed or new file that counts (`counts_for_exe`: not `*.md`, not `README*`, not `.gitignore`/`.gitattributes`, not under a `tests`, `test` or `testdata` folder; a `Cargo.toml` whose only change is its `[package]` version line does not count) and its version is unchanged.
 - **ERROR** when a version went down, or is not `^\d{1,5}\.\d{1,5}\.\d{1,5}$`.
 - A new app (no `Cargo.toml` at the tag) may have any version.
+- An app of `RETIRED` (pdf, media, calendar, notepad, task: last version 2.0.1, in 2.3.1) gets no more updates: once that version is published, raising it is an **ERROR**, a change in its folder is only a notice, and shared changes no longer name it. Every release packs its published program from the store. Do not work on these apps.
 - **notice** (no failure) when shared code changed: a folder of `crates/*` or `vendor/*` (users found through the `Cargo.lock` dependency graph), `tools/icon_res.rs` (all apps), the root `Cargo.toml` beyond its workspace version and comments, a third-party package whose version, source or checksum moved in `Cargo.lock`, or a file of `assets/` (users: apps whose `.rs`, `.js`, `.html`, `.css` or `.toml` files name that file). The listed apps that were not bumped keep their published program: the change does **not** reach users until they are bumped.
 
 "Changed" = `git diff --name-only <tag> -- <folder>` (committed or not) plus untracked, not ignored files.

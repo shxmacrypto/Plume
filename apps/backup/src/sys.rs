@@ -9,7 +9,7 @@ use windows::{
         System::{
             Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode},
             LibraryLoader::GetModuleHandleW,
-            Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+            Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TIME_ZONE_INFORMATION, TzSpecificLocalTimeToSystemTime},
         },
         UI::{
             Shell::{
@@ -186,8 +186,57 @@ pub fn local(unix: u64) -> Local {
 
 /// Unix time of the local midnight that starts the day of `unix`.
 pub fn day_start(unix: u64) -> u64 {
-    let l = local(unix);
-    unix.saturating_sub(l.hour as u64 * 3600 + l.minute as u64 * 60 + l.second as u64)
+    clock_at(unix, 0, 0)
+}
+
+/// When the clock shows `hour`:00 on the local day of `unix`, or `days` later (sooner). Asked of Windows: the hours shown by
+/// the clock do not say it around the two days a year when it changes, which have 23 and 25 hours. An hour the clock jumps
+/// over (midnight itself, in Egypt or in Chile): the moment it jumps.
+pub fn clock_at(unix: u64, days: i64, hour: u8) -> u64 {
+    clock_in(unix, days, hour, None).unwrap_or_else(|| {
+        let l = local(unix);
+        let midnight = unix.saturating_sub(l.hour as u64 * 3600 + l.minute as u64 * 60 + l.second as u64);
+        midnight.saturating_add_signed(days * 86_400 + i64::from(hour) * 3600)
+    })
+}
+
+/// The last time the clock showed `hour`:00, and the next one: the bounds of a day of a daily plan.
+pub fn day_from(unix: u64, hour: u8) -> (u64, u64) {
+    around(unix, |days| clock_at(unix, days, hour))
+}
+
+/// `at`: the moment of each day, 0 being today.
+fn around(unix: u64, at: impl Fn(i64) -> u64) -> (u64, u64) {
+    let today = at(0);
+    if today <= unix { (today, at(1)) } else { (at(-1), today) }
+}
+
+/// [`clock_at`], None if Windows cannot tell. `zone`: this PC's (None), or another (tests).
+fn clock_in(unix: u64, days: i64, hour: u8, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<u64> {
+    // (Windows counts tenths of a microsecond since 1601)
+    const SINCE_1601: u64 = 11_644_473_600;
+    const SECOND: u64 = 10_000_000;
+    let time = |n: u64| FILETIME { dwLowDateTime: n as u32, dwHighDateTime: (n >> 32) as u32 };
+    let count = |t: &FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
+    let zone = zone.map(std::ptr::from_ref);
+    let (mut utc, mut there, mut out) = (SYSTEMTIME::default(), SYSTEMTIME::default(), FILETIME::default());
+    unsafe {
+        FileTimeToSystemTime(&time((unix + SINCE_1601) * SECOND), &mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(zone, &utc, &mut there).ok()?;
+        // (in the calendar, where every day has 24 hours; then where that is in the world's time)
+        (there.wHour, there.wMinute, there.wSecond, there.wMilliseconds) = (0, 0, 0, 0);
+        SystemTimeToFileTime(&there, &mut out).ok()?;
+        let shown = count(&out).checked_add_signed((days * 86_400 + i64::from(hour) * 3600) * SECOND as i64)?;
+        FileTimeToSystemTime(&time(shown), &mut there).ok()?;
+        TzSpecificLocalTimeToSystemTime(zone, &there, &mut utc).ok()?;
+        SystemTimeToFileTime(&utc, &mut out).ok()?;
+        let found = count(&out);
+        // (for an hour that does not exist, Windows gives one that shows the hour before)
+        SystemTimeToTzSpecificLocalTime(zone, &utc, &mut there).ok()?;
+        SystemTimeToFileTime(&there, &mut out).ok()?;
+        (found + shown.saturating_sub(count(&out))) / SECOND
+    }
+    .checked_sub(SINCE_1601)
 }
 
 /// The name of a run: "2026-11-11 14-30-05" (sorts by date, valid as a folder name).
@@ -285,19 +334,30 @@ pub fn resolve(dest: &Path, serial: Option<u32>) -> Option<PathBuf> {
     dest.is_dir().then(|| dest.to_path_buf())
 }
 
-/// Does the drive of `p` round the dates of its files (exFAT, FAT32)? False when Windows does not say.
-pub fn coarse_dates(p: &Path) -> bool {
+/// The biggest file FAT32 can hold: 4 GB less one byte.
+pub const FAT_MOST: u64 = u32::MAX as u64;
+
+/// The file system of the drive of `p`, in capitals ("NTFS", "FAT32", "EXFAT"); None when Windows does not say.
+fn file_system(p: &Path) -> Option<String> {
     let (mut root, mut fs) = ([0u16; 512], [0u16; 32]);
     unsafe {
-        if GetVolumePathNameW(&HSTRING::from(p), &mut root).is_err() {
-            return false;
-        }
-        if GetVolumeInformationW(PCWSTR(root.as_ptr()), None, None, None, None, Some(&mut fs)).is_err() {
-            return false;
-        }
+        GetVolumePathNameW(&HSTRING::from(p), &mut root).ok()?;
+        GetVolumeInformationW(PCWSTR(root.as_ptr()), None, None, None, None, Some(&mut fs)).ok()?;
     }
     let len = fs.iter().position(|&c| c == 0).unwrap_or(fs.len());
-    String::from_utf16_lossy(&fs[..len]).to_ascii_uppercase().contains("FAT")
+    Some(String::from_utf16_lossy(&fs[..len]).to_ascii_uppercase())
+}
+
+/// Does the drive of `p` round the dates of its files (exFAT, FAT32)? False when Windows does not say.
+pub fn coarse_dates(p: &Path) -> bool {
+    file_system(p).is_some_and(|f| f.contains("FAT"))
+}
+
+/// The biggest file the drive of `p` can hold: its whole size, and what FAT32 allows. None when Windows does not say.
+pub fn biggest_file(p: &Path) -> Option<u64> {
+    let fat = file_system(p).filter(|f| matches!(f.as_str(), "FAT" | "FAT32")).map(|_| FAT_MOST);
+    let whole = space(p).map(|(_, total)| total);
+    fat.into_iter().chain(whole).min()
 }
 
 /// Free and total bytes of the drive or share that holds `p`.
@@ -320,6 +380,43 @@ mod tests {
         let start = day_start(now);
         assert!(start <= now && now - start < 86_400 + 3600);
         assert_eq!(local(start).hour, 0);
+        let (last, next) = day_from(now, 12);
+        assert!(last <= now && now < next && local(last).hour == 12 && local(next).hour == 12);
+    }
+
+    /// The two days when the clock changes have 23 and 25 hours: midnight, and the hour a daily plan starts from, stay
+    /// where the clock shows them, on these days and on the ones around them.
+    #[test]
+    fn the_days_the_clock_changes() {
+        let on = |month, hour| SYSTEMTIME { wMonth: month, wDayOfWeek: 0, wDay: 5, wHour: hour, ..Default::default() };
+        // Paris: one hour more from the last Sunday of March at 2:00 to the last one of October at 3:00
+        let paris = TIME_ZONE_INFORMATION { Bias: -60, StandardDate: on(10, 3), DaylightDate: on(3, 2), DaylightBias: -60, ..Default::default() };
+        let hour = 3600;
+        // 2026-03-29 at 0:00 in Paris, then 10-25: how long the day is, and how far 6:00 and 18:00 are
+        for (day, long, six, evening) in [(1_774_738_800, 23 * hour, 5 * hour, 17 * hour), (1_792_879_200, 25 * hour, 7 * hour, 19 * hour)] {
+            let at = |unix, days, hour| clock_in(unix, days, hour, Some(&paris)).unwrap();
+            for past in [0, hour / 2, 3 * hour + hour / 2, 10 * hour, long - hour / 2, long - 1] {
+                let now = day + past;
+                assert_eq!([at(now, -1, 0), at(now, 0, 0), at(now, 1, 0), at(now, 2, 0)], [day - 24 * hour, day, day + long, day + long + 24 * hour]);
+                assert_eq!(
+                    [at(now, -1, 18), at(now, 0, 6), at(now, 0, 18), at(now, 1, 18)],
+                    [day - 6 * hour, day + six, day + evening, day + long + 18 * hour]
+                );
+                let plan = around(now, |days| at(now, days, 18));
+                assert_eq!(plan, if past < evening { (day - 6 * hour, day + evening) } else { (day + evening, day + long + 18 * hour) }, "{past}");
+            }
+            // the days before and after
+            assert_eq!(around(day - hour, |days| at(day - hour, days, 18)), (day - 6 * hour, day + evening));
+            assert_eq!(around(day + long, |days| at(day + long, days, 18)), (day + evening, day + long + 18 * hour));
+        }
+        // Chile, where the clock goes from midnight to 1:00: 2026-09-06 starts at 1:00
+        let midnight = |month, nth| SYSTEMTIME { wMonth: month, wDayOfWeek: 0, wDay: nth, ..Default::default() };
+        let chile = TIME_ZONE_INFORMATION { Bias: 240, StandardDate: midnight(4, 1), DaylightDate: midnight(9, 1), DaylightBias: -60, ..Default::default() };
+        let day = 1_788_667_200;
+        for past in [0, hour / 2, 9 * hour, 23 * hour - 1] {
+            let at = |days, hour| clock_in(day + past, days, hour, Some(&chile)).unwrap();
+            assert_eq!([at(-1, 0), at(0, 0), at(0, 1), at(0, 12), at(1, 0)], [day - 24 * hour, day, day, day + 11 * hour, day + 23 * hour], "{past}");
+        }
     }
 
     #[test]
@@ -334,5 +431,8 @@ mod tests {
         let tmp = std::env::temp_dir();
         assert_eq!(resolve(&tmp, serial_of(&tmp)), Some(tmp.clone()));
         assert_eq!(resolve(&tmp.join("no-such-folder-plume"), None), None);
+        // the temp folder's drive is NTFS: only its size counts
+        assert_eq!(biggest_file(&tmp), space(&tmp).map(|s| s.1));
+        assert_eq!(biggest_file(Path::new(r"\\?\Volume{00000000-0000-0000-0000-000000000000}\")), None);
     }
 }

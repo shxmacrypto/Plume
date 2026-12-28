@@ -559,18 +559,9 @@ pub fn folder_name(d: &std::path::Path) -> String {
     d.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| d.display().to_string())
 }
 
-/// 12345 → "12,345" (English) or "12 345" (French).
+/// 12345 → "12,345" (English), "12 345" (French), "12.345" (German).
 pub fn group(n: usize) -> String {
-    let s = n.to_string();
-    let sep = if crate::i18n::french() { '\u{202f}' } else { ',' };
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(ch);
-    }
-    out
+    plume_ui::lang::count(plume_ui::dates::lang(crate::i18n::french()), n as u64)
 }
 
 #[cfg(test)]

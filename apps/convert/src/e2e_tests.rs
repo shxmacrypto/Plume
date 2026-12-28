@@ -190,6 +190,46 @@ fn e2e_video_presets_make_files_that_open() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Frames taken every few seconds: the first is always there, and the last one due too.
+#[test]
+fn e2e_frames_of_a_short_film() {
+    if !ready() {
+        return;
+    }
+    let d = temp("frames");
+    for (secs, every, want) in [(2, 5.0, 1), (4, 10.0, 1), (4, 1.0, 4), (14, 10.0, 2)] {
+        let src = video(&d, &format!("{secs} {every}.mp4"), secs, "160x120");
+        let (folder, _) = go(&spec(&src, Preset::Frames, Opts { frames_every: every, ..Opts::default() })).unwrap();
+        let n = files_in(&folder).len();
+        // (the sound can make the film a hair longer than its seconds)
+        assert!(n == want || every == 1.0 && n == want + 1, "{secs} s, one every {every} s: {n}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A GIF or a film with an odd width or height is cut and turned like the others.
+#[test]
+fn e2e_odd_sides_are_cut_and_turned() {
+    if !ready() {
+        return;
+    }
+    let d = temp("odd");
+    let gif = d.join("odd.gif");
+    make(&["-f", "lavfi", "-i", "testsrc=s=321x241:r=10:d=2"], &gif);
+    let webm = d.join("odd.webm");
+    make(&["-f", "lavfi", "-i", "testsrc=s=321x241:r=10:d=2", "-c:v", "libvpx", "-pix_fmt", "yuv420p"], &webm);
+    for src in [&gif, &webm] {
+        let i = ffmpeg::probe(&tools::ffprobe(), src).unwrap();
+        assert_eq!((i.width, i.height), (321, 241), "made with odd sides");
+        let (_, i) = ok(&spec(src, Preset::Rotate, Opts::default()));
+        assert_eq!((i.vcodec.as_str(), i.width, i.height), ("h264", 242, 322));
+    }
+    let (_, i) = ok(&spec(&gif, Preset::Trim, Opts { trim_start: 0.5, trim_end: 1.5, ..Opts::default() }));
+    assert_eq!((i.vcodec.as_str(), i.width, i.height), ("h264", 322, 242));
+    assert!(near(i.duration, 1.0, 0.15), "{i:?}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn e2e_percent_in_the_name() {
     if !ready() {
@@ -259,6 +299,14 @@ fn e2e_pictures() {
     let i = ffmpeg::probe(&tools::ffprobe(), &out).unwrap();
     assert_eq!((i.vcodec.as_str(), i.width, i.height), ("webp", 150, 100));
 
+    // a name that reads like the number of a picture in a series: one file, of the name announced
+    let odd = photo(&d, "shot.jpg", 60, 40).with_file_name("my%20dog.jpg");
+    std::fs::rename(d.join("shot.jpg"), &odd).unwrap();
+    let before = files_in(&d);
+    let (out, i) = ok(&spec(&odd, Preset::Images, Opts { img_fmt: "webp".into(), ..o.clone() }));
+    assert_eq!((out.file_name().unwrap().to_str(), i.vcodec.as_str(), i.width), (Some("my%20dog (converted).webp"), "webp", 60));
+    assert_eq!(files_in(&d).len(), before.len() + 1);
+
     // photos to one GIF: three frames, each shown 0.5 s
     let a = photo(&d, "shot 1.png", 300, 200);
     let b = photo(&d, "shot 2.png", 200, 300);
@@ -293,6 +341,58 @@ fn e2e_failures_leave_nothing() {
     assert!(go(&spec(&src, Preset::Custom, Opts { container: "webm".into(), vcodec: "h264".into(), ..o.clone() })).is_err());
     assert!(go(&spec(&src, Preset::Discord, Opts { discord_mb: 0, ..o.clone() })).is_err());
     assert_eq!(files_in(&d), before);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A playlist is not a film, whatever its name; the piece it speaks of is one.
+#[test]
+fn e2e_a_playlist_is_not_a_film() {
+    if !ready() {
+        return;
+    }
+    let d = temp("list");
+    std::fs::create_dir_all(d.join("pieces")).unwrap();
+    let piece = video(&d.join("pieces"), "one.ts", 2, "160x120");
+    let text = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\npieces/one.ts\n#EXT-X-ENDLIST\n";
+    for name in ["film.m3u8", "film.mp4"] {
+        std::fs::write(d.join(name), text).unwrap();
+    }
+    std::fs::write(d.join("film.txt"), "ffconcat version 1.0\nfile pieces/one.ts\n").unwrap();
+    let before = files_in(&d);
+    for name in ["film.m3u8", "film.mp4", "film.txt"] {
+        let r = go(&spec(&d.join(name), Preset::Audio, Opts::default()));
+        // (one named like a film is refused by FFmpeg itself, in its own words)
+        assert!(r.is_err_and(|e| name.ends_with("mp4") || e == "Not a video or audio file"), "{name}");
+    }
+    assert_eq!(files_in(&d), before);
+    ok(&spec(&piece, Preset::Phone, Opts::default()));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The kinds of files people have still open, and become an MP4 or an MP3.
+#[test]
+fn e2e_the_usual_kinds_are_read() {
+    if !ready() {
+        return;
+    }
+    let d = temp("kinds");
+    let film = video(&d, "film.mkv", 2, "160x120");
+    for ext in ["mp4", "mov", "m4v", "avi", "wmv", "flv", "mpg", "ts", "m2ts", "3gp", "ogv", "vob", "webm", "gif", "mxf"] {
+        let p = d.join(format!("a.{ext}"));
+        match ext {
+            "3gp" => make(&["-i", &film.to_string_lossy(), "-an", "-s", "176x144", "-c:v", "h263"], &p),
+            "mxf" => make(&["-i", &film.to_string_lossy(), "-c:v", "mpeg2video", "-ar", "48000"], &p),
+            _ => make(&["-i", &film.to_string_lossy()], &p),
+        }
+        let (_, i) = ok(&spec(&p, Preset::Phone, Opts::default()));
+        assert_eq!(i.vcodec, "h264", "{ext}");
+    }
+    for ext in ["mp3", "m4a", "aac", "wav", "flac", "ogg", "oga", "opus", "wma", "aiff", "ac3", "mka", "caf", "au", "wv", "tta", "w64"] {
+        let p = d.join(format!("s.{ext}"));
+        make(&["-i", &film.to_string_lossy(), "-vn", "-ar", "48000"], &p);
+        let (_, i) = ok(&spec(&p, Preset::Audio, Opts::default()));
+        assert_eq!(i.acodec, "mp3", "{ext}");
+    }
     let _ = std::fs::remove_dir_all(&d);
 }
 

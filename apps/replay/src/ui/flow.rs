@@ -300,6 +300,7 @@ impl App {
             target,
             fps: s.fps,
             tall: s.tall,
+            stretch: s.stretch,
             sharp: s.sharp.clone(),
             keep,
             pointer: s.pointer,
@@ -402,17 +403,17 @@ impl App {
         if self.core.set.met.contains(&g.exe) || toast::exclusive() {
             return;
         }
+        // (without a key there is nothing to press: only the window asks, and this does not count)
+        let Some(k) = Hotkey::parse(&self.core.set.key_save) else { return };
         let name = g.name.clone();
         self.core.set.met.push(g.exe.clone());
         self.core.save();
-        if let Some(k) = Hotkey::parse(&self.core.set.key_save) {
-            self.whisper(
-                Kind::Info,
-                &fill(tr("Is {} a game?"), &[&name]),
-                &fill(tr("If so, press {}: Plume Replay will keep its last moments."), &[&k.label()]),
-                6.0,
-            );
-        }
+        self.whisper(
+            Kind::Info,
+            &fill(tr("Is {} a game?"), &[&name]),
+            &fill(tr("If so, press {}: Plume Replay will keep its last moments."), &[&k.label()]),
+            6.0,
+        );
     }
 
     /// The game is closed: what was kept can be saved for a while. What was wrong with it no longer matters.
@@ -848,6 +849,13 @@ impl App {
         toast::show(&self.core.gfx, &self.core.theme, on, kind, title, words, secs);
     }
 
+    /// What just went wrong is said over the screen when the window, which says it, is not seen.
+    pub fn aloud(&self) {
+        if let Some(words) = self.core.trouble().filter(|_| !sys::seen(self.core.win.hwnd)) {
+            self.whisper(Kind::Failed, "Plume Replay", words, 5.0);
+        }
+    }
+
     // ---- what is asked ----
 
     /// The command line of another launch (or of this one).
@@ -965,7 +973,12 @@ impl App {
             return self.core.complain(tr("Another clip is still being made."));
         }
         let Some(c) = self.core.library.get(id).cloned() else { return };
-        let (from, until) = part.unwrap_or((0.0, c.secs));
+        // (and nothing is asked of a disk that no longer answers)
+        if ops::file(&mut self.core, id).is_none() {
+            return;
+        }
+        // The library can list a clip before it knows its duration.
+        let (from, until) = part.unwrap_or((0.0, f64::INFINITY));
         let stem = c.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let dir = if copy { self.small_dir() } else { c.path.parent().map(Path::to_path_buf).unwrap_or_default() };
         if copy {
@@ -1098,7 +1111,8 @@ impl App {
             Line { off: true, ..sys::line(100, self.state_words()) },
             sys::line(0, ""),
             Line { off: !can, ..sys::line(1, format!("{save}{key}")) },
-            Line { off: self.core.live.last.is_none(), ..sys::line(2, tr("Copy the last clip")) },
+            // (it may be gone since, or in the folder chosen before)
+            Line { off: self.core.live.last.and_then(|id| self.core.library.get(id)).is_none(), ..sys::line(2, tr("Copy the last clip")) },
             Line { ticked: s.on, ..sys::line(3, tr("Keep the last moments of games")) },
             sys::line(0, ""),
             sys::line(4, tr("Open Plume Replay")),
@@ -1115,6 +1129,7 @@ impl App {
             2 => {
                 if let Some(id) = self.core.live.last {
                     ops::copy(&mut self.core, &[id]);
+                    self.aloud();
                 }
             }
             3 => self.core.ask(Do::On(!self.core.set.on)),

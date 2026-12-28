@@ -340,6 +340,59 @@ test('cancelled while the PC is away: the PC is told, and trying again starts fr
   assert.strictEqual(again.at, '0');
 });
 
+test('tried again, cancelled and tried again while the PC is slow to answer: the file goes once', async () => {
+  const answers = [];
+  const p = page((url) => (url.includes('cancel') ? {} : new Promise((done) => { answers.push(done); })));
+  p.run(`addFiles([${file('film.mp4', 2000)}])`);
+  p.requests[0].answer(500, { status: 'save' });
+  await settle();
+  const tap = () => button(line(p, 'film.mp4')).onclick();
+  // the page asks where the file stopped, and the answer is slow to come
+  tap();
+  await settle();
+  assert.strictEqual(answers.length, 1);
+  tap();
+  await settle();
+  assert.match(line(p, 'film.mp4').textContent, /Cancelled/);
+  tap();
+  await settle();
+  assert.match(line(p, 'film.mp4').textContent, /Waiting/);
+  answers[0]({ status: 'from', at: 0 });
+  await settle();
+  assert.strictEqual(p.requests.length, 2);
+  p.requests[1].answer(200, { status: 'ok', name: 'film.mp4' });
+  await settle();
+  assert.strictEqual(p.requests.length, 2, 'sent twice');
+  assert.match(line(p, 'film.mp4').textContent, /Sent · 2\.0 KB/);
+  // cancelled during that same question, and left so: nothing leaves, and the next file has its turn
+  p.run(`addFiles([${file('b.jpg', 20)}, ${file('c.jpg', 30)}])`);
+  p.requests[2].answer(500, { status: 'save' });
+  await settle();
+  p.requests[3].answer(500, { status: 'save' });
+  await settle();
+  button(line(p, 'b.jpg')).onclick();
+  await settle();
+  button(line(p, 'b.jpg')).onclick();
+  button(line(p, 'c.jpg')).onclick();
+  answers[1]({ status: 'from', at: 10 });
+  await settle();
+  assert.match(line(p, 'b.jpg').textContent, /Cancelled/);
+  answers[2]({ status: 'from', at: 10 });
+  await settle();
+  assert.strictEqual(p.requests.length, 5);
+  assert.match(p.requests[4].url, /c\.jpg/);
+});
+
+test('the PC was restarted: what it offers now takes the place of what it offered before', async () => {
+  const p = page();
+  // (the numbers start at the PC's clock at each launch: never the same twice)
+  p.run(`offers(${JSON.stringify([{ id: 1790000000001, kind: 'text', name: 'old text' }])})`);
+  p.run(`offers(${JSON.stringify([{ id: 1790000360001, kind: 'text', name: 'new text' }])})`);
+  assert.strictEqual(p.els.offers.children.length, 1);
+  assert.match(p.els.offers.textContent, /new text/);
+  assert.doesNotMatch(p.els.offers.textContent, /old text/);
+});
+
 test('the PC cannot write: the page says why and does not insist', async () => {
   const p = page();
   p.run(`addFiles([${file('a.jpg', 10)}])`);

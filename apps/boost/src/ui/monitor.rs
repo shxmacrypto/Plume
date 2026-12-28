@@ -2,7 +2,7 @@
 //! last two minutes of the graphics card and the processor as graphs. It reads what Plume Boost already reads; it
 //! puts nothing inside games, so it has no frame counter (see the Graphics page for why).
 
-use super::{Pal, draw};
+use super::{Pal, draw, paint::ghz};
 use crate::{
     i18n::tf,
     live::{HISTORY, Live},
@@ -123,13 +123,7 @@ impl Handler for Monitor {
             (tf("Graphics power", "Puissance graphique"), power, &hst.gpu_w, 20.0, p.orange),
             (tf("Fan", "Ventilateur"), fan, &hst.gpu_fan, 100.0, p.green),
             (tf("Processor load", "Charge processeur"), last(&hst.cpu_pct).map(|v| format!("{v:.0} %")).unwrap_or("—".into()), &hst.cpu_pct, 100.0, p.t2),
-            (
-                tf("Processor clock", "Fréquence processeur"),
-                last(&hst.cpu_mhz).map(|v| format!("{:.2} GHz", v / 1000.0)).unwrap_or("—".into()),
-                &hst.cpu_mhz,
-                1000.0,
-                p.t2,
-            ),
+            (tf("Processor clock", "Fréquence processeur"), last(&hst.cpu_mhz).map(ghz).unwrap_or("—".into()), &hst.cpu_mhz, 1000.0, p.t2),
         ];
         for (label, value, data, max, col) in items {
             self.graph(c, x, y, gw, gh, label, value, data, max, col);

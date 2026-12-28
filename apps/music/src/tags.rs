@@ -249,7 +249,8 @@ pub fn write(path: &Path, e: &Edit) -> Result<Info, Fail> {
         files::replace(&part, path)?;
         Ok(after)
     })();
-    if done.is_err() {
+    // (the song without its file: the copy, whole, is all there is of it)
+    if done.is_err() && path.exists() {
         let _ = std::fs::remove_file(&part);
     }
     done

@@ -202,6 +202,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "The link no longer works: the file is erased from the server." => "Le lien ne marche plus : le fichier est effacé du serveur.",
         "Not erased" => "Le lien n'a pas été effacé",
         "Saved in “{}”" => "Enregistré dans « {} »",
+        "The capture is kept in the history." => "La capture est gardée dans l'historique.",
         "This file is no longer there" => "Ce fichier n'est plus là",
         "The key of this link is not readable on this PC. The file goes by itself after 7 days." => {
             "La clé de ce lien n'est pas lisible sur ce PC. Le fichier partira de lui-même au bout de 7 jours."

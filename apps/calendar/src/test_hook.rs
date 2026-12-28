@@ -15,6 +15,8 @@
 //!   {"cmd":"now","t":"2026-11-12T12:20"}              moves the clock (local time), then {"cmd":"tick"} checks reminders
 //!   {"cmd":"notify","title":"Dentist"}                a reminder of that event shown as a Windows notification (in
 //!                                                     tests only remembered: a click on it is WM_TRAY + NIN_BALLOONUSERCLICK)
+//!   {"cmd":"popups","on":true}                        reminders open the popup (only for a test on a desktop of its own)
+//!   {"cmd":"popup","click":"Close"}                   the popup: what it holds, after a click on one of its elements
 //!   {"cmd":"set","key":"theme","value":"light"}       a setting
 //!   {"cmd":"scroll","y":400}                          the hour grid's scroll
 //!   {"cmd":"quit"}                                    really quits
@@ -30,18 +32,14 @@ use crate::{
 use plume_ui::{Button, Cx, Event as UiEvent, Handler, Mods, Pt, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
-    cell::Cell,
     io::{BufRead, BufReader, Write},
     net::TcpListener,
-    rc::Rc,
     sync::mpsc,
     time::Duration,
 };
 
-pub fn start(win: Window, quitting: Rc<Cell<bool>>) {
+pub fn start(win: Window) {
     let Some(port) = std::env::var("PLUME_CALENDAR_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
-    // the window hook's flag, set on the window's thread by a "quit" command
-    QUIT.with(|q| *q.borrow_mut() = Some(quitting));
     let sender = win.sender();
     std::thread::spawn(move || {
         let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) else { return };
@@ -61,10 +59,6 @@ pub fn start(win: Window, quitting: Rc<Cell<bool>>) {
             }
         }
     });
-}
-
-thread_local! {
-    static QUIT: std::cell::RefCell<Option<Rc<Cell<bool>>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// "2026-11-12T09:30" (local) or "2026-11-12".
@@ -286,8 +280,9 @@ fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
                 before,
                 at: o.start - before,
                 color,
+                rid: o.rid,
             };
-            app.notify_toast(d);
+            app.notify_toast(vec![d]);
             cx.repaint();
             ok
         }
@@ -302,6 +297,19 @@ fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             app.change_setting(&k, &v, cx);
             ok
         }
+        "popups" => {
+            app.popups = cmd["on"].as_bool().unwrap_or(true);
+            ok
+        }
+        "popup" => match app.popup {
+            Some(p) => p
+                .with(|h, cx| match h.as_any().downcast_mut::<crate::popup::Popup>() {
+                    Some(pp) => pp.test(cmd["click"].as_str(), cx),
+                    None => json!(null),
+                })
+                .unwrap_or(json!(null)),
+            None => json!(null),
+        },
         "scroll" => {
             app.scroll = cmd["y"].as_f64().unwrap_or(0.0) as f32;
             cx.repaint();
@@ -312,11 +320,6 @@ fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             ok
         }
         "quit" => {
-            QUIT.with(|q| {
-                if let Some(q) = q.borrow().as_ref() {
-                    q.set(true);
-                }
-            });
             app.quitting = true;
             app.update_keep();
             cx.after(|w| w.close());
@@ -372,6 +375,8 @@ fn state(app: &mut App) -> Value {
         "alerts": app.alerts.iter().map(|d| json!({ "title": d.title, "before": d.before, "at": fmt(d.at) })).collect::<Vec<_>>(),
         "snoozed": app.snoozed.len(),
         "popup": app.popup.is_some(),
+        "tray": app.tray,
+        "keep": app.keep.get(),
         "edit_for": app.edit_for.map(|f| format!("{f:?}")),
         "settings_open": app.settings_open,
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),

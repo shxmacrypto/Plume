@@ -354,6 +354,9 @@ struct Record {
     /// Searches without timed lyrics so far, and when to search again.
     tries: u32,
     next: u64,
+    /// The song's title or artist changed since the search that gave this text: it stays until a search with the new
+    /// names answers, whatever that one finds.
+    renamed: bool,
 }
 
 #[cfg(test)]
@@ -416,6 +419,30 @@ impl Record {
     }
 }
 
+/// A song's file was moved, so it has another key: its lyrics and their word times follow (a few small files). What the
+/// person chose is never replaced by what a search found.
+pub fn rekey(old: &str, new: &str) {
+    timing::rekey(old, new);
+    let Some(was) = Record::load(old) else { return };
+    let person = |r: &Record| !r.pick.is_empty() || r.shift != 0.0;
+    if Record::load(new).is_none_or(|n| person(&was) && !person(&n)) {
+        Record { key: new.into(), ..was }.save();
+        // (not written: the old one stays)
+        if Record::load(new).is_none() {
+            return;
+        }
+    }
+    let _ = std::fs::remove_file(record_file(old));
+}
+
+/// The title or artist of a song was changed by the person: its lyrics are searched for again with the new names at the
+/// next play. What the person chose stays.
+pub fn renamed(key: &str) {
+    if let Some(r) = Record::load(key).filter(|r| r.pick.is_empty()) {
+        Record { renamed: true, tries: 0, next: 0, ..r }.save();
+    }
+}
+
 /// When to look again after `tries` searches in vain: a day, a week, then every four weeks.
 fn wait(tries: u32) -> u64 {
     match tries {
@@ -450,9 +477,13 @@ pub fn find(t: &Track, again: bool) -> Answer {
     search_online(t, rec)
 }
 
-fn search_online(t: &Track, mut rec: Record) -> Answer {
-    let s = best_online(t);
-    let better = s.best.filter(|f| rec.text.is_empty() || f.synced && f.same());
+fn search_online(t: &Track, rec: Record) -> Answer {
+    keep_found(t, rec, best_online(t))
+}
+
+/// What a search found, kept with the record it began with.
+fn keep_found(t: &Track, mut rec: Record, s: Search) -> Answer {
+    let better = s.best.filter(|f| rec.text.is_empty() || rec.renamed || f.synced && f.same());
     match better {
         Some(f) => {
             rec.text = f.shown();
@@ -487,6 +518,9 @@ fn search_online(t: &Track, mut rec: Record) -> Answer {
             Answer { why: if a.lyrics.is_none() && !rec.instrumental { Why::Offline } else { a.why }, ..a }
         }
         None => {
+            if rec.renamed {
+                (rec.text, rec.source, rec.found_as) = Default::default();
+            }
             rec.instrumental = s.instrumental;
             rec.tries += 1;
             rec.next = now() + wait(rec.tries);
@@ -499,9 +533,11 @@ fn search_online(t: &Track, mut rec: Record) -> Answer {
 /// "No lyrics", during it win); the timing they set meanwhile stays. What is kept is returned.
 fn store(mut rec: Record) -> Record {
     let now_kept = Record::load_or_new(&rec.key);
-    if !now_kept.pick.is_empty() {
+    // (nor what was found under a name the song had when the search began)
+    if !now_kept.pick.is_empty() || now_kept.renamed && !rec.renamed {
         return now_kept;
     }
+    rec.renamed = false;
     rec.shift = now_kept.shift;
     rec.save();
     rec
@@ -766,6 +802,96 @@ mod tests {
         assert_eq!(a.lyrics.map(|l| l.shift), Some(0.75));
         let kept = Record::load(&t.key).unwrap();
         assert_eq!((kept.shift, kept.source.as_str()), (0.75, "LRCLIB"));
+        TEST_DIR.with(|x| *x.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The title or artist corrected: what was found under the old names is searched for again at the next play, and gives
+    /// way to whatever the new names give. What the person chose stays.
+    #[test]
+    fn a_song_renamed_is_searched_for_again() {
+        let d = std::env::temp_dir().join(format!("plume-music-test-lyrics-renamed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        TEST_DIR.with(|x| *x.borrow_mut() = Some(d.clone()));
+        let t = Track { key: "yt:renamed0001".into(), title: "Paper Kettle".into(), artist: "The Tin Boats".into(), ..Default::default() };
+        let old = || Record {
+            key: t.key.clone(),
+            text: "[00:01.00]the wrong song\n[00:03.00]sings".into(),
+            source: "LRCLIB".into(),
+            tries: 1,
+            next: u64::MAX,
+            shift: 0.5,
+            ..Default::default()
+        };
+        let first = |a: Answer| a.lyrics.map(|l| (l.lines[0].1.clone(), l.shift));
+        let wrong = Some(("the wrong song".to_string(), 0.5));
+        let to_search = || Record::load(&t.key).is_some_and(|r| r.tries == 0 && now() >= r.next);
+        let nothing = |error| Search { best: None, instrumental: false, error };
+        let plain = Found {
+            text: "the kettle hums\nthe lamp agrees".into(),
+            source: "LRCLIB".into(),
+            title: t.title.clone(),
+            artist: t.artist.clone(),
+            album: String::new(),
+            dur: 200.0,
+            synced: false,
+            fit: Match::Same,
+            id: String::new(),
+        };
+        old().save();
+        assert!(!to_search());
+        renamed(&t.key);
+        assert!(to_search());
+        // no network: what was there is still shown, and searched for again
+        assert_eq!(first(keep_found(&t, Record::load(&t.key).unwrap(), nothing(true))), wrong);
+        assert!(to_search());
+        // the search begun under the old names ends now: not kept
+        assert_eq!(first(keep_found(&t, old(), nothing(false))), wrong);
+        assert!(to_search());
+        // untimed lyrics of the right song replace the timed ones of the wrong one
+        assert_eq!(first(keep_found(&t, Record::load(&t.key).unwrap(), Search { best: Some(plain), ..nothing(false) })), Some(("the kettle hums".into(), 0.5)));
+        assert!(!to_search() && !Record::load(&t.key).unwrap().renamed);
+        // nothing under the new names: nothing is shown
+        old().save();
+        renamed(&t.key);
+        assert_eq!(first(keep_found(&t, Record::load(&t.key).unwrap(), nothing(false))), None);
+        assert!(!to_search());
+        // chosen by the person, or none wanted: as it was
+        for pick in ["chosen", "none"] {
+            Record { pick: pick.into(), ..old() }.save();
+            renamed(&t.key);
+            assert!(!to_search());
+        }
+        // never searched for: nothing to forget
+        renamed("yt:neverheard1");
+        assert!(Record::load("yt:neverheard1").is_none());
+        TEST_DIR.with(|x| *x.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A file moved: the lyrics the person chose for the song are still there, under its new key.
+    #[test]
+    fn lyrics_follow_a_file_that_moves() {
+        let d = std::env::temp_dir().join(format!("plume-music-test-lyrics-rekey-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        TEST_DIR.with(|x| *x.borrow_mut() = Some(d.clone()));
+        let rec = |key: &str, pick: &str, text: &str| Record { key: key.into(), pick: pick.into(), text: text.into(), ..Default::default() }.save();
+        let kept = |key: &str| Record::load(key).map(|r| (r.pick, r.text));
+        let words = |key: &str| d.join(format!("{}.words.json", record_stem(key)));
+        rec("f:a", "chosen", "mine");
+        std::fs::write(words("f:a"), br#"{"key":"f:a","from":"x"}"#).unwrap();
+        rekey("f:a", "f:b");
+        assert_eq!((kept("f:a"), kept("f:b")), (None, Some(("chosen".into(), "mine".into()))));
+        assert!(!words("f:a").exists() && std::fs::read_to_string(words("f:b")).unwrap().contains(r#""key":"f:b""#));
+        // found by a search under the new key meanwhile: the person's choice wins, and never the other way
+        rec("f:c", "", "found");
+        rekey("f:b", "f:c");
+        assert_eq!(kept("f:c"), Some(("chosen".into(), "mine".into())));
+        rec("f:d", "", "found again");
+        rekey("f:d", "f:c");
+        assert_eq!((kept("f:c"), kept("f:d")), (Some(("chosen".into(), "mine".into())), None));
+        rekey("f:none", "f:c");
         TEST_DIR.with(|x| *x.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&d);
     }

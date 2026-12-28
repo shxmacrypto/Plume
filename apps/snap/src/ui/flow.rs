@@ -27,8 +27,12 @@ use crate::{
     },
     sys,
 };
-use plume_ui::{Cx, Pt, icons};
-use std::{path::Path, sync::Arc, time::Instant};
+use plume_ui::{Cx, Pt, icons, window::Window};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Instant,
+};
 
 /// Work that must not stop the windows.
 fn work(f: impl FnOnce() + Send + 'static) {
@@ -36,6 +40,14 @@ fn work(f: impl FnOnce() + Send + 'static) {
         pic::init_thread();
         f();
     });
+}
+
+/// Writes a picture in a folder, under the name of its moment: the file and its size. None: it could not be done there.
+fn put(dir: &Path, now: When, pic: &Bgra, how: pic::Format) -> Option<(PathBuf, u64)> {
+    let file = files::free_path(dir, &files::name_for(now), how.ext());
+    let bytes = pic::encode(pic, how)?;
+    files::write_whole(&file, &bytes).ok()?;
+    Some((file, bytes.len() as u64))
 }
 
 /// A small picture for the history, as a PNG.
@@ -85,8 +97,18 @@ impl App {
         }
     }
 
+    /// The screen is frozen, or will be in a few seconds.
+    fn capturing(&self) -> bool {
+        over::is_open() || self.counting.as_ref().is_some_and(alive)
+    }
+
+    /// The window that marks up which asked for this, when it is still there.
+    fn editor(&self, hwnd: isize) -> Option<Window> {
+        self.others.iter().copied().filter(alive).find(|w| w.hwnd.0 as isize == hwnd)
+    }
+
     fn capture(&mut self, goal: Goal, pick: Pick, area: Option<Px>, delay: Option<u32>, since: Instant, cx: &mut Cx) {
-        if over::is_open() || self.counting.as_ref().is_some_and(alive) {
+        if self.capturing() {
             return;
         }
         self.menu = None;
@@ -95,6 +117,7 @@ impl App {
         let secs = delay.unwrap_or(self.set.delay);
         if from_here && sys::visible(self.win.hwnd) {
             self.away = true;
+            self.stop_typing();
             sys::cloak(self.win.hwnd, true);
             sys::show(self.win.hwnd, false);
         }
@@ -202,17 +225,44 @@ impl App {
                 }
             }
             Msg::Kept { item, thumb, why } => self.kept(item, thumb, why, cx),
-            Msg::Rewrite(id, pic) => {
-                let Some(file) = self.history.get(id).map(|i| i.file.clone()) else { return };
+            Msg::Rewrite(id, file, mut shot) => {
+                // (the capture may have left the history meanwhile: the picture is then a new one)
+                let Some(i) = self.history.get(id).filter(|i| i.file == file) else {
+                    self.keep(shot, false, false, None);
+                    self.complain(tr("This file is no longer there"), tr("The capture is kept in the history."));
+                    return;
+                };
+                (shot.title, shot.app) = (i.title.clone(), i.app.clone());
                 let how = pic::Format::of(&file, self.set.quality);
                 work(move || {
-                    let bytes = pic::encode(&pic, how);
+                    let bytes = pic::encode(&shot.pic, how);
                     msg::post(match bytes.filter(|b| files::write_whole(&file, b).is_ok()) {
-                        Some(b) => Msg::Again { id, w: pic.w, h: pic.h, size: b.len() as u64, thumb: thumb(&pic) },
-                        None => Msg::Failed(Fail::Save),
+                        Some(b) => Msg::Again { id, w: shot.pic.w, h: shot.pic.h, size: b.len() as u64, thumb: thumb(&shot.pic) },
+                        None => Msg::Unsaved { shot, failed: true },
                     });
                 });
             }
+            Msg::Written { editor: (hwnd, n), ok } => {
+                if let Some(w) = self.editor(hwnd) {
+                    cx.after(move |_| {
+                        w.with(|h, cx| {
+                            if let Some(e) = h.as_any().downcast_mut::<editor::Editor>() {
+                                e.written(n, ok, cx);
+                            }
+                        });
+                    });
+                }
+            }
+            Msg::Unsaved { mut shot, failed } => match shot.editor.take() {
+                // (the editor still holds it, or was closed and the person chose no file)
+                Some(editor) if !failed || self.editor(editor.0).is_some() => {
+                    self.hear(Msg::Written { editor, ok: false }, cx);
+                    if failed {
+                        self.hear(Msg::Failed(Fail::Save), cx);
+                    }
+                }
+                _ => self.keep(shot, false, failed, None),
+            },
             Msg::Again { id, w, h, size, thumb } => {
                 let _ = files::write_whole(&self.history.thumb(id), &thumb);
                 self.thumbs.remove(&id);
@@ -225,13 +275,18 @@ impl App {
             }
             Msg::Failed(f) => {
                 self.come_back(cx);
+                let folder = tr("Check that the folder of the settings exists and that the disk is not full.");
                 let (title, words) = match f {
                     Fail::Screen => {
                         (tr("Windows gave no picture of the screen"), tr("This happens on a locked or protected screen. Try again once it is back."))
                     }
                     Fail::Picture => (tr("The picture could not be made"), tr("Not enough memory. Try a smaller area.")),
                     Fail::Clipboard => (tr("Not copied"), tr("Another app is holding the clipboard. Try again.")),
-                    Fail::Save => (tr("Not saved"), tr("Check that the folder of the settings exists and that the disk is not full.")),
+                    Fail::Save => (tr("Not saved"), folder),
+                    Fail::Folder => {
+                        self.complain(tr("Not saved"), &format!("{folder} {}", tr("The capture is kept in the history.")));
+                        return;
+                    }
                     Fail::Open => (tr("The app could not be opened"), ""),
                     Fail::Print => (tr("Not printed"), tr("The printer refused the picture.")),
                 };
@@ -290,13 +345,13 @@ impl App {
         match d {
             Do::Copy => {
                 self.copy(shot.pic.clone(), false);
-                self.keep(shot, self.set.auto_save, Some(d));
+                self.keep(shot, self.set.auto_save, false, Some(d));
             }
             Do::Save => {
                 if self.set.auto_copy {
                     self.copy(shot.pic.clone(), false);
                 }
-                self.keep(shot, true, Some(d));
+                self.keep(shot, true, false, Some(d));
             }
             Do::SaveAs => {
                 let dir = self.set.save_dir();
@@ -305,23 +360,31 @@ impl App {
                 cx.after(move |w| {
                     let kinds = [("PNG", "*.png"), ("JPEG", "*.jpg;*.jpeg")];
                     let name = files::name_for(When::now());
-                    if let Some(to) = plume_ui::dialogs::save_as_in(w.hwnd, tr("Save the capture"), &name, how.ext(), &kinds, Some(&dir)) {
-                        work(move || {
-                            let ok = pic::encode(&shot.pic, pic::Format::of(&to, quality)).is_some_and(|b| files::write_whole(&to, &b).is_ok());
-                            msg::post(if ok { Msg::Do(Act::Saved(to)) } else { Msg::Failed(Fail::Save) });
-                        });
-                    }
+                    let Some(to) = plume_ui::dialogs::save_as_in(w.hwnd, tr("Save the capture"), &name, how.ext(), &kinds, Some(&dir)) else {
+                        msg::post(Msg::Unsaved { shot, failed: false });
+                        return;
+                    };
+                    work(move || {
+                        if !pic::encode(&shot.pic, pic::Format::of(&to, quality)).is_some_and(|b| files::write_whole(&to, &b).is_ok()) {
+                            msg::post(Msg::Unsaved { shot, failed: true });
+                            return;
+                        }
+                        if let Some(editor) = shot.editor {
+                            msg::post(Msg::Written { editor, ok: true });
+                        }
+                        msg::post(Msg::Do(Act::Saved(to)));
+                    });
                 });
             }
             Do::Pin => {
-                self.keep(shot.clone(), self.set.auto_save, None);
+                self.keep(shot.clone(), self.set.auto_save, false, None);
                 self.pin(shot, cx);
             }
             Do::Read => work(move || msg::post(Msg::Read(ocr::read(&shot.pic)))),
             Do::Record => self.record(shot, cx),
-            Do::Share | Do::Create | Do::Drop | Do::Drag => self.keep(shot, self.set.auto_save, Some(d)),
+            Do::Share | Do::Create | Do::Drop | Do::Drag => self.keep(shot, self.set.auto_save, false, Some(d)),
             Do::Print => {
-                self.keep(shot.clone(), self.set.auto_save, None);
+                self.keep(shot.clone(), self.set.auto_save, false, None);
                 cx.after(move |w| {
                     print::run(w.hwnd, shot.pic, |ok| {
                         if !ok {
@@ -343,29 +406,34 @@ impl App {
         });
     }
 
-    /// Writes a capture: in the person's folder (`saved`), else among the app's own.
-    fn keep(&self, shot: Shot, saved: bool, why: Option<Do>) {
-        let dir = if saved { self.set.save_dir() } else { self.history.captures() };
-        let how = if saved { self.set.picture_format() } else { pic::Format::Png };
+    /// Writes a capture: in the person's folder (`saved`), else among the app's own. When that folder refuses it, or
+    /// another place already did (`refused`), it is among the app's own, and this is said: nothing else holds it.
+    fn keep(&self, shot: Shot, saved: bool, refused: bool, why: Option<Do>) {
+        let (dir, how) = (self.set.save_dir(), self.set.picture_format());
+        let own = self.history.captures();
         work(move || {
             let now = When::now();
-            let file = files::free_path(&dir, &files::name_for(now), how.ext());
-            let _ = std::fs::create_dir_all(&dir);
-            let Some(bytes) = pic::encode(&shot.pic, how).filter(|b| files::write_whole(&file, b).is_ok()) else {
+            let there = if saved { put(&dir, now, &shot.pic, how) } else { None };
+            if let Some(editor) = shot.editor {
+                // (its window still holds it, unless it was closed meanwhile)
+                if there.is_none() {
+                    msg::post(Msg::Unsaved { shot, failed: true });
+                    return;
+                }
+                msg::post(Msg::Written { editor, ok: true });
+            }
+            let refused = refused || saved && there.is_none();
+            let saved = there.is_some();
+            let Some((file, size)) = there.or_else(|| put(&own, now, &shot.pic, pic::Format::Png)) else {
                 msg::post(Msg::Failed(Fail::Save));
                 return;
             };
-            let item = Item {
-                file,
-                w: shot.pic.w,
-                h: shot.pic.h,
-                title: shot.title,
-                app: shot.app,
-                at: now.code(),
-                saved,
-                size: bytes.len() as u64,
-                ..Default::default()
-            };
+            if refused {
+                msg::post(Msg::Failed(Fail::Folder));
+            }
+            // (nothing says "saved" or "copied" over it)
+            let why = why.filter(|w| !(refused && matches!(w, Do::Save | Do::Copy)));
+            let item = Item { file, w: shot.pic.w, h: shot.pic.h, title: shot.title, app: shot.app, at: now.code(), saved, size, ..Default::default() };
             msg::post(Msg::Kept { item, thumb: thumb(&shot.pic), why });
         });
     }
@@ -481,6 +549,8 @@ impl App {
             folder: self.set.save_dir(),
             name: files::name_for(When::now()),
         };
+        // (the window that gave way stays out of the video: it comes back after it)
+        self.away_for_video = std::mem::take(&mut self.away);
         let (gfx, theme) = (self.gfx.clone(), self.theme.clone());
         cx.after(move |w| {
             // the frame is there before the first picture
@@ -545,6 +615,11 @@ impl App {
         if self.quitting.get() {
             cx.after(|w| w.close());
             return;
+        }
+        self.away |= std::mem::take(&mut self.away_for_video);
+        // (another capture is being made: the window comes back after that one)
+        if !self.capturing() {
+            self.come_back(cx);
         }
         match (d.file, id) {
             (Some(file), Some(id)) => {
@@ -853,7 +928,7 @@ impl App {
             return;
         };
         let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let o = editor::Open { pic, name, id, color: self.set.ink, thick: self.set.thick, actions: self.actions(false) };
+        let o = editor::Open { pic, name, item: id.map(|id| (id, f.to_path_buf())), color: self.set.ink, thick: self.set.thick, actions: self.actions(false) };
         let (gfx, theme) = (self.gfx.clone(), self.theme.clone());
         self.others.retain(alive);
         cx.after(move |w| {

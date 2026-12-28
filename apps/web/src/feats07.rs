@@ -9,12 +9,13 @@ impl App {
             /* #19 conteneurs */
             "cont-add" => {
                 let mut l = self.conts();
-                let id = l.iter().filter_map(|c| c["id"].as_u64()).max().unwrap_or(0) + 1;
+                let id = priv07::cont_number(&l, self.cfg["contTop"].as_u64().unwrap_or(0), |n| priv07::cont_profile_exists(n as u32));
                 let name: String = s("name").trim().chars().take(24).collect();
                 if name.is_empty() || l.len() >= 12 {
                     return;
                 }
                 l.push(json!({"id": id, "name": name, "color": s("color")}));
+                self.cfg["contTop"] = json!(id);
                 self.set_cfg07("contList", json!(l));
                 if let Some(i) = tab.filter(|_| v["open"] == true) {
                     self.reopen_in(i, id as u32);
@@ -34,9 +35,14 @@ impl App {
             "cont-del" => {
                 let cid = v["cn"].as_u64().unwrap_or(0);
                 let l: Vec<Value> = self.conts().into_iter().filter(|c| c["id"].as_u64() != Some(cid)).collect();
+                // (its number is never given again: closed tabs, archive and sessions still name it)
+                self.cfg["contTop"] = json!(self.cfg["contTop"].as_u64().unwrap_or(0).max(cid));
                 self.set_cfg07("contList", json!(l));
                 if let Some(m) = self.cfg["contSites"].as_object_mut() {
                     m.retain(|_, x| x.as_u64() != Some(cid));
+                }
+                for s in self.spaces.iter_mut().filter(|s| s["cont"].as_u64() == Some(cid)) {
+                    s.as_object_mut().map(|s| s.remove("cont"));
                 }
                 // ses onglets reviennent au profil normal (page rechargée, tout de suite pour l'onglet actif)
                 // dans chaque fenêtre et chaque espace
@@ -47,12 +53,14 @@ impl App {
                     for (k, t) in app.tabs.iter_mut().enumerate() {
                         if t.cont as u64 == cid {
                             t.cont = 0;
+                            t.still();
                             old.push((t.id, t.view.take()));
                             rebuild |= k == a;
                         }
                     }
                     for t in app.x.stash.iter_mut().flat_map(|s| s.1.iter_mut()).filter(|t| t.cont as u64 == cid) {
                         t.cont = 0;
+                        t.still();
                         old.push((t.id, t.view.take()));
                     }
                     // une page qui télécharge reste ouverte (cachée) jusqu'à la fin de son téléchargement
@@ -113,7 +121,7 @@ impl App {
             "pw-audit" => self.pw_audit(),
             "pw-hibp" => self.pw_hibp_all(),
             /* #24 Windows Hello */
-            "hello-unlock" => self.hello_unlock(),
+            "hello-unlock" => self.hello_unlock(v["save"] == true),
             _ if c.starts_with("si-") => self.on_ui_site(c, v),
             _ => self.on_ui_look(c, v),
         }

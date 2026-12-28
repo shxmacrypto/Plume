@@ -701,7 +701,8 @@ impl App {
         let (save, cancel) = (Btn::new(tr("Save")).primary(), Btn::new(tr("Cancel")));
         let (sw, kw) = (c.btn_w(&save).max(96.0), c.btn_w(&cancel).max(96.0));
         self.button(c, rect(x0 + cw - sw - 10.0 - kw, by, kw, parts::BTN_H), &cancel, Id::Cancel);
-        self.button(c, rect(x0 + cw - sw, by, sw, parts::BTN_H), &save, Id::Save);
+        let st = self.st(Id::Save).off(self.saving.is_some());
+        self.button_st(c, rect(x0 + cw - sw, by, sw, parts::BTN_H), &save, st, Id::Save);
     }
 
     // ───────────────────────── settings ─────────────────────────
@@ -807,7 +808,8 @@ impl App {
             if y + row > area.y && y < area.bottom() {
                 let path = fit_middle(c, &engine::shown(path), Font::Body, area.w - 40.0);
                 c.text(&path, rect(area.x + 12.0, y + 4.0, area.w - 30.0, 20.0), Font::Body, t.t1, Align::Left);
-                c.text(&engine::shown(why), rect(area.x + 12.0, y + 23.0, area.w - 30.0, 18.0), Font::Small, t.t3, Align::Left);
+                let why = if why == engine::TOO_BIG { tr(engine::TOO_BIG).into() } else { engine::shown(why) };
+                c.text(&why, rect(area.x + 12.0, y + 23.0, area.w - 30.0, 18.0), Font::Small, t.t3, Align::Left);
             }
             y += row;
         }

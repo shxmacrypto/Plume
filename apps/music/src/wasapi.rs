@@ -94,6 +94,11 @@ impl Output {
         unsafe { self.client.Start() }
     }
 
+    /// The stream rests: Windows takes no more sound from it (and lets the sound card sleep), until `start`.
+    pub fn stop(&self) -> windows::core::Result<()> {
+        unsafe { self.client.Stop() }
+    }
+
     /// Waits until Windows wants more sound (at most `ms`), then lets `fill` write that many stereo frames.
     /// Err: the device is gone (open it again).
     pub fn feed(&self, ms: u32, fill: &mut dyn FnMut(&mut [f32])) -> windows::core::Result<()> {

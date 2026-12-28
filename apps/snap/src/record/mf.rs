@@ -6,6 +6,7 @@
 use std::{ffi::c_void, path::Path, sync::OnceLock};
 use windows::{
     Win32::{
+        Foundation::E_INVALIDARG,
         Media::MediaFoundation::*,
         System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
     },
@@ -128,8 +129,9 @@ pub fn allocator() -> Result<IMFVideoSampleAllocatorEx> {
 /// A sample whose bytes are written by `fill`.
 pub fn sample_of(len: usize, fill: impl FnOnce(&mut [u8])) -> Result<IMFSample> {
     let a = need()?;
+    let size = u32::try_from(len).map_err(|_| windows::core::Error::from(E_INVALIDARG))?;
     unsafe {
-        let b: IMFMediaBuffer = made(|o| (a.buffer)(len as u32, o))?;
+        let b: IMFMediaBuffer = made(|o| (a.buffer)(size, o))?;
         let mut p = std::ptr::null_mut();
         b.Lock(&mut p, None, None)?;
         if p.is_null() {
@@ -139,7 +141,7 @@ pub fn sample_of(len: usize, fill: impl FnOnce(&mut [u8])) -> Result<IMFSample> 
         std::ptr::write_bytes(p, 0, len);
         fill(std::slice::from_raw_parts_mut(p, len));
         b.Unlock()?;
-        b.SetCurrentLength(len as u32)?;
+        b.SetCurrentLength(size)?;
         let s: IMFSample = made(|o| (a.sample)(o))?;
         s.AddBuffer(&b)?;
         Ok(s)
@@ -276,6 +278,16 @@ impl Sink {
         }
     }
 
+    /// The pictures given that wait for the encoder, in bytes, and whether it has given its first one: it keeps 16 before
+    /// that, and Windows counts them as waiting until then. When Windows does not say: 0.
+    pub fn waiting(&self) -> (u64, bool) {
+        let mut s = MF_SINK_WRITER_STATISTICS { cb: size_of::<MF_SINK_WRITER_STATISTICS>() as u32, ..Default::default() };
+        match unsafe { self.writer.GetStatistics(self.video, &mut s) } {
+            Ok(()) => (s.dwByteCountQueued as u64, s.qwNumSamplesEncoded > 0),
+            Err(_) => (0, false),
+        }
+    }
+
     /// Sound whose first frame is the `first`th of the video.
     pub fn sound(&self, first: i64, piece: &[super::mix::Frame]) -> Result<()> {
         let Some(i) = self.audio.filter(|_| !piece.is_empty()) else { return Ok(()) };
@@ -324,10 +336,11 @@ pub fn tidy(from: &Path, to: &Path) -> Result<i64> {
         while streams.iter().any(|s| !s.1) {
             let (mut n, mut flags, mut time, mut sample) = (0u32, 0u32, 0i64, None);
             r.ReadSample(MF_SOURCE_READER_ANY_STREAM.0 as u32, 0, Some(&mut n), Some(&mut flags), Some(&mut time), Some(&mut sample))?;
+            // (an error and not the end: what is written so far must not pass for the whole)
             if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
-                break;
+                return Err(MF_E_INVALIDMEDIATYPE.into());
             }
-            let Some(s) = streams.get_mut(n as usize) else { break };
+            let s = streams.get_mut(n as usize).ok_or(MF_E_INVALIDSTREAMNUMBER)?;
             if let Some(sample) = sample {
                 long = long.max(time + sample.GetSampleDuration().unwrap_or(0));
                 w.WriteSample(s.0, &sample)?;

@@ -24,13 +24,14 @@ Read this when you need where Plume Music keeps something (path, format, who wri
 | `foryou.json` | `Plan` (rows, mixes, day, seed, top, made, saved) | each build | |
 | `homemix.json` | `Saved` (home mixes) | each build | |
 | `community.json` | `Cache { fetched, list, saved }` | each fetch, save of a community playlist | [internals-community.md](internals-community.md) |
+| `jam.json` | `{ key }`: 32 random bytes, DPAPI-protected, from which this PC's name in each Jam is made; nothing of a Jam itself | the first time a Jam is joined with a link | [internals-jam.md](internals-jam.md) |
 | `link.json` | phone link: on, keep, home, DPAPI-protected token, salt, phone keys | link thread, Settings > Phone | [internals-phone-link.md](internals-phone-link.md) |
 | `lyrics\<fnv64(key)>.json` | `Record` per song | after a search, pick, import, shift | [internals-lyrics.md](internals-lyrics.md) |
 | `lyrics\<fnv64(key)>.words.json` | word times (no words) | word timing | [internals-lyrics-timing.md](internals-lyrics-timing.md) |
 | `lyrics\<fnv64(artist\u{1}title)>.lrc` | lyrics of versions before 1.3 | read only (offline fallback) | |
 | `translations\<fnv64(lines)>-<lang>.json` | `Kept` translation | after a translation | kept for good |
 | `captions\` | temporary `.vtt` / `.json3` from yt-dlp, deleted after reading | | |
-| `covers\<fnv64(source)>.img` / `.none` | cover bytes / "none" marker | `art::fetch` | folder limits below |
+| `covers\<fnv64(source)>.img` / `.none` / `.from` | cover bytes / "none" marker / what they were made from (files) | `art::fetch` | folder limits below |
 | `motion\<fnv64(album key)>.mjpg` / `.none` | animated cover frames | `art::motion` | |
 | `artists\<id>.json`, `artists\album-<id>.json`, `artists\memo.json` | artist pages, albums, bylines and chosen names | [internals-artist-pages.md](internals-artist-pages.md) | |
 | `cache\` | streamed songs and their videos | [internals-cache.md](internals-cache.md) | `cache\phone\` converted copies for the phone (6 kept) |
@@ -47,7 +48,7 @@ Once a launch (`App::folders_trim` → `cache::Job::Folders` on the `cache` thre
 
 | Folder | Limit | Never removed |
 |---|---|---|
-| `covers` | 1 GiB | covers of every song in the library (`art::cover_stem` of `art::source`) |
+| `covers` | 1 GiB | covers of every song in the library (`art::stems`, their files there or away) |
 | `motion` | 512 MiB | animated covers of the library's albums (`art::motion_stem`) |
 | `artists` | 256 MiB | `memo.json` (names chosen, bylines) |
 | `translations` | 64 MiB | — (a removed translation is asked again on the next click) |
@@ -57,11 +58,12 @@ The song cache has its own rules ([internals-cache.md](internals-cache.md)).
 
 ## Library model (`library.rs`)
 
-- `Track { key, title, artist, album, dur, path, yt, url, cover, year, no, added, plays, last, liked, gain, level, explicit, checked }`. `level`: loudness correction in dB (missing: not known yet). Keys: `f:<path>` (file), `yt:<video id>`, `sc:<page url>`; Jam-only `jam:<item id>`; Spotify while importing `sp:<id>`. A downloaded file whose comment is `plume:yt:<id>` (valid id only, `yt_from_comment`) gets the `yt:` key.
+- `Track { key, title, artist, album, dur, path, yt, url, cover, year, no, added, plays, last, liked, gain, level, explicit, checked }`. `level`: loudness correction in dB (missing: not known yet). Keys: `f:<path>` (file), `yt:<video id>`, `sc:<page url>`; Jam-only `jam:<item id>` (never kept: `Library::load` drops them, in playlists too); Spotify while importing `sp:<id>`. A downloaded file whose comment is `plume:yt:<id>` (valid id only, `yt_from_comment`) gets the `yt:` key.
 - `Playlist { id ("p<hex time><hex n>"), name, desc, tracks, source (import link), cover, created, pinned }`.
 - `Swap { old, new, places, liked_old, liked_new, plays_new, last_new, added_new }`: version replacements, undoable.
 - `recent` ≤ 200 keys; `searches` ≤ 12.
-- `forget_missing`: a file gone (not on an unplugged drive or missing music folder) loses its path; a song with nothing left to play, not liked and in no playlist is removed.
+- `changed`: a file gone (not on an unplugged drive, a share or a music folder that is away) loses its path; a song with nothing left to play, not liked and in no playlist is removed. Moved files: [internals-files-and-tags.md](internals-files-and-tags.md).
+- `folders`: missing from the file = Windows' Music folder; `[]` = none, the person removed the last one.
 - `AUDIO_EXT`: mp3 m4a mp4 aac flac ogg oga opus wav alac aiff aif aifc.
 
 ## Settings (`settings.rs`, `Settings`, all `#[serde(default)]`)
@@ -83,9 +85,10 @@ The song cache has its own rules ([internals-cache.md](internals-cache.md)).
 | `normalize` | bool | true | every song at −14 LUFS (`App::gain`) |
 | `eq_on`, `eq` [10 × f32 dB], `preamp`, `preset`, `eq_auto` | | false, zeros, 0, `Flat`, true | [internals-equalizer.md](internals-equalizer.md) |
 | `volume` | f32 0..1 | 0.8 | heard as volume² |
+| `volume_before` | f32 | 0.8 | the last one heard before silence: the speaker button gives it back (`toggle_mute`) |
 | `output` | string | "" | "Play on" endpoint id; "" = like Windows |
 | `autoplay` | bool | true | radio when the queue ends; search result + its radio |
-| `explicit` | bool | true | off: explicit songs hidden from searches/radios and clean preferred |
+| `explicit` | bool | true | off: explicit songs hidden from searches, radios, "For you" and the made mixes, and clean preferred (`Settings::versions`, `allows`) |
 | `version` | string | "" | "", `explicit`, `clean` |
 | `format` | string | `m4a` | `m4a` or `mp3` (320 kbps, FFmpeg) |
 | `download_dir` | path | Music\Plume Music | |

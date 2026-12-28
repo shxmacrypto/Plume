@@ -212,5 +212,6 @@
  "210": "Se ne vanno le versioni più vecchie, una alla volta, mai le ultime {}.",
  "211": "La destinazione era piena. Versioni più vecchie rimosse: {}.",
  "212": "Nessun piano salva questa cartella.",
- "213": "I backup non lo contengono ancora."
+ "213": "I backup non lo contengono ancora.",
+ "214": "Troppo grande per questa unità."
 }

@@ -405,7 +405,8 @@ fn box_line<const N: usize>(line: &[[f32; N]], out: &mut [[f32; N]], r: f32) {
         let (a, b) = (get(i - ri - 1), get(i + ri + 1));
         let mut o = [0.0; N];
         for k in 0..N {
-            o[k] = (acc[k] + (a[k] + b[k]) * frac) * norm;
+            // (what the running sum leaves past a shape can be a hair below zero: a coverage never is)
+            o[k] = ((acc[k] + (a[k] + b[k]) * frac) * norm).max(0.0);
         }
         out[i as usize] = o;
         let (add, sub) = (get(i + ri + 1), get(i - ri));
@@ -489,8 +490,9 @@ mod tests {
             blur(&mut px, w, h, radius);
             let k = blur_reach(radius) as usize;
             assert!(k < 19 && px[20 * w + 20 + k][0] > 0.0, "{radius}");
-            // (the running sums may leave a rounding crumb, never more)
+            // (the running sums may leave a rounding crumb, never more, and never below zero)
             assert!(px[20 * w + 20 + k + 1][0].abs() < 1e-6, "{radius}");
+            assert!(px.iter().all(|p| p[0] >= 0.0), "{radius}");
         }
         assert_eq!(blur_reach(0.1), 0);
     }

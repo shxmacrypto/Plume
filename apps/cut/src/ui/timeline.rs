@@ -78,6 +78,11 @@ impl App {
     pub fn paint_timeline(&mut self, c: &mut Canvas, r: Rect) {
         let p = self.pal.clone();
         self.tl_rect = r;
+        for id in std::mem::take(&mut self.redrawn) {
+            for i in 0..super::STRIP {
+                c.forget_image(thumb_key(self.generation, id, i));
+            }
+        }
         c.card(r);
         let inner = r.inset_xy(12.0, 8.0);
         // ── tools ──
@@ -752,11 +757,25 @@ impl App {
             }
             _ => {}
         }
+        self.do_later(cx);
         cx.repaint();
     }
 
     /// The end of a press. True when it was a drag (not a click).
-    pub fn end_drag(&mut self, p: Pt, _mods: Mods, cx: &mut Cx) -> bool {
+    pub fn end_drag(&mut self, p: Pt, cx: &mut Cx) -> bool {
+        let dragged = self.let_go(p, cx);
+        self.do_later(cx);
+        dragged
+    }
+
+    /// The mouse holds nothing any more: what came meanwhile for the project (files read…) joins it.
+    fn do_later(&mut self, cx: &mut Cx) {
+        for f in std::mem::take(&mut self.later) {
+            f(self, cx);
+        }
+    }
+
+    fn let_go(&mut self, p: Pt, cx: &mut Cx) -> bool {
         self.snap_line = None;
         let drag = std::mem::replace(&mut self.drag, Drag::None);
         match drag {
@@ -827,9 +846,8 @@ impl App {
             }
             Hit::OpenProject => self.pick_project(cx),
             Hit::Recent(i) => {
-                let files: Vec<_> = self.set.recent.iter().filter(|f| f.is_file()).cloned().collect();
-                if let Some(f) = files.get(i) {
-                    self.open_project(&f.clone(), cx);
+                if let Some(f) = self.cards.get(i).map(|r| r.file.clone()) {
+                    self.open_project(&f, cx);
                 }
             }
             Hit::Import => self.pick_media(cx),

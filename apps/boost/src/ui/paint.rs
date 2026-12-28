@@ -292,7 +292,7 @@ impl App {
                     p.t2,
                 ));
                 if let Some(r) = self.trying.as_ref().and_then(|t| t.result.clone()) {
-                    lines.push(Line::Bullet(stress_line(&r), if r.throttled() { p.orange } else { p.green }));
+                    lines.push(Line::Bullet(stress_line(&r), if r.calm() { p.green } else { p.orange }));
                 }
                 lines.push(Line::Progress(
                     secs as f32 / super::flows::KEEP_SECS as f32,
@@ -322,18 +322,16 @@ impl App {
                 (&ic::FLASK, p.accent, tf("Stability test", "Test de stabilité").into(), tf("Stop", "Arrêter").into(), None)
             }
             Modal::StressDone { result, reverted } => {
-                lines.push(Line::Bullet(stress_line(result), if result.passed() && !result.throttled() { p.green } else { p.orange }));
+                lines.push(Line::Bullet(stress_line(result), if result.calm() { p.green } else { p.orange }));
                 if *reverted {
                     lines.push(Line::Text(tf("The card is back on its previous settings.", "La carte est revenue à ses réglages précédents.").into(), p.t2));
                 }
-                let ok = result.passed();
-                (
-                    if ok { &ic::OK } else { &ic::WARN },
-                    if ok { p.green } else { p.orange },
-                    if ok { tf("Stable for the whole test", "Stable pendant tout le test") } else { tf("Not stable", "Pas stable") }.into(),
-                    tr("OK").into(),
-                    None,
-                )
+                let (icon, ink) = match (result.passed(), result.unstable()) {
+                    (true, _) => (&ic::OK, p.green),
+                    (_, true) => (&ic::WARN, p.orange),
+                    _ => (&ic::FLASK, p.accent),
+                };
+                (icon, ink, stress_title(result).into(), tr("OK").into(), None)
             }
             Modal::Restore { lines: ls, admin, .. } => {
                 if ls.is_empty() {
@@ -383,7 +381,7 @@ impl App {
                 ));
                 (&ic::WARN, p.orange, tf("Graphics settings put back", "Réglages graphiques remis").into(), tr("OK").into(), None)
             }
-            Modal::Waiver => {
+            Modal::Waiver { .. } => {
                 lines.push(Line::Text(
                     tf(
                         "Intel asks you to accept this before its driver lets an app change clocks, voltage or power: overclocking can shorten the card's life, may void its warranty, and Intel isn't responsible for damage it causes.",
@@ -493,7 +491,7 @@ impl App {
                 lines.push(Line::Text(tr("Some may need a restart or a sign-out to be fully back.").into(), p.t3));
                 (&ic::HISTORY, p.accent, tr("Undo everything?").into(), tr("Undo everything").into(), Some(tr("Cancel")))
             }
-            Modal::Done { applied, back, failed, after } => {
+            Modal::Done { applied, back, failed, after, older_point } => {
                 for id in applied {
                     if let Some(t) = by_id(id) {
                         lines.push(Line::Bullet(t.title.get().into(), p.t1));
@@ -512,6 +510,13 @@ impl App {
                     _ => tr("Everything is in use already."),
                 };
                 lines.push(Line::Text(next.into(), p.t2));
+                if *older_point {
+                    let kept = tf(
+                        "Windows kept the restore point made in the last 24 hours instead of making another one.",
+                        "Windows a gardé le point de restauration fait dans les dernières 24 heures au lieu d'en faire un autre.",
+                    );
+                    lines.push(Line::Text(kept.into(), p.t2));
+                }
                 lines.push(Line::Text(tr("Overview shows the numbers before and after. Changes lists every change, ready to undo.").into(), p.t3));
                 let n = applied.len() + back.len();
                 let title = if n == 0 && !failed.is_empty() {
@@ -593,6 +598,17 @@ impl App {
     }
 }
 
+/// How a stability test ended. One that was stopped, or could not start, says nothing of the settings.
+pub fn stress_title(r: &crate::gpu::StressResult) -> &'static str {
+    if r.passed() {
+        tf("Stable for the whole test", "Stable pendant tout le test")
+    } else if r.unstable() {
+        tf("Not stable", "Pas stable")
+    } else {
+        tf("Stability test", "Test de stabilité")
+    }
+}
+
 /// One line about a stability test.
 pub fn stress_line(r: &crate::gpu::StressResult) -> String {
     let v = |x: Option<f64>, u: &str| x.map(|x| format!("{x:.0} {u}")).unwrap_or("—".into());
@@ -624,16 +640,21 @@ pub fn stress_line(r: &crate::gpu::StressResult) -> String {
     s
 }
 
+/// A number to be shown, with the decimal mark of the language ("16.0" is "16,0" in French).
+pub fn decimal(english: &str) -> String {
+    plume_ui::lang::decimal(plume_ui::dates::lang(crate::i18n::french()), english)
+}
+
 pub fn ghz(mhz: f32) -> String {
-    format!("{:.2} GHz", mhz / 1000.0)
+    decimal(&format!("{:.2} GHz", mhz / 1000.0))
 }
 
 pub fn ms(v: f32) -> String {
-    if v < 1.0 { format!("{v:.2} ms") } else { format!("{v:.1} ms") }
+    decimal(&if v < 1.0 { format!("{v:.2} ms") } else { format!("{v:.1} ms") })
 }
 
 pub fn gb(b: u64) -> String {
-    format!("{:.1} GB", b as f64 / 1_073_741_824.0)
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &format!("{:.1} GB", b as f64 / 1_073_741_824.0))
 }
 
 /// "just now", "5 min ago"…

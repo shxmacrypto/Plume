@@ -196,6 +196,7 @@ impl App {
                         Why::Elevated => "It runs as administrator. To end it, open Plume Task as administrator.",
                         Why::System => "It is part of Windows, which protects it.",
                         Why::Service => "It is a Windows service. Services are stopped from Windows' Services app.",
+                        Why::Own => "Close its window instead.",
                         Why::Gone => "It has already closed.",
                     })
                 });
@@ -303,8 +304,9 @@ impl App {
                 let by = b.bottom() - 24.0 - parts::BTN_H;
                 let (ok, no) = (Btn::new(tr("Run")).primary(), Btn::new(tr("Cancel")));
                 let (ow, nw) = (c.btn_w(&ok), c.btn_w(&no));
-                let empty = self.run_text.trim().is_empty();
-                self.button(c, rect(b.right() - 24.0 - ow, by, ow, parts::BTN_H), &ok, empty, Hit::ModalOk);
+                // nothing to start, or Windows is starting it
+                let off = self.run_text.trim().is_empty() || self.run_busy.is_some();
+                self.button(c, rect(b.right() - 24.0 - ow, by, ow, parts::BTN_H), &ok, off, Hit::ModalOk);
                 self.button(c, rect(b.right() - 24.0 - ow - 10.0 - nw, by, nw, parts::BTN_H), &no, false, Hit::ModalCancel);
             }
             Modal::Admin => {

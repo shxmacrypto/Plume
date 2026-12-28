@@ -603,6 +603,41 @@
    "fr": "Capture une zone de l'écran"
   },
   {
+   "id": 422,
+   "en": "Capture with Print Screen",
+   "fr": "Capturer avec Impr. écran"
+  },
+  {
+   "id": 423,
+   "en": "Capture a window",
+   "fr": "Capturer une fenêtre"
+  },
+  {
+   "id": 424,
+   "en": "Capture the whole screen",
+   "fr": "Capturer tout l'écran"
+  },
+  {
+   "id": 425,
+   "en": "Same area again",
+   "fr": "La même zone"
+  },
+  {
+   "id": 426,
+   "en": "Read text",
+   "fr": "Lire du texte"
+  },
+  {
+   "id": 427,
+   "en": "Pick a colour",
+   "fr": "Prélever une couleur"
+  },
+  {
+   "id": 428,
+   "en": "Record the screen",
+   "fr": "Filmer l'écran"
+  },
+  {
    "id": 418,
    "en": "Saves the last moments of the game",
    "fr": "Enregistre les derniers instants du jeu"
@@ -1128,6 +1163,11 @@
    "fr": "Vous changez de PC ou réinstallez Windows ? Enregistrez les réglages et les données de toutes les applis Plume dans un fichier, puis récupérez-les sur le nouveau PC."
   },
   {
+   "id": 429,
+   "en": "The last restore was interrupted. Undo it to get your earlier data back, or restore the file again.",
+   "fr": "La dernière restauration a été interrompue. Annulez-la pour retrouver vos données d'avant, ou restaurez à nouveau le fichier."
+  },
+  {
    "id": 190,
    "en": "Undo the last restore?",
    "fr": "Annuler la dernière restauration ?"
@@ -1228,9 +1268,9 @@
    "fr": "Vos plans de sauvegarde et réglages"
   },
   {
-   "id": 205,
-   "en": "Clipboard history that is not encrypted, pinned items and settings",
-   "fr": "L'historique du presse-papiers non chiffré, les éléments épinglés et les réglages"
+   "id": 430,
+   "en": "Your settings, and the clipboard history with its pinned items and snippets when it is not encrypted",
+   "fr": "Vos réglages, et l'historique du presse-papiers avec ses éléments épinglés et ses extraits quand il n'est pas chiffré"
   },
   {
    "id": 206,
@@ -1293,9 +1333,9 @@
    "fr": "Le déverrouillage par Windows Hello reste lié à ce PC : réactivez-le sur le nouveau."
   },
   {
-   "id": 218,
-   "en": "The encrypted clipboard history is locked by Windows to this PC: it stays there.",
-   "fr": "L'historique chiffré du presse-papiers est verrouillé par Windows sur ce PC : il y reste."
+   "id": 431,
+   "en": "The encrypted clipboard history, with its pinned items and snippets, is locked by Windows to this PC: it stays there.",
+   "fr": "L'historique chiffré du presse-papiers, avec ses éléments épinglés et ses extraits, est verrouillé par Windows sur ce PC : il y reste."
   },
   {
    "id": 219,
@@ -1911,6 +1951,16 @@
    "id": 357,
    "en": "The PC",
    "fr": "Le PC"
+  },
+  {
+   "id": 432,
+   "en": "No longer updated",
+   "fr": "Mises à jour arrêtées"
+  },
+  {
+   "id": 433,
+   "en": "These apps get no more updates. The ones you have keep working, with everything you saved in them.",
+   "fr": "Ces applis ne reçoivent plus de mises à jour. Celles que vous avez continuent de marcher, avec tout ce que vous y avez enregistré."
   },
   {
    "id": 358,

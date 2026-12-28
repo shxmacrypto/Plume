@@ -795,9 +795,11 @@ function cancel(it) {
   // the PC keeps nothing of it, and it starts again from its beginning if it is tried again
   if (it.up) tellCancelled(it.up);
   it.up = '';
+  // the attempt under way stops, and leaves the line alone from now on
+  it.run = null;
   if (it.x) it.x.abort();
   else if (it.wake) it.wake();
-  else ended(it, L.cancelled);
+  ended(it, L.cancelled);
 }
 
 function retry(it) {
@@ -835,28 +837,29 @@ async function tellCancelled(up) {
 }
 
 async function upload(it) {
+  // the mark of this attempt: once it is not the line's any more, the file was cancelled (and perhaps tried again: that
+  // other attempt has its own turn)
+  const run = {};
+  it.run = run;
   // tried again after a failure: the PC may have its beginning
   let at = it.up ? await whereItStopped(it) : 0;
-  if (it.cancelled) return ended(it, L.cancelled);
+  if (it.run !== run) return undefined;
   if (!it.up) it.up = randomId();
-  const { up } = it;
   let best = at || 0;
   for (let tries = 0; tries < 20; tries += 1) {
-    if (it.cancelled) return ended(it, L.cancelled);
-    // cancelled, then tried again meanwhile: that other sending has its own turn
-    if (it.up !== up) return undefined;
     if (at === null) return ended(it, L.failed);
     if (typeof at === 'string') return sent(it, at);
     // (the file moves on: the tries start again)
     if (at > best) { best = at; tries = 0; }
     const r = await send(it, at);
-    if (it.cancelled || it.up !== up) continue;
+    if (it.run !== run) return undefined;
     if (r.status === 200) return sent(it, r.body.name);
     if (r.status === 409) {
       at = r.body.at || 0;
     } else if (r.status === 0 || r.body.status === 'cut') {
       it.sub.textContent = L.lost;
       at = await whereItStopped(it);
+      if (it.run !== run) return undefined;
     } else {
       if (r.status === 401) setStatus('badcode');
       if (r.body.status === 'rekey') startOver();
@@ -879,7 +882,8 @@ function sent(it, name) {
 
 // The byte the PC waits for, asked until the PC answers; the file's name there if it has it whole; null: given up.
 async function whereItStopped(it) {
-  for (let k = 0; k < TRIES && !it.cancelled; k += 1) {
+  const { run } = it;
+  for (let k = 0; k < TRIES && it.run === run; k += 1) {
     try {
       // (a phone back on the Wi-Fi may wait for minutes on a connection that is dead)
       const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
@@ -891,6 +895,7 @@ async function whereItStopped(it) {
       }
       if (r.status === 401 || r.status === 403) return null;
     } catch (_) { /* not back yet */ }
+    if (it.run !== run) break;
     it.sub.textContent = L.lost;
     await new Promise((done) => {
       it.wake = done;

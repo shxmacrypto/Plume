@@ -34,14 +34,14 @@ Per-page scroll in `App.scroll` (`HashMap<Page, f32>`), clamped to `content_h �
 | `Elevate(Why)` | `App::elevate` (Restart as administrator) | close |
 | `RestoreFailed { ids, offs, reason }` | apply without restore point | close |
 | `UndoAll` | undo everything (admin needed → `Elevate(Undo)`) | close |
-| `Done { applied, back, failed, after }` | close | |
+| `Done { applied, back, failed, after, older_point }` | close | `older_point`: says that Windows kept an earlier restore point |
 | `BackupMissing { pending }` | Install Plume Backup | middle button "Apply without Plume Backup"; Cancel |
 | `Keep` | Keep | Revert; middle "Stability test"; shows "Going back in {} s" |
 | `Stress` | Stop | Stop; progress "{} s of {} s" |
 | `StressDone { result, reverted }` | close | |
 | `Restore { dir, lines, admin }` | restore (nothing to change → toast) | close |
 | `GpuReverted { reason }` | close | |
-| `Waiver` | accept Intel's waiver, then Try | close |
+| `Waiver { stock }` | accept Intel's waiver, then Try (`stock`: Stock settings) | close |
 
 ## Timers
 

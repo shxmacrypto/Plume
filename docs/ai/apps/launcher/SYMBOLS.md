@@ -24,10 +24,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 72: fn start_menus() -> Vec<PathBuf> — The Start menu folders (tests: PLUME_LAUNCHER_APPS_DIR, one folder, and no Apps folder).
 79: fn display(item: &IShellItem, how: SIGDN) -> Option<String>
 89: fn apps_folder() -> Vec<(String, String)> — The apps of the Apps folder: (name, parsing name).
-111: fn shown_name(link: &Path) -> Option<String> — The name Windows shows for a shortcut, in its language: the file "Registry Editor.lnk" is "Éditeur du Registre" in the Start menu 
+111: fn shown_name(link: &Path) -> Option<String> — The name Windows shows for a shortcut, in its language: the file "Registry Editor.lnk" is "Éditeur du Registre" in the Start menu
 119: pub fn load() -> Vec<App> — Every app, each name once.
-137: fn merge(links: Vec<(String, String, PathBuf)>, store: Vec<(String, String)>) -> Vec<App> — The shortcuts of the Start menu (name shown, name of the file, file) and the apps of the Apps folder (name, id) in one list, each 
-175: pub fn gone(picks: Vec<Item>, apps: &[App]) -> Vec<Item> — Of the results picked before (kind, target), those which exist no more.
+137: fn merge(links: Vec<(String, String, PathBuf)>, store: Vec<(String, String)>) -> Vec<App> — The shortcuts of the Start menu (name shown, name of the file, file) and the apps of the Apps folder (name, id) in one list, each
+174: pub enum Whereabouts — Where something picked before is now.
+185: pub fn whereabouts(target: &str) -> Whereabouts — Looks for a file, a folder or a shortcut on a drive ("D:\Photos");
+202: pub fn gone(picks: Vec<Item>, apps: &[App]) -> Vec<Item> — Of the results picked before (kind, target), those which exist no more.
 
 ## apps/launcher/src/calc.rs
 7: pub struct Answer — What the box shows for a calculation: the value to copy, and the line under it.
@@ -50,30 +52,32 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 283: enum Tok
 292: fn number(typed: &str, comma: bool) -> Option<f64> — The digits and signs of a number as they are typed ("1,500.25") as a number, by the language's own signs: "1,500" is fifteen hundr
 321: fn lex(s: &str, comma: bool) -> Option<Vec<Tok>>
-433: const MAX_DEPTH: usize = 200; — How deep parentheses, signs and functions may nest (about a hundred parentheses): a pasted wall of "((((" must not overflow the st
-435: struct Parser<'a>
-445: Parser::fn new(toks: &'a [Tok]) -> Self
-450: Parser::fn deeper(&mut self, f: fn(&mut Self) -> Option<f64>) -> Option<f64> — Runs `f` one level deeper;
-459: Parser::fn peek(&self) -> Option<&Tok>
-462: Parser::fn eat_op(&mut self, c: char) -> bool
-470: Parser::fn eat_word(&mut self, words: &[&str]) -> bool
-481: Parser::fn percent_term(&mut self) -> Option<Option<f64>> — Is a percentage next, with nothing after it but the end, a closing parenthesis or + −?
-504: Parser::fn expr(&mut self) -> Option<f64>
-523: Parser::fn term(&mut self) -> Option<f64>
-553: Parser::fn unary(&mut self) -> Option<f64>
-557: Parser::fn unary_here(&mut self) -> Option<f64>
-567: Parser::fn power(&mut self) -> Option<f64>
-576: Parser::fn postfix(&mut self) -> Option<f64>
-594: Parser::fn primary(&mut self) -> Option<f64>
-606: Parser::fn primary_here(&mut self) -> Option<f64>
-665: enum Dim
-677: const UNITS: &[(&[&str], Dim, f64)] = &[ — (names, dimension, size in the base unit).
-735: fn unit(name: &str) -> Option<(Dim, f64, &'static str)> — The unit of a name;
-759: fn to_kelvin(v: f64, which: f64) -> f64
-767: fn from_kelvin(k: f64, which: f64) -> f64
-776: fn convert(s: &str, comma: bool) -> Option<Answer> — "5 km in mi", "70f to c", "3 ft 2 in cm" (not the last), "100 kmh en mph".
-782: fn pretty(name: &'static str, dim: Dim) -> String — Short name of a unit as it is shown ("MB", "KiB", "km").
-793: fn convert_parts(left: &str, right: &str, comma: bool) -> Option<Answer>
+440: const MAX_DEPTH: usize = 200; — How deep parentheses, signs and functions may nest (about a hundred parentheses): a pasted wall of "((((" must not overflow the st
+442: struct Parser<'a>
+452: Parser::fn new(toks: &'a [Tok]) -> Self
+457: Parser::fn deeper(&mut self, f: fn(&mut Self) -> Option<f64>) -> Option<f64> — Runs `f` one level deeper;
+466: Parser::fn peek(&self) -> Option<&Tok>
+469: Parser::fn eat_op(&mut self, c: char) -> bool
+477: Parser::fn eat_word(&mut self, words: &[&str]) -> bool
+488: Parser::fn percent_term(&mut self) -> Option<Option<f64>> — Is a percentage next, with nothing after it but the end, a closing parenthesis or + −?
+511: Parser::fn expr(&mut self) -> Option<f64>
+530: Parser::fn term(&mut self) -> Option<f64>
+560: Parser::fn unary(&mut self) -> Option<f64>
+564: Parser::fn unary_here(&mut self) -> Option<f64>
+574: Parser::fn power(&mut self) -> Option<f64>
+583: Parser::fn postfix(&mut self) -> Option<f64>
+601: Parser::fn primary(&mut self) -> Option<f64>
+613: Parser::fn primary_here(&mut self) -> Option<f64>
+672: enum Dim
+684: const GALLON: f64 = 3.785_411_784; — The gallon of the United States in litres: its spoons and ounces are exact parts of it.
+687: const UNITS: &[(&[&str], Dim, f64)] = &[ — (names, dimension, size in the base unit).
+745: fn unit(name: &str) -> Option<(Dim, f64, &'static str)> — The unit of a name;
+769: fn to_kelvin(v: f64, which: f64) -> f64
+777: fn from_kelvin(k: f64, which: f64) -> f64
+786: fn convert(s: &str, comma: bool) -> Option<Answer> — "5 km in mi", "70f to c", "3 ft 2 in cm" (not the last), "100 kmh en mph".
+792: fn pretty(name: &'static str, dim: Dim) -> String — Short name of a unit as it is shown ("MB", "KiB", "km").
+805: fn unit_at(left: &str) -> Option<usize> — Where the number of "100 m2" ends and its unit begins.
+812: fn convert_parts(left: &str, right: &str, comma: bool) -> Option<Answer>
 
 ## apps/launcher/src/commands.rs
 33: const LOCK: Icon
@@ -91,9 +95,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 138: pub fn search(q: &str) -> Vec<(Command, i32)> — The commands for `q` (folded) and how well each matches.
 153: fn can_hibernate() -> bool — Hibernation is on (most PCs do not have it, and Windows then shows no such button).
 163: pub fn run(c: Command, win: HWND) -> bool — Runs a command (once confirmed).
-184: fn may_stop() -> bool — Takes up the right every person at the PC has to stop it: Windows wants a program to ask.
-201: fn leave(how: EXIT_WINDOWS_FLAGS) -> bool
-206: fn screen_off(win: HWND) -> bool — A moment later: the release of the key that chose it would light the screen again at once.
+184: fn in_bin() -> Option<i64> — How many things are in the Recycle Bin, all disks together (None: Windows does not say).
+191: fn empty_bin(inside: Option<i64>, empty: impl FnOnce() -> windows::core::Result<()>) -> bool — Empties the bin with `empty` when there is something in it (Windows answers an error for one that is empty).
+196: fn may_stop() -> bool — Takes up the right every person at the PC has to stop it: Windows wants a program to ask.
+213: fn leave(how: EXIT_WINDOWS_FLAGS) -> bool
+218: fn screen_off(win: HWND) -> bool — A moment later: the release of the key that chose it would light the screen again at once.
 
 ## apps/launcher/src/files.rs
 30: const MAX_ENTRIES: usize = 1_500_000; — At most this many files and folders in the index (about 55 bytes each).
@@ -111,13 +117,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 94: pub fn roots() -> Vec<PathBuf> — The folders to index (tests: PLUME_LAUNCHER_FILE_ROOTS, folders separated by ";";
 109: fn nest(all: &mut Vec<PathBuf>) — Keeps only the outermost folders (Documents inside OneDrive is indexed once, with OneDrive).
 123: fn skip_dir(name: &str, rust_project: bool) -> bool — Folders that are left out: generated, hidden-by-convention or system ones.
-133: pub fn build(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Index — Reads the folders `roots` into an index (breadth first: a folder is always before what it contains).
-171: fn sanitize(q: &str) -> String — Keeps only letters, digits and plain punctuation: Plume FEx's search syntax (`ext:`, `|`, `!`, quotes, wildcards) is not something
-177: pub fn search_index(ix: &Index, q: &str, limit: usize) -> Vec<Hit> — The files and folders matching `q`: at most `limit` by their name (those which start with it first), and as many of the last ones 
-198: fn now() -> u64
-203: pub fn start(dir: PathBuf, on: bool, deliver: Deliver) -> Arc<Files> — Starts the index service.
-219: fn rebuild(files: &Arc<Files>, file: &Path)
-256: fn service(files: Arc<Files>, dir: PathBuf, rx: mpsc::Receiver<Req>, deliver: Deliver)
+133: const ATTR_RECALL_ON_OPEN: u32 = 0x0004_0000; — A folder whose own list of contents is not on the disk: opening it would ask a server for it.
+137: fn entered(e: &Entry) -> bool — Is what this folder holds read too? Not through a link or a junction ("My Music" in Documents: its files would come twice, or in a
+142: pub fn build(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Index — Reads the folders `roots` into an index (breadth first: a folder is always before what it contains).
+175: fn sanitize(q: &str) -> String — Keeps only letters, digits and plain punctuation: Plume FEx's search syntax (`ext:`, `|`, `!`, quotes, wildcards) is not something
+181: pub fn search_index(ix: &Index, q: &str, limit: usize) -> Vec<Hit> — The files and folders matching `q`: at most `limit` by their name (those which start with it first), and as many of the last ones
+202: fn now() -> u64
+207: pub fn start(dir: PathBuf, on: bool, deliver: Deliver) -> Arc<Files> — Starts the index service.
+223: fn rebuild(files: &Arc<Files>, file: &Path)
+260: fn service(files: Arc<Files>, dir: PathBuf, rx: mpsc::Receiver<Req>, deliver: Deliver)
 
 ## apps/launcher/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -140,9 +148,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 111: fn fix_alpha(data: &mut [u8]) — An icon without any transparency information is fully opaque.
 
 ## apps/launcher/src/main.rs
-42: const MARK: &str = "PlumeLauncherWindow"; — Marks the box's window: a second launch finds it and hands it its command line.
-44: fn test_port() -> bool
-48: fn main()
+46: const MARK: &str = "PlumeLauncherWindow"; — Marks the box's window: a second launch finds it and hands it its command line.
+48: fn test_port() -> bool
+52: fn main()
 
 ## apps/launcher/src/open_windows.rs
 32: pub struct Open — An open window.
@@ -176,10 +184,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 542: const TR: &[(&str, &str)] = &[
 612: const JA: &[(&str, &str)] = &[
 682: const ZH: &[(&str, &str)] = &[
-753: pub fn search(q: &str, french: bool) -> Vec<(&'static Page, i32)> — The settings pages that match `q` (folded), with their score;
-791: pub fn keyword_score(q: &str, kw: &str) -> Option<i32> — How well `q` matches the keyword `kw` (both folded): only the whole keyword, its start or the start of one of its words, or severa
-804: pub fn keyword_total(s: i32, own: bool) -> i32 — What a keyword match `s` is worth for its page.
-813: fn words(s: &str) -> impl Iterator<Item = &str>
+753: pub fn of(uri: &str) -> Option<&'static Page> — The page that opens with `uri`.
+758: pub fn search(q: &str, french: bool) -> Vec<(&'static Page, i32)> — The settings pages that match `q` (folded), with their score;
+796: pub fn keyword_score(q: &str, kw: &str) -> Option<i32> — How well `q` matches the keyword `kw` (both folded): only the whole keyword, its start or the start of one of its words, or severa
+809: pub fn keyword_total(s: i32, own: bool) -> i32 — What a keyword match `s` is worth for its page.
+818: fn words(s: &str) -> impl Iterator<Item = &str>
 
 ## apps/launcher/src/rank.rs
 8: pub enum Kind
@@ -204,22 +213,27 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 309: History::pub fn pin(&mut self, item: &Item, on: bool, now: u64) — Keeps a result at the top of the empty box, or no longer.
 324: History::pub fn clear(&mut self) — Forgets what was picked and typed.
 331: History::pub fn picked(&self) -> usize — How many results are remembered because they were picked.
-337: History::pub fn recent(&self, n: usize, now: u64) -> Vec<Item> — For the empty box: all that is pinned, in the order it was, then the results picked most often and lately (`n` lines in all, more 
+337: History::pub fn recent(&self, n: usize, now: u64, keep: impl Fn(Kind) -> bool) -> Vec<Item> — For the empty box: all that is pinned, in the order it was, then the results picked most often and lately (`n` lines in all, more
 348: pub fn now() -> u64
 
 ## apps/launcher/src/settings.rs
 7: pub fn data_dir() -> PathBuf — The launcher's data folder: settings, history, the file index.
 15: pub const ENGINES: [(&str, &str, &str); 4] = [ — Web search engines: (id, name, address before the query).
 24: pub struct Settings
-43: Settings::fn default() -> Self
-61: Settings::fn file() -> PathBuf
-65: Settings::pub fn load() -> (Settings, bool) — The saved settings, and whether there were any (false: first start).
-71: Settings::pub fn save(&self)
-78: Settings::pub fn search_url(&self, q: &str) -> String — The web address that searches `q` with the chosen engine.
-81: Settings::pub fn engine_name(&self) -> &'static str
-87: pub fn search_url(i: usize, q: &str) -> String — The web address that searches `q` with the engine `i` of `ENGINES`.
-93: pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) — Writes `path` through `<name>.tmp`, flushed to the disk before it takes the file's place: after a crash or a power cut, the old fi
-104: pub fn encode(q: &str) -> String — Percent-encoding of a query (spaces as "+").
+46: Settings::fn default() -> Self
+65: Settings::fn file() -> PathBuf
+69: Settings::pub fn load() -> (Settings, bool) — The saved settings, and whether there were any (false: first start).
+72: Settings::fn load_from(path: &Path) -> (Settings, bool)
+84: Settings::pub fn save(&self)
+88: Settings::fn save_to(&self, path: &Path)
+96: Settings::pub fn search_url(&self, q: &str) -> String — The web address that searches `q` with the chosen engine.
+99: Settings::pub fn engine_name(&self) -> &'static str
+105: pub fn search_url(i: usize, q: &str) -> String — The web address that searches `q` with the engine `i` of `ENGINES`.
+110: pub enum Saved<T> — What a file of the launcher holds.
+123: pub fn read_saved<T: serde::de::DeserializeOwned>(path: &Path) -> Saved<T> — Reads a JSON file.
+144: fn set_aside(path: &Path) -> bool — Moves a file that could not be understood out of the way.
+154: pub fn write_atomic(path: &Path, bytes: &[u8]) — Writes `path` through `<name>.tmp`, flushed to the disk before it takes the file's place: after a crash or a power cut, the old fi
+165: pub fn encode(q: &str) -> String — Percent-encoding of a query (spaces as "+").
 
 ## apps/launcher/src/settings_ui.rs
 28: const ROW: f32 = 60.0; — The height of a row of a card.
@@ -228,90 +242,99 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 33: fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSource> — A PNG of the program, decoded for drawing.
 46: pub enum Hit
 62: pub struct SettingsApp
-86: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its own name.
-91: pub fn lang_index(setting: &str) -> usize — Where the setting is in `lang_choices`: a code of Plume's languages, anything else is "system" (0).
-96: pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) — Opens the settings window (or brings it forward).
-137: SettingsApp::fn popup(&self) -> Option<Window>
-141: SettingsApp::fn st(&self, hit: Hit) -> St
-147: SettingsApp::fn toggle(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, sub: &str, on: bool, name: &'static str) — Row `i` of a card with a switch.
-156: SettingsApp::fn choices(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, labels: &[&str], cur: usize, name: &'static str) — Row `i` of a card with a few choices.
-168: SettingsApp::fn button(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), b: &Btn, on: bool, hit: Hit) — Row `i` of a card with a button.
-176: SettingsApp::fn paint_lang_list(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list of languages, over everything;
-188: SettingsApp::fn index_line(&self) -> String
-212: SettingsApp::fn paint_content(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
-278: SettingsApp::fn start_capture(&mut self, cx: &mut Cx)
-288: SettingsApp::fn end_capture(&mut self, new: Option<Hotkey>, cx: &mut Cx)
-303: SettingsApp::pub fn capture_key(&mut self, vk: u16, ctrl: bool, alt: bool, shift: bool, cx: &mut Cx) — A key pressed while waiting for the new shortcut.
-329: SettingsApp::pub fn click(&mut self, hit: Hit, cx: &mut Cx)
-405: SettingsApp::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-441: SettingsApp::fn event(&mut self, ev: Event, cx: &mut Cx)
-533: SettingsApp::fn area(&self, p: Pt) -> Area
-544: SettingsApp::fn cursor(&self, p: Pt) -> Cursor
-548: SettingsApp::fn as_any(&mut self) -> &mut dyn Any
-554: SettingsApp::fn max_scroll(&self) -> f32
-558: SettingsApp::fn thumb(&self) -> (f32, f32) — The scroll bar's thumb: its top and its height.
-562: SettingsApp::fn drag_to(&mut self, y: f32)
-568: SettingsApp::fn hit_at(&self, p: Pt) -> Option<Hit> — What is under the pointer: in the title bar only the window's buttons, below it the content.
+88: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume under its own name.
+93: pub fn lang_index(setting: &str) -> usize — Where the setting is in `lang_choices`: a code of Plume's languages, anything else is "system" (0).
+98: pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) — Opens the settings window (or brings it forward).
+142: SettingsApp::pub fn new_look(&mut self, cx: &mut Cx) — The look, the size and the language chosen in Plume Suite have changed (`Shared::follow_suite`).
+155: SettingsApp::pub fn accent(&self) -> plume_ui::Color — (the test socket)
+159: SettingsApp::fn popup(&self) -> Option<Window>
+163: SettingsApp::fn st(&self, hit: Hit) -> St
+169: SettingsApp::fn toggle(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, sub: &str, on: bool, name: &'static str) — Row `i` of a card with a switch.
+178: SettingsApp::fn choices(&mut self, c: &mut Canvas, card: Rect, i: usize, label: &str, labels: &[&str], cur: usize, name: &'static str) — Row `i` of a card with a few choices.
+190: SettingsApp::fn button(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), b: &Btn, on: bool, hit: Hit) — Row `i` of a card with a button.
+198: SettingsApp::fn paint_lang_list(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list of languages, over everything;
+210: SettingsApp::fn index_line(&self) -> String
+234: SettingsApp::fn paint_content(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
+300: SettingsApp::fn start_capture(&mut self, cx: &mut Cx)
+310: SettingsApp::fn end_capture(&mut self, new: Option<Hotkey>, cx: &mut Cx)
+325: SettingsApp::pub fn capture_key(&mut self, vk: u16, ctrl: bool, alt: bool, shift: bool, cx: &mut Cx) — A key pressed while waiting for the new shortcut.
+353: SettingsApp::pub fn click(&mut self, hit: Hit, cx: &mut Cx)
+429: SettingsApp::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+467: SettingsApp::fn event(&mut self, ev: Event, cx: &mut Cx)
+559: SettingsApp::fn area(&self, p: Pt) -> Area
+570: SettingsApp::fn cursor(&self, p: Pt) -> Cursor
+574: SettingsApp::fn as_any(&mut self) -> &mut dyn Any
+580: SettingsApp::fn max_scroll(&self) -> f32
+584: SettingsApp::fn thumb(&self) -> (f32, f32) — The scroll bar's thumb: its top and its height.
+588: SettingsApp::fn drag_to(&mut self, y: f32)
+594: SettingsApp::fn hit_at(&self, p: Pt) -> Option<Hit> — What is under the pointer: in the title bar only the window's buttons, below it the content.
 
 ## apps/launcher/src/sys.rs
-36: static TEST: AtomicBool = AtomicBool::new(false);
-37: static ACTIONS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-41: pub fn set_test_mode() — From now on nothing is opened, copied or registered for real: it is written down (tests).
-45: pub fn test_mode() -> bool
-51: pub fn actions() -> Vec<String> — What would have been opened, in test mode.
-55: fn note(s: String)
-60: pub fn test_note(s: &str) — Writes down why the box went away (tests only).
-68: fn shell(verb: PCWSTR, target: &str) -> bool
-82: fn start_folder(target: &str) -> Option<PathBuf> — The folder a program works in when it starts: a file's own folder, as when it is opened from a folder's window;
-91: pub fn open(target: &str) -> bool — Opens a file, a shortcut, an app of the Apps folder, a settings page or a web address.
-96: pub fn run_as_admin(target: &str) -> bool — Starts a program or a shortcut as administrator (Windows asks first).
-101: pub fn open_with(target: &str) -> bool — Windows' "Open with" for a file.
-106: pub fn link_target(path: &str) -> Option<String> — What a shortcut opens (None: not a shortcut, or one that opens no file).
-128: pub fn reveal(path: &Path) -> bool — Shows a file or folder selected in its folder.
-150: pub fn copy(win: &plume_ui::Window, text: &str) -> bool — Puts a text in the clipboard (through the window);
-160: pub const HOTKEY_ID: i32 = 1;
-163: pub struct Hotkey
-171: fn key_name(vk: u32) -> Option<String>
-192: Hotkey::pub fn parse(s: &str) -> Option<Hotkey> — "Alt+Space", "Ctrl+Shift+K", "Win+Alt+F1".
-210: Hotkey::pub fn valid(&self) -> bool — A shortcut needs a modifier (a lone letter would be taken from every app).
-214: Hotkey::pub fn label(&self) -> String
-226: Hotkey::fn mods(&self) -> HOT_KEY_MODIFIERS
-238: pub fn register_hotkey(hwnd: HWND, h: &Hotkey) -> bool — Takes the shortcut for the window (false: another app already has it).
-245: pub fn unregister_hotkey(hwnd: HWND)
-258: unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT
-275: unsafe extern "system" fn field_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT — The keys Windows' text field keeps for itself (the right arrow at the end of the text, Page Up and Down, Ctrl with a letter, the m
-302: pub fn watch_field(hwnd: HWND) — The box sees the keys of its text field (once shown).
-312: pub fn make_popup(hwnd: HWND) — Turns a window of the kit into the floating box: no frame, no taskbar button, above the others, rounded corners and the shadow of 
-323: pub fn cloak(hwnd: HWND, on: bool) — Hides or uncovers the window for the compositor only (it can be drawn while nobody sees it).
-331: pub fn mouse() -> Option<(i32, i32)> — Where the mouse is on the screen.
-337: pub fn screen_under_mouse() -> (RECT, f32) — The work area (pixels) and scale of the screen under the mouse.
-351: pub fn room() -> f32 — The height of the work area under the mouse, in DIP of the box.
-358: pub fn place(hwnd: HWND, w: f32, h: f32, top: f32, activate: bool) — Places the box (size in DIP) centered on the screen under the mouse, `top` under the top of its work area, and shows it.
-382: pub fn set_height(hwnd: HWND, w: f32, h: f32) — New height of the box (DIP), its top staying where it is.
-389: pub fn hide(hwnd: HWND)
-397: pub fn warm_up(hwnd: HWND) — Draws the hidden box once, out of sight, so the first call shows it as fast as the next ones.
-408: pub fn visible(hwnd: HWND) -> bool
-415: pub const WM_TRAY: u32 = WM_APP + 60; — The message the icon sends to the window.
-416: pub const MENU_OPEN: u32 = 1;
-417: pub const MENU_SETTINGS: u32 = 2;
-418: pub const MENU_QUIT: u32 = 3;
-420: fn tray_data(hwnd: HWND, tip: &str) -> NOTIFYICONDATAW
-440: pub fn tray_add(hwnd: HWND, tip: &str)
-449: pub fn tray_remove(hwnd: HWND)
-457: pub fn tray_menu(hwnd: HWND, open: &str, settings: &str, quit: &str) -> u32 — The icon's menu;
-479: fn run_key() -> String — The Run key.
-488: const RUN_VALUE: &str = "Plume Launcher";
-490: pub fn autostart() -> bool
-494: pub fn set_autostart(on: bool) -> bool
+38: static TEST: AtomicBool = AtomicBool::new(false);
+39: static ACTIONS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+43: pub fn set_test_mode() — From now on nothing is opened, copied or registered for real: it is written down (tests).
+47: pub fn test_mode() -> bool
+53: pub fn actions() -> Vec<String> — What would have been opened, in test mode.
+57: fn note(s: String)
+62: pub fn test_note(s: &str) — Writes down why the box went away (tests only).
+70: fn shell(verb: PCWSTR, target: &str) -> bool
+84: fn start_folder(target: &str) -> Option<PathBuf> — The folder a program works in when it starts: a file's own folder, as when it is opened from a folder's window;
+93: pub fn open(target: &str) -> bool — Opens a file, a shortcut, an app of the Apps folder, a settings page or a web address.
+98: pub fn run_as_admin(target: &str) -> bool — Starts a program or a shortcut as administrator (Windows asks first).
+103: pub fn open_with(target: &str) -> bool — Windows' "Open with" for a file.
+108: pub fn link_target(path: &str) -> Option<String> — What a shortcut opens (None: not a shortcut, or one that opens no file).
+130: pub fn reveal(path: &Path) -> bool — Shows a file or folder selected in its folder.
+152: pub fn copy(win: &plume_ui::Window, text: &str) -> bool — Puts a text in the clipboard (through the window);
+162: pub const HOTKEY_ID: i32 = 1;
+165: pub struct Hotkey
+174: fn key_name(vk: u32) -> Option<String> — The name of a key in the settings file, the same on every keyboard.
+195: Hotkey::pub fn parse(s: &str) -> Option<Hotkey> — "Alt+Space", "Ctrl+Shift+K", "Win+Alt+F1".
+213: Hotkey::pub fn valid(&self) -> bool — A shortcut needs a modifier (a lone letter would be taken from every app).
+218: Hotkey::pub fn held(&self) -> bool — Ctrl, Alt or Win is held.
+223: Hotkey::pub fn label(&self) -> String — As it is written in the settings file, and read back by `parse`.
+229: Hotkey::pub fn shown(&self) -> String — As it is shown: a key with a sign by the one it has on the keyboard in use (the key of "'" in the United States is the one of "²"
+233: Hotkey::fn shown_on(&self, sign: impl Fn(u32) -> u32) -> String
+243: Hotkey::fn written(&self, key: String) -> String
+255: Hotkey::fn mods(&self) -> HOT_KEY_MODIFIERS
+267: pub fn register_hotkey(hwnd: HWND, h: &Hotkey) -> bool — Takes the shortcut for the window (false: another app already has it).
+274: pub fn unregister_hotkey(hwnd: HWND)
+287: unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT
+304: unsafe extern "system" fn field_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT — The keys Windows' text field keeps for itself (the right arrow at the end of the text, Page Up and Down, Ctrl with a letter, the m
+332: pub const LONGEST: usize = 2000; — The longest text that can be typed or pasted in the box: what is longer is cut there.
+335: pub fn watch_field(hwnd: HWND) — The box sees the keys of its text field (once shown).
+347: pub fn make_popup(hwnd: HWND) — Turns a window of the kit into the floating box: no frame, no taskbar button, above the others, rounded corners and the shadow of
+358: pub fn cloak(hwnd: HWND, on: bool) — Hides or uncovers the window for the compositor only (it can be drawn while nobody sees it).
+366: pub fn mouse() -> Option<(i32, i32)> — Where the mouse is on the screen.
+372: pub fn screen_under_mouse() -> (RECT, f32) — The work area (pixels) and scale of the screen under the mouse.
+386: pub fn room() -> f32 — The height of the work area under the mouse, in DIP of the box.
+393: pub fn place(hwnd: HWND, w: f32, h: f32, top: f32, activate: bool) — Places the box (size in DIP) centered on the screen under the mouse, `top` under the top of its work area, and shows it.
+417: pub fn set_height(hwnd: HWND, w: f32, h: f32) — New height of the box (DIP), its top staying where it is.
+424: pub fn hide(hwnd: HWND)
+432: pub fn warm_up(hwnd: HWND) — Draws the hidden box once, out of sight, so the first call shows it as fast as the next ones.
+443: pub fn visible(hwnd: HWND) -> bool
+450: pub const WM_TRAY: u32 = WM_APP + 60; — The message the icon sends to the window.
+451: pub const MENU_OPEN: u32 = 1;
+452: pub const MENU_SETTINGS: u32 = 2;
+453: pub const MENU_QUIT: u32 = 3;
+455: fn tray_data(hwnd: HWND, tip: &str) -> NOTIFYICONDATAW
+475: pub fn tray_add(hwnd: HWND, tip: &str)
+484: pub fn tray_remove(hwnd: HWND)
+492: pub fn tray_menu(hwnd: HWND, open: &str, settings: &str, quit: &str) -> u32 — The icon's menu;
+514: fn run_key() -> String — The Run key.
+523: const RUN_VALUE: &str = "Plume Launcher";
+525: pub fn autostart() -> bool
+529: pub fn set_autostart(on: bool) -> bool
 
 ## apps/launcher/src/test_hook.rs
-36: pub fn start(win: Window, gfx: Rc<Gfx>, sh: Rc<Shared>)
-61: fn ask(sender: &Sender, f: impl FnOnce(&mut dyn Handler, &mut plume_ui::Cx) -> Value + Send + 'static) -> Value — Runs `f` on the interface thread, in the window behind `sender`, and waits for its answer.
-72: fn click_at(h: &mut dyn Handler, r: plume_ui::Rect, cx: &mut plume_ui::Cx)
-80: fn run(sender: &Sender, line: &str) -> String
-100: fn popup_cmd(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value
-192: fn settings_cmd(s: &mut SettingsApp, cmd: &Value, cx: &mut plume_ui::Cx) -> Value
-249: fn state(app: &mut App) -> Value
+40: pub fn start(win: Window, gfx: Rc<Gfx>, sh: Rc<Shared>)
+65: pub fn shoot(c: &mut Canvas, settings: bool) — At the end of an image: a picture of it (a .bmp file), when one was asked of this window.
+80: fn ask_shot(cmd: &Value, settings: bool, cx: &mut plume_ui::Cx) -> Value
+87: fn ask(sender: &Sender, f: impl FnOnce(&mut dyn Handler, &mut plume_ui::Cx) -> Value + Send + 'static) -> Value — Runs `f` on the interface thread, in the window behind `sender`, and waits for its answer.
+98: fn click_at(h: &mut dyn Handler, r: plume_ui::Rect, cx: &mut plume_ui::Cx)
+106: fn run(sender: &Sender, line: &str) -> String
+126: fn popup_cmd(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value
+220: fn settings_cmd(s: &mut SettingsApp, cmd: &Value, cx: &mut plume_ui::Cx) -> Value
+280: fn state(app: &mut App) -> Value
 
 ## apps/launcher/src/typed.rs
 13: const DRIVE_REMOTE: u32 = 4; — What `GetDriveTypeW` says of a network drive.
@@ -323,93 +346,102 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 60: fn folder(q: &str) -> Option<Item> — The folder or file `q` is the path of, on this PC (a network drive could make the box wait: left out).
 
 ## apps/launcher/src/ui.rs
-36: pub const W: f32 = 660.0; — Width of the box, heights of its parts (DIP).
-37: const BAR_H: f32 = 60.0;
-39: const ROW_H: f32 = 48.0; — A row with a line under its title, a row of one line, the large answer of a calculation.
-40: const ROW_1_H: f32 = 40.0;
-41: const CALC_H: f32 = 92.0;
-43: const HEAD_H: f32 = 30.0; — The title of a group of results.
-45: const LIST_MAX: f32 = 424.0; — The list is no higher than this (less on a small screen: `fit`): beyond, it scrolls.
-47: const AROUND: f32 = BAR_H + 2.0 * PAD + FOOT_H; — What is around the list.
-49: const RECENT: usize = 8; — How many recent picks the empty box shows;
-50: const PAGE: i32 = 7;
-51: const FOOT_H: f32 = 40.0;
-52: const PAD: f32 = 8.0;
-54: const ICON: f32 = 32.0; — Size of a result's icon.
-56: const APPS_FRESH: Duration = Duration::from_secs(180); — The list of apps is read again when the box opens, if it is older than this.
-58: pub const CALC: Icon = Icon
-63: pub const GLOBE: Icon = Icon
-68: const WINDOW: Icon =
-70: pub const APPS: Icon = Icon
-77: pub struct Shared — What the box and the settings window share.
-88: Shared::pub fn save_history(&self)
-97: pub fn load_history() -> History
-103: pub fn theme_for(set: &Settings) -> Theme — The theme chosen in the settings, else in Plume Suite (Appearance), Plume Web or Windows;
-108: pub fn surface(t: &Theme) -> Color — The box's background.
-114: fn enabled(set: &Settings, k: Kind) -> bool
-128: fn fit(room: f32) -> (f32, f32) — On a screen whose work area is `room` high: how far down the box goes (a fifth of the way, higher when the longest list needs it),
-135: pub fn short_folder(p: &Path) -> String — A file's folder as people read it: from their user folder on ("Documents\Work"), else the full path.
-145: fn under<'a>(path: &'a str, folder: &str) -> Option<&'a str> — `path` from `folder` on, if it is inside.
-152: pub struct Sources<'a> — What is searched besides the settings pages: the installed apps, the files found, the open windows.
-158: fn app_item(a: &apps::App) -> Item
-164: pub fn results(q: &str, set: &Settings, from: Sources, hist: &History, fr: bool, now: u64) -> Vec<Item> — Every result for `q`, best first: the calculation, then apps, settings pages and files by how well they match (and how often and l
-292: pub fn can_reveal(item: &Item) -> bool — Does Ctrl+Enter have a folder to show for this result? Files, folders and Start menu shortcuts do;
-297: fn group_of(k: Kind) -> &'static str — The group a kind of result is shown in: its title, in English (`tr` gives it in the language in use).
-311: pub struct Line — Where a result is in the list: from the top of the list, its title of group above it if it is the first of one.
-318: fn has_sub(it: &Item) -> bool — An app or a settings page is only its name;
-324: pub fn lines(rows: &[Item], recent: Option<usize>) -> (Vec<Line>, f32) — The lines of the list (one per result) and its height.
-358: pub enum Hit
-369: pub struct App
-423: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-428: App::pub fn new(win: Window, gfx: Rc<Gfx>, sh: Rc<Shared>) -> App
-488: App::fn load_apps(&mut self) — Reads the installed apps again, on a worker thread.
-510: App::fn load_windows(&mut self) — Reads the open windows, on a thread of its own: the box does not wait for them.
-531: App::fn arrived(&mut self, cx: &mut Cx) — New results may be there;
-540: App::fn on_apps(&mut self, list: Vec<apps::App>, gone: Vec<Item>, cx: &mut Cx) — The apps as they are now;
-572: App::pub fn on_files(&mut self, generation: u64, hits: Vec<files::Hit>, cx: &mut Cx)
-580: App::fn icon_px(&self) -> u32
-584: App::fn ask_icon(&mut self, name: &str, px: u32, urgent: bool)
-593: App::fn recent_mode(&self) -> bool
-598: App::fn list_area(&self) -> Rect — Where the list is in the box.
-602: App::fn max_scroll(&self) -> f32
-606: App::fn wanted_height(&self) -> f32
-617: App::pub fn top(&self) -> usize — The first result seen (the test socket).
-622: App::pub fn refresh(&mut self, keep: bool, cx: &mut Cx) — Computes the results again.
-656: App::fn resize(&mut self, cx: &mut Cx)
-667: App::fn keep_in_view(&mut self)
-679: App::fn move_sel(&mut self, d: i32, cx: &mut Cx)
-696: App::fn actions_of_sel(&self) -> Vec<actions::Entry> — What can be done with the selected result.
-702: App::pub fn open_actions(&mut self, at: Option<Pt>, cx: &mut Cx)
-716: App::fn close_actions(&mut self, cx: &mut Cx)
-727: App::fn fail(&mut self, words: &'static str, cx: &mut Cx) — Says what went wrong, in the foot;
-737: App::pub fn run(&mut self, act: Act, cx: &mut Cx) — Runs one action of the selected result.
-787: App::fn command(&mut self, item: &Item, cx: &mut Cx) — Runs a command of Windows, once the box is away.
-797: App::fn search_files(&mut self)
-807: App::pub fn open_selected(&mut self, reveal: bool, cx: &mut Cx) — Opens the selected result (`reveal`: its folder, with it selected).
-858: App::fn leave_for(&mut self, item: &Item, gone: bool, cx: &mut Cx) — `item` is about to be opened: it is remembered and the box goes;
-876: App::fn edit_style(&self) -> EditStyle
-888: App::fn field_rect(&self) -> Rect
-893: App::pub fn show(&mut self, activate: bool, cx: &mut Cx) — Brings the box up (`activate`: it takes the keyboard;
-923: App::pub fn hide(&mut self, cx: &mut Cx)
-946: App::pub fn toggle(&mut self, cx: &mut Cx)
-954: App::pub fn open_settings(&mut self, cx: &mut Cx)
-960: App::pub fn quit(&mut self, cx: &mut Cx)
-977: App::fn draw_icon(&mut self, c: &mut Canvas, item: &Item, r: Rect)
-1006: App::fn kind_label(k: Kind) -> &'static str
-1020: App::fn paint_title(c: &mut Canvas, title: &str, on: &[bool], r: Rect, font: Font, ink: Color, lit: Color) — A title with the letters that match what is typed in the accent colour;
-1046: App::fn paint_row(&mut self, c: &mut Canvas, i: usize, r: Rect)
-1096: App::fn cap_w(c: &mut Canvas, keys: &str, label: &str) -> f32 — The width of a key and what it does.
-1101: App::fn cap(c: &mut Canvas, t: &Theme, x: f32, cy: f32, keys: &str, label: &str) -> f32 — A key drawn as a key, and what it does.
-1112: App::fn paint_box(&mut self, c: &mut Canvas, w: f32, h: f32)
-1151: App::fn paint_foot(&mut self, c: &mut Canvas, w: f32, h: f32) — The foot: what the keys do for the selected result, and the settings.
-1202: App::fn paint_actions(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list of actions, beside its result.
-1222: App::pub fn on_key(&mut self, vk: u16, mods: Mods, end: bool, cx: &mut Cx) -> bool — The keys, from the field or the window.
-1274: App::fn shortcut(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — The actions that have keys of their own: run on the selected result where they exist.
-1287: App::fn drag_to(&mut self, y: f32)
-1296: fn copy(text: String, cx: &mut Cx) — Puts `text` in the clipboard, then the box goes;
-1307: fn said(w: &Window, words: &'static str) — The box says what went wrong.
-1312: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1319: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1441: App::fn area(&self, _p: Pt) -> Area
-1445: App::fn cursor(&self, p: Pt) -> Cursor
-1452: App::fn as_any(&mut self) -> &mut dyn Any
+37: pub const W: f32 = 660.0; — Width of the box, heights of its parts (DIP).
+38: const BAR_H: f32 = 60.0;
+40: const ROW_H: f32 = 48.0; — A row with a line under its title, a row of one line, the large answer of a calculation.
+41: const ROW_1_H: f32 = 40.0;
+42: const CALC_H: f32 = 92.0;
+44: const HEAD_H: f32 = 30.0; — The title of a group of results.
+46: const LIST_MAX: f32 = 424.0; — The list is no higher than this (less on a small screen: `fit`): beyond, it scrolls.
+48: const AROUND: f32 = BAR_H + 2.0 * PAD + FOOT_H; — What is around the list.
+50: const RECENT: usize = 8; — How many recent picks the empty box shows;
+51: const PAGE: i32 = 7;
+52: const FOOT_H: f32 = 40.0;
+53: const PAD: f32 = 8.0;
+55: const ICON: f32 = 32.0; — Size of a result's icon.
+57: const APPS_FRESH: Duration = Duration::from_secs(180); — The list of apps is read again when the box opens, if it is older than this.
+59: pub const CALC: Icon = Icon
+64: pub const GLOBE: Icon = Icon
+69: const WINDOW: Icon =
+71: pub const APPS: Icon = Icon
+78: pub struct Shared — What the box and the settings window share.
+93: pub type SuiteFile = Option<(SystemTime, u64)>; — When Plume Suite's settings file was written, and its length (None: there is none).
+96: const HELD: SuiteFile = Some((SystemTime::UNIX_EPOCH, 0)); — What `suite_file` says of a file that another program holds: never the same as once it can be read.
+98: pub fn suite_file() -> SuiteFile
+102: fn stamp(path: &Path) -> SuiteFile
+111: Shared::pub fn follow_suite(&self) — Reads again the look, the size and the language chosen in Plume Suite, if they were changed there: the launcher runs for weeks, "t
+130: Shared::pub fn save_history(&self)
+143: pub fn load_history() -> (History, bool) — What was picked and pinned, and whether the file must be left alone (`Shared::history_hold`).
+153: pub fn theme_for(set: &Settings) -> Theme — The theme chosen in the settings, else in Plume Suite (Appearance), Plume Web or Windows;
+158: pub fn surface(t: &Theme) -> Color — The box's background.
+164: fn enabled(set: &Settings, k: Kind) -> bool
+178: fn fit(room: f32) -> (f32, f32) — On a screen whose work area is `room` high: how far down the box goes (a fifth of the way, higher when the longest list needs it),
+185: pub fn short_folder(p: &Path) -> String — A file's folder as people read it: from their user folder on ("Documents\Work"), else the full path.
+195: fn under<'a>(path: &'a str, folder: &str) -> Option<&'a str> — `path` from `folder` on, if it is inside.
+202: pub struct Sources<'a> — What is searched besides the settings pages: the installed apps, the files found, the open windows.
+210: fn named_now(mut item: Item, fr: bool) -> Item — A result of the history as it is called now: a page of Windows' settings by its name in the interface's language, not in the one o
+220: fn app_item(a: &apps::App) -> Item
+226: pub fn results(q: &str, set: &Settings, from: Sources, hist: &History, fr: bool, now: u64) -> Vec<Item> — Every result for `q`, best first: the calculation, then apps, settings pages and files by how well they match (and how often and l
+356: pub fn can_reveal(item: &Item) -> bool — Does Ctrl+Enter have a folder to show for this result? Files, folders and Start menu shortcuts do;
+361: fn group_of(k: Kind) -> &'static str — The group a kind of result is shown in: its title, in English (`tr` gives it in the language in use).
+375: pub struct Line — Where a result is in the list: from the top of the list, its title of group above it if it is the first of one.
+382: fn has_sub(it: &Item) -> bool — An app or a settings page is only its name;
+388: pub fn lines(rows: &[Item], recent: Option<usize>) -> (Vec<Line>, f32) — The lines of the list (one per result) and its height.
+422: pub enum Hit
+433: pub struct App
+489: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+494: App::pub fn new(win: Window, gfx: Rc<Gfx>, sh: Rc<Shared>) -> App
+555: App::fn load_apps(&mut self) — Reads the installed apps again, on a worker thread.
+577: App::fn load_windows(&mut self) — Reads the open windows, on a thread of its own: the box does not wait for them.
+598: App::fn arrived(&mut self, cx: &mut Cx) — New results may be there;
+607: App::fn on_apps(&mut self, list: Vec<apps::App>, gone: Vec<Item>, cx: &mut Cx) — The apps as they are now;
+639: App::pub fn on_files(&mut self, generation: u64, hits: Vec<files::Hit>, cx: &mut Cx)
+647: App::fn icon_px(&self) -> u32
+651: App::fn ask_icon(&mut self, name: &str, px: u32, urgent: bool)
+660: App::fn recent_mode(&self) -> bool
+665: App::fn list_area(&self) -> Rect — Where the list is in the box.
+669: App::fn max_scroll(&self) -> f32
+673: App::fn wanted_height(&self) -> f32
+684: App::pub fn icons_kept(&self) -> usize — How many icons are kept (the test socket).
+690: App::pub fn top(&self) -> usize — The first result seen (the test socket).
+695: App::pub fn refresh(&mut self, keep: bool, cx: &mut Cx) — Computes the results again.
+729: App::fn resize(&mut self, cx: &mut Cx)
+740: App::fn keep_in_view(&mut self)
+752: App::fn move_sel(&mut self, d: i32, cx: &mut Cx)
+769: App::fn actions_of_sel(&self) -> Vec<actions::Entry> — What can be done with the selected result.
+775: App::pub fn open_actions(&mut self, at: Option<Pt>, cx: &mut Cx)
+789: App::fn close_actions(&mut self, cx: &mut Cx)
+800: App::fn fail(&mut self, words: &'static str, cx: &mut Cx) — Says what went wrong, in the foot;
+810: App::pub fn run(&mut self, act: Act, cx: &mut Cx) — Runs one action of the selected result.
+860: App::fn command(&mut self, item: &Item, cx: &mut Cx) — Runs a command of Windows, once the box is away.
+870: App::fn search_files(&mut self)
+880: App::pub fn open_selected(&mut self, reveal: bool, cx: &mut Cx) — Opens the selected result (`reveal`: its folder, with it selected).
+930: App::fn leave_for(&mut self, item: &Item, at: Whereabouts, cx: &mut Cx) — `item` is about to be opened: it is remembered and the box goes;
+951: App::fn edit_style(&self) -> EditStyle
+963: App::fn field_rect(&self) -> Rect
+968: App::pub fn show(&mut self, activate: bool, cx: &mut Cx) — Brings the box up (`activate`: it takes the keyboard;
+1006: App::pub fn hide(&mut self, cx: &mut Cx)
+1035: App::pub fn toggle(&mut self, cx: &mut Cx)
+1043: App::pub fn open_settings(&mut self, cx: &mut Cx)
+1049: App::pub fn quit(&mut self, cx: &mut Cx)
+1066: App::fn draw_icon(&mut self, c: &mut Canvas, item: &Item, r: Rect)
+1095: App::fn kind_label(k: Kind) -> &'static str
+1109: App::fn paint_title(c: &mut Canvas, title: &str, on: &[bool], r: Rect, font: Font, ink: Color, lit: Color) — A title with the letters that match what is typed in the accent colour;
+1135: App::fn paint_row(&mut self, c: &mut Canvas, i: usize, r: Rect)
+1185: App::fn cap_w(c: &mut Canvas, keys: &str, label: &str) -> f32 — The width of a key and what it does.
+1190: App::fn cap(c: &mut Canvas, t: &Theme, x: f32, cy: f32, keys: &str, label: &str) -> f32 — A key drawn as a key, and what it does.
+1201: App::fn paint_box(&mut self, c: &mut Canvas, w: f32, h: f32)
+1240: App::fn paint_foot(&mut self, c: &mut Canvas, w: f32, h: f32) — The foot: what the keys do for the selected result, and the settings.
+1291: App::fn paint_actions(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list of actions, beside its result.
+1311: App::pub fn on_key(&mut self, vk: u16, mods: Mods, end: bool, cx: &mut Cx) -> bool — The keys, from the field or the window.
+1363: App::fn shortcut(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — The actions that have keys of their own: run on the selected result where they exist.
+1376: App::fn drag_to(&mut self, y: f32)
+1385: const MOST_ICONS: usize = 500; — The launcher runs for weeks and each file shown adds its icon: past this many of them, they leave.
+1390: fn keep_icons<V>(icons: &mut HashMap<(String, u32), V>, asked: &mut HashSet<(String, u32)>, keep: impl Fn(&str) -> bool) -> bool — Lets go of the icons that `keep` does not name when there are too many of those (true), and of the note that they were asked: they
+1400: fn copy(text: String, cx: &mut Cx) — Puts `text` in the clipboard, then the box goes;
+1411: fn said(w: &Window, words: &'static str) — The box says what went wrong.
+1416: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1425: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1547: App::fn area(&self, _p: Pt) -> Area
+1551: App::fn cursor(&self, p: Pt) -> Cursor
+1558: App::fn as_any(&mut self) -> &mut dyn Any

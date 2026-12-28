@@ -30,5 +30,8 @@
  "28": "Riprova",
  "29": "Chiudere queste app per disinstallarle?",
  "30": "Aperte ora: {apps}.\n\nUn'app con lavoro non salvato te lo chiede prima.",
- "31": "Plume Suite è installata, ma queste app mantengono la versione che avevano: {apps}.\n\n{error}"
+ "31": "Plume Suite è installata, ma queste app mantengono la versione che avevano: {apps}.\n\n{error}",
+ "32": "Alcune impostazioni di Windows sono ancora modificate",
+ "33": "Plume Boost non ha potuto annullare tutte le modifiche a Windows. Potrebbero servire i diritti di amministratore. In tal caso, accetta la richiesta di Windows.\n\nSe disinstalli Plume Boost, queste impostazioni resteranno come sono. Per ripristinarle in seguito, reinstalla Plume Boost.",
+ "34": "Disinstalla comunque"
 }

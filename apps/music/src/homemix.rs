@@ -109,7 +109,7 @@ struct Known {
 }
 
 fn playable(t: &Track) -> bool {
-    t.yt.is_some() || t.url.is_some() || t.path.as_ref().is_some_and(|p| p.is_file())
+    t.playable()
 }
 
 fn known(input: &Input) -> Known {

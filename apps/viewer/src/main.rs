@@ -27,7 +27,11 @@ mod test_hook;
 mod today;
 mod ui;
 
-use plume_ui::{Color, Gfx, Theme, window};
+use plume_ui::{
+    Color, Gfx, Theme,
+    launch::{self, Start},
+    window,
+};
 use std::{cell::Cell, rc::Rc};
 use windows::Win32::{
     Foundation::{HWND, LRESULT},
@@ -49,7 +53,7 @@ fn theme() -> Theme {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
+    let args: Vec<String> = launch::args().iter().map(|a| a.to_lowercase()).collect();
     let background = args.iter().any(|a| a == "--background");
     // run as administrator by Plume Viewer itself (Windows asked first): let phones on this network reach it, or not
     if let Some(i) = args.iter().position(|a| a == "--firewall") {
@@ -75,12 +79,7 @@ fn main() {
         std::process::exit(0);
     }
     // already running: it comes forward (unless this launch only wanted the background)
-    if std::env::var_os("PLUME_VIEWER_TEST_PORT").is_none()
-        && let Some(w) = window::find(MARK)
-    {
-        if !background {
-            w.send_text("open");
-        }
+    if std::env::var_os("PLUME_VIEWER_TEST_PORT").is_none() && launch::start(MARK, (!background).then_some("open")) != Start::Open {
         return;
     }
     unsafe {

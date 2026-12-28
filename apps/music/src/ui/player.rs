@@ -194,6 +194,10 @@ impl App {
             let next = (i + 1..self.queue.len()).find(|j| self.lib.tracks.get(&self.queue[*j]).is_some_and(|t| t.playable()));
             if let Some(j) = next {
                 self.play_at(j, cx);
+            } else if self.cur.is_none() && self.loading.is_none() {
+                // (its place is kept for the next Play: the drive may be back)
+                self.resume = Some((key, at));
+                self.update_smtc();
             }
             return;
         };
@@ -754,6 +758,10 @@ impl App {
     /// A new song is heard: its lyrics, its colors, its animated cover.
     pub(super) fn on_track_change(&mut self, t: &Track, cx: &mut Cx) {
         if let Some(src) = art::source(t) {
+            // (its file may be here since: a share was away, OneDrive has fetched it)
+            if src.starts_with("file:") {
+                self.covers_missing.forget(&src);
+            }
             self.prepare_art(&src);
         }
         self.refresh_accent();
@@ -908,8 +916,8 @@ impl App {
     }
 
     pub fn change_volume(&mut self, d: f32) {
-        self.set.volume = (self.set.volume + d).clamp(0.0, 1.0);
-        self.muted_volume = None;
+        self.set.keep_volume();
+        self.set.move_volume(self.set.volume + d);
         self.engine.send(Cmd::Volume(self.set.volume));
     }
 
@@ -952,7 +960,8 @@ impl App {
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
                 let mut keys = vec![k.clone()];
-                for t in r {
+                // (the song asked for stays, whatever its version)
+                for t in app.versions_in(r.into_iter().filter(|t| t.key != k).collect()) {
                     if keys.contains(&t.key) {
                         continue;
                     }
@@ -986,17 +995,16 @@ impl App {
     pub fn restore_queue(&mut self) {
         let Ok(b) = std::fs::read(data_dir().join("queue.json")) else { return };
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b) else { return };
-        let keys = |v: &serde_json::Value| -> Option<Vec<String>> {
-            v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).filter(|k| self.lib.tracks.contains_key(k)).collect())
-        };
-        self.queue = keys(&v["queue"]).unwrap_or_default();
-        self.unshuffled = keys(&v["unshuffled"]).filter(|_| self.set.shuffle);
-        self.qpos = (v["pos"].as_u64().unwrap_or(0) as usize).min(self.queue.len().saturating_sub(1));
+        let keys = |v: &serde_json::Value| -> Option<Vec<String>> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()) };
+        let known = |k: &String| self.lib.tracks.contains_key(k);
+        let (queue, qpos, same) = still_known(keys(&v["queue"]).unwrap_or_default(), v["pos"].as_u64().unwrap_or(0) as usize, known);
+        self.unshuffled = keys(&v["unshuffled"]).filter(|_| self.set.shuffle).map(|u| u.into_iter().filter(known).collect());
+        (self.queue, self.qpos) = (queue, qpos);
         self.context = v["context"].as_str().unwrap_or("").to_string();
         self.queue_from = v["from"].as_str().map(String::from);
         if let Some(t) = self.queue.get(self.qpos).and_then(|k| self.lib.tracks.get(k)).cloned() {
             // shown in the player bar, ready to go on where it was
-            let at = super::wait::place_to_resume(v["at"].as_f64().unwrap_or(0.0), t.dur);
+            let at = if same { super::wait::place_to_resume(v["at"].as_f64().unwrap_or(0.0), t.dur) } else { 0.0 };
             self.resume = Some((t.key.clone(), at));
             if let Some(src) = art::source(&t) {
                 self.prepare_art(&src);
@@ -1017,6 +1025,16 @@ impl App {
             s.update(&t.title, &t.artist, &t.album, self.st.playing, cover.as_deref());
         }
     }
+}
+
+/// The songs of a queue that are still `known`, where its song is among them, and whether it is that song (gone: the next
+/// one, or the last).
+fn still_known(queue: Vec<String>, pos: usize, known: impl Fn(&String) -> bool) -> (Vec<String>, usize, bool) {
+    let same = queue.get(pos).is_some_and(&known);
+    let before = queue.iter().take(pos).filter(|k| known(k)).count();
+    let kept: Vec<String> = queue.into_iter().filter(known).collect();
+    let at = before.min(kept.len().saturating_sub(1));
+    (kept, at, same)
 }
 
 /// A file, in the order Explorer shows names.
@@ -1044,4 +1062,27 @@ fn again(a: &Track, b: &Track) -> bool {
 fn getrandom_fill(b: &mut [u8]) -> bool {
     use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
     unsafe { BCryptGenRandom(None, b, BCRYPT_USE_SYSTEM_PREFERRED_RNG).is_ok() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_times_song_is_found_among_those_still_known() {
+        let q = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        let at = |queue: &str, pos: usize, known: &str| {
+            let known = q(known);
+            let (kept, i, same) = still_known(q(queue), pos, |k| known.contains(k));
+            (kept.get(i).cloned().unwrap_or_default(), kept.join(" "), same)
+        };
+        let said = |song: &str, kept: &str, same: bool| (song.to_string(), kept.to_string(), same);
+        assert_eq!(at("a b c d", 2, "a b c d"), said("c", "a b c d", true));
+        assert_eq!(at("a b c d e", 2, "b c e"), said("c", "b c e", true), "unknown songs before and after it");
+        assert_eq!(at("a b c d", 1, "a c d"), said("c", "a c d", false), "it is gone: the next one");
+        assert_eq!(at("a b c", 2, "a b"), said("b", "a b", false), "nothing after it: the last one");
+        assert_eq!(at("a b c", 1, ""), said("", "", false));
+        assert_eq!(at("", 3, "a"), said("", "", false));
+        assert_eq!(at("a b", 9, "a b"), said("b", "a b", false), "a place past the end");
+    }
 }

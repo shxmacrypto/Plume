@@ -162,15 +162,17 @@ fn write(doc: &Doc, note: &Note, file: &Path, wanted: &Mutex<bool>) -> std::io::
     if let Some(d) = file.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = file.with_extension("plume-tmp");
-    let r = std::fs::write(&tmp, project::to_string(doc)).and_then(|()| {
-        let w = wanted.lock().unwrap();
-        if !*w {
-            return std::fs::remove_file(&tmp);
-        }
-        std::fs::write(file.with_extension("json"), serde_json::to_string(note)?)?;
-        std::fs::rename(&tmp, file)
-    });
+    let (tmp, beside) = (file.with_extension("plume-tmp"), file.with_extension("json"));
+    // (both on the disk before the lock is taken: the window waits for it in `forget`, and a slow disk takes its time)
+    let written = project::write_through(&tmp, project::to_string(doc).as_bytes())
+        .and_then(|()| project::write_through(&beside, serde_json::to_string(note)?.as_bytes()));
+    let w = wanted.lock().unwrap();
+    if !*w {
+        // (left meanwhile: the copy before and its note are already gone)
+        let _ = std::fs::remove_file(&beside);
+        return std::fs::remove_file(&tmp);
+    }
+    let r = written.and_then(|()| std::fs::rename(&tmp, file));
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -234,6 +236,11 @@ mod tests {
         k.forget();
         let _ = job.map(|j| j.join());
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "{:?}", list(&d));
+        // the window never waits for the disk: nothing is written while the lock is held
+        let src = include_str!("recovery.rs");
+        let body = &src[src.find("\nfn write(").unwrap()..];
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.rfind("write_through(").unwrap() < body.find(".lock()").unwrap());
         // what a stop in the middle leaves is cleaned; a copy without its note is still offered
         std::fs::write(d.join("2-2.plume-tmp"), "half").unwrap();
         std::fs::write(d.join("3-3.json"), "{}").unwrap();

@@ -661,5 +661,13 @@
  "668": "Art arda birkaç şarkı çalınamadı: {s}",
  "669": "Oraya eklenen, yeniden adlandırılan veya silinen şarkılar burada kendiliğinden görünür.",
  "670": "Bu bilgisayar Opus şarkılarını okuyamıyor: Windows'un çözücüsü eksik.",
- "671": "YouTube, SoundCloud veya dosyalarınızdan, tüm şarkılar aynı ses düzeyinde çalar."
+ "671": "YouTube, SoundCloud veya dosyalarınızdan, tüm şarkılar aynı ses düzeyinde çalar.",
+ "672": "Bu bağlantı Spotify, Apple Music, Deezer, SoundCloud veya YouTube’a ait değil.",
+ "673": "Bir Spotify çalma listesi, albüm veya şarkı bağlantısı kullan.",
+ "674": "Bir Deezer çalma listesi, albüm veya şarkı bağlantısı kullan.",
+ "675": "Bu bağlantıda şarkı bulunamadı. Çalma listesi herkese açık mı?",
+ "676": "Bu bağlantıdaki sayfa okunamadı.",
+ "677": "Dinleme geçmişi başka bir program tarafından kullanıldığı için silinemedi.",
+ "678": "Kullanılabilir ses çıkışı olmadığı için ses çalınamıyor.",
+ "679": "Ctrl+Shift+L başka bir program tarafından kullanılıyor: bu anahtarı kullanın veya o programı kapatın."
 }

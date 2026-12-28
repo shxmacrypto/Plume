@@ -209,6 +209,8 @@ pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
 fn refused(h: &crate::hotkey::Hotkey, writes: Option<char>) -> Option<String> {
     if let Some(c) = writes {
         Some(fill(tr("These keys write “{c}” on your keyboard: try others."), &[&c.to_string()]))
+    } else if h.pastes() {
+        Some(tr("Another app uses it: try other keys.").into())
     } else if !h.valid() {
         Some(tr("Use Ctrl or Alt with a letter, a digit or an F key.").into())
     } else {
@@ -288,16 +290,15 @@ impl App {
         self.rows_from = key;
     }
 
-    /// Where the page's items are in a width `w`, computed again when they or the width changed. `today`: when this day
-    /// started.
-    fn place_rows(&mut self, store: &store::Store, w: f32, today: u64) {
-        let key = (self.rows_from.0, self.page, self.query.clone(), w.to_bits(), today);
+    /// Where the page's items are in a width `w`, computed again when they, the width or the day changed.
+    fn place_rows(&mut self, store: &store::Store, w: f32, days: paint::Days) {
+        let key = (self.rows_from.0, self.page, self.query.clone(), w.to_bits(), days.today);
         if key == self.cells_from && self.cells.len() == self.rows.len() {
             return;
         }
         let at: std::collections::HashMap<u64, u64> = store.items.iter().map(|i| (i.id, i.at)).collect();
         let at: Vec<u64> = self.rows.iter().map(|id| at.get(id).copied().unwrap_or(0)).collect();
-        (self.cells, self.cells_h) = paint::cells(&at, w, today, self.page != Page::History(Filter::Pinned), self.grid());
+        (self.cells, self.cells_h) = paint::cells(&at, w, days, self.page != Page::History(Filter::Pinned), self.grid());
         self.cells_from = key;
     }
 
@@ -361,14 +362,29 @@ impl App {
         }
     }
 
+    /// Whether the open snippet holds something that is not saved: typed, or taken from the history.
+    fn draft_unsaved(&self) -> bool {
+        let Some(d) = &self.draft else { return false };
+        let m = self.model.borrow();
+        let saved = d.id.and_then(|id| m.store.snippet(id)).map(|s| [&s.name, &s.trigger, &s.text]);
+        saved.map_or(![&d.name, &d.trigger, &d.text].iter().all(|t| t.is_empty()), |s| s != [&d.name, &d.trigger, &d.text])
+    }
+
     pub fn go(&mut self, p: Page, cx: &mut Cx) {
         self.lang_menu = None;
         self.end_capture();
+        if p == Page::Settings {
+            // (Plume Suite and Windows can switch it too)
+            self.model.borrow_mut().autostart = crate::sys::autostart();
+        }
         if self.page != p {
             self.page = p;
             self.scroll = 0.0;
             self.sel = None;
-            self.draft = None;
+            // (what is being written waits for the person on the page of the snippets)
+            if !self.draft_unsaved() {
+                self.draft = None;
+            }
             self.hotkey_error = None;
             if !matches!(p, Page::History(_)) && self.edit_for == Some(Field::Search) {
                 self.edit_for = None;
@@ -639,11 +655,14 @@ impl App {
             }
             Hit::RowDelete(id) => self.delete(id, cx),
             Hit::Undo => self.undo(cx),
+            // (Ctrl+Enter on a text)
+            Hit::RowOpen(id) if !self.model.borrow().store.get(id).is_some_and(|i| i.can_open()) => self.say(tr("Could not open it"), cx),
             Hit::RowOpen(id) => {
-                let ok = self.model.borrow().open_item(id);
-                if !ok {
-                    self.say(tr("Could not open it"), cx);
-                }
+                self.model.borrow().open_item(id, cx.sender(), |ok, h, cx| {
+                    if let Some(a) = with_app(h).filter(|_| !ok) {
+                        a.say(tr("Could not open it"), cx);
+                    }
+                });
             }
             Hit::RowText(id) => {
                 if self.model.borrow_mut().read_picture(id) {
@@ -653,6 +672,10 @@ impl App {
             Hit::RowSnippet(id) => {
                 let text = self.model.borrow().store.get(id).map(|i| i.text.clone());
                 if let Some(text) = text {
+                    // (the one being written gives its place: it is saved, not lost)
+                    if self.draft_unsaved() {
+                        self.save_draft(cx);
+                    }
                     self.go(Page::Snippets, cx);
                     let name = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().take(40).collect();
                     self.draft = Some(Draft { name, text, ..Draft::default() });
@@ -759,9 +782,8 @@ impl App {
     fn toggle(&mut self, name: &str, cx: &mut Cx) {
         if name == "autostart" {
             let on = !self.model.borrow().autostart;
-            if crate::sys::set_autostart(on) {
-                self.model.borrow_mut().autostart = on;
-            }
+            crate::sys::set_autostart(on);
+            self.model.borrow_mut().autostart = crate::sys::autostart();
             cx.repaint();
             return;
         }
@@ -841,7 +863,7 @@ impl App {
                 cx.handled();
             }
             0x1B => {
-                if self.draft.is_some() {
+                if self.page == Page::Snippets && self.draft.is_some() {
                     self.draft = None;
                     self.edit_for = None;
                 }
@@ -1147,6 +1169,8 @@ impl App {
             Event::Active(on) => {
                 if !on {
                     self.end_capture();
+                } else if self.page == Page::Settings {
+                    self.model.borrow_mut().autostart = crate::sys::autostart();
                 }
                 cx.repaint();
             }
@@ -1210,6 +1234,11 @@ mod tests {
         let keys = |s: &str| Hotkey::parse(s).unwrap();
         assert_eq!(refused(&keys("Ctrl+Shift+V"), None), None);
         assert_eq!(refused(&keys("Ctrl+Alt+K"), None), None);
+        // the keys Plume presses to paste
+        assert!(refused(&keys("Ctrl+V"), None).is_some());
+        for free in ["Ctrl+Alt+V", "Alt+V", "Ctrl+F9"] {
+            assert_eq!(refused(&keys(free), None), None, "{free}");
+        }
         // a letter that Ctrl+Alt writes would be taken from every program
         assert!(refused(&keys("Ctrl+Alt+E"), Some('€')).is_some_and(|w| w.contains("“€”")));
         assert!(refused(&Hotkey { vk: 0x41, ..Default::default() }, None).is_some());

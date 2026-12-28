@@ -38,14 +38,16 @@ Unit tests need Windows (some open documents with `Windows.Data.Pdf`). They writ
 
 Test documents: `edit::sample(pages)` (A4, Helvetica 14), `edit::sample_form` (text field `name`, checkbox `agree`), `edit::with_outline`, the byte-written `crafted_form` (radio group `size`, combo `country`, multi list `toppings`, typed combo `city`, read-only `ref`, list `answer` with shared values, radios without appearance `pay`), and `samples::report` / `samples::form` (screenshots).
 
+Also in `src/edit.rs`: `a_form_whose_list_is_an_object_keeps_its_fields_when_merged`, `replaced_words_and_deleted_attachments_leave_the_file`, `a_save_keeps_everything_the_file_uses`, `a_form_filled_here_has_one_set_of_values`, `a_file_with_far_object_numbers_can_be_changed`, `check_boxes_that_exclude_each_other`, `a_signed_file_is_known`, `a_file_is_flushed_before_it_replaces_the_other`; in `src/ui/mod.rs`: `typed_text_is_taken_back_field_by_field`, `a_file_opens_on_the_page_it_was_left_on`, `the_page_stays_when_the_window_changes_size`, `texts_follow_their_pages`; in `src/ui/paint.rs`: `page_pictures_stay_within_what_the_card_holds`; in `src/print.rs`: `the_end_waits_for_what_is_being_printed`; in `src/settings.rs`: `a_saved_file_reaches_the_disk_before_it_takes_its_place`.
+
 ## End to end
 
-`python apps/pdf/tests/e2e.py <plume-pdf.exe> [--port N] [--shots <folder>] [--lang fr] [--theme light]` (a `--features test-hook` build): text in several alphabets, the annotations of a file moved, changed, deleted and undone, a password set, asked, kept and removed, a file changed by another program. Everything in a temporary folder.
+`python apps/pdf/tests/e2e.py <plume-pdf.exe> [--port N] [--shots <folder>] [--lang fr] [--theme light]` (a `--features test-hook` build): text in several alphabets, the annotations of a file moved, changed, deleted and undone, a password set, asked, kept and removed, a file changed by another program; a file opened while a question is asked about another, the page a menu was opened on, the page a file was left on (closed and opened again, window resized), pages asked for again, boxes that exclude each other, typed text taken back, a signed file, a very tall page (needs Pillow; pictures come from the `shot` command, since Windows gives a white picture of a window that no screen shows), the hand-off of a second start, a window closed while it prints. Everything in a temporary folder.
 
 ## Driving the window
 
-Build with `--features test-hook`, start with `PLUME_PDF_TEST_PORT`, `PLUME_PDF_DIR` (a temp folder), `PLUME_PDF_NOACTIVATE`, and the plume-ui dialog answers (`PLUME_TEST_FILES`, `PLUME_TEST_SAVE`, `PLUME_TEST_FOLDER`). Commands: [interfaces.md](interfaces.md). No UI/e2e script for this app exists in the repository (none found under `apps/pdf` or `tools`); scripts are written per task against the socket.
+Build with `--features test-hook`, start with `PLUME_PDF_TEST_PORT`, `PLUME_PDF_DIR` (a temp folder), `PLUME_PDF_NOACTIVATE`, and the plume-ui dialog answers (`PLUME_TEST_FILES`, `PLUME_TEST_SAVE`, `PLUME_TEST_FOLDER`). Commands: [interfaces.md](interfaces.md). `tests/e2e.py` is the example.
 
 ## Not covered by automated tests
 
-The real print path (dialog, printer DC), drag and drop, the second-launch hand-off, the window's look, `Windows.Data.Pdf` behaviour on unusual files, and performance on very large files.
+The real print path (dialog, printer DC), the window's look, `Windows.Data.Pdf` behaviour on unusual files, and performance on very large files.

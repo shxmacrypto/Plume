@@ -43,6 +43,7 @@ The account's IMAP and SMTP servers; DNS MX and `https://autoconfig.<domain>` / 
 | `PLUME_MAIL_TEST_PORT` | test | port of the test hook on `127.0.0.1` |
 | `PLUME_MAIL_TEST_SECURITY` | test | `plain` or `tls` for every server typed in the account form, whatever the port |
 | `PLUME_MAIL_TEST_TRUST`, `PLUME_MAIL_TEST_VAULT`, `PLUME_MAIL_TEST_MX`, `PLUME_MAIL_TEST_AUTOCONFIG`, `PLUME_MAIL_TEST_OAUTH` | test | engine test sources; see mail-core interfaces |
+| `PLUME_MAIL_TEST_SLOW_READ` | test | milliseconds before attached files are read |
 | `PLUME_TEST_SAVE`, `PLUME_TEST_FILES` | test (`plume-ui`) | answers of the Save As and Open dialogs |
 
 ## Test hook protocol (`src/test_hook.rs`)
@@ -51,7 +52,7 @@ One JSON object per line on `127.0.0.1:<PLUME_MAIL_TEST_PORT>`, one JSON line ba
 
 | `cmd` | Arguments | Effect |
 |---|---|---|
-| `state` | | the whole state: accounts (email, servers, folders, work, error text, unread, pins), `cur`, rows, messages, `sel`, `reading`, `links`, `filter`, `edit`, `edit_text`, `sheet` (account fields with the password masked, provider, advice, lookup, oauth and its URL; compose fields, bcc, files...), `suggest`, `found`, `threads`, `signature`, `menu` (labels, without the lines), `page`, `outgoing` (`[subject, can be undone]`), `picked`, `older`, `leaving`, `undoable`, `told` (notifications: title, text), `icon`, `shown_window`, `no_accounts`, `undo_send`, `previews`, `quotes`, `opened`, `toast`, `hover`, `dark`, `lang`, `ui_lang`, `lay` |
+| `state` | | the whole state: accounts (email, servers, folders, work, error text, unread, pins), `cur`, rows, messages, `sel`, `reading`, `links`, `filter`, `edit`, `edit_text`, `sheet` (account fields with the password masked, provider, advice, lookup, oauth and its URL; compose fields, bcc, files, `arriving`...), `unread_kept`, `suggest`, `found`, `threads`, `signature`, `menu` (labels, without the lines), `page`, `outgoing` (`[subject, can be undone]`), `parting` (ids of the accounts to remove), `picked`, `older`, `leaving`, `undoable`, `told` (notifications: title, text), `icon`, `shown_window`, `no_accounts`, `undo_send`, `previews`, `quotes`, `opened`, `toast`, `hover`, `dark`, `lang`, `ui_lang`, `lay` |
 | `hits` | | every hit rectangle with its `Id` as text |
 | `mouse` | `id` (an `Id` as `Debug` text, e.g. `"Row(0)"`) or `x`,`y`; `type`: `move`, `wheel` (`dy`), `right`, else click; `ctrl`/`shift`/`alt` | synthesized events |
 | `key` | `vk`, modifiers | `Event::Key` |

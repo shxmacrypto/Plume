@@ -3,7 +3,7 @@
 
 use super::App;
 use crate::shell::{ops, undo};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::HWND;
 
 /// Ce qu'il faut pour défaire une opération.
@@ -44,6 +44,16 @@ impl App {
         }
         if let Some(n) = binned {
             self.toast_undo(self.s.fill(self.s.binned, &[&n]));
+        }
+    }
+
+    /// After "delete" on `paths`: what went to the Recycle Bin can come back with Ctrl+Z. A USB stick or a network folder
+    /// has no bin, and Windows deletes for good what is too big for it: that is neither announced nor recorded.
+    pub(super) fn remember_binned(&mut self, paths: Vec<PathBuf>, since: u64) {
+        let gone: Vec<PathBuf> = paths.into_iter().filter(|p| !p.exists()).collect();
+        let paths = undo::binned(&gone, since);
+        if !paths.is_empty() {
+            self.remember(Undo::Recycled { paths, since });
         }
     }
 
@@ -106,9 +116,44 @@ pub fn paste_record(moved: bool, planned: Vec<(PathBuf, PathBuf)>) -> Option<Und
     (!items.is_empty()).then_some(Undo::Pasted { moved, items })
 }
 
+/// What Ctrl+Z will undo after `path` was renamed to `new`. `taken`: another item had that name just before. Windows then
+/// merged, replaced or numbered, and `new` may not even be this item: there is no name to give back.
+pub fn rename_record(path: &Path, new: &str, taken: bool) -> Option<Undo> {
+    let old_name = path.file_name()?.to_string_lossy().into_owned();
+    (!taken).then(|| Undo::Rename { now: path.with_file_name(new), old_name })
+}
+
+/// Does another item than `path` itself have the name `new`? (a change of case finds the item itself)
+pub fn name_taken(path: &Path, new: &str) -> bool {
+    let same = path.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == new.to_lowercase());
+    !same && std::fs::symlink_metadata(path.with_file_name(new)).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A rename onto a name already used leaves nothing for Ctrl+Z: it would rename the merged folder, or the file that
+    /// was there before.
+    #[test]
+    fn a_rename_onto_a_taken_name_is_not_recorded() {
+        let d = std::env::temp_dir().join(format!("fex-rename-undo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for f in ["a.txt", "b.txt", "Été.jpg"] {
+            std::fs::write(d.join(f), f).unwrap();
+        }
+        let a = d.join("a.txt");
+        assert!(name_taken(&a, "b.txt") && name_taken(&a, "B.TXT"));
+        assert!(!name_taken(&a, "c.txt"));
+        assert!(!name_taken(&a, "A.txt") && !name_taken(&d.join("Été.jpg"), "été.jpg"), "a change of case only");
+        assert!(rename_record(&a, "b.txt", true).is_none());
+        match rename_record(&a, "A.txt", false) {
+            Some(Undo::Rename { now, old_name }) => assert_eq!((now, old_name.as_str()), (d.join("A.txt"), "a.txt")),
+            _ => panic!("an ordinary rename is recorded"),
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     /// F5: a paste that did not happen (cancelled, failed) leaves nothing for Ctrl+Z, so a file made later under
     /// the same name is never sent to the Recycle Bin; a partial paste records only what it made.

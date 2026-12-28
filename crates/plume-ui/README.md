@@ -10,6 +10,8 @@ mail: an app gives it a state to paint and receives events.
   while it is hidden.
 - `canvas`: Direct2D drawing in device-independent pixels; one-line text with an ellipsis, wrapped text, text
   measuring, vector icons, images.
+- `launch`: the start of a program. `start` keeps one copy open and hands it what the new one was asked; `args` reads
+  the words of the command line, whatever a file's name holds.
 - `edit`: the text field. A real Windows `EDIT` control placed over the window while the user types (one line,
   password, or several lines), so IME, selection, undo and the clipboard are Windows' own.
 - `theme`, `icons`, `geom`, `gfx`: Plume's colours and metrics, its line icons, rectangles and colours, the

@@ -1967,7 +1967,7 @@
   {
    "id": 424,
    "en": "Windows Security blocks the installer?",
-   "fr": "Sécurité Windows bloque l'installeur ?",
+   "fr": "Sécurité Windows bloque l’installeur ?",
    "field": "html"
   },
   {
@@ -7971,12 +7971,6 @@
    "field": "html"
   },
   {
-   "id": 1852,
-   "en": "<b>Filters, and notifications</b> while the window is closed.",
-   "fr": "<b>Les filtres, et les notifications</b> quand la fenêtre est fermée.",
-   "field": "html"
-  },
-  {
    "id": 1853,
    "en": "Plume Mail talks to your mail servers, with nothing in between, and checks GitHub for a new version. When you add an account at an address it does not know, it asks the DNS who hosts the domain, and looks for its servers online only if you click <i>Look them up</i>. No account with us, no telemetry.",
    "fr": "Plume Mail parle à vos serveurs de messagerie, sans rien entre les deux, et vérifie sur GitHub s'il y a une nouvelle version. À l'ajout d'un compte dont il ne connaît pas l'adresse, il demande au DNS qui héberge le domaine, et ne cherche ses serveurs en ligne que si vous cliquez sur <i>Les chercher</i>. Pas de compte chez nous, pas de télémétrie.",
@@ -9017,7 +9011,7 @@
   {
    "id": 2042,
    "en": "2.3&nbsp;MB",
-   "fr": "2,3 Mo",
+   "fr": "2,3&nbsp;Mo",
    "field": "html"
   },
   {
@@ -9804,6 +9798,342 @@
    "id": 2173,
    "en": "Choose the borderless window mode in the video settings of the game: it solves most cases. Since Windows 11 24H2, games drawn with OpenGL that take the whole screen, such as Minecraft Java with F11, may give a picture that stands still: play them in a window. A few games forbid being captured: they stay black.",
    "fr": "Choisissez le mode fenêtré sans bordure dans les réglages vidéo du jeu : cela règle la plupart des cas. Depuis Windows 11 24H2, les jeux OpenGL qui prennent tout l'écran, comme Minecraft Java avec F11, peuvent donner une image figée : jouez-y dans une fenêtre. Quelques jeux interdisent la capture : ils restent noirs.",
+   "field": "html"
+  },
+  {
+   "id": 2174,
+   "en": "<b>Filters</b> that sort messages by themselves.",
+   "fr": "<b>Les filtres</b> qui rangent les messages tout seuls.",
+   "field": "html"
+  },
+  {
+   "id": 2175,
+   "en": "Every app read again",
+   "fr": "Chaque application relue",
+   "field": "html"
+  },
+  {
+   "id": 2176,
+   "en": "More than 300 defects corrected in the 22 apps, above all where a file, a draft or a setting could be lost.",
+   "fr": "Plus de 300 défauts corrigés dans les 22 applications, surtout là où un fichier, un brouillon ou un réglage pouvait se perdre.",
+   "field": "html"
+  },
+  {
+   "id": 2177,
+   "en": "Clips in the shape you see",
+   "fr": "Des clips dans la forme que vous voyez",
+   "field": "html"
+  },
+  {
+   "id": 2178,
+   "en": "When your graphics card stretches a game to fill a wide screen, Plume Replay stretches the new clips too.",
+   "fr": "Quand la carte graphique étire un jeu pour remplir un écran large, Plume Replay étire aussi les nouveaux clips.",
+   "field": "html"
+  },
+  {
+   "id": 2179,
+   "en": "Drop a video, a song or a picture, pick what you want among the choices that fit it, and it's converted next to the original. Videos fit under 10, 20 or 50 MB for Discord, in two passes, phones get a file they play, and nothing is ever overwritten.",
+   "fr": "Déposez une vidéo, un son ou une image, choisissez parmi ce qui lui convient, et il est converti à côté de l'original. Les vidéos passent sous 10, 20 ou 50 Mo pour Discord, en deux passes, les téléphones reçoivent un fichier qu'ils lisent, et rien n'est jamais écrasé.",
+   "field": "html"
+  },
+  {
+   "id": 2180,
+   "en": "sizes for Discord: 10, 20, 50 MB",
+   "fr": "tailles pour Discord : 10, 20, 50 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2181,
+   "en": "50&nbsp;MB",
+   "fr": "50 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2182,
+   "en": "8.0 MB",
+   "fr": "8,0 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2183,
+   "en": "3.8 MB",
+   "fr": "3,8 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2184,
+   "en": "2.7 MB",
+   "fr": "2,7 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2185,
+   "en": "2.4 MB",
+   "fr": "2,4 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2186,
+   "en": "1.6 MB",
+   "fr": "1,6 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2187,
+   "en": "2.4&nbsp;MB",
+   "fr": "2,4 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2188,
+   "en": "One file: PlumeSetup.exe (13.7&nbsp;MB).",
+   "fr": "Un seul fichier : PlumeSetup.exe (13,7 Mo).",
+   "field": "html"
+  },
+  {
+   "id": 2189,
+   "en": "Plume FEx is a file explorer built for speed. Folders open in a few milliseconds, and the search box finds any file on your PC while you type. No web engine inside: one 3.8&nbsp;MB program.",
+   "fr": "Plume FEx est un explorateur de fichiers pensé pour la vitesse. Les dossiers s'ouvrent en quelques millisecondes, et la recherche trouve n'importe quel fichier de votre PC pendant que vous tapez. Aucun moteur web à l'intérieur : un seul programme de 3,8 Mo.",
+   "field": "html"
+  },
+  {
+   "id": 2190,
+   "en": "3.8&nbsp;MB",
+   "fr": "3,8 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2191,
+   "en": "A video editor in 1.6 MB",
+   "fr": "Un éditeur vidéo en 1,6 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2192,
+   "en": "1.6&nbsp;MB",
+   "fr": "1,6&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2193,
+   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 8.0&nbsp;MB.",
+   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 8,0&nbsp;Mo.",
+   "field": "html"
+  },
+  {
+   "id": 2194,
+   "en": "8.0&nbsp;MB",
+   "fr": "8,0&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2195,
+   "en": "2.7&nbsp;MB",
+   "fr": "2,7&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2196,
+   "en": "Plume Suite {v} · Fixes for all 22 apps",
+   "fr": "Plume Suite {v} · Des correctifs pour les 22 applications",
+   "field": "html"
+  },
+  {
+   "id": 2197,
+   "en": "Save your last minute of play",
+   "fr": "Gardez votre dernière minute de jeu",
+   "field": "html"
+  },
+  {
+   "id": 2198,
+   "en": "Plume Suite is 17 ultra-light apps for Windows, written in Rust: a browser, a file explorer, a music player, a password vault and more. Free, open source.",
+   "fr": "Plume Suite : 17 applications ultra-légères pour Windows, écrites en Rust. Navigateur, explorateur, lecteur de musique, coffre de mots de passe. Gratuites.",
+   "field": "text"
+  },
+  {
+   "id": 2199,
+   "en": "Plume Suite {v} · Fixes for all 17 apps",
+   "fr": "Plume Suite {v} · Des correctifs pour les 17 applications",
+   "field": "html"
+  },
+  {
+   "id": 2200,
+   "en": "A browser, a file explorer, a music player, your mail, a password vault, files between PC and phone, and 11 more. Native Windows apps written in Rust that open instantly and keep your data on your PC.",
+   "fr": "Un navigateur, un explorateur de fichiers, un lecteur de musique, vos e-mails, un coffre de mots de passe, vos fichiers entre PC et téléphone, et 11 autres. Des applis Windows natives écrites en Rust, qui s'ouvrent tout de suite et gardent vos données sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2201,
+   "en": "17 apps",
+   "fr": "17 applis",
+   "field": "html"
+  },
+  {
+   "id": 2202,
+   "en": "41&nbsp;MB",
+   "fr": "41 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2203,
+   "en": "More than 300 defects corrected across the suite, above all where a file, a draft or a setting could be lost.",
+   "fr": "Plus de 300 défauts corrigés dans toute la suite, surtout là où un fichier, un brouillon ou un réglage pouvait se perdre.",
+   "field": "html"
+  },
+  {
+   "id": 2204,
+   "en": "Plume Suite's Startup and shortcuts page has a switch for every app you installed.",
+   "fr": "La page Démarrage et raccourcis de Plume Suite a un interrupteur pour chaque application installée.",
+   "field": "html"
+  },
+  {
+   "id": 2205,
+   "en": "Five Plume apps, each shown plain and then with Glass on.",
+   "fr": "Cinq applis Plume, chacune montrée sans verre puis avec le Verre activé.",
+   "field": "text"
+  },
+  {
+   "id": 2206,
+   "en": "The Today page of Plume Suite: the song playing, a file received, the last backup.",
+   "fr": "La page Aujourd'hui de Plume Suite : le titre en cours, un fichier reçu, la dernière sauvegarde.",
+   "field": "text"
+  },
+  {
+   "id": 2207,
+   "en": "One line per app with something to say: the song playing, the last backup, a file just received. All read on your PC.",
+   "fr": "Une ligne par appli qui a quelque chose à dire : le titre en cours, la dernière sauvegarde, un fichier reçu. Tout est lu sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2208,
+   "en": "for all 17 apps and Plume Suite, together.",
+   "fr": "pour les 17 applis et Plume Suite, ensemble.",
+   "field": "html"
+  },
+  {
+   "id": 2209,
+   "en": "A family of 17 small Windows apps that share one look and one way of working, from a browser and a file explorer to a music player, a password vault and files between your PC and your phone. They are written in Rust, free and open source.",
+   "fr": "Une famille de 17 petites applications Windows qui partagent le même style et les mêmes habitudes, d'un navigateur et d'un explorateur à un lecteur de musique, un coffre de mots de passe et vos fichiers entre PC et téléphone. Elles sont écrites en Rust, gratuites et open source.",
+   "field": "html"
+  },
+  {
+   "id": 2210,
+   "en": "Plume Calendar — no longer updated",
+   "fr": "Plume Calendar — mises à jour arrêtées",
+   "field": "text"
+  },
+  {
+   "id": 2211,
+   "en": "Plume Calendar stopped getting updates with Plume Suite 2.3.1. If you have it, you keep it, with everything you saved in it.",
+   "fr": "Plume Calendar ne reçoit plus de mises à jour depuis Plume Suite 2.3.1. Si vous l'avez, vous la gardez, avec tout ce que vous y avez enregistré.",
+   "field": "text"
+  },
+  {
+   "id": 2212,
+   "en": "No longer updated",
+   "fr": "Mises à jour arrêtées",
+   "field": "html"
+  },
+  {
+   "id": 2213,
+   "en": "Plume Calendar stopped getting updates with Plume Suite 2.3.1.",
+   "fr": "Plume Calendar ne reçoit plus de mises à jour depuis Plume Suite 2.3.1.",
+   "field": "html"
+  },
+  {
+   "id": 2214,
+   "en": "If you have it, you keep it, with everything you saved in it.",
+   "fr": "Si vous l'avez, vous la gardez, avec tout ce que vous y avez enregistré.",
+   "field": "html"
+  },
+  {
+   "id": 2215,
+   "en": "You can still install or remove it from Plume Suite: on the Apps page, in the <b>No longer updated</b> section at the end.",
+   "fr": "Vous pouvez toujours l'installer ou la retirer depuis Plume Suite : page Applis, section <b>Mises à jour arrêtées</b>, tout en bas.",
+   "field": "html"
+  },
+  {
+   "id": 2216,
+   "en": "From Plume Replay",
+   "fr": "Depuis Plume Replay",
+   "field": "html"
+  },
+  {
+   "id": 2217,
+   "en": "Open in Plume Cut sends a clip of your game straight to a new project.",
+   "fr": "Ouvrir dans Plume Cut envoie un clip de votre jeu dans un nouveau projet.",
+   "field": "html"
+  },
+  {
+   "id": 2218,
+   "en": "Plume Media — no longer updated",
+   "fr": "Plume Media — mises à jour arrêtées",
+   "field": "text"
+  },
+  {
+   "id": 2219,
+   "en": "Plume Media stopped getting updates with Plume Suite 2.3.1. If you have it, you keep it, with everything you saved in it.",
+   "fr": "Plume Media ne reçoit plus de mises à jour depuis Plume Suite 2.3.1. Si vous l'avez, vous la gardez, avec tout ce que vous y avez enregistré.",
+   "field": "text"
+  },
+  {
+   "id": 2220,
+   "en": "Plume Media stopped getting updates with Plume Suite 2.3.1.",
+   "fr": "Plume Media ne reçoit plus de mises à jour depuis Plume Suite 2.3.1.",
+   "field": "html"
+  },
+  {
+   "id": 2221,
+   "en": "Plume Notepad — no longer updated",
+   "fr": "Plume Notepad — mises à jour arrêtées",
+   "field": "text"
+  },
+  {
+   "id": 2222,
+   "en": "Plume Notepad stopped getting updates with Plume Suite 2.3.1. If you have it, you keep it, with everything you saved in it.",
+   "fr": "Plume Notepad ne reçoit plus de mises à jour depuis Plume Suite 2.3.1. Si vous l'avez, vous la gardez, avec tout ce que vous y avez enregistré.",
+   "field": "text"
+  },
+  {
+   "id": 2223,
+   "en": "Plume Notepad stopped getting updates with Plume Suite 2.3.1.",
+   "fr": "Plume Notepad ne reçoit plus de mises à jour depuis Plume Suite 2.3.1.",
+   "field": "html"
+  },
+  {
+   "id": 2224,
+   "en": "Plume PDF — no longer updated",
+   "fr": "Plume PDF — mises à jour arrêtées",
+   "field": "text"
+  },
+  {
+   "id": 2225,
+   "en": "Plume PDF stopped getting updates with Plume Suite 2.3.1. If you have it, you keep it, with everything you saved in it.",
+   "fr": "Plume PDF ne reçoit plus de mises à jour depuis Plume Suite 2.3.1. Si vous l'avez, vous la gardez, avec tout ce que vous y avez enregistré.",
+   "field": "text"
+  },
+  {
+   "id": 2226,
+   "en": "Plume PDF stopped getting updates with Plume Suite 2.3.1.",
+   "fr": "Plume PDF ne reçoit plus de mises à jour depuis Plume Suite 2.3.1.",
+   "field": "html"
+  },
+  {
+   "id": 2227,
+   "en": "Plume Task — no longer updated",
+   "fr": "Plume Task — mises à jour arrêtées",
+   "field": "text"
+  },
+  {
+   "id": 2228,
+   "en": "Plume Task stopped getting updates with Plume Suite 2.3.1. If you have it, you keep it, with everything you saved in it.",
+   "fr": "Plume Task ne reçoit plus de mises à jour depuis Plume Suite 2.3.1. Si vous l'avez, vous la gardez, avec tout ce que vous y avez enregistré.",
+   "field": "text"
+  },
+  {
+   "id": 2229,
+   "en": "Plume Task stopped getting updates with Plume Suite 2.3.1.",
+   "fr": "Plume Task ne reçoit plus de mises à jour depuis Plume Suite 2.3.1.",
    "field": "html"
   }
  ]

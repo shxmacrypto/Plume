@@ -545,8 +545,8 @@
  "545": "Se activa al aplicar",
  "546": "Se desactiva al aplicar",
  "547": "La tarjeta gráfica {} ya no está en este PC: no había nada que restaurar en ella.",
- "548": "Windows pide derechos de administrador para uno de sus ajustes, y al iniciar sesión no se pregunta nada. Cargue el perfil sin su límite de potencia, guárdelo y elija ese.",
- "549": "Plume Boost se detuvo antes de que usted dijera que conservaba los nuevos ajustes.",
+ "548": "Windows pide permisos de administrador para uno de los ajustes y al iniciar sesión no se pregunta nada. Carga el perfil sin el límite de potencia, guárdalo y elige ese perfil.",
+ "549": "Plume Boost se detuvo antes de que confirmaras que querías conservar los nuevos ajustes.",
  "550": "Plan de energía creado por Plume Boost, eliminado:",
  "556": "Aplicar de nuevo",
  "557": "Windows u otro programa ha deshecho esto desde entonces",
@@ -695,5 +695,12 @@
  "697": "No se pudo leer en este PC",
  "698": "Qué hacer",
  "699": "Fuente: {}",
- "700": "Plume Boost no tiene contador de FPS. Algunos cargan código en el juego, y los sistemas antitrampas pueden detectarlo; otros, como PresentMon, solo leen lo que mide Windows. El monitor no inyecta nada: es su propia ventana. Para ver tus FPS, usa el contador del propio juego, o el widget de rendimiento de la Game Bar (Win+G)."
+ "700": "Plume Boost no tiene contador de FPS. Algunos cargan código en el juego, y los sistemas antitrampas pueden detectarlo; otros, como PresentMon, solo leen lo que mide Windows. El monitor no inyecta nada: es su propia ventana. Para ver tus FPS, usa el contador del propio juego, o el widget de rendimiento de la Game Bar (Win+G).",
+ "701": "No se restauró nada. Ya no se puede leer esta instantánea.",
+ "702": "Windows conservó el punto de restauración de las últimas 24 horas en vez de crear otro.",
+ "703": "Instalando Plume Backup…",
+ "704": "Restaurando…",
+ "705": "Plume Boost no pudo guardar su lista para deshacer, así que no se cambió nada.",
+ "706": "{} Una parte ya estaba hecha y no se pudo revertir: deshazla desde Cambios.",
+ "707": "Sin ráfagas de indexación de disco y procesador después de añadir muchos archivos; se puede medir en el Administrador de tareas como SearchIndexer.exe."
 }

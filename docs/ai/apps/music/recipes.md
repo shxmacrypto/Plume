@@ -60,4 +60,4 @@ Only in `cache.rs` (`value`, `plan`, `OneOffs`) and `ui/keep.rs` (`cache_protect
 
 ## Add an interface text
 
-English in `tr("…")`, French arm in `src/i18n.rs`, `python tools/i18n/extract.py`, nine translations in `tools/i18n/<code>/music.json`, `generate.py`. Never edit `i18n_more.rs` by hand.
+English in `tr("…")`, French arm in `src/i18n.rs` (a text with several `{holes}` goes through `i18n::filled`, by name: a translation may move them; a test checks), `python tools/i18n/extract.py`, nine translations in `tools/i18n/<code>/music.json`, `generate.py`. Never edit `i18n_more.rs` by hand.

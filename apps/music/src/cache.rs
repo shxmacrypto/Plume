@@ -415,12 +415,11 @@ pub fn run(dir: &Path, s: &Snapshot, trim: bool, clear: bool, drops: &[String]) 
     freed
 }
 
-/// "1.4 GB", "650 MB" ("1,4 Go", "650 Mo" in French).
+/// "1.4 GB", "650 MB" ("1,4 Go", "650 Mo" in French; "1,4 GB" in German).
 pub fn size_text(bytes: u64) -> String {
-    let fr = crate::i18n::french();
     let mb = bytes as f64 / (1024.0 * 1024.0);
-    let s = if mb >= 1000.0 { format!("{:.1} {}", mb / 1024.0, if fr { "Go" } else { "GB" }) } else { format!("{:.0} {}", mb, if fr { "Mo" } else { "MB" }) };
-    if fr { s.replace('.', ",") } else { s }
+    let s = if mb >= 1000.0 { format!("{:.1} GB", mb / 1024.0) } else { format!("{mb:.0} MB") };
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &s)
 }
 
 #[cfg(test)]

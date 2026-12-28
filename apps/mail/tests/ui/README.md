@@ -22,8 +22,9 @@ coming back to Plume Mail, the token exchange and renewal, then reading and send
 
 `test_safe.py` is what goes wrong between the PC and the server: the connection cut around a send, a copy the server
 refuses, a disk that does not take a file, the window closed while the server is slow, an account list that cannot be
-read, a start while the former window closes; then several messages at once with Undo, older messages, the notices of new
-mail and the icon near the clock (nothing is really shown near the clock in a test profile).
+read, a start while the former window closes; an account edited to another mailbox, files that are slow to be read, the
+keyboard in the dialog, messages that come back; then several messages at once with Undo, older messages, the notices of new
+mail and of a refused message, and the icon near the clock (nothing is really shown near the clock in a test profile).
 
 It never uses the real mouse or keyboard, and never a real mail account:
 

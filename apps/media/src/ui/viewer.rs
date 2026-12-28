@@ -26,6 +26,8 @@ impl App {
         let (w, h) = (cx.w, cx.h);
         c.clear(p.stage);
         let st = self.stage();
+        self.follow_stage(st);
+        self.timed = (self.bars_shown(), self.controls_shown());
         let is_video = self.open.as_ref().is_some_and(|o| o.video.is_some());
         // 1: the bars are there; 0: gone (full screen, the mouse at rest)
         let k = c.ease(&"bars", 0, self.bars_shown() as u8 as f32, 0.28);
@@ -224,15 +226,14 @@ impl App {
             return;
         }
         let err = ph.error.clone();
-        let since = ph.opened.elapsed();
+        let (since, turns) = (ph.opened.elapsed(), ph.turns);
         // while it decodes: its thumbnail, if there is one
         let key = self.open.as_ref().and_then(|o| o.keys.get(o.pos).copied()).filter(|k| *k != 0);
         let stand_in = key.and_then(|k| self.bitmaps.get(k));
         let bare = stand_in.is_none();
         if let Some(b) = stand_in {
             let s = unsafe { b.GetPixelSize() };
-            // (a turn kept by Plume Media is not in the thumbnail)
-            let turns = self.store.rotation(&path);
+            // (a turn kept by Plume Media, or being written, is not in the thumbnail)
             let (bw, bh) = if turns % 2 == 1 { (s.height as f32, s.width as f32) } else { (s.width as f32, s.height as f32) };
             let k = ((st.w - 16.0) / bw).min((st.h - 16.0) / bh).min(4.0);
             let r = rect(st.x + (st.w - bw * k) / 2.0, st.y + (st.h - bh * k) / 2.0, bw * k, bh * k);

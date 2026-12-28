@@ -22,7 +22,8 @@ Read this when you need the list of what the user can do, with the item that doe
 | Clear the history | `Hit::Clear`, `Model::clear` | confirm by clicking again within 4 s; pins and snippets stay |
 | Pins kept forever, ordered | `Store::set_pin`, `Store::move_pin` | right click or pin button; arrows on the Pinned page |
 | Snippets with triggers | `Store::save_snippet`, `Store::panel` | trigger without spaces, e.g. `;sig` |
-| Make a snippet of an item | `Hit::RowSnippet` | the button of a text that is not sensitive (up to 100,000 bytes); opens the editor with the text and its first line as the name |
+| Make a snippet of an item | `Hit::RowSnippet` | the button of a text that is not sensitive (up to 100,000 bytes); opens the editor with the text and its first line as the name; a snippet being written is saved first |
+| A snippet being written | `App::draft`, `App::draft_unsaved` | waits on the Snippets page while another page is shown (not if nothing was changed); Cancel and Esc there give it up; quitting loses it |
 | Panel near the caret | `Panel::open`, `panel::anchor` | Ctrl+Shift+V default; any Ctrl/Alt/Win combination that writes no sign on the keyboard in use (AltGr); pressed again, it closes |
 | Paste into the previous app | `Panel::pick`, `input::paste` | `paste` on; Shift for plain text; 1-9 quick pick, Ctrl+1-9 while something is typed |
 | Kinds in the panel | `panel::KINDS`, `Panel::set_kind` | left and right arrows, or a click |

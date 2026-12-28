@@ -661,5 +661,13 @@
  "668": "Não foi possível reproduzir várias músicas seguidas: {s}",
  "669": "As músicas adicionadas, renomeadas ou eliminadas aí aparecem aqui sozinhas.",
  "670": "Este PC não consegue ler músicas Opus: falta o descodificador do Windows.",
- "671": "Todas as músicas tocam no mesmo nível, do YouTube, do SoundCloud ou dos seus arquivos."
+ "671": "Todas as músicas tocam no mesmo nível, do YouTube, do SoundCloud ou dos seus arquivos.",
+ "672": "Este link não é do Spotify, Apple Music, Deezer, SoundCloud ou YouTube.",
+ "673": "Use um link de uma playlist, álbum ou música do Spotify.",
+ "674": "Use um link de uma playlist, álbum ou música do Deezer.",
+ "675": "Nenhuma música encontrada neste link. A playlist é pública?",
+ "676": "Não foi possível ler a página deste link.",
+ "677": "Não foi possível apagar o histórico de reprodução porque outro programa o está usando.",
+ "678": "Não é possível reproduzir o som. Não há saída de áudio disponível.",
+ "679": "Outro programa usa Ctrl+Shift+L: use este botão ou feche esse programa."
 }

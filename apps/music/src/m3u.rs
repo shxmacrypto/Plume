@@ -188,7 +188,7 @@ pub fn read(path: &Path, known: &[PathBuf]) -> std::io::Result<Read> {
     let (mut tracks, mut missing) = (Vec::new(), Vec::new());
     for e in entries {
         let t = match &e.place {
-            Place::File(p) => std::path::absolute(p).ok().and_then(|q| crate::library::read_file(&q)),
+            Place::File(p) => std::path::absolute(p).ok().and_then(|q| crate::library::peek_file(&q)),
             Place::Yt(id) => Some(Track { key: format!("yt:{id}"), yt: Some(id.clone()), ..streamed(&e, id) }),
             Place::Page(url) => Some(Track { key: format!("sc:{url}"), url: Some(url.clone()), ..streamed(&e, url) }),
             Place::Other(_) => None,

@@ -16,7 +16,7 @@ Plume Passwords is an offline password vault: logins, 2FA codes, secure notes an
 | file format, Argon2, AES, backups, Hello | `src/vault.rs` (`Vault`, `Header`, `KDF`, `kdf_allowed`), `src/hello.rs` | [internals-vault-crypto](internals-vault-crypto.md) |
 | automatic copies, the bin, earlier passwords | `src/copies.rs`, `src/vault.rs` (`Data::throw`, `take_back`, `purge_old`, `Entry::remember`, `Vault::go_back`) | [internals-vault-crypto](internals-vault-crypto.md) |
 | locking, idle lock, start-up, tray, close | `src/ui/mod.rs` (`App::lock`, `App::tick`), `src/main.rs` | [architecture](architecture.md) |
-| copying, clipboard clearing, memory wiping | `src/clip.rs`, `App::copy`, `src/alloc.rs` | [internals-memory-and-clipboard](internals-memory-and-clipboard.md) |
+| copying, clipboard clearing, memory wiping | `src/clip.rs`, `App::copy`, `src/field.rs`, `src/alloc.rs` | [internals-memory-and-clipboard](internals-memory-and-clipboard.md) |
 | auto-type and its shortcut | `src/autotype.rs`, `App::on_hotkey`, `sys::set_hotkey` | [internals-autotype](internals-autotype.md) |
 | 2FA codes, QR, CSV import | `src/totp.rs`, `src/qr.rs`, `src/csv.rs` | [internals-totp-qr-import](internals-totp-qr-import.md) |
 | generator, strength | `src/generator.rs` | [internals-generator](internals-generator.md) |

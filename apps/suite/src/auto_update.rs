@@ -39,8 +39,11 @@ pub fn install(tag: &str, version: &str, mut quiet: impl FnMut() -> bool) -> boo
                 return Err("in use".into());
             }
             let _turn = apps::installer_turn().ok_or("busy")?;
-            ran = true;
-            outcome::after(|| plume_update::install(file))
+            outcome::after(|| {
+                let r = plume_update::install(file);
+                ran = tried(file, &r);
+                r
+            })
         },
         std::fs::read(apps::setup()).ok(),
         |before, new_tag| {
@@ -53,6 +56,13 @@ pub fn install(tag: &str, version: &str, mut quiet: impl FnMut() -> bool) -> boo
     done.is_ok()
 }
 
+/// The installer `file` has really worked on this version: neither gone before it could start (Plume Suite, opened
+/// meanwhile, tidies its downloads) nor sent away by another installer (code 7). Those say nothing about the version:
+/// it is tried again another day.
+fn tried(file: &std::path::Path, r: &Result<(), String>) -> bool {
+    file.is_file() && !r.as_ref().is_err_and(|e| e.contains("(code 7)"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,5 +73,16 @@ mod tests {
         assert!(!wants("2.0.3", false, &s));
         assert!(wants("2.0.3", true, &s)); // "later" is about the window, which does not open here
         assert!(!wants("2.0.1", true, &s) && !wants("2.0.2", true, &s));
+    }
+
+    #[test]
+    fn a_version_is_given_up_only_when_its_installer_worked_on_it() {
+        let there = std::env::current_exe().unwrap();
+        let gone = there.with_file_name("PlumeSetup-gone.exe");
+        // no such file: the very answer of the code that runs it
+        let r = plume_update::install(&gone);
+        assert!(r.is_err() && !tried(&gone, &r));
+        assert!(!tried(&there, &Err("the installer failed (code 7)".into())));
+        assert!(tried(&there, &Err("the installer failed (code 2)".into())) && tried(&there, &Ok(())));
     }
 }

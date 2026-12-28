@@ -34,6 +34,8 @@ pub enum Trouble {
     Recipients,
     /// Le compte n'a pas de dossier « Brouillons » sur son serveur.
     NoDrafts,
+    /// None of the folders of the account is known as the one of sent messages.
+    NoSent,
     /// Le message n'est plus sur le serveur.
     Gone,
     /// Une réponse trop grosse, ou qu'on ne comprend pas.

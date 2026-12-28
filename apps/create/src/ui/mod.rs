@@ -28,7 +28,7 @@ use crate::{
     text::DwText,
     wic::{self, Format},
 };
-use plume_ui::{Area, Canvas, Color, Cursor, Cx, Event, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, parts::TITLE_H, pt, rect};
+use plume_ui::{Area, Button, Canvas, Color, Cursor, Cx, Event, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, parts::TITLE_H, pt, rect};
 use std::{
     any::Any,
     collections::HashMap,
@@ -509,7 +509,7 @@ pub enum Drag {
     Lasso { pts: Vec<(f32, f32)> },
     NewShape { start: (f32, f32), id: Id, before: Doc },
     Stroke { id: Id, before: Doc, stroke: Box<crate::engine::paint::Stroke>, mask: bool },
-    Crop { handle: u8, start: (f32, f32), orig: CropState },
+    Crop { handle: u8, orig: CropState },
     Slider { sl: Sl, r: Rect },
     Layer { id: Id, start: Pt, over: Option<(Option<Id>, usize, f32)>, moved: bool },
     PickSv(Rect),
@@ -612,6 +612,8 @@ pub struct App {
     pub last_render_ms: f32,
     /// Where the mouse went down (drags measure from it).
     pub drag_origin: Pt,
+    /// The button that went down there: only it ends the drag.
+    pub drag_button: Button,
     /// Clone: from the brush to its source, in the document.
     pub clone_offset: Option<(f32, f32)>,
     pub font_formats: HashMap<String, windows::Win32::Graphics::DirectWrite::IDWriteTextFormat>,
@@ -694,6 +696,7 @@ impl App {
             frames: 0,
             last_render_ms: 0.0,
             drag_origin: pt(0.0, 0.0),
+            drag_button: Button::Left,
             clone_offset: None,
             font_formats: HashMap::new(),
             own_clip: None,
@@ -760,6 +763,10 @@ impl App {
     }
 
     pub fn undo(&mut self, cx: &mut Cx) {
+        // (the start page: the document left is no longer there to change)
+        if !self.editing {
+            return;
+        }
         self.end_field();
         if let Some(l) = self.hist.undo(&mut self.doc) {
             self.ver += 1;
@@ -771,6 +778,9 @@ impl App {
     }
 
     pub fn redo(&mut self, cx: &mut Cx) {
+        if !self.editing {
+            return;
+        }
         self.end_field();
         if let Some(l) = self.hist.redo(&mut self.doc) {
             self.ver += 1;
@@ -784,6 +794,7 @@ impl App {
     /// Opens a document in the editor.
     pub fn start(&mut self, doc: Doc, name: String, path: Option<PathBuf>) {
         self.keeper.forget();
+        self.renderer.forget();
         self.doc = doc;
         self.name = name;
         self.path = path;
@@ -834,13 +845,16 @@ impl App {
                 Ok((doc, mended)) => {
                     let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                     self.start(doc, name, Some(p.to_path_buf()));
-                    if mended > 0 {
+                    if mended.smaller {
+                        self.say_smaller(cx);
+                    }
+                    if mended.numbers > 0 {
                         // an older project with empty numbers: they took their default, the rest is as saved
                         self.dirty = true;
                         self.say(
                             fill(
                                 tr("Opened. Values that could not be read were set back to their default: {a}. Nothing else was lost."),
-                                &[&mended.to_string()],
+                                &[&mended.numbers.to_string()],
                             ),
                             cx,
                         );
@@ -872,6 +886,16 @@ impl App {
                 }
             }
         }
+    }
+
+    /// A project opened with a canvas brought down to the largest one: still to be saved so.
+    fn say_smaller(&mut self, cx: &mut Cx) {
+        self.dirty = true;
+        self.say_cropped(cx);
+    }
+
+    fn say_cropped(&mut self, cx: &mut Cx) {
+        self.say(fill(tr("Cropped to {a} × {b}"), &[&self.doc.w.to_string(), &self.doc.h.to_string()]), cx);
     }
 
     /// A new document the size of a picture, the picture as its one layer.
@@ -1013,10 +1037,22 @@ impl App {
         }
     }
 
-    /// Cut (Ctrl+X): copy, then what Delete does.
+    /// Cut (Ctrl+X): copy, then what Delete does. With a selection, the part copied is what goes: only pixels can go
+    /// so, a text, a shape or a group stays whole (nothing is copied either).
     pub fn cut(&mut self, cx: &mut Cx) {
+        if self.selection.is_none() {
+            if self.copy(cx) {
+                self.act(Act::Delete, cx);
+            }
+            return;
+        }
+        let photo = |id: &Id| self.doc.find(*id).is_some_and(|l| matches!(l.kind, Kind::Image(_)) && !l.locked);
+        if self.sel.is_empty() || !self.sel.iter().all(photo) {
+            self.say(tr("Select a photo layer first"), cx);
+            return;
+        }
         if self.copy(cx) {
-            self.act(Act::Delete, cx);
+            self.clear_selected(&self.sel.clone());
         }
     }
 
@@ -1044,6 +1080,8 @@ impl App {
             crate::clip::Pasted::Picture(img) => {
                 if !self.editing {
                     self.start_picture(img, tr("Pasted picture").to_string());
+                    // (it is in no file: leaving it asks first)
+                    self.dirty = true;
                     return;
                 }
                 let name = tr("Pasted picture").to_string();
@@ -1060,16 +1098,19 @@ impl App {
     }
 
     /// Copies of layers on top (one undo step), selected; a little aside when the originals are still there at the
-    /// same place.
-    fn paste_layers(&mut self, copied: Vec<Layer>) {
+    /// same place, in the middle when their place is not on this canvas.
+    fn paste_layers(&mut self, mut copied: Vec<Layer>) {
         let doc = &self.doc;
         let still = copied.iter().all(|l| doc.find(l.id).is_some_and(|o| o.bounds() == l.bounds()));
         let off = if still { (self.doc.w.min(self.doc.h) as f32 / 40.0).round() } else { 0.0 };
+        for l in &mut copied {
+            l.translate(off, off);
+        }
+        ops::onto_canvas(&mut copied, self.doc.w, self.doc.h);
         let mut ids = vec![];
         self.change("paste", |d| {
             for mut l in copied {
                 ops::renumber(&mut l, d);
-                l.translate(off, off);
                 ids.push(l.id);
                 d.layers.push(l);
             }
@@ -1099,7 +1140,7 @@ impl App {
         let mut place_at = None;
         if let Some(p) = project {
             // the project takes the place of the document: changes not saved are asked about first
-            if self.ask_unsaved(Then::Files(files.clone())) {
+            if self.ask_unsaved(Then::Files(files.clone()), cx) {
                 return;
             }
             if !self.open_path(p, cx) {
@@ -1124,6 +1165,10 @@ impl App {
     }
 
     pub fn save(&mut self, as_new: bool, cx: &mut Cx) {
+        // (on the start page there is no document: the one left, its changes perhaps dropped, must not go over its file)
+        if !self.editing {
+            return;
+        }
         self.end_field();
         let path = match (&self.path, as_new) {
             (Some(p), false) => Some(p.clone()),
@@ -1154,11 +1199,18 @@ impl App {
 
     /// Before what would leave the document (closing, the start page, opening another): when it has changes not
     /// saved, the question is asked and true returned; `then` is done once it is answered.
-    pub fn ask_unsaved(&mut self, then: Then) -> bool {
-        if !(self.editing && self.dirty) || self.closing {
+    pub fn ask_unsaved(&mut self, then: Then, cx: &mut Cx) -> bool {
+        if !self.editing || self.closing {
             return false;
         }
-        self.end_field();
+        // (what the mouse is still doing, a name or a value still being typed, are changes too)
+        if self.drag.is_some() {
+            self.canvas_up(plume_ui::Mods::default(), cx);
+        }
+        self.take_field(cx);
+        if !self.dirty {
+            return false;
+        }
         self.popup = None;
         self.dialog = Some(Dialog::Unsaved(then));
         true
@@ -1166,7 +1218,7 @@ impl App {
 
     /// The window is about to close (WM_CLOSE): with changes not saved, it stays and asks first (true).
     pub fn ask_close(&mut self, cx: &mut Cx) -> bool {
-        let asked = self.ask_unsaved(Then::Close);
+        let asked = self.ask_unsaved(Then::Close, cx);
         if asked {
             // (a window closed from the taskbar may be minimized: the question must be seen)
             if std::env::var_os("PLUME_CREATE_NOACTIVATE").is_none() {
@@ -1209,13 +1261,16 @@ impl App {
     fn open_copy(&mut self, i: usize, cx: &mut Cx) {
         let Some(copy) = self.kept.get(i).cloned() else { return };
         match project::load(&copy.file) {
-            Ok((doc, _)) => {
+            Ok((doc, mended)) => {
                 self.kept.remove(i);
                 self.dialog = None;
                 let name = if copy.note.name.is_empty() { tr("Untitled").to_string() } else { copy.note.name.clone() };
                 self.start(doc, name, copy.home());
                 self.dirty = true;
                 self.keeper.adopt(copy.file, self.ver);
+                if mended.smaller {
+                    self.say_smaller(cx);
+                }
             }
             Err(e) => self.say(fill(tr("Could not open this project: {a}"), &[&e]), cx),
         }
@@ -1390,18 +1445,19 @@ impl App {
         match a {
             Act::Pipette => self.pipette = !self.pipette,
             Act::Home => {
-                if self.ask_unsaved(Then::Home) {
+                if self.ask_unsaved(Then::Home, cx) {
                     return;
                 }
                 self.end_field();
                 self.keeper.forget();
+                self.renderer.forget();
                 self.editing = false;
                 self.popup = None;
                 self.dialog = None;
                 self.win.set_title("Plume Create");
             }
             Act::Open => {
-                if self.ask_unsaved(Then::Open) {
+                if self.ask_unsaved(Then::Open, cx) {
                     return;
                 }
                 let files = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Open a photo or a project"));
@@ -1541,7 +1597,7 @@ impl App {
                 let hz = a == Act::FlipH;
                 self.change("flip", |d| {
                     for id in ids {
-                        if let Some(l) = d.find_mut(id) {
+                        if let Some(l) = d.find_mut(id).filter(|l| !l.locked) {
                             flip(l, hz);
                         }
                     }
@@ -1648,9 +1704,16 @@ impl App {
             }
             Act::Discard => {
                 let Some(Dialog::Unsaved(then)) = self.dialog.take() else { return };
-                self.dirty = false;
-                self.keeper.forget();
+                let (dirty, ver) = (std::mem::take(&mut self.dirty), self.ver);
+                // opening another: this one is only left, and its copy deleted, once the other is there (`start`)
+                let opens = matches!(then, Then::Open | Then::Files(_));
+                if !opens {
+                    self.keeper.forget();
+                }
                 self.go_on(then, cx);
+                if opens && self.ver == ver {
+                    self.dirty = dirty;
+                }
             }
             Act::CopyOpen => {
                 if let Some(Dialog::Recover(i)) = self.dialog {
@@ -1724,19 +1787,24 @@ impl App {
     fn fill_selection(&mut self, fill_it: bool, cx: &mut Cx) {
         let Some(sel) = self.selection.clone() else { return };
         // (a locked photo keeps its pixels)
-        let id = if fill_it { self.paint_layer(true) } else { self.primary().filter(|l| matches!(l.kind, Kind::Image(_)) && !l.locked).map_or(0, |l| l.id) };
-        let Some(l) = self.doc.find(id) else {
-            self.say(tr("Select a photo layer first"), cx);
+        if !fill_it {
+            match self.primary().filter(|l| matches!(l.kind, Kind::Image(_)) && !l.locked).map(|l| l.id) {
+                Some(id) => self.clear_selected(&[id]),
+                None => self.say(tr("Select a photo layer first"), cx),
+            }
             return;
-        };
-        let Some(img) = l.image().cloned() else { return };
-        let to_doc = px_to_doc(l, &img);
-        let out = crate::engine::paint::fill_selection(&img, &sel, to_doc, fill_it.then_some(self.colour));
-        self.change(if fill_it { "fill selection" } else { "clear selection" }, |d| {
-            if let Some(l) = d.find_mut(id)
-                && let Kind::Image(im) = &mut l.kind
-            {
-                im.px = Arc::new(out);
+        }
+        let id = self.paint_layer(true);
+        let colour = self.colour;
+        self.change("fill selection", |d| fill_pixels(d, id, &sel, Some(colour)));
+    }
+
+    /// The selected part of these photos made see-through, as one undo step.
+    fn clear_selected(&mut self, ids: &[Id]) {
+        let Some(sel) = self.selection.clone() else { return };
+        self.change("clear selection", |d| {
+            for id in ids {
+                fill_pixels(d, *id, &sel, None);
             }
         });
     }
@@ -1747,29 +1815,12 @@ impl App {
             self.say(tr("Select a photo layer first"), cx);
             return;
         };
-        let img = l.image().cloned().unwrap();
-        let to_doc = px_to_doc(&l, &img);
-        // the selected part only: the rest made transparent
-        let mut copy = (*img).clone();
-        for y in 0..copy.h {
-            for x in 0..copy.w {
-                let (dx, dy) = to_doc.apply(x as f32 + 0.5, y as f32 + 0.5);
-                let k = sel.at(dx, dy);
-                if k < 1.0 {
-                    let mut p = copy.get(x, y);
-                    p[3] = (p[3] as f32 * k).round() as u8;
-                    copy.set(x, y, p);
-                }
-            }
-        }
+        let Some(mut n) = selected_part(&l, &sel) else { return };
         let mut nid = 0;
         self.change("layer from selection", |d| {
             nid = d.id();
-            let mut n = l.clone();
             n.id = nid;
             n.name = format!("{} ({})", l.name, tr("copy"));
-            n.mask = None;
-            n.kind = Kind::Image(ImageL { px: Arc::new(copy), key: 0 });
             insert_above(d, Some(l.id), n);
         });
         self.sel = vec![nid];
@@ -1782,7 +1833,7 @@ impl App {
         self.selection = None;
         self.fit_on_next = true;
         self.tool = Tool::Move;
-        self.say(fill(tr("Cropped to {a} × {b}"), &[&self.doc.w.to_string(), &self.doc.h.to_string()]), cx);
+        self.say_cropped(cx);
     }
 
     pub fn apply_theme(&mut self) {
@@ -1936,6 +1987,13 @@ impl Handler for App {
         }
     }
 
+    /// (the button was let go where this window hears nothing: as Esc)
+    fn drag_lost(&mut self, cx: &mut Cx) {
+        self.pressed = None;
+        self.cancel_drag();
+        cx.repaint();
+    }
+
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
@@ -1979,6 +2037,38 @@ pub fn insert_above(d: &mut Doc, above: Option<Id>, l: Layer) {
 pub fn px_to_doc(l: &Layer, img: &Img) -> crate::engine::doc::Affine {
     let k = crate::engine::doc::Affine { a: l.xf.w / img.w as f32, b: 0.0, c: 0.0, d: l.xf.h / img.h as f32, e: 0.0, f: 0.0 };
     k.then(&l.xf.to_doc())
+}
+
+/// Fills (None: clears) the selected part of a photo layer.
+fn fill_pixels(d: &mut Doc, id: Id, sel: &Selection, colour: Option<Rgba>) {
+    if let Some(l) = d.find_mut(id)
+        && let Some(img) = l.image().cloned()
+    {
+        let out = crate::engine::paint::fill_selection(&img, sel, px_to_doc(l, &img), colour);
+        l.kind = Kind::Image(ImageL { px: Arc::new(out), key: 0 });
+    }
+}
+
+/// A photo layer with only the selected part of its picture. Its mask stays: what it hides is still hidden, and can
+/// still be shown.
+fn selected_part(l: &Layer, sel: &Selection) -> Option<Layer> {
+    let img = l.image()?;
+    let to_doc = px_to_doc(l, img);
+    let mut copy = (**img).clone();
+    for y in 0..copy.h {
+        for x in 0..copy.w {
+            let (dx, dy) = to_doc.apply(x as f32 + 0.5, y as f32 + 0.5);
+            let k = sel.at(dx, dy);
+            if k < 1.0 {
+                let mut p = copy.get(x, y);
+                p[3] = (p[3] as f32 * k).round() as u8;
+                copy.set(x, y, p);
+            }
+        }
+    }
+    let mut n = l.clone();
+    n.kind = Kind::Image(ImageL { px: Arc::new(copy), key: 0 });
+    Some(n)
 }
 
 /// The size a new mask gets: the picture's pixels, or the box's.
@@ -2047,5 +2137,40 @@ mod lang_tests {
         for unknown in ["", "auto", "xx", "klingon"] {
             assert_eq!(lang_index(unknown), 0, "{unknown}");
         }
+    }
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+    use crate::engine::{doc::Mask, img::Gray, render::NoText, select::SelShape};
+
+    /// "To layer" after "Remove background": what the mask hides stays hidden, and can still be shown.
+    #[test]
+    fn a_layer_from_a_selection_keeps_the_mask() {
+        let mut mask = Gray::new(40, 20, 255);
+        for y in 0..20 {
+            for x in 0..20 {
+                mask.set(x, y, 0);
+            }
+        }
+        let img = Img::filled(40, 20, [10, 200, 30, 255]);
+        let mut l = Layer::new(1, "photo", Xf::new(20.0, 10.0, 40.0, 20.0), Kind::Image(ImageL { px: Arc::new(img), key: 0 }));
+        l.mask = Some(Mask { px: Arc::new(mask), key: 0, on: true });
+        let sel = Selection::new(SelShape::Rect(10.0, 0.0, 20.0, 20.0), 40, 20);
+        let n = selected_part(&l, &sel).unwrap();
+        assert_eq!(n.mask, l.mask);
+        let r = Renderer::new(Box::new(NoText));
+        let all = IRect::new(0, 0, 40, 20);
+        let (was, now) = (r.layer_alone(&l, 1.0, all).to_img(), r.layer_alone(&n, 1.0, all).to_img());
+        for (x, shown) in [(5, false), (15, false), (25, true), (35, false)] {
+            assert_eq!(now.get(x, 10), if shown { was.get(x, 10) } else { [0; 4] }, "{x}");
+        }
+        assert_eq!(was.get(35, 10)[3], 255);
+        // under the mask, the picture is there
+        assert_eq!(n.image().unwrap().get(15, 10), [10, 200, 30, 255]);
+        // switched off, it stays switched off
+        l.mask.as_mut().unwrap().on = false;
+        assert!(!selected_part(&l, &sel).unwrap().mask.unwrap().on);
     }
 }

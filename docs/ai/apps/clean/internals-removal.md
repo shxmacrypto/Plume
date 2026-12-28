@@ -7,7 +7,7 @@ Source: `src/clean.rs`.
 ## Order of a cleanup
 
 1. Cleanup page "Clean selected" (`Hit::Clean`) → only if `ready(sugg)` → `Modal::Confirm` showing `confirm_lines`.
-2. OK → `App::start_clean`: `jobs = to_clean(sugg)` (ticked, not blocked; review kinds with at least one ticked item; others with a selected size > 0). The Recycle Bin counts as ready even when Windows reports it empty, but `to_clean` drops it when its size is 0.
+2. OK → `App::start_clean`: `jobs = to_clean(sugg)` (ticked, not blocked; review kinds with at least one ticked item; others with a selected size > 0), the Recycle Bin first whatever the order of the page, so that what the other jobs send there is still there afterwards. The Recycle Bin counts as ready even when Windows reports it empty, but `to_clean` drops it when its size is 0.
 3. Worker thread: for each job `clean(s, recycle, places)`; outcomes summed (`Outcome { freed, removed, failed, refused }`).
 4. Back in the window: result card, every suggestion unticked, duplicates marked "not yet", everything measured again.
 
@@ -19,6 +19,7 @@ Source: `src/clean.rs`.
 - `OldDownloads` → each ticked item is measured again just before (`download_unchanged`: same kind, same size, same newest date via `download_measure`, the function the listing uses); one that changed (something saved in it, written again) is counted failed and kept; the rest go to `remove`.
 - `Large` → ticked items split: a file changed since the scan (`unchanged` false: not a file, other size or other modified time) is counted failed and kept; the rest go to `remove`.
 - `Temp`, `SystemTemp` → each item is measured again (`temp_measure`: size, newest date); one written in since is counted failed and kept.
+- `Browser` → nothing when the browser runs now (`running()` is read again: it may have been opened since the measure): all counted failed. Otherwise as below.
 - every other kind → `remove(to_remove())` (non-review kinds: every item listed at measure time). These are caches, thumbnails, crash reports and Windows update/dump folders: what an app writes into them meanwhile is disposable too, so their items are not measured again.
 
 ## `remove(paths, recycle, places)`

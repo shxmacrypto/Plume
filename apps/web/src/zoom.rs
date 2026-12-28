@@ -27,15 +27,17 @@ impl App {
         (self.cfg["zoomSite"] != false && !h.is_empty()).then(|| self.cfg["zooms"].get(&h).and_then(Value::as_f64)).flatten().map(|z| z.clamp(0.25, 5.0))
     }
 
-    /// The tab shows another site (or a new view): its own zoom.
-    pub fn zoom_apply(&mut self, i: usize) {
-        let z = self.zoom_of(&self.tabs[i]).unwrap_or(self.zoom_default());
-        if let Some(v) = &self.tabs[i].view
+    /// The tab `id` shows another site (or a new view): its own zoom.
+    pub fn zoom_apply(&mut self, id: u32) {
+        let Some(own) = self.every_tab().find(|t| t.id == id).map(|t| self.zoom_of(t)) else { return };
+        let z = own.unwrap_or(self.zoom_default());
+        let Some(t) = self.tab_mut(id) else { return };
+        if let Some(v) = &t.view
             && !same(view_zoom(v), z)
         {
             let _ = v.zoom(z);
         }
-        self.tabs[i].zoom = z;
+        t.zoom = z;
     }
 
     /// The person chose `z` for the site of tab `i`; None: back to the zoom of all pages.

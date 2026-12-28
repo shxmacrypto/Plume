@@ -25,7 +25,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 130: fn gone() -> String
 135: fn own(doc: &mut Document, page: usize, at: usize) -> Res<(ObjectId, ObjectId)> — The annotation as an object of its own (some files write it inside the page's list), and its page.
 149: fn set_list(doc: &mut Document, page: ObjectId, all: Vec<Object>) -> Res<()>
-160: fn refs(o: &Object, out: &mut Vec<ObjectId>) — The objects `o` points to directly.
+160: pub fn refs(o: &Object, out: &mut Vec<ObjectId>) — The objects `o` points to directly.
 171: fn forget(o: &mut Object, dead: &HashSet<ObjectId>) — Takes the references to `dead` out of an object.
 192: pub fn delete(doc: &mut Document, page: usize, at: usize) -> Res<()> — Deletes an annotation, the window its comment opens in and the answers to it.
 238: pub fn shift(doc: &mut Document, page: usize, at: usize, by: (f32, f32)) -> Res<()> — Moves an annotation by view points.
@@ -39,134 +39,140 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 22: pub type Res<T> = Result<T, String>;
 24: fn e(x: impl std::fmt::Display) -> String
 32: pub enum LoadError — Why a file could not be read.
-39: pub fn load(bytes: &[u8], password: Option<&str>) -> Result<Document, LoadError> — Reads a PDF from memory.
-56: fn ensure_id(doc: &mut Document) — A file ID (needed to protect a file with a password).
-74: fn random_key() -> Res<[u8; 32]> — 256 bits from Windows' generator: the key of a protected file.
-86: pub fn protection_problem(doc: &Document) -> Option<String> — Why the protection the file was opened with cannot be written again (None: it can, or there is none).
-114: pub fn may_unprotect(doc: &Document, password: Option<&str>) -> bool — The file's protection may be changed or removed: it keeps nothing back, or `password` is its author's.
-130: pub fn to_bytes(doc: &Document, password: Option<&str>) -> Res<Vec<u8>> — The file's bytes, protected as the file it comes from was (see `protection_problem`;
-163: pub fn to_bytes_unprotected(doc: &Document) -> Res<Vec<u8>> — The file's bytes without any protection (only when the person chose it: see `protection_problem`).
-170: pub fn save(doc: &Document, path: &Path, password: Option<&str>) -> Res<()> — Writes the file next to its place first, then puts it in place: a failure never leaves half a file.
-177: pub fn reserve_file(folder: &Path, stem: &str) -> Res<std::path::PathBuf> — A file name in `folder` nobody uses: "name.pdf", else "name (2).pdf"… It is created (empty) at once, so two writes never pick the 
-189: pub fn write_file(path: &Path, bytes: &[u8]) -> Res<()>
-202: pub struct PageGeom — A page's visible box (in PDF units: points, y going up) and its rotation (clockwise, 0/90/180/270).
-211: PageGeom::fn default() -> Self
-218: PageGeom::pub fn size(self) -> (f32, f32) — Size as displayed (points), rotation applied.
-224: PageGeom::pub fn pdf_point(self, x: f32, y: f32) -> (f32, f32) — View points (from the displayed top-left corner) → PDF coordinates.
-234: PageGeom::pub fn view_point(self, px: f32, py: f32) -> (f32, f32) — PDF coordinates → view points.
-244: PageGeom::pub fn pdf_rect(self, r: [f32; 4]) -> [f32; 4] — A view rectangle (x, y, w, h) → PDF rectangle (x0, y0, x1, y1).
-251: PageGeom::pub fn view_rect(self, r: [f32; 4]) -> [f32; 4] — A PDF rectangle (x0, y0, x1, y1) → view rectangle (x, y, w, h).
-259: pub fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object
-264: fn inherited(doc: &Document, page: ObjectId, key: &[u8]) -> Option<Object> — A page attribute, looked up the page tree (MediaBox, CropBox, Rotate and Resources are inherited).
-276: pub fn num(o: &Object) -> Option<f32>
-284: pub fn rect_of(doc: &Document, o: &Object) -> Option<[f32; 4]>
-293: pub fn page_ids(doc: &Document) -> Vec<ObjectId>
-298: fn quarter(degrees: i32) -> i32 — An angle as the nearest quarter turn: 0, 90, 180 or 270.
-302: pub fn geometry(doc: &Document, page: ObjectId) -> PageGeom
-315: pub fn geometries(doc: &Document) -> Vec<PageGeom>
-321: fn root_pages(doc: &Document) -> Res<ObjectId>
-327: pub fn flatten(doc: &mut Document) -> Res<ObjectId> — Makes every page a direct child of the root of the page tree, with its inherited attributes copied into it: reordering and deletin
-348: fn set_kids(doc: &mut Document, root: ObjectId, pages: &[ObjectId]) -> Res<()>
-356: pub fn set_order(doc: &mut Document, order: &[usize]) -> Res<()> — Keeps the pages `order` (indices of the current pages), in that order.
-383: fn forget_pages(doc: &mut Document, mut dead: HashSet<ObjectId>) — Pages taken out of the page tree leave nothing of themselves in the file: lopdf writes every object it holds, reachable or not, an
-446: fn refs_in(doc: &Document, id: ObjectId, key: &[u8]) -> Vec<ObjectId> — The references a dictionary holds in its array `key` (directly or through a reference to the array).
-455: fn kids_of(doc: &Document, id: ObjectId) -> Vec<ObjectId>
-460: fn form_roots(doc: &Document) -> Vec<ObjectId> — The form's top fields (/AcroForm /Fields).
-473: fn field_gone(doc: &Document, id: ObjectId, dead: &HashSet<ObjectId>, seen: &mut HashSet<ObjectId>, gone: &mut Vec<ObjectId>, depth: u32) -> bool — Whether field `id` is gone: a box on a page gone, or a field whose fields and boxes are all gone (those found below it are added t
-499: fn drop_nulls(doc: &mut Document, id: ObjectId, key: &[u8]) — Removes the nulls of the array at `key` of dictionary `id` (directly there, or the array object it refers to).
-512: fn named_dests(doc: &Document) -> HashMap<Vec<u8>, Object> — The named destinations (catalog /Dests, and the name tree /Names /Dests): name → destination.
-549: fn dest_page(doc: &Document, d: &Object, names: &HashMap<Vec<u8>, Object>, depth: u32) -> Option<ObjectId> — The page a destination leads to (an explicit one, or a named one).
-562: fn outline_target(doc: &Document, item: &Dictionary, names: &HashMap<Vec<u8>, Object>) -> Option<ObjectId> — The page a bookmark leads to (/Dest, or a GoTo action).
-576: fn prune_outline( — Removes the bookmarks below outline node `node` that lead to a page in `dead` (one that still holds others stays, leading nowhere,
-651: pub fn moved_order(n: usize, moving: &[usize], to: usize) -> Vec<usize> — The new order once the pages `moving` are put before page `to` (0..=n, n: at the end).
-664: pub fn move_pages(doc: &mut Document, moving: &[usize], to: usize) -> Res<()>
-669: pub fn delete_pages(doc: &mut Document, del: &[usize]) -> Res<()>
-676: pub fn rotate_pages(doc: &mut Document, pages: &[usize], delta: i32) -> Res<()> — Turns pages by `delta` degrees (clockwise;
-688: pub fn extract(doc: &Document, pages: &[usize]) -> Res<Document> — A new document holding only `pages` (in that order).
-703: pub fn parse_ranges(s: &str, n: usize) -> Res<Vec<(usize, usize)>> — "1-3, 5, 8-" (pages from 1) → ranges of page indices (from 0), each (first, last).
-726: pub fn split(doc: &Document, ranges: &[(usize, usize)]) -> Res<Vec<Document>>
-731: pub fn append(doc: &mut Document, mut other: Document) -> Res<()> — Adds the pages of `other` at the end of `doc` (its form fields too).
-800: pub fn merge(mut docs: Vec<Document>) -> Res<Document> — Merges documents in order into one.
-814: pub struct OutlineItem
-821: const MAX_OUTLINE: usize = 100_000; — The most bookmarks read, and how deep (a real outline is far below both).
-822: const MAX_OUTLINE_DEPTH: usize = 64;
-825: fn title_text(o: &Object) -> String — A bookmark's title: UTF-16 (either order, with its mark), UTF-8, or PDFDocEncoding.
-844: pub fn outline(doc: &Document) -> Vec<OutlineItem> — The bookmarks leading to a page of this file, in order.
-875: pub enum Kind
-887: Kind::pub const MARKS: [Kind; 3] = [Kind::Highlight, Kind::Underline, Kind::StrikeOut]; — The marks made on the text, in the order the window offers them.
-889: Kind::pub fn is_mark(self) -> bool
-894: Kind::pub fn mark_box(self, [x, y, w, h]: [f32; 4]) -> [f32; 4] — What a mark draws on a line of text (x, y, w, h in view points): all of it, or a line under it or through it.
-906: pub struct Annot — An annotation being made in the window, in view points of its page.
-925: pub fn pdf_date() -> String — "D:20261111093000Z" for now.
-941: pub fn real(v: f32) -> Object
-945: pub fn op(name: &str, args: &[f32]) -> Operation
-949: pub fn op_o(name: &str, args: Vec<Object>) -> Operation
-953: pub fn rect_obj(r: [f32; 4]) -> Vec<Object>
-957: pub fn helv() -> Dictionary
-962: pub fn helv_width(ch: char) -> f32 — Helvetica's advance widths (thousandths of the font size) for the characters typed most.
-974: pub fn helv_bold_width(ch: char) -> f32 — Helvetica-Bold's advance widths (thousandths of the font size).
-986: fn latin_width(ch: char) -> f32 — Widths of the Windows Latin characters beyond ASCII that text often holds (same in both weights).
-997: pub fn text_width_pt(s: &str, size: f32) -> f32
-1002: pub fn wrap(text: &str, width: f32, size: f32) -> Vec<String> — Text cut into lines that fit `width` points.
-1031: pub fn latin(s: &str) -> bool — `s` holds only what Helvetica shows (Windows' Latin encoding, and line breaks).
-1036: pub fn text_box_height(text: &str, width: f32, size: f32) -> f32 — The height a text box needs for `text` (points): its lines, 1.2 times the size apart, and its margins.
-1042: pub fn text_box_width(w: f32, size: f32) -> f32 — The width of the lines of a text box `w` points wide.
-1048: pub fn winansi(s: &str) -> Vec<u8> — Text in Windows' Latin encoding (what Helvetica with /WinAnsiEncoding shows);
-1088: fn appearance(doc: &mut Document, bbox: [f32; 4], matrix: Option<[f32; 6]>, resources: Dictionary, ops: Vec<Operation>) -> Res<ObjectId> — An appearance (form XObject) for an annotation.
-1098: fn upright(rotate: i32) -> Option<[f32; 6]> — Matrix turning a drawing made upright (as the page is displayed) back into the page's own direction.
-1107: fn add_to_page(doc: &mut Document, page: ObjectId, annot: ObjectId) -> Res<()>
-1126: fn union(rs: &[[f32; 4]]) -> [f32; 4]
-1135: fn strokes_pdf(a: &Annot, g: &PageGeom) -> Vec<Vec<(f32, f32)>> — Strokes of an ink drawing or a signature, in PDF coordinates.
-1143: fn stroke_ops(strokes: &[Vec<(f32, f32)>], color: [f32; 3], width: f32) -> Vec<Operation>
-1160: pub fn next_nm(date: &str) -> String — A name for a new annotation (/NM) no other one has: the time, this process and a counter of this process.
-1167: pub fn text_da(size: f32, c: [f32; 3]) -> String — How a text box says its size and colour (/DA).
-1174: pub fn text_box_look( — The look of a text box of `w` × `h`, upright on a page turned by `rotate`, on a `ground` and in a `line` (its width) if it has the
-1200: pub fn add_annots(doc: &mut Document, annots: &[Annot]) -> Res<()> — Writes annotations into the document, as /Annot objects each with its appearance.
-1321: pub struct FileAnnot — An annotation found in a file.
-1331: pub fn read_annots(doc: &Document) -> Vec<FileAnnot>
-1351: const FF_READ_ONLY: i64 = 1;
-1352: const FF_MULTILINE: i64 = 1 << 12;
-1353: const FF_PASSWORD: i64 = 1 << 13;
-1354: const FF_NO_TOGGLE_TO_OFF: i64 = 1 << 14;
-1355: const FF_RADIO: i64 = 1 << 15;
-1356: const FF_PUSHBUTTON: i64 = 1 << 16;
-1357: const FF_COMBO: i64 = 1 << 17;
-1358: const FF_EDIT: i64 = 1 << 18;
-1359: const FF_MULTI_SELECT: i64 = 1 << 21;
-1361: const F_HIDDEN: i64 = 1 << 1;
-1362: const F_NO_VIEW: i64 = 1 << 5;
-1366: pub enum FieldKind — What a form field is.
-1379: pub struct Field — A form field's place on a page (one per widget).
-1408: Field::pub fn multiline(&self) -> bool
-1413: Field::pub fn password(&self) -> bool — A password field: what is typed is never shown, nor written in the file (12.7.4.3).
-1418: Field::pub fn multi(&self) -> bool — A list box where several options may be chosen.
-1423: Field::pub fn typed(&self) -> bool — A drop-down list one may also type a value in.
-1428: Field::pub fn locked(&self) -> bool — Nothing can be changed here: a read-only field, or a box that is not shown.
-1434: pub enum FieldValue
-1444: pub fn current(all: &[Field], i: usize) -> Option<FieldValue> — The value field `i` of `all` (as [`fields`] gives them) has in the file.
-1458: pub fn radio_click(f: &Field, cur: &FieldValue) -> Option<FieldValue> — A click on radio button `f` while its group's value is `cur`: the group's new value, or None when nothing changes (the button chos
-1469: pub fn choice_pick(f: &Field, cur: &FieldValue, k: usize) -> FieldValue — Option `k` picked in the options of field `f` whose value is `cur`: the new value.
-1490: pub fn list_rows(h: f32) -> (f32, f32, usize) — A list box `h` points high: its font size, the height of a row and how many rows show.
-1498: pub fn list_top(n: usize, chosen: &[usize], top: usize, rows: usize) -> usize — The first of `n` options a list box of `rows` rows shows: `top` (the file's), moved only when the first option chosen would not be
-1507: fn acroform_id(doc: &mut Document) -> Res<ObjectId>
-1524: fn name_of(o: Option<&Object>) -> Option<Vec<u8>>
-1529: fn on_name(doc: &Document, widget: &Dictionary) -> Option<Vec<u8>> — The name of a checkbox's or radio button's "on" state, from its appearances (often "Yes" for a checkbox).
-1541: fn choice_options(doc: &Document, d: &Dictionary) -> Vec<(String, String)> — The options of a choice field (/Opt): each a text, or a pair [value written in the file, text shown].
-1561: fn choice_chosen(doc: &Document, d: &Dictionary, options: &[(String, String)]) -> (Vec<usize>, String) — The options chosen in a choice field, and the text typed when its value is none of them.
-1597: pub fn fields(doc: &Document) -> Vec<Field>
-1726: struct Face — A field's box: its size in the direction of its text, and the matrix that turns it (/MK /R, for a form made on turned pages).
-1733: Face::fn of(doc: &Document, f: &Field) -> Face
-1747: Face::fn look(&self, doc: &mut Document, resources: Dictionary, ops: Vec<Operation>) -> Res<ObjectId>
-1753: pub fn field_size(h: f32, multiline: bool) -> f32 — The size of a field's text, for its height (points).
-1758: pub fn field_top(h: f32, multiline: bool) -> f32 — Where that text starts, from the top of the field.
-1764: fn text_look(doc: &mut Document, f: &Face, text: &str, multiline: bool) -> Res<ObjectId> — The look of a text field, or of a drop-down list showing `text`: a form XObject.
-1784: fn list_look(doc: &mut Document, f: &Face, options: &[(String, String)], chosen: &[usize], top: usize) -> Res<ObjectId> — The look of a list box: its rows from option `top`, the chosen ones marked.
-1806: fn disc(cx: f32, cy: f32, r: f32) -> Vec<Operation> — A filled circle (four Bézier curves).
-1819: pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> — Fills form fields (`id`: the field, as [`fields`] gives it) and draws their new look.
-1965: pub fn sample(pages: &[&str]) -> Document — A document with one page of text per entry (A4, Helvetica 14, one line per "\n"), for the tests.
-2003: pub fn sample_form() -> Document — A one-page form: a text field "name" and a checkbox "agree".
-2024: pub fn with_outline(mut doc: Document) -> Document — A document whose bookmarks point to its pages ("Part 1" → page 1…).
-2036: pub fn tests_crafted_form() -> Vec<u8> — The form of the tests written byte by byte (`tests::crafted_form`).
+39: const MAX_NUMBER: u32 = 8_388_607; — The highest object number readers accept (ISO 32000-1, annex C).
+43: fn settle_numbers(doc: &mut Document) — The numbers the objects of a document have, and those of the objects to come, stay in the range readers accept, whatever the file'
+55: pub fn load(bytes: &[u8], password: Option<&str>) -> Result<Document, LoadError> — Reads a PDF from memory.
+75: fn ensure_id(doc: &mut Document) — A file ID (needed to protect a file with a password).
+93: fn random_key() -> Res<[u8; 32]> — 256 bits from Windows' generator: the key of a protected file.
+105: pub fn protection_problem(doc: &Document) -> Option<String> — Why the protection the file was opened with cannot be written again (None: it can, or there is none).
+133: pub fn may_unprotect(doc: &Document, password: Option<&str>) -> bool — The file's protection may be changed or removed: it keeps nothing back, or `password` is its author's.
+147: pub fn is_signed(doc: &Document) -> bool — Another program signed the file: a signature covers its bytes, and holds only as long as they do not change.
+161: fn prune(doc: &mut Document) — Leaves out of a document about to be written what nothing in it leads to any more: the look a text box or a field had before its w
+176: pub fn to_bytes(doc: &Document, password: Option<&str>) -> Res<Vec<u8>> — The file's bytes, protected as the file it comes from was (see `protection_problem`;
+210: pub fn to_bytes_unprotected(doc: &Document) -> Res<Vec<u8>> — The file's bytes without any protection (only when the person chose it: see `protection_problem`).
+217: pub fn save(doc: &Document, path: &Path, password: Option<&str>) -> Res<()> — Writes the file next to its place first, then puts it in place: a failure never leaves half a file.
+224: pub fn reserve_file(folder: &Path, stem: &str) -> Res<std::path::PathBuf> — A file name in `folder` nobody uses: "name.pdf", else "name (2).pdf"… It is created (empty) at once, so two writes never pick the
+236: pub fn write_file(path: &Path, bytes: &[u8]) -> Res<()>
+258: pub struct PageGeom — A page's visible box (in PDF units: points, y going up) and its rotation (clockwise, 0/90/180/270).
+267: PageGeom::fn default() -> Self
+274: PageGeom::pub fn size(self) -> (f32, f32) — Size as displayed (points), rotation applied.
+280: PageGeom::pub fn pdf_point(self, x: f32, y: f32) -> (f32, f32) — View points (from the displayed top-left corner) → PDF coordinates.
+290: PageGeom::pub fn view_point(self, px: f32, py: f32) -> (f32, f32) — PDF coordinates → view points.
+300: PageGeom::pub fn pdf_rect(self, r: [f32; 4]) -> [f32; 4] — A view rectangle (x, y, w, h) → PDF rectangle (x0, y0, x1, y1).
+307: PageGeom::pub fn view_rect(self, r: [f32; 4]) -> [f32; 4] — A PDF rectangle (x0, y0, x1, y1) → view rectangle (x, y, w, h).
+315: pub fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object
+320: fn inherited(doc: &Document, page: ObjectId, key: &[u8]) -> Option<Object> — A page attribute, looked up the page tree (MediaBox, CropBox, Rotate and Resources are inherited).
+332: pub fn num(o: &Object) -> Option<f32>
+340: pub fn rect_of(doc: &Document, o: &Object) -> Option<[f32; 4]>
+349: pub fn page_ids(doc: &Document) -> Vec<ObjectId>
+354: fn quarter(degrees: i32) -> i32 — An angle as the nearest quarter turn: 0, 90, 180 or 270.
+358: pub fn geometry(doc: &Document, page: ObjectId) -> PageGeom
+371: pub fn geometries(doc: &Document) -> Vec<PageGeom>
+377: fn root_pages(doc: &Document) -> Res<ObjectId>
+383: pub fn flatten(doc: &mut Document) -> Res<ObjectId> — Makes every page a direct child of the root of the page tree, with its inherited attributes copied into it: reordering and deletin
+404: fn set_kids(doc: &mut Document, root: ObjectId, pages: &[ObjectId]) -> Res<()>
+412: pub fn set_order(doc: &mut Document, order: &[usize]) -> Res<()> — Keeps the pages `order` (indices of the current pages), in that order.
+439: fn forget_pages(doc: &mut Document, mut dead: HashSet<ObjectId>) — Pages taken out of the page tree leave nothing of themselves in the file: lopdf writes every object it holds, reachable or not, an
+502: fn refs_in(doc: &Document, id: ObjectId, key: &[u8]) -> Vec<ObjectId> — The references a dictionary holds in its array `key` (directly or through a reference to the array).
+511: fn kids_of(doc: &Document, id: ObjectId) -> Vec<ObjectId>
+516: fn form_roots(doc: &Document) -> Vec<ObjectId> — The form's top fields (/AcroForm /Fields).
+529: fn field_gone(doc: &Document, id: ObjectId, dead: &HashSet<ObjectId>, seen: &mut HashSet<ObjectId>, gone: &mut Vec<ObjectId>, depth: u32) -> bool — Whether field `id` is gone: a box on a page gone, or a field whose fields and boxes are all gone (those found below it are added t
+555: fn drop_nulls(doc: &mut Document, id: ObjectId, key: &[u8]) — Removes the nulls of the array at `key` of dictionary `id` (directly there, or the array object it refers to).
+568: fn named_dests(doc: &Document) -> HashMap<Vec<u8>, Object> — The named destinations (catalog /Dests, and the name tree /Names /Dests): name → destination.
+605: fn dest_page(doc: &Document, d: &Object, names: &HashMap<Vec<u8>, Object>, depth: u32) -> Option<ObjectId> — The page a destination leads to (an explicit one, or a named one).
+618: fn outline_target(doc: &Document, item: &Dictionary, names: &HashMap<Vec<u8>, Object>) -> Option<ObjectId> — The page a bookmark leads to (/Dest, or a GoTo action).
+632: fn prune_outline( — Removes the bookmarks below outline node `node` that lead to a page in `dead` (one that still holds others stays, leading nowhere,
+707: pub fn moved_order(n: usize, moving: &[usize], to: usize) -> Vec<usize> — The new order once the pages `moving` are put before page `to` (0..=n, n: at the end).
+720: pub fn move_pages(doc: &mut Document, moving: &[usize], to: usize) -> Res<()>
+725: pub fn delete_pages(doc: &mut Document, del: &[usize]) -> Res<()>
+732: pub fn rotate_pages(doc: &mut Document, pages: &[usize], delta: i32) -> Res<()> — Turns pages by `delta` degrees (clockwise;
+744: pub fn extract(doc: &Document, pages: &[usize]) -> Res<Document> — A new document holding only `pages` (in that order).
+759: pub fn parse_ranges(s: &str, n: usize) -> Res<Vec<(usize, usize)>> — "1-3, 5, 8-" (pages from 1) → ranges of page indices (from 0), each (first, last).
+782: pub fn split(doc: &Document, ranges: &[(usize, usize)]) -> Res<Vec<Document>>
+787: pub fn append(doc: &mut Document, mut other: Document) -> Res<()> — Adds the pages of `other` at the end of `doc` (its form fields too).
+857: pub fn merge(mut docs: Vec<Document>) -> Res<Document> — Merges documents in order into one.
+871: pub struct OutlineItem
+878: const MAX_OUTLINE: usize = 100_000; — The most bookmarks read, and how deep (a real outline is far below both).
+879: const MAX_OUTLINE_DEPTH: usize = 64;
+882: fn title_text(o: &Object) -> String — A bookmark's title: UTF-16 (either order, with its mark), UTF-8, or PDFDocEncoding.
+901: pub fn outline(doc: &Document) -> Vec<OutlineItem> — The bookmarks leading to a page of this file, in order.
+932: pub enum Kind
+944: Kind::pub const MARKS: [Kind; 3] = [Kind::Highlight, Kind::Underline, Kind::StrikeOut]; — The marks made on the text, in the order the window offers them.
+946: Kind::pub fn is_mark(self) -> bool
+951: Kind::pub fn mark_box(self, [x, y, w, h]: [f32; 4]) -> [f32; 4] — What a mark draws on a line of text (x, y, w, h in view points): all of it, or a line under it or through it.
+963: pub struct Annot — An annotation being made in the window, in view points of its page.
+982: pub fn pdf_date() -> String — "D:20261111093000Z" for now.
+998: pub fn real(v: f32) -> Object
+1002: pub fn op(name: &str, args: &[f32]) -> Operation
+1006: pub fn op_o(name: &str, args: Vec<Object>) -> Operation
+1010: pub fn rect_obj(r: [f32; 4]) -> Vec<Object>
+1014: pub fn helv() -> Dictionary
+1019: pub fn helv_width(ch: char) -> f32 — Helvetica's advance widths (thousandths of the font size) for the characters typed most.
+1031: pub fn helv_bold_width(ch: char) -> f32 — Helvetica-Bold's advance widths (thousandths of the font size).
+1043: fn latin_width(ch: char) -> f32 — Widths of the Windows Latin characters beyond ASCII that text often holds (same in both weights).
+1054: pub fn text_width_pt(s: &str, size: f32) -> f32
+1059: pub fn wrap(text: &str, width: f32, size: f32) -> Vec<String> — Text cut into lines that fit `width` points.
+1088: pub fn latin(s: &str) -> bool — `s` holds only what Helvetica shows (Windows' Latin encoding, and line breaks).
+1093: pub fn text_box_height(text: &str, width: f32, size: f32) -> f32 — The height a text box needs for `text` (points): its lines, 1.2 times the size apart, and its margins.
+1099: pub fn text_box_width(w: f32, size: f32) -> f32 — The width of the lines of a text box `w` points wide.
+1105: pub fn winansi(s: &str) -> Vec<u8> — Text in Windows' Latin encoding (what Helvetica with /WinAnsiEncoding shows);
+1145: fn appearance(doc: &mut Document, bbox: [f32; 4], matrix: Option<[f32; 6]>, resources: Dictionary, ops: Vec<Operation>) -> Res<ObjectId> — An appearance (form XObject) for an annotation.
+1155: fn upright(rotate: i32) -> Option<[f32; 6]> — Matrix turning a drawing made upright (as the page is displayed) back into the page's own direction.
+1164: fn add_to_page(doc: &mut Document, page: ObjectId, annot: ObjectId) -> Res<()>
+1183: fn union(rs: &[[f32; 4]]) -> [f32; 4]
+1192: fn strokes_pdf(a: &Annot, g: &PageGeom) -> Vec<Vec<(f32, f32)>> — Strokes of an ink drawing or a signature, in PDF coordinates.
+1200: fn stroke_ops(strokes: &[Vec<(f32, f32)>], color: [f32; 3], width: f32) -> Vec<Operation>
+1217: pub fn next_nm(date: &str) -> String — A name for a new annotation (/NM) no other one has: the time, this process and a counter of this process.
+1224: pub fn text_da(size: f32, c: [f32; 3]) -> String — How a text box says its size and colour (/DA).
+1231: pub fn text_box_look( — The look of a text box of `w` × `h`, upright on a page turned by `rotate`, on a `ground` and in a `line` (its width) if it has the
+1257: pub fn add_annots(doc: &mut Document, annots: &[Annot]) -> Res<()> — Writes annotations into the document, as /Annot objects each with its appearance.
+1378: pub struct FileAnnot — An annotation found in a file.
+1388: pub fn read_annots(doc: &Document) -> Vec<FileAnnot>
+1408: const FF_READ_ONLY: i64 = 1;
+1409: const FF_MULTILINE: i64 = 1 << 12;
+1410: const FF_PASSWORD: i64 = 1 << 13;
+1411: const FF_NO_TOGGLE_TO_OFF: i64 = 1 << 14;
+1412: const FF_RADIO: i64 = 1 << 15;
+1413: const FF_PUSHBUTTON: i64 = 1 << 16;
+1414: const FF_COMBO: i64 = 1 << 17;
+1415: const FF_EDIT: i64 = 1 << 18;
+1416: const FF_MULTI_SELECT: i64 = 1 << 21;
+1418: const F_HIDDEN: i64 = 1 << 1;
+1419: const F_NO_VIEW: i64 = 1 << 5;
+1423: pub enum FieldKind — What a form field is.
+1436: pub struct Field — A form field's place on a page (one per widget).
+1467: Field::pub fn multiline(&self) -> bool
+1472: Field::pub fn password(&self) -> bool — A password field: what is typed is never shown, nor written in the file (12.7.4.3).
+1477: Field::pub fn multi(&self) -> bool — A list box where several options may be chosen.
+1482: Field::pub fn typed(&self) -> bool — A drop-down list one may also type a value in.
+1487: Field::pub fn locked(&self) -> bool — Nothing can be changed here: a read-only field, or a box that is not shown.
+1493: pub enum FieldValue
+1503: pub fn current(all: &[Field], i: usize) -> Option<FieldValue> — The value field `i` of `all` (as [`fields`] gives them) has in the file.
+1517: pub fn radio_click(f: &Field, cur: &FieldValue) -> Option<FieldValue> — A click on radio button `f` while its group's value is `cur`: the group's new value, or None when nothing changes (the button chos
+1527: pub fn click_box(f: &Field, cur: &FieldValue) -> Option<FieldValue> — A click on a box to tick or a radio button `f` while its field's value is `cur`: the new value (None: nothing changes).
+1536: pub fn choice_pick(f: &Field, cur: &FieldValue, k: usize) -> FieldValue — Option `k` picked in the options of field `f` whose value is `cur`: the new value.
+1557: pub fn list_rows(h: f32) -> (f32, f32, usize) — A list box `h` points high: its font size, the height of a row and how many rows show.
+1565: pub fn list_top(n: usize, chosen: &[usize], top: usize, rows: usize) -> usize — The first of `n` options a list box of `rows` rows shows: `top` (the file's), moved only when the first option chosen would not be
+1574: fn acroform_id(doc: &mut Document) -> Res<ObjectId>
+1591: fn name_of(o: Option<&Object>) -> Option<Vec<u8>>
+1596: fn on_name(doc: &Document, widget: &Dictionary) -> Option<Vec<u8>> — The name of a checkbox's or radio button's "on" state, from its appearances (often "Yes" for a checkbox).
+1608: fn choice_options(doc: &Document, d: &Dictionary) -> Vec<(String, String)> — The options of a choice field (/Opt): each a text, or a pair [value written in the file, text shown].
+1628: fn choice_chosen(doc: &Document, d: &Dictionary, options: &[(String, String)]) -> (Vec<usize>, String) — The options chosen in a choice field, and the text typed when its value is none of them.
+1664: pub fn fields(doc: &Document) -> Vec<Field>
+1803: struct Face — A field's box: its size in the direction of its text, and the matrix that turns it (/MK /R, for a form made on turned pages).
+1810: Face::fn of(doc: &Document, f: &Field) -> Face
+1824: Face::fn look(&self, doc: &mut Document, resources: Dictionary, ops: Vec<Operation>) -> Res<ObjectId>
+1830: pub fn field_size(h: f32, multiline: bool) -> f32 — The size of a field's text, for its height (points).
+1835: pub fn field_top(h: f32, multiline: bool) -> f32 — Where that text starts, from the top of the field.
+1841: fn text_look(doc: &mut Document, f: &Face, text: &str, multiline: bool) -> Res<ObjectId> — The look of a text field, or of a drop-down list showing `text`: a form XObject.
+1861: fn list_look(doc: &mut Document, f: &Face, options: &[(String, String)], chosen: &[usize], top: usize) -> Res<ObjectId> — The look of a list box: its rows from option `top`, the chosen ones marked.
+1883: fn disc(cx: f32, cy: f32, r: f32) -> Vec<Operation> — A filled circle (four Bézier curves).
+1896: fn tick(w: f32, h: f32) -> Vec<Operation> — A check mark.
+1912: pub fn fill(doc: &mut Document, values: &[(ObjectId, FieldValue)]) -> Res<()> — Fills form fields (`id`: the field, as [`fields`] gives it) and draws their new look.
+2050: pub fn sample(pages: &[&str]) -> Document — A document with one page of text per entry (A4, Helvetica 14, one line per "\n"), for the tests.
+2088: pub fn sample_form() -> Document — A one-page form: a text field "name" and a checkbox "agree".
+2109: pub fn with_outline(mut doc: Document) -> Document — A document whose bookmarks point to its pages ("Part 1" → page 1…).
+2121: pub fn tests_crafted_form() -> Vec<u8> — The form of the tests written byte by byte (`tests::crafted_form`).
 
 ## apps/pdf/src/fonts.rs
 32: pub const ASCENT: f32 = 0.9; — The height of the first line above its baseline, in font sizes (the same for both ways of writing).
@@ -233,22 +239,34 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 55: fn fr(en: &str) -> Option<&'static str>
 
 ## apps/pdf/src/main.rs
-37: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-pdf-256.png");
-38: const MARK: &str = "PlumePdfWindow";
-42: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-47: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes keep spaces together).
-68: fn main()
+44: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-pdf-256.png");
+45: const MARK: &str = "PlumePdfWindow";
+49: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+54: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes keep spaces together).
+77: struct Place — This program's place as the one copy with a window (`plume_ui::launch`).
+83: Place::fn take(line: String) -> Place
+95: Place::fn drop(&mut self)
+104: fn answer_windows() — What Windows asks this thread meanwhile (the end of the session, a change of settings) is answered, then a short rest.
+116: fn main()
 
 ## apps/pdf/src/print.rs
-9: pub fn pages_from_ranges(ranges: &[(u32, u32)], n: usize) -> Vec<usize> — Page numbers chosen in the dialog (from 1, inclusive) → page indices, within `n` pages.
-27: pub struct Printed — What was printed: how many pages, and the ones that could not be (from 0).
-33: pub fn page_list(pages: &[usize]) -> String — Page numbers for people: "2, 5-7".
-46: pub fn other_way(pw: f32, ph: f32, aw: f32, ah: f32) -> bool — A page of `pw` × `ph` lies the other way than the paper (`aw` × `ah`).
-52: pub fn turned(px: &[u8], w: usize, h: usize) -> Vec<u8> — A picture of `w` × `h` pixels of 4 bytes, turned a quarter to the left: `h` × `w`.
-65: pub fn fit(pw: f32, ph: f32, aw: f32, ah: f32) -> (i32, i32, i32, i32) — Where a page of `pw` × `ph` goes in an area of `aw` × `ah`: (x, y, w, h), centered, proportions kept.
-73: pub fn run( — Asks where to print, then prints in the background.
-129: fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pages: &[usize], turn: bool) -> Result<Printed, String>
-210: pub fn run( — Test build: no dialog, nothing printed;
+15: pub static JOBS: Jobs = Jobs { running: AtomicUsize::new(0), last: Mutex::new(None) }; — The documents on their way to a printer.
+17: pub struct Jobs
+24: pub struct Job<'a>(&'a Jobs); — A job, counted until it is dropped.
+27: Jobs::pub fn start(&self) -> Job<'_>
+33: Jobs::fn moved(&self)
+39: Jobs::pub fn wait(&self, quiet: Duration, mut meanwhile: impl FnMut()) — Waits for the end of the jobs, doing `meanwhile` again and again.
+49: Job::pub fn page(&self) — A page is done.
+55: Job::fn drop(&mut self)
+61: pub fn pages_from_ranges(ranges: &[(u32, u32)], n: usize) -> Vec<usize> — Page numbers chosen in the dialog (from 1, inclusive) → page indices, within `n` pages.
+79: pub struct Printed — What was printed: how many pages, and the ones that could not be (from 0).
+85: pub fn page_list(pages: &[usize]) -> String — Page numbers for people: "2, 5-7".
+98: pub fn other_way(pw: f32, ph: f32, aw: f32, ah: f32) -> bool — A page of `pw` × `ph` lies the other way than the paper (`aw` × `ah`).
+104: pub fn turned(px: &[u8], w: usize, h: usize) -> Vec<u8> — A picture of `w` × `h` pixels of 4 bytes, turned a quarter to the left: `h` × `w`.
+117: pub fn fit(pw: f32, ph: f32, aw: f32, ah: f32) -> (i32, i32, i32, i32) — Where a page of `pw` × `ph` goes in an area of `aw` × `ah`: (x, y, w, h), centered, proportions kept.
+125: pub fn run( — Asks where to print, then prints in the background.
+186: fn print_pages(hdc: isize, title: &str, bytes: &[u8], password: Option<&str>, pages: &[usize], turn: bool, job: &Job) -> Result<Printed, String>
+269: pub fn run( — Test build: no dialog, nothing printed;
 
 ## apps/pdf/src/render.rs
 24: pub struct Pixels — Decoded page: premultiplied BGRA, top row first.
@@ -305,32 +323,33 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 11: pub fn data_dir() -> PathBuf
 18: fn load<T: for<'a> Deserialize<'a> + Default>(name: &str) -> T
 22: fn store<T: Serialize>(name: &str, v: &T)
-35: pub struct Settings
-60: Settings::fn default() -> Self
-79: Settings::pub fn load() -> Settings
-83: Settings::fn checked(mut self) -> Settings — What a file written by hand (or by another version) holds, kept within what the tools offer.
-91: Settings::pub fn save(&self)
-98: pub struct Memory
-105: Memory::pub fn load() -> Memory
-108: Memory::pub fn save(&self)
-111: Memory::pub fn opened(&mut self, p: &Path)
-116: Memory::pub fn key(p: &Path) -> String
-124: pub struct Signature — The signature: strokes as fractions of its box (0..1, y down) and the box's width / height.
-130: Signature::pub fn load() -> Option<Signature>
-134: Signature::pub fn save(&self)
-137: Signature::pub fn forget()
-142: Signature::pub fn from_pad(strokes: &[Vec<(f32, f32)>]) -> Option<Signature> — From strokes drawn in a pad (points in any unit): cropped to the drawing, with a small margin.
+36: pub struct Settings
+61: Settings::fn default() -> Self
+80: Settings::pub fn load() -> Settings
+84: Settings::fn checked(mut self) -> Settings — What a file written by hand (or by another version) holds, kept within what the tools offer.
+92: Settings::pub fn save(&self)
+99: pub struct Memory
+106: Memory::pub fn load() -> Memory
+109: Memory::pub fn save(&self)
+112: Memory::pub fn opened(&mut self, p: &Path)
+117: Memory::pub fn key(p: &Path) -> String
+125: pub struct Signature — The signature: strokes as fractions of its box (0..1, y down) and the box's width / height.
+131: Signature::pub fn load() -> Option<Signature>
+135: Signature::pub fn save(&self)
+138: Signature::pub fn forget()
+143: Signature::pub fn from_pad(strokes: &[Vec<(f32, f32)>]) -> Option<Signature> — From strokes drawn in a pad (points in any unit): cropped to the drawing, with a small margin.
 
 ## apps/pdf/src/test_hook.rs
-39: pub fn start(win: Window)
-62: fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value
-79: fn arr2(v: &Value) -> (f32, f32)
-83: fn paths(v: &Value) -> Vec<PathBuf>
-87: fn pages(v: &Value) -> Vec<usize>
-91: fn samples(dir: &str) -> Result<Vec<String>, String>
-117: fn run(sender: &Sender, line: &str) -> String
-386: fn return_json(tx: &mpsc::Sender<String>, v: Value)
-390: fn state(app: &mut App) -> Value
+44: pub fn shoot(c: &mut Canvas) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
+59: pub fn start(win: Window)
+82: fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value
+99: fn arr2(v: &Value) -> (f32, f32)
+103: fn paths(v: &Value) -> Vec<PathBuf>
+107: fn pages(v: &Value) -> Vec<usize>
+111: fn samples(dir: &str) -> Result<Vec<String>, String>
+137: fn run(sender: &Sender, line: &str) -> String
+422: fn return_json(tx: &mpsc::Sender<String>, v: Value)
+426: fn state(app: &mut App) -> Value
 
 ## apps/pdf/src/text.rs
 11: pub struct PageText — A page's characters, with a box (x0, y0, x1, y1) for each.
@@ -388,211 +407,225 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 101: pub enum Status
 109: pub enum Undo
 123: pub enum Protect — What the next save does with the file's protection (it is not a part of what undo gives back once saved).
-132: type Stamp = Option<(std::time::SystemTime, u64)>; — A file as it was when read or written here: the time it was changed, its size.
-134: fn stamp(p: &Path) -> Stamp
-140: fn same_file(a: &Path, b: &Path) -> bool — Two ways of writing the same file's place ("C:\\a.pdf" and "c:\\x\\..\\A.PDF", a short name, a link…).
-145: pub const UNDO_STEPS: usize = 30; — Undo steps kept per tab.
-148: pub const UNDO_DOC_BYTES: usize = 384 << 20; — What the copies of the whole document kept for undo may weigh together (counted in bytes of the file): a big file keeps fewer step
-152: pub fn push_undo(undo: &mut Vec<Undo>, u: Undo) — Adds an undo step: at most `UNDO_STEPS`, and the oldest steps go while the document copies weigh more than `UNDO_DOC_BYTES` (the n
-163: pub struct Tab
-210: Tab::fn new(path: Option<PathBuf>, name: String, bytes: Vec<u8>, ver: u64, fit: Fit) -> Tab
-249: Tab::pub fn sizes(&self) -> Vec<(f32, f32)> — Displayed page sizes in points.
-257: Tab::pub fn geom(&self, page: usize) -> PageGeom
-265: Tab::pub fn pages(&self) -> usize
-269: Tab::pub fn k(&self) -> f32
-273: Tab::pub fn editable(&self) -> bool
-278: Tab::fn step(&mut self, u: Undo) — A change is about to be made: how things are now is a step back, and what was undone is forgotten.
-284: Tab::fn saved(&mut self, written: Document) — The document was written with what was being made in it: `written` takes its place.
-304: Tab::fn save_password(&self) -> Option<String> — The password the file is written with (None: none, or the file's own protection is written again as it was).
-313: Tab::fn changed_outside(&self) -> bool — The file on disk is no longer the one read (or written) here.
-320: Tab::fn take_back(&mut self, again: bool) -> Option<bool> — Takes the last change back (or makes the one taken back again).
-355: Tab::fn keep_guard(&mut self, guard: Option<lopdf::EncryptionState>)
-363: pub enum Hit
-407: pub enum Drag
-472: pub enum Modal
-513: pub enum Step — Where setting a password is.
-522: pub enum Pending — A save waiting for the person's answer about the file's protection.
-529: pub enum EditFor
-536: pub struct Menu
-555: Menu::fn new(x: f32, y: f32, items: Vec<(String, &'static str)>) -> Menu
-563: pub struct Pal — Colours of Plume PDF: plume-ui's theme (`skin`, for the shared controls), with the accent of the app's icon.
-570: pub const ACCENT: u32 = 0xe5383b; — The accent: the main colour of Plume PDF's icon.
-573: Pal::pub fn new(dark: bool) -> Pal
-579: pub const HL_COLORS: [[f32; 3]; 4] — Annotation colors offered: highlight, ink and text.
-580: pub const INK_COLORS: [[f32; 3]; 4]
-582: pub const INK_WIDTHS: [f32; 3] = [1.0, 2.0, 5.0]; — The pen's widths and the sizes of a text box, in points.
-583: pub const TEXT_SIZES: [f32; 4] = [9.0, 12.0, 16.0, 24.0];
-584: pub const NOTE_COLOR: [f32; 3] = [1.0, 0.83, 0.3];
-586: struct PixEntry
-591: pub struct App
-653: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-657: fn file_name(p: &Path) -> String
-661: fn job_key(j: &Job) -> u64
-669: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
-749: App::pub fn note(&mut self, s: impl Into<String>)
-756: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-763: App::pub fn tab(&self) -> Option<&Tab>
-767: App::pub fn tab_mut(&mut self) -> Option<&mut Tab>
-771: App::fn new_gen(&mut self) -> u64
-776: App::fn sync_dirty(&self)
-787: App::pub fn set_theme(&mut self)
-797: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-804: App::fn default_fit(&self) -> (Fit, f32)
-815: App::pub fn open_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Files given on the command line, dropped on the window or chosen: each in its own tab.
-821: App::pub fn open_path(&mut self, p: PathBuf, cx: &mut Cx)
-852: App::fn open_doc(&mut self, name: String, doc: Document, cx: &mut Cx) — A document made here (merge): a new tab, not saved yet.
-867: App::pub fn switch_to(&mut self, i: usize, cx: &mut Cx)
-894: App::fn parse(&mut self, ver: u64, pw: Option<String>, text_only: bool) — Reads the file with lopdf in the background (for editing, text and outline).
-916: App::fn parsed(
-954: App::fn restore_page(&mut self, i: usize)
-967: App::fn on_render(&mut self, r: Reply, cx: &mut Cx)
-1009: App::fn ask_password(&mut self, wrong: bool, cx: &mut Cx)
-1017: App::fn give_password(&mut self, pw: String, cx: &mut Cx)
-1028: App::pub fn close_tab(&mut self, i: usize, force: bool, cx: &mut Cx)
-1053: App::fn remember_page_of(&mut self, i: usize)
-1064: App::fn drop_pixels(&mut self, f: impl Fn(&Job) -> bool)
-1076: App::pub fn relayout(&mut self) — Page rectangles for the current zoom (and the zoom itself, for the fitting modes).
-1086: App::pub fn current_page_of(&self, i: usize) -> usize
-1092: App::pub fn current_page(&self) -> usize
-1096: App::pub fn go_page(&mut self, p: usize, cx: &mut Cx)
-1109: App::pub fn page_screen(&self, i: usize) -> Option<Rect> — Screen rectangle of page `i`.
-1115: App::pub fn page_at(&self, p: Pt) -> Option<(usize, (f32, f32))> — The page under a screen point, and the point in that page's view points.
-1125: App::pub fn to_screen(&self, i: usize, x: f32, y: f32) -> Pt — Page `i`'s view points → screen.
-1131: App::pub fn view_rect_screen(&self, i: usize, v: [f32; 4]) -> Rect
-1137: App::pub fn zoom_to(&mut self, z: f32, anchor: Option<Pt>, cx: &mut Cx)
-1165: App::pub fn set_fit(&mut self, fit: Fit, cx: &mut Cx)
-1175: App::pub fn zoom_step(&mut self, up: bool, anchor: Option<Pt>, cx: &mut Cx)
-1186: App::pub fn scroll_by(&mut self, dx: f32, dy: f32, cx: &mut Cx)
-1198: App::pub fn pixels(&mut self, job: &Job) -> Option<Rc<Pixels>>
-1207: App::pub fn fallback(&mut self, job: &Job) -> Option<(Job, Rc<Pixels>)> — The closest picture of the same page already drawn (shown stretched while the right one comes).
-1221: App::pub fn blit(&mut self, c: &mut Canvas, job: &Job, px: &Pixels, q: Rect) — Draws a page picture (uploaded to the graphics card once, forgotten when off screen).
-1232: App::pub fn want(&mut self, wanted: Vec<Job>) — Asks for the pages wanted now (most wanted last: it is drawn first) and drops the others.
-1245: App::pub fn tidy(&mut self, c: &mut Canvas) — End of a frame: pictures not on screen leave the graphics card;
-1272: App::fn reload_tab(&mut self, cx: &mut Cx) — A new version of the current tab's document: rendered again, text read again.
-1311: App::pub fn change(&mut self, what: impl FnOnce(&mut Document) -> edit::Res<()>, cx: &mut Cx) -> bool — Changes the document's pages.
-1345: App::pub fn target_pages(&self) -> Vec<usize> — The pages an action applies to: the ones selected in the sidebar, else the current one.
-1356: App::pub fn rotate(&mut self, delta: i32, cx: &mut Cx)
-1363: App::pub fn delete_pages(&mut self, cx: &mut Cx)
-1374: App::pub fn move_pages(&mut self, moving: Vec<usize>, to: usize, cx: &mut Cx)
-1389: App::fn finished_doc(&self) -> edit::Res<Document> — The current document with what is being made written in (for saving).
-1403: App::fn write_pdf(&self, d: &Document, path: &Path, plain: bool) -> edit::Res<()> — `d` written to `path`, as the tab's file is protected (`plain`: without any protection, as the person chose).
-1409: App::pub fn save_to(&mut self, path: PathBuf, cx: &mut Cx) -> bool — Saves the current tab to `path` (a copy, or the original after confirmation).
-1414: App::fn protection_kept(&mut self, d: &Document, plain: bool, then: Pending, cx: &mut Cx) -> bool — The file's protection cannot be written again: the person is asked (save without it, or cancel).
-1426: App::pub fn save_to_with(&mut self, path: PathBuf, plain: bool, cx: &mut Cx) -> bool — `plain`: the person chose to save without the file's protection.
-1472: App::fn suggested_name(&self, suffix: &str) -> String
-1477: App::pub fn ask_save_as(&mut self, cx: &mut Cx)
-1501: App::pub fn save(&mut self, cx: &mut Cx) — Ctrl+S: a file never saved goes through "Save a copy";
-1516: App::pub fn ask_open(&mut self, cx: &mut Cx)
-1530: App::pub fn ask_merge(&mut self, cx: &mut Cx)
-1545: App::pub fn merge_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Adds files at the end of the open document, or merges them into a new one.
-1590: App::pub fn extract_to(&mut self, pages: &[usize], path: PathBuf, cx: &mut Cx) -> bool — Writes the chosen pages to a new file.
-1594: App::pub fn extract_to_with(&mut self, pages: &[usize], path: PathBuf, plain: bool, cx: &mut Cx) -> bool
-1613: App::pub fn ask_extract(&mut self, cx: &mut Cx)
-1633: App::pub fn split_to(&mut self, ranges_text: &str, folder: &Path, cx: &mut Cx) -> usize — Splits into files in `folder`, one per range ("1-3, 4-6").
-1637: App::pub fn split_to_with(&mut self, ranges_text: &str, folder: &Path, plain: bool, cx: &mut Cx) -> usize
-1676: App::pub fn print(&mut self, cx: &mut Cx)
-1718: App::fn push_undo_annots(&mut self)
-1726: App::fn push_undo_drag(&mut self) — The same, before a drag that may move nothing (see `redo_aside`).
-1731: App::pub fn add_annot(&mut self, a: Annot, cx: &mut Cx) -> usize
-1742: App::pub fn remove_annot(&mut self, i: usize, cx: &mut Cx)
-1755: App::pub fn delete_old(&mut self, i: usize, cx: &mut Cx)
-1764: App::pub fn edit_old(&mut self, i: usize, cx: &mut Cx)
-1778: App::fn old_shift(&self, i: usize, by: (f32, f32)) -> (f32, f32) — How far annotation `i` may go for a move of `by` view points: it stays on its page.
-1787: App::fn set_protect(&mut self, p: Protect, cx: &mut Cx)
-1798: App::pub fn has_protection(&self) -> bool — The document has a protection to remove (its own, or one asked for since).
-1806: App::pub fn open_protect(&mut self, cx: &mut Cx)
-1812: App::fn protect_step(&mut self, step: Step, wrong: bool, first: String, cx: &mut Cx)
-1820: App::fn protect_next(&mut self, step: Step, first: String, cx: &mut Cx)
-1848: App::pub fn undo(&mut self, cx: &mut Cx)
-1852: App::pub fn redo(&mut self, cx: &mut Cx)
-1856: App::fn take_back(&mut self, again: bool, cx: &mut Cx)
-1872: App::fn caret(&self, page: usize, at: (f32, f32)) -> Option<usize> — Where the view point `at` of `page` falls in its text.
-1879: App::pub fn sel_boxes(&self, i: usize) -> Vec<[f32; 4]> — The boxes of the text selected on page `i`, in view points.
-1886: App::pub fn selected_text(&self) -> String
-1892: App::pub fn copy_selected(&mut self, cx: &mut Cx)
-1900: App::fn select_page(&mut self, cx: &mut Cx) — Ctrl+A: all the text of the page being read.
-1913: App::pub fn take_tool(&mut self, t: Tool, cx: &mut Cx) — The document as the person takes a tool up: the signature is asked for if there is none.
-1930: App::pub fn marker(&self) -> (Kind, [f32; 3]) — The kind and the colour of the marker (lines are drawn in the pen's colours, which show on white).
-1936: App::pub fn make_highlight(&mut self, page: usize, a: (f32, f32), b: (f32, f32), cx: &mut Cx) -> bool — A highlight (or a line) over the text under the dragged area (or the area itself where there is no text).
-1964: App::pub fn make_ink(&mut self, page: usize, pts: &[(f32, f32)], cx: &mut Cx) -> bool
-1987: App::pub fn place_note(&mut self, page: usize, at: (f32, f32), cx: &mut Cx)
-2003: App::pub fn place_text(&mut self, page: usize, a: (f32, f32), b: (f32, f32), cx: &mut Cx)
-2023: App::pub fn place_signature(&mut self, page: usize, at: (f32, f32), cx: &mut Cx) -> bool
-2046: App::pub fn open_signature_pad(&mut self, cx: &mut Cx)
-2051: App::fn open_text_modal(&mut self, m: Modal, cx: &mut Cx)
-2063: App::pub fn close_modal(&mut self, cx: &mut Cx)
-2082: App::pub fn modal_ok(&mut self, cx: &mut Cx)
-2183: App::pub fn modal_alt(&mut self, cx: &mut Cx)
-2215: App::pub fn set_field(&mut self, i: usize, v: FieldValue, cx: &mut Cx)
-2228: App::pub fn field_value(&self, i: usize) -> Option<FieldValue>
-2236: App::pub fn click_field(&mut self, i: usize, cx: &mut Cx) — A click on form field `i`: a checkbox turns, a radio button is chosen, a text field opens for typing, a drop-down list or a list b
-2252: App::fn open_field(&mut self, i: usize, cx: &mut Cx) — Opens text field `i` for typing, brought into view when it is not.
-2265: App::fn open_choice_menu(&mut self, i: usize, cx: &mut Cx) — The options of a drop-down list or a list box, under it.
-2285: App::fn pick_choice(&mut self, i: usize, k: usize, menu: Menu, cx: &mut Cx) — Item `k` of the options shown for field `i`.
-2308: App::pub fn open_search(&mut self, cx: &mut Cx)
-2315: App::pub fn run_search(&mut self, jump: bool, cx: &mut Cx)
-2327: App::pub fn next_found(&mut self, back: bool, cx: &mut Cx)
-2338: App::pub fn show_found(&mut self, cx: &mut Cx) — Scrolls the current match into view.
-2361: App::fn act(&mut self, h: Hit, p: Pt, cx: &mut Cx)
-2472: App::pub fn button(&mut self, b: &str, p: Pt, cx: &mut Cx)
-2596: App::fn mouse_down(&mut self, p: Pt, clicks: u8, cx: &mut Cx)
-2699: App::fn mouse_move(&mut self, p: Pt, cx: &mut Cx)
-2809: App::fn mouse_up(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
-2872: App::fn thumb_click(&mut self, i: usize, mods: Mods, cx: &mut Cx)
-2890: App::fn thumb_target(&self, y: f32) -> usize — Where dropped thumbnails go: before the thumbnail under `y` (or after the last).
-2899: App::fn right_click(&mut self, p: Pt, cx: &mut Cx)
-2953: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-3029: App::fn menu_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — A key while a menu is open: arrows, Home, End, Enter (Esc closes it, below).
-3053: App::fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx)
-3092: fn next_text_field(fields: &[Field], i: usize, back: bool) -> Option<usize> — The field Tab goes to from field `i`: the next one on show (the one before with `back`), when one types in it.
-3102: fn password_refused(t: &mut Tab) — lopdf asks for a password the window does not have (Windows' engine may still show the pages): the file can be read but not change
-3110: fn fit_zoom(t: &mut Tab, w: f32, h: f32) — Zoom for the fitting modes, from the page area's size.
-3125: pub fn layout_rects(t: &Tab, w: f32, _h: f32) -> Vec<Rect>
-3142: fn clamp_scroll(t: &mut Tab, w: f32, h: f32)
-3150: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-3156: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-3161: App::fn area(&self, p: Pt) -> Area
-3171: App::fn cursor(&self, p: Pt) -> Cursor
-3182: App::fn as_any(&mut self) -> &mut dyn Any
-3188: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-3309: fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>, blocking: Rc<Cell<bool>>) — Files dropped on the window, and closing with unsaved changes (asked first).
+132: struct Read — What else was read in a document: its pages, in order, and whether it has a digital signature.
+138: type Stamp = Option<(std::time::SystemTime, u64)>; — A file as it was when read or written here: the time it was changed, its size.
+140: fn stamp(p: &Path) -> Stamp
+146: fn same_file(a: &Path, b: &Path) -> bool — Two ways of writing the same file's place ("C:\\a.pdf" and "c:\\x\\..\\A.PDF", a short name, a link…).
+151: pub const UNDO_STEPS: usize = 30; — Undo steps kept per tab.
+154: pub const UNDO_DOC_BYTES: usize = 384 << 20; — What the copies of the whole document kept for undo may weigh together (counted in bytes of the file): a big file keeps fewer step
+158: pub fn push_undo(undo: &mut Vec<Undo>, u: Undo) — Adds an undo step: at most `UNDO_STEPS`, and the oldest steps go while the document copies weigh more than `UNDO_DOC_BYTES` (the n
+169: pub struct Tab
+224: Tab::fn new(path: Option<PathBuf>, name: String, bytes: Vec<u8>, ver: u64, fit: Fit) -> Tab
+267: Tab::pub fn sizes(&self) -> Vec<(f32, f32)> — Displayed page sizes in points.
+275: Tab::pub fn geom(&self, page: usize) -> PageGeom
+283: Tab::pub fn pages(&self) -> usize
+287: Tab::pub fn k(&self) -> f32
+291: Tab::pub fn editable(&self) -> bool
+296: Tab::fn step(&mut self, u: Undo) — A change is about to be made: how things are now is a step back, and what was undone is forgotten.
+303: Tab::fn typed(&mut self, id: ObjectId, text: String) — The text typed in field `id` so far.
+313: Tab::fn saved(&mut self, written: Document) — The document was written with what was being made in it: `written` takes its place.
+335: Tab::fn save_password(&self) -> Option<String> — The password the file is written with (None: none, or the file's own protection is written again as it was).
+344: Tab::fn changed_outside(&self) -> bool — The file on disk is no longer the one read (or written) here.
+351: Tab::fn take_back(&mut self, again: bool) -> Option<bool> — Takes the last change back (or makes the one taken back again).
+387: Tab::fn keep_guard(&mut self, guard: Option<lopdf::EncryptionState>)
+395: pub enum Hit
+439: pub enum Drag
+504: pub enum Modal
+546: pub enum Step — Where setting a password is.
+555: pub enum Pending — A save waiting for the person's answer about the file's protection.
+562: pub enum EditFor
+569: pub struct Menu
+590: Menu::fn new(x: f32, y: f32, items: Vec<(String, &'static str)>) -> Menu
+598: pub struct Pal — Colours of Plume PDF: plume-ui's theme (`skin`, for the shared controls), with the accent of the app's icon.
+605: pub const ACCENT: u32 = 0xe5383b; — The accent: the main colour of Plume PDF's icon.
+608: Pal::pub fn new(dark: bool) -> Pal
+614: pub const HL_COLORS: [[f32; 3]; 4] — Annotation colors offered: highlight, ink and text.
+615: pub const INK_COLORS: [[f32; 3]; 4]
+617: pub const INK_WIDTHS: [f32; 3] = [1.0, 2.0, 5.0]; — The pen's widths and the sizes of a text box, in points.
+618: pub const TEXT_SIZES: [f32; 4] = [9.0, 12.0, 16.0, 24.0];
+619: pub const NOTE_COLOR: [f32; 3] = [1.0, 0.83, 0.3];
+621: struct PixEntry
+626: pub struct App
+692: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+696: fn file_name(p: &Path) -> String
+700: fn job_key(j: &Job) -> u64
+708: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
+790: App::pub fn listen(&self) — Files dropped, and closing with changes not saved.
+794: App::pub fn note(&mut self, s: impl Into<String>)
+801: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+808: App::pub fn tab(&self) -> Option<&Tab>
+812: App::pub fn tab_mut(&mut self) -> Option<&mut Tab>
+816: App::fn new_gen(&mut self) -> u64
+821: App::fn sync_dirty(&self)
+835: App::pub fn set_theme(&mut self)
+845: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+852: App::fn default_fit(&self) -> (Fit, f32)
+863: App::pub fn open_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Files given on the command line, dropped on the window or chosen: each in its own tab.
+869: App::pub fn open_path(&mut self, p: PathBuf, cx: &mut Cx)
+900: App::fn asking(&self) -> bool — A question is open about the tab in use, which stays the one in use until the answer.
+905: App::fn show_opened(&mut self, i: usize, cx: &mut Cx) — Shows tab `i`, whose file was just opened: now, or once the question open is answered.
+918: App::pub fn with_tab(&mut self, id: u64, cx: &mut Cx, f: impl FnOnce(&mut App, &mut Cx)) — Does `f` to the tab `id`, in use again if another file was opened while a dialog of Windows was.
+933: App::fn open_doc(&mut self, name: String, doc: Document, cx: &mut Cx) — A document made here (merge): a new tab, not saved yet.
+948: App::pub fn switch_to(&mut self, i: usize, cx: &mut Cx)
+978: App::fn render_tab(&mut self, i: usize) — Gives the render thread the pages of tab `i`.
+987: App::fn parse(&mut self, ver: u64, pw: Option<String>, text_only: bool) — Reads the file with lopdf in the background (for editing, text and outline).
+1010: App::fn parsed(
+1049: App::fn on_render(&mut self, r: Reply, cx: &mut Cx)
+1090: App::fn ask_password(&mut self, wrong: bool, cx: &mut Cx)
+1098: App::fn give_password(&mut self, pw: String, cx: &mut Cx)
+1109: App::pub fn close_tab(&mut self, i: usize, force: bool, cx: &mut Cx)
+1136: App::fn remember_page_of(&mut self, i: usize)
+1151: App::fn drop_pixels(&mut self, f: impl Fn(&Job) -> bool)
+1163: App::pub fn relayout(&mut self) — Page rectangles for the current zoom (and the zoom itself, for the fitting modes).
+1170: App::pub fn current_page_of(&self, i: usize) -> usize
+1174: App::pub fn current_page(&self) -> usize
+1178: App::pub fn go_page(&mut self, p: usize, cx: &mut Cx)
+1191: App::pub fn page_screen(&self, i: usize) -> Option<Rect> — Screen rectangle of page `i`.
+1197: App::pub fn page_at(&self, p: Pt) -> Option<(usize, (f32, f32))> — The page under a screen point, and the point in that page's view points.
+1207: App::pub fn to_screen(&self, i: usize, x: f32, y: f32) -> Pt — Page `i`'s view points → screen.
+1213: App::pub fn view_rect_screen(&self, i: usize, v: [f32; 4]) -> Rect
+1219: App::pub fn zoom_to(&mut self, z: f32, anchor: Option<Pt>, cx: &mut Cx)
+1247: App::pub fn set_fit(&mut self, fit: Fit, cx: &mut Cx)
+1257: App::pub fn zoom_step(&mut self, up: bool, anchor: Option<Pt>, cx: &mut Cx)
+1268: App::pub fn scroll_by(&mut self, dx: f32, dy: f32, cx: &mut Cx)
+1280: App::pub fn pixels(&mut self, job: &Job) -> Option<Rc<Pixels>>
+1289: App::pub fn fallback(&mut self, job: &Job) -> Option<(Job, Rc<Pixels>)> — The closest picture of the same page already drawn (shown stretched while the right one comes).
+1303: App::pub fn blit(&mut self, c: &mut Canvas, job: &Job, px: &Pixels, q: Rect) — Draws a page picture (uploaded to the graphics card once, forgotten when off screen).
+1314: App::pub fn want(&mut self, wanted: Vec<Job>) — Asks for the pages wanted now (most wanted last: it is drawn first) and drops the others.
+1327: App::pub fn tidy(&mut self, c: &mut Canvas) — End of a frame: pictures not on screen leave the graphics card;
+1354: App::fn reload_tab(&mut self, cx: &mut Cx) — A new version of the current tab's document: rendered again, text read again.
+1397: App::pub fn change(&mut self, what: impl FnOnce(&mut Document) -> edit::Res<()>, cx: &mut Cx) -> bool — Changes the document's pages.
+1432: App::pub fn target_pages(&self) -> Vec<usize> — The pages an action applies to: the one its menu was opened on, else the ones selected in the sidebar, else the current one.
+1446: App::pub fn rotate(&mut self, delta: i32, cx: &mut Cx)
+1453: App::pub fn delete_pages(&mut self, cx: &mut Cx)
+1464: App::pub fn move_pages(&mut self, moving: Vec<usize>, to: usize, cx: &mut Cx)
+1479: App::fn finished_doc(&self) -> edit::Res<Document> — The current document with what is being made written in (for saving).
+1493: App::fn write_pdf(&self, d: &Document, path: &Path, plain: bool) -> edit::Res<()> — `d` written to `path`, as the tab's file is protected (`plain`: without any protection, as the person chose).
+1499: App::pub fn save_to(&mut self, path: PathBuf, cx: &mut Cx) -> bool — Saves the current tab to `path` (a copy, or the original after confirmation).
+1504: App::fn protection_kept(&mut self, d: &Document, plain: bool, then: Pending, cx: &mut Cx) -> bool — The file's protection cannot be written again: the person is asked (save without it, or cancel).
+1516: App::pub fn save_to_with(&mut self, path: PathBuf, plain: bool, cx: &mut Cx) -> bool — `plain`: the person chose to save without the file's protection.
+1562: App::fn suggested_name(&self, suffix: &str) -> String
+1567: App::pub fn ask_save_as(&mut self, cx: &mut Cx)
+1591: App::pub fn save(&mut self, cx: &mut Cx) — Ctrl+S: a file never saved goes through "Save a copy";
+1606: App::pub fn ask_open(&mut self, cx: &mut Cx)
+1620: App::pub fn ask_merge(&mut self, cx: &mut Cx)
+1639: App::pub fn merge_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Adds files at the end of the open document, or merges them into a new one.
+1644: App::fn merge_files(&mut self, paths: Vec<PathBuf>, here: bool, cx: &mut Cx) — `here`: at the end of the document in use.
+1689: App::pub fn extract_to(&mut self, pages: &[usize], path: PathBuf, cx: &mut Cx) -> bool — Writes the chosen pages to a new file.
+1693: App::pub fn extract_to_with(&mut self, pages: &[usize], path: PathBuf, plain: bool, cx: &mut Cx) -> bool
+1712: App::pub fn ask_extract(&mut self, cx: &mut Cx)
+1732: App::pub fn split_to(&mut self, ranges_text: &str, folder: &Path, cx: &mut Cx) -> usize — Splits into files in `folder`, one per range ("1-3, 4-6").
+1736: App::pub fn split_to_with(&mut self, ranges_text: &str, folder: &Path, plain: bool, cx: &mut Cx) -> usize
+1775: App::pub fn print(&mut self, cx: &mut Cx)
+1817: App::fn push_undo_annots(&mut self)
+1825: App::fn push_undo_drag(&mut self) — The same, before a drag that may move nothing (see `redo_aside`).
+1830: App::pub fn add_annot(&mut self, a: Annot, cx: &mut Cx) -> usize
+1841: App::pub fn remove_annot(&mut self, i: usize, cx: &mut Cx)
+1854: App::pub fn delete_old(&mut self, i: usize, cx: &mut Cx)
+1863: App::pub fn edit_old(&mut self, i: usize, cx: &mut Cx)
+1877: App::fn old_shift(&self, i: usize, by: (f32, f32)) -> (f32, f32) — How far annotation `i` may go for a move of `by` view points: it stays on its page.
+1886: App::fn set_protect(&mut self, p: Protect, cx: &mut Cx)
+1897: App::pub fn has_protection(&self) -> bool — The document has a protection to remove (its own, or one asked for since).
+1905: App::pub fn open_protect(&mut self, cx: &mut Cx)
+1911: App::fn protect_step(&mut self, step: Step, wrong: bool, first: String, cx: &mut Cx)
+1919: App::fn protect_next(&mut self, step: Step, first: String, cx: &mut Cx)
+1947: App::pub fn undo(&mut self, cx: &mut Cx)
+1951: App::pub fn redo(&mut self, cx: &mut Cx)
+1955: App::fn take_back(&mut self, again: bool, cx: &mut Cx)
+1971: App::fn caret(&self, page: usize, at: (f32, f32)) -> Option<usize> — Where the view point `at` of `page` falls in its text.
+1978: App::pub fn sel_boxes(&self, i: usize) -> Vec<[f32; 4]> — The boxes of the text selected on page `i`, in view points.
+1985: App::pub fn selected_text(&self) -> String
+1991: App::pub fn copy_selected(&mut self, cx: &mut Cx)
+1999: App::fn select_page(&mut self, cx: &mut Cx) — Ctrl+A: all the text of the page being read.
+2012: App::pub fn take_tool(&mut self, t: Tool, cx: &mut Cx) — The document as the person takes a tool up: the signature is asked for if there is none.
+2029: App::pub fn marker(&self) -> (Kind, [f32; 3]) — The kind and the colour of the marker (lines are drawn in the pen's colours, which show on white).
+2035: App::pub fn make_highlight(&mut self, page: usize, a: (f32, f32), b: (f32, f32), cx: &mut Cx) -> bool — A highlight (or a line) over the text under the dragged area (or the area itself where there is no text).
+2063: App::pub fn make_ink(&mut self, page: usize, pts: &[(f32, f32)], cx: &mut Cx) -> bool
+2086: App::pub fn place_note(&mut self, page: usize, at: (f32, f32), cx: &mut Cx)
+2102: App::pub fn place_text(&mut self, page: usize, a: (f32, f32), b: (f32, f32), cx: &mut Cx)
+2122: App::pub fn place_signature(&mut self, page: usize, at: (f32, f32), cx: &mut Cx) -> bool
+2145: App::pub fn open_signature_pad(&mut self, cx: &mut Cx)
+2150: App::fn open_text_modal(&mut self, m: Modal, cx: &mut Cx)
+2162: App::pub fn close_modal(&mut self, cx: &mut Cx)
+2183: App::fn ask_quit(&mut self, cx: &mut Cx) — The window is asked to close with changes not saved.
+2197: App::pub fn modal_ok(&mut self, cx: &mut Cx)
+2301: App::pub fn modal_alt(&mut self, cx: &mut Cx)
+2335: App::pub fn set_field(&mut self, i: usize, v: FieldValue, cx: &mut Cx)
+2348: App::pub fn field_value(&self, i: usize) -> Option<FieldValue>
+2356: App::pub fn click_field(&mut self, i: usize, cx: &mut Cx) — A click on form field `i`: a checkbox turns, a radio button is chosen, a text field opens for typing, a drop-down list or a list b
+2371: App::fn open_field(&mut self, i: usize, cx: &mut Cx) — Opens text field `i` for typing, brought into view when it is not.
+2383: App::fn type_in(&mut self, i: usize) — The window's text field goes in form field `i`;
+2392: App::fn open_choice_menu(&mut self, i: usize, cx: &mut Cx) — The options of a drop-down list or a list box, under it.
+2412: App::fn pick_choice(&mut self, i: usize, k: usize, menu: Menu, cx: &mut Cx) — Item `k` of the options shown for field `i`.
+2434: App::pub fn open_search(&mut self, cx: &mut Cx)
+2441: App::pub fn run_search(&mut self, jump: bool, cx: &mut Cx)
+2453: App::pub fn next_found(&mut self, back: bool, cx: &mut Cx)
+2464: App::pub fn show_found(&mut self, cx: &mut Cx) — Scrolls the current match into view.
+2487: App::fn act(&mut self, h: Hit, p: Pt, cx: &mut Cx)
+2600: App::pub fn button(&mut self, b: &str, p: Pt, cx: &mut Cx)
+2724: App::fn mouse_down(&mut self, p: Pt, clicks: u8, cx: &mut Cx)
+2827: App::fn mouse_move(&mut self, p: Pt, cx: &mut Cx)
+2937: App::fn mouse_up(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
+3000: App::fn thumb_click(&mut self, i: usize, mods: Mods, cx: &mut Cx)
+3018: App::fn thumb_target(&self, y: f32) -> usize — Where dropped thumbnails go: before the thumbnail under `y` (or after the last).
+3027: App::fn right_click(&mut self, p: Pt, cx: &mut Cx)
+3086: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+3166: App::fn menu_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx) -> bool — A key while a menu is open: arrows, Home, End, Enter (Esc closes it, below).
+3190: App::fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx)
+3229: fn next_text_field(fields: &[Field], i: usize, back: bool) -> Option<usize> — The field Tab goes to from field `i`: the next one on show (the one before with `back`), when one types in it.
+3239: fn password_refused(t: &mut Tab) — lopdf asks for a password the window does not have (Windows' engine may still show the pages): the file can be read but not change
+3247: fn texts_of(texts: Vec<PageText>, from: &[ObjectId], to: &[ObjectId]) -> Vec<PageText> — The texts of the pages `from`, given to the same pages in the order `to`: an empty one for a page not among them.
+3253: fn fit_zoom(t: &mut Tab, w: f32, h: f32) — Zoom for the fitting modes, from the page area's size.
+3269: const READ_AT: f32 = 0.35; — Where in the page area the page being read is looked for (a part of its height).
+3272: fn page_read(t: &Tab, h: f32) -> usize — The page being read: the one a little under the top of the page area, `h` high.
+3279: fn lay_out(t: &mut Tab, w: f32, h: f32) — Lays the pages out for a page area of `w` × `h`.
+3301: pub fn layout_rects(t: &Tab, w: f32, _h: f32) -> Vec<Rect>
+3318: fn clamp_scroll(t: &mut Tab, w: f32, h: f32)
+3326: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+3334: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+3345: App::fn area(&self, p: Pt) -> Area
+3355: App::fn cursor(&self, p: Pt) -> Cursor
+3366: App::fn as_any(&mut self) -> &mut dyn Any
+3372: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+3492: fn install_hook(win: &Window, dirty: Rc<Cell<bool>>, force: Rc<Cell<bool>>, blocking: Rc<Cell<bool>>) — Files dropped on the window, and closing with unsaved changes (asked first).
 
 ## apps/pdf/src/ui/paint.rs
-30: const SELECTION: Color = Color::hexa(0x3b82f6, 0.32); — What a selection of text looks like (over white or dark paper).
-33: fn logo(wic: &IWICImagingFactory, px: u32) -> Option<IWICBitmapSource> — The logo (PNG in the program), decoded to `px` pixels.
-48: fn col3(c: [f32; 3]) -> Color
-53: fn color_names(marker: bool) -> [&'static str; 4] — The names of the colours offered, in the order of `HL_COLORS` and of `INK_COLORS`.
-61: fn tool_words(t: Tool) -> (&'static Icon, &'static str, &'static str) — A tool: its sign, its name, what one does with it.
-74: fn entry_look(id: &str) -> (Option<&'static Icon>, &'static str) — The sign and the keys of a menu's entry.
-93: fn with_keys(name: &str, keys: &str) -> String — "Save (Ctrl+S)".
-98: App::pub fn hovered(&self, h: &Hit) -> bool
-103: App::pub fn st(&self, hit: &Hit) -> St — How a control is now, for the kit.
-108: App::pub fn button_at(&mut self, c: &mut Canvas, r: Rect, b: &Btn, off: bool, hit: Hit) — A button at `r`;
-116: App::fn icon_btn(&mut self, c: &mut Canvas, icon: &Icon, name: &str, r: Rect, hit: Hit, (active, enabled): (bool, bool)) — A round button without words;
-123: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-172: App::fn paint_title(&mut self, c: &mut Canvas, w: f32, cx: &PaintCx)
-233: App::fn paint_bar(&mut self, c: &mut Canvas, r: Rect) -> bool — The bar: the file, the tools with their names, the choices of the one taken, the view.
-296: App::fn paint_tool(&mut self, c: &mut Canvas, r: Rect, tool: Tool, named: bool, enabled: bool) — A tool of the bar: its sign over its name.
-327: App::fn options_w(&self, c: &mut Canvas) -> f32 — The width the choices of the tool taken need (0: it has none).
-343: App::fn paint_options(&mut self, c: &mut Canvas, x: f32, cy: f32) — The choices of the tool taken, from `x`, centred on `cy`.
-424: App::fn paint_options_over(&mut self, c: &mut Canvas, area: Rect) — The same choices over the top of the pages, when the bar has no room for them.
-434: App::fn floating(&mut self, c: &mut Canvas, r: Rect) — The ground of what floats over the pages (it swallows the clicks around its buttons).
-444: App::fn paint_side(&mut self, c: &mut Canvas, r: Rect)
-492: App::fn paint_thumbs(&mut self, c: &mut Canvas, list: Rect)
-570: App::fn paint_outline(&mut self, c: &mut Canvas, list: Rect)
-613: App::fn paint_pages(&mut self, c: &mut Canvas, area: Rect)
-700: App::fn paint_overlays(&mut self, c: &mut Canvas, i: usize, sr: Rect, k: f32) — Search matches, form fields and the annotations being made, over page `i` (screen rect `sr`).
-862: App::fn paint_old(&mut self, c: &mut Canvas, i: usize, sr: Rect, k: f32) — The annotations already in the document: the page shows them;
-897: App::fn paint_drag_preview(&mut self, c: &mut Canvas, k: f32)
-920: App::fn paint_nav(&mut self, c: &mut Canvas, area: Rect)
-971: App::fn paint_search(&mut self, c: &mut Canvas, area: Rect)
-1012: App::fn paint_start(&mut self, c: &mut Canvas, body: Rect)
-1050: App::fn paint_recent(&mut self, c: &mut Canvas, row: Rect, i: usize, path: &std::path::Path)
-1080: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32)
-1136: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> — The open dialog;
-1300: App::fn place_edit(&mut self, modal_field: Option<Rect>) — The window's single text field: in search, the page box, a dialog or a form field.
-1362: fn note_card(c: &mut Canvas, at: Rect, words: &str, by: &str, area: Rect) — The words of a note, on a card beside it (`by`: who wrote them), kept in the pages' area.
-1381: fn field_text(c: &mut Canvas, s: &str, fr: Rect, k: f32, multiline: bool, ink: Color) — The text of a form field on the screen, as it is written in the file (`fr`: the field on the screen).
+31: fn picture_size(w: f32, h: f32, most: f32) -> (u32, u32) — The pixels asked for a page that takes `w` × `h` on the screen: as many, but at most 6000 wide and `most` on a side (what the grap
+37: const SELECTION: Color = Color::hexa(0x3b82f6, 0.32); — What a selection of text looks like (over white or dark paper).
+40: fn logo(wic: &IWICImagingFactory, px: u32) -> Option<IWICBitmapSource> — The logo (PNG in the program), decoded to `px` pixels.
+55: fn col3(c: [f32; 3]) -> Color
+60: fn color_names(marker: bool) -> [&'static str; 4] — The names of the colours offered, in the order of `HL_COLORS` and of `INK_COLORS`.
+68: fn tool_words(t: Tool) -> (&'static Icon, &'static str, &'static str) — A tool: its sign, its name, what one does with it.
+81: fn entry_look(id: &str) -> (Option<&'static Icon>, &'static str) — The sign and the keys of a menu's entry.
+100: fn with_keys(name: &str, keys: &str) -> String — "Save (Ctrl+S)".
+105: App::pub fn hovered(&self, h: &Hit) -> bool
+110: App::pub fn st(&self, hit: &Hit) -> St — How a control is now, for the kit.
+115: App::pub fn button_at(&mut self, c: &mut Canvas, r: Rect, b: &Btn, off: bool, hit: Hit) — A button at `r`;
+123: App::fn icon_btn(&mut self, c: &mut Canvas, icon: &Icon, name: &str, r: Rect, hit: Hit, (active, enabled): (bool, bool)) — A round button without words;
+130: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+179: App::fn paint_title(&mut self, c: &mut Canvas, w: f32, cx: &PaintCx)
+240: App::fn paint_bar(&mut self, c: &mut Canvas, r: Rect) -> bool — The bar: the file, the tools with their names, the choices of the one taken, the view.
+303: App::fn paint_tool(&mut self, c: &mut Canvas, r: Rect, tool: Tool, named: bool, enabled: bool) — A tool of the bar: its sign over its name.
+334: App::fn options_w(&self, c: &mut Canvas) -> f32 — The width the choices of the tool taken need (0: it has none).
+350: App::fn paint_options(&mut self, c: &mut Canvas, x: f32, cy: f32) — The choices of the tool taken, from `x`, centred on `cy`.
+431: App::fn paint_options_over(&mut self, c: &mut Canvas, area: Rect) — The same choices over the top of the pages, when the bar has no room for them.
+441: App::fn floating(&mut self, c: &mut Canvas, r: Rect) — The ground of what floats over the pages (it swallows the clicks around its buttons).
+451: App::fn paint_side(&mut self, c: &mut Canvas, r: Rect)
+499: App::fn paint_thumbs(&mut self, c: &mut Canvas, list: Rect)
+577: App::fn paint_outline(&mut self, c: &mut Canvas, list: Rect)
+620: App::fn paint_pages(&mut self, c: &mut Canvas, area: Rect)
+708: App::fn paint_overlays(&mut self, c: &mut Canvas, i: usize, sr: Rect, k: f32) — Search matches, form fields and the annotations being made, over page `i` (screen rect `sr`).
+870: App::fn paint_old(&mut self, c: &mut Canvas, i: usize, sr: Rect, k: f32) — The annotations already in the document: the page shows them;
+905: App::fn paint_drag_preview(&mut self, c: &mut Canvas, k: f32)
+928: App::fn paint_nav(&mut self, c: &mut Canvas, area: Rect)
+979: App::fn paint_search(&mut self, c: &mut Canvas, area: Rect)
+1020: App::fn paint_start(&mut self, c: &mut Canvas, body: Rect)
+1058: App::fn paint_recent(&mut self, c: &mut Canvas, row: Rect, i: usize, path: &std::path::Path)
+1088: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32)
+1144: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> — The open dialog;
+1307: App::fn place_edit(&mut self, modal_field: Option<Rect>) — The window's single text field: in search, the page box, a dialog or a form field.
+1369: fn note_card(c: &mut Canvas, at: Rect, words: &str, by: &str, area: Rect) — The words of a note, on a card beside it (`by`: who wrote them), kept in the pages' area.
+1388: fn field_text(c: &mut Canvas, s: &str, fr: Rect, k: f32, multiline: bool, ink: Color) — The text of a form field on the screen, as it is written in the file (`fr`: the field on the screen).
 
 ## apps/pdf/src/ui/settings_view.rs
 11: const ROW: f32 = 60.0;
@@ -607,15 +640,23 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 121: App::pub fn open_lang_menu(&mut self) — The list of languages, under the language drop-down.
 
 ## apps/pdf/tests/e2e.py
-15: def arg(name, default=None):
-34: def check(label, ok, found=""):
-44: class App:
-45: def __init__(self):
-58: def k(self, cmd, **more):
-69: def tab(self):
-73: def wait(self, test, secs=20):
-82: def open(self, path):
-86: def save(self, path):
-91: def shot(self, name):
-113: def close(self):
-122: def words(path, pw=None):
+17: def arg(name, default=None):
+28: def check(label, ok, found=""):
+38: class App:
+39: def __init__(self, port=PORT, wait=True, args=(), **more):
+53: def k(self, cmd, **more):
+64: def tab(self):
+68: def wait(self, test, secs=20):
+77: def open(self, path):
+81: def save(self, path):
+86: def shot(self, name):
+91: def picture(self):
+106: def ask_to_close(self):
+110: def drop(self, path):
+122: def size(self, w, h):
+128: def close(self):
+137: def pdf(path, objs):
+150: def stream(text, more=""):
+154: def book(path, n, w=595, h=842):
+165: def words(path, pw=None):
+481: def signed(name):

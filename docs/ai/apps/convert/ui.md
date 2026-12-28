@@ -42,7 +42,7 @@ Back button, "Settings", cards of rows: Appearance (Theme, Language), Converting
 | Drop files or folders on the window | added to the queue (folders: their files) |
 | Wheel | the panel when the pointer is over it, else the files or the settings |
 
-Trim fields: the single native edit box is placed over the field (`place_edit`); each change updates `trim_text` and, when it parses, the options (`App::sync_trim`).
+Trim fields: the single native edit box is placed over the field (`place_edit`); each change updates `trim_text` and the options (`App::sync_trim`); a text that is not a time is said on the line below (`BAD_TIME`).
 
 ## The close question (`paint_ask`)
 

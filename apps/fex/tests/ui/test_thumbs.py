@@ -27,6 +27,15 @@ try:
     s = x.wait(lambda s: s["thumbs_ready"] >= 2, timeout=20, what="thumbnails")
     check("the two pictures get real thumbnails", s["thumbs_ready"] >= 2, s["thumbs_ready"])
     x.shot("thumbs-grid")
+    # a picture written again: its thumbnail is made again, once
+    time.sleep(1.0)
+    seen = x.state()["thumbs_received"]
+    png(os.path.join(d, "blue.png"), 240, 300, (20, 200, 60))
+    s = x.wait(lambda s: s["thumbs_received"] > seen, timeout=20, what="the new thumbnail")
+    time.sleep(2.0)
+    s = x.state()
+    check("a picture that changes gets a new thumbnail, without F5", s["thumbs_received"] == seen + 1 and s["thumbs_ready"] >= 2, (seen, s["thumbs_received"], s["thumbs_ready"]))
+    x.shot("thumbs-changed")
     names = x.names()
     x.click("Row(%d)" % names.index("red.png"))
     s = x.state()

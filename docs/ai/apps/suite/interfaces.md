@@ -14,7 +14,7 @@ Read this when you call Plume Suite from another program, change what it starts 
 | `--unregister` | the installer's uninstall of the whole suite | removes them; exit 0 |
 | `--install-tools [--check|--hub]` | nobody (a command of the apps) | refused: "unknown argument" on stderr, exit 1, no window |
 
-A second launch sends its arguments (joined by spaces) to the open window (`Window::send_text` →
+A second launch sends its arguments (joined by spaces) to the open window (`launch::start` →
 `Event::Opened`), which comes forward; only `--update-now` is acted on.
 
 ## Programs the hub starts

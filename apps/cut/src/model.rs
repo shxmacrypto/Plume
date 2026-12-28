@@ -48,6 +48,12 @@ impl Media {
     pub fn visual(&self) -> bool {
         self.kind != MediaKind::Audio
     }
+    /// `now`, just read from the same place, says the same of the file.
+    pub fn same_file(&self, now: &Media) -> bool {
+        (self.kind, self.width, self.height, self.has_audio) == (now.kind, now.width, now.height, now.has_audio)
+            && (self.duration - now.duration).abs() < 0.05
+            && (self.fps - now.fps).abs() < 0.01
+    }
     /// The size of its picture as FFmpeg gets it (upright; a project of before may hold a turned photo's other size).
     pub fn size(&self) -> (u32, u32) {
         crate::source::of(&self.path).and_then(|s| s.size).unwrap_or((self.width, self.height))

@@ -2,10 +2,10 @@
 //! %LOCALAPPDATA%\Plume\Clipboard (PLUME_CLIPBOARD_DIR for tests): `history.json`, or `history.dat` when the history
 //! is encrypted (sealed by Windows for this user, DPAPI), and the pictures in `images\`.
 
-use crate::{crypto, detect::Secret};
+use crate::{clip, crypto, detect::Secret};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -140,20 +140,30 @@ pub fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> {
 /// Writes a file in one step: a temporary file next to it (the full name plus `.tmp`), on the disk before it takes
 /// the file's place (a power cut right after must not leave an empty history). False if any step failed.
 pub fn write_synced(path: &Path, bytes: &[u8]) -> bool {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
+    let tmp = beside(path, ".tmp");
+    write_flushed(&tmp, bytes) && std::fs::rename(&tmp, path).is_ok()
+}
+
+/// The same name with `end` added.
+fn beside(path: &Path, end: &str) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(end);
+    PathBuf::from(p)
+}
+
+/// Writes a file and waits until it is on the disk. False, and no file, if any step failed.
+fn write_flushed(path: &Path, bytes: &[u8]) -> bool {
     let write = || -> std::io::Result<()> {
         use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
+        let mut f = std::fs::File::create(path)?;
         f.write_all(bytes)?;
         f.sync_all()
     };
-    if write().is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return false;
+    let ok = write().is_ok();
+    if !ok {
+        let _ = std::fs::remove_file(path);
     }
-    std::fs::rename(&tmp, path).is_ok()
+    ok
 }
 
 /// Moves a file that could not be read out of the way (`history.dat.bad`, `history.dat.bad2`…). None if it
@@ -533,6 +543,15 @@ impl Store {
         }
     }
 
+    /// No longer pinned: it goes back to the top as if it had just been used, so that the limits do not take it away in
+    /// the next minute, whatever its age. Nothing changes for an item that was not pinned.
+    pub fn unpin(&mut self, id: u64, now: u64) {
+        if self.get(id).is_some_and(|i| i.pin.is_some()) {
+            self.set_pin(id, false);
+            self.touch(id, now);
+        }
+    }
+
     /// The pins in their order.
     pub fn pins(&self) -> Vec<u64> {
         let mut p: Vec<(u32, u64)> = self.items.iter().filter_map(|i| i.pin.map(|o| (o, i.id))).collect();
@@ -593,7 +612,7 @@ impl Store {
         let (mut files, mut texts, mut secret) = (vec![], vec![], false);
         for l in lines {
             match l {
-                Entry::Snippet(id) => texts.push(self.snippet(*id)?.text.clone()),
+                Entry::Snippet(id) => texts.push(clip::crlf(&self.snippet(*id)?.text)),
                 Entry::Item(id) => {
                     let it = self.get(*id)?;
                     secret |= it.secret.is_some();
@@ -752,10 +771,12 @@ impl Store {
 /// into JSON, sealed and written without the window waiting. The window only takes a copy of it. Saves are
 /// written in the order they were asked; one asked while another is being written replaces any that still waits
 /// (only the newest matters). `flush` waits until the last one is on disk (at quit).
+/// Between two saves it also puts the pictures in the form the "encrypt" setting wants (`pictures`), a file at a time.
 pub struct Saver {
     shared: Option<std::sync::Arc<(std::sync::Mutex<SaverState>, std::sync::Condvar)>>,
     /// Without a thread (Windows refused one): the saves are written at once.
     failed_here: std::cell::Cell<bool>,
+    pictures_failed_here: std::cell::Cell<bool>,
 }
 
 #[derive(Default)]
@@ -765,7 +786,14 @@ struct SaverState {
     writing: bool,
     /// The last write failed (the next save writes again, changed or not).
     failed: bool,
+    /// Pictures to put in another form: asked, being done, not all done.
+    pictures: Option<Pictures>,
+    changing: bool,
+    pictures_failed: bool,
 }
+
+/// How long `flush` waits for the pictures: the next start goes on with those left.
+const PICTURES_PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
 
 type Shared = (std::sync::Mutex<SaverState>, std::sync::Condvar);
 
@@ -778,16 +806,35 @@ impl Saver {
         let shared = std::sync::Arc::new((std::sync::Mutex::new(SaverState::default()), std::sync::Condvar::new()));
         let s = shared.clone();
         let thread = std::thread::Builder::new().name("history saver".into()).spawn(move || {
+            let mut pictures: Option<Pictures> = None;
             loop {
-                let (disk, dir, encrypt) = {
+                let next = {
                     let mut st = lock(&s);
                     loop {
+                        // (the history first, even in the middle of the pictures: what was just copied is not on the disk)
                         if let Some(job) = st.next.take() {
                             st.writing = true;
-                            break job;
+                            break Some(job);
+                        }
+                        if let Some(job) = st.pictures.take() {
+                            st.changing = true;
+                            pictures = Some(job);
+                        }
+                        if pictures.is_some() {
+                            break None;
                         }
                         st = s.1.wait(st).unwrap_or_else(|e| e.into_inner());
                     }
+                };
+                let Some((disk, dir, encrypt)) = next else {
+                    if let Some(all) = pictures.as_mut().and_then(Pictures::step) {
+                        pictures = None;
+                        let mut st = lock(&s);
+                        st.changing = false;
+                        st.pictures_failed = !all;
+                        s.1.notify_all();
+                    }
+                    continue;
                 };
                 let ok = disk.write_to(&dir, encrypt);
                 drop(disk);
@@ -797,7 +844,7 @@ impl Saver {
                 s.1.notify_all();
             }
         });
-        Saver { shared: thread.ok().map(|_| shared), failed_here: std::cell::Cell::new(false) }
+        Saver { shared: thread.ok().map(|_| shared), failed_here: Default::default(), pictures_failed_here: Default::default() }
     }
 
     /// Asks for the history to be saved. False if it cannot be (held, or its sensitive items could not be sealed).
@@ -816,25 +863,57 @@ impl Saver {
         true
     }
 
+    /// Asks for the files of these pictures that do not have the form of the setting to be written again in it. The last
+    /// one asked counts.
+    pub fn pictures(&self, store: &Store, dir: &Path, encrypt: bool) {
+        let ids = store.items.iter().filter(|i| i.kind == Kind::Image).map(|i| i.id).collect();
+        let mut job = Pictures { dir: dir.to_path_buf(), ids, encrypt, left: None, all: true };
+        let Some(s) = &self.shared else {
+            let all = loop {
+                if let Some(all) = job.step() {
+                    break all;
+                }
+            };
+            return self.pictures_failed_here.set(!all);
+        };
+        let mut st = lock(s);
+        st.pictures = Some(job);
+        st.pictures_failed = false;
+        s.1.notify_all();
+    }
+
+    /// Some pictures still have the other form (a file held by another program, a full disk).
+    pub fn pictures_failed(&self) -> bool {
+        self.shared.as_ref().map_or(self.pictures_failed_here.get(), |s| lock(s).pictures_failed)
+    }
+
     /// The last write failed.
     pub fn failed(&self) -> bool {
         self.shared.as_ref().map_or(self.failed_here.get(), |s| lock(s).failed)
     }
 
-    /// A save is asked or being written: it is not known yet whether it works.
+    /// A save is asked or being written, or pictures are: it is not known yet whether it works.
     pub fn busy(&self) -> bool {
         self.shared.as_ref().is_some_and(|s| {
             let st = lock(s);
-            st.next.is_some() || st.writing
+            st.next.is_some() || st.writing || st.pictures.is_some() || st.changing
         })
     }
 
-    /// Waits until every save asked is written. Returns whether the last one was.
+    /// Waits until every save asked is written, and a moment for the pictures. Returns whether the last save was.
     pub fn flush(&self) -> bool {
         let Some(s) = &self.shared else { return !self.failed_here.get() };
         let mut st = lock(s);
         while st.next.is_some() || st.writing {
             st = s.1.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        let end = std::time::Instant::now() + PICTURES_PATIENCE;
+        while st.pictures.is_some() || st.changing {
+            let left = end.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            st = s.1.wait_timeout(st, left).unwrap_or_else(|e| e.into_inner()).0;
         }
         !st.failed
     }
@@ -868,12 +947,15 @@ fn image_id(name: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// Deletes the picture files of `images\` that no item of the history refers to.
+/// Deletes the picture files of `images\` that no item of the history refers to, and those that were being written when
+/// the program ended (`12.png.new`, `12.dat.tmp`: the file they were to replace is still there, if there was one).
 fn clean_images(dir: &Path, st: &Store) {
     let Ok(list) = std::fs::read_dir(dir.join("images")) else { return };
     let ids: std::collections::HashSet<u64> = st.items.iter().map(|i| i.id).collect();
     for e in list.flatten() {
-        if image_id(&e.file_name().to_string_lossy()).is_some_and(|id| !ids.contains(&id)) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let unfinished = name.strip_suffix(".new").or(name.strip_suffix(".tmp"));
+        if image_id(unfinished.unwrap_or(&name)).is_some_and(|id| unfinished.is_some() || !ids.contains(&id)) {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -913,13 +995,19 @@ pub fn write_image(dir: &Path, id: u64, thumb: bool, png: &[u8], encrypt: bool) 
 
 /// A picture's PNG, whichever way it is kept.
 pub fn read_image(dir: &Path, id: u64, thumb: bool) -> Option<Vec<u8>> {
-    if let Ok(b) = std::fs::read(image_file(dir, id, thumb, true)) {
-        return crypto::unprotect(&b);
-    }
-    std::fs::read(image_file(dir, id, thumb, false)).ok()
+    let read = || match std::fs::read(image_file(dir, id, thumb, true)) {
+        Ok(b) => crypto::unprotect(&b),
+        Err(_) => std::fs::read(image_file(dir, id, thumb, false)).ok(),
+    };
+    // (again: the saver may have put it in the other form between the two)
+    read().or_else(read)
 }
 
+/// One at a time: a picture being deleted, or its new form taking the place of the other one.
+static FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn delete_image(dir: &Path, id: u64) {
+    let _turn = FILES.lock().unwrap_or_else(|e| e.into_inner());
     for thumb in [false, true] {
         for enc in [false, true] {
             let _ = std::fs::remove_file(image_file(dir, id, thumb, enc));
@@ -927,14 +1015,77 @@ pub fn delete_image(dir: &Path, id: u64) {
     }
 }
 
-/// Seals or unseals every picture (the "encrypt" setting changed).
-pub fn reseal_images(dir: &Path, store: &Store, encrypt: bool) {
-    for it in store.items.iter().filter(|i| i.kind == Kind::Image) {
-        for thumb in [false, true] {
-            if let Some(png) = read_image(dir, it.id, thumb) {
-                write_image(dir, it.id, thumb, &png, encrypt);
+/// The pictures to seal or unseal (the "encrypt" setting changed, or some were left the last time): the work of the saver.
+struct Pictures {
+    dir: PathBuf,
+    ids: HashSet<u64>,
+    encrypt: bool,
+    /// The files that have the other form, once the folder was read.
+    left: Option<Vec<(u64, bool)>>,
+    /// None failed so far.
+    all: bool,
+}
+
+/// Why a picture keeps its form for now.
+#[derive(Debug, PartialEq)]
+enum Kept {
+    /// Another program holds one of its files.
+    Held,
+    /// Nothing can be written (a full disk).
+    NotWritten,
+}
+
+impl Pictures {
+    /// Does one file. Some once there is nothing left to do now: whether every file has the right form.
+    fn step(&mut self) -> Option<bool> {
+        let left = self.left.get_or_insert_with(|| in_form(&self.dir, &self.ids, !self.encrypt));
+        let Some((id, thumb)) = left.pop() else { return Some(self.all) };
+        match reseal_image(&self.dir, id, thumb, self.encrypt) {
+            Ok(()) => None,
+            Err(Kept::Held) => {
+                self.all = false;
+                None
             }
+            Err(Kept::NotWritten) => Some(false),
         }
+    }
+}
+
+/// The files of these pictures (number, thumbnail or not) that are sealed, or that are not.
+fn in_form(dir: &Path, ids: &HashSet<u64>, sealed: bool) -> Vec<(u64, bool)> {
+    let Ok(list) = std::fs::read_dir(dir.join("images")) else { return Vec::new() };
+    let end = if sealed { ".dat" } else { ".png" };
+    let names = list.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(end));
+    names.filter_map(|n| Some((image_id(&n).filter(|id| ids.contains(id))?, n.contains("-t.")))).collect()
+}
+
+/// Puts one file of a picture in the other form. Done only when the first form is gone; a picture deleted meanwhile does
+/// not come back.
+fn reseal_image(dir: &Path, id: u64, thumb: bool, encrypt: bool) -> Result<(), Kept> {
+    let (from, to) = (image_file(dir, id, thumb, !encrypt), image_file(dir, id, thumb, encrypt));
+    let data = match std::fs::read(&from) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err(Kept::Held),
+        Ok(b) if encrypt => crypto::protect(&b).ok_or(Kept::NotWritten)?,
+        Ok(b) => match crypto::unprotect(&b) {
+            Some(b) => b,
+            // (sealed for another account: nobody can open it here, it stays as it is)
+            None => return Ok(()),
+        },
+    };
+    // (not the `.tmp` of `write_image`, which the window can be writing: a deleted picture brought back)
+    let new = beside(&to, ".new");
+    if !write_flushed(&new, &data) {
+        return Err(Kept::NotWritten);
+    }
+    let _turn = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if !from.exists() || std::fs::rename(&new, &to).is_err() {
+        let _ = std::fs::remove_file(&new);
+        return if from.exists() { Err(Kept::Held) } else { Ok(()) };
+    }
+    match std::fs::remove_file(&from) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Kept::Held),
+        _ => Ok(()),
     }
 }
 
@@ -1017,6 +1168,87 @@ mod tests {
         assert_eq!(s.items[0].text, "plain words");
     }
 
+    /// Pinned two months ago and unpinned by one click: it is there as long as something just copied, not gone within the
+    /// minute.
+    #[test]
+    fn an_old_item_unpinned_is_not_deleted() {
+        let day = 86_400;
+        let mut s = store_with(&["address", "Gx7#kLm2pQ!v", "newer"]);
+        let ids: Vec<u64> = s.items.iter().rev().map(|i| i.id).collect();
+        s.items[1].secret = Some(Secret::Password);
+        s.set_pin(ids[0], true);
+        s.set_pin(ids[1], true);
+        let now = 1000 + 60 * day;
+        s.items[0].at = now;
+        // not pinned: nothing moves
+        s.unpin(ids[2], now + 5);
+        assert_eq!((s.items[0].id, s.items[0].at), (ids[2], now));
+        s.unpin(ids[1], now);
+        s.unpin(ids[0], now);
+        assert!(s.prune(500, 30, 3600, now + 60).is_empty(), "gone in the next minute");
+        assert_eq!(s.items.iter().map(|i| i.id).collect::<Vec<_>>(), [ids[0], ids[1], ids[2]]);
+        // the sensitive one has its short time again, and the number of items does not count against it either
+        assert_eq!(s.prune(500, 30, 3600, now + 3601).iter().map(|i| i.id).collect::<Vec<_>>(), [ids[1]]);
+        assert_eq!(s.prune(1, 30, 3600, now + 3601).iter().map(|i| i.id).collect::<Vec<_>>(), [ids[2]]);
+        assert_eq!(s.prune(1, 30, 3600, now + 31 * day).len(), 1, "then it goes as any other");
+    }
+
+    /// "Encrypt the history" switched on: every picture is sealed by the saver, and none is said to be while a clear file
+    /// is still there.
+    #[test]
+    fn pictures_take_the_form_of_the_setting() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("plume-clipboard-test-reseal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = Store::default();
+        let ids: Vec<u64> = (0..6).map(|n| s.add(Item::image(10, 10, n, 9), n).0).collect();
+        for id in &ids {
+            assert!(write_image(&dir, *id, false, format!("picture {id}").as_bytes(), false));
+            assert!(write_image(&dir, *id, true, format!("thumb {id}").as_bytes(), false));
+        }
+        let files = |ext: &str| {
+            let list = std::fs::read_dir(dir.join("images")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+            list.filter(|n| n.ends_with(ext)).count()
+        };
+        let whole = || ids.iter().all(|id| read_image(&dir, *id, false).unwrap() == format!("picture {id}").as_bytes());
+        // another program holds one of them: that is told, the others are done
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(image_file(&dir, ids[2], false, false)).unwrap();
+        let saver = Saver::start();
+        let change = |on| {
+            saver.pictures(&s, &dir, on);
+            while saver.busy() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        change(true);
+        assert!(saver.pictures_failed() && !saver.failed(), "a clear picture was left and nothing said so");
+        assert_eq!((files(".png"), files(".dat")), (1, 11));
+        drop(held);
+        // the next try: all are sealed, with nothing left beside them
+        change(true);
+        assert!(!saver.pictures_failed() && whole());
+        assert_eq!((files(".png"), files(".dat"), files("")), (0, 12, 12));
+        // sealed already but the clear one still there (the PC stopped between the two): it goes
+        std::fs::write(image_file(&dir, ids[1], true, false), format!("thumb {}", ids[1])).unwrap();
+        change(true);
+        assert_eq!((files(".png"), files(".dat")), (0, 12));
+        // switched several times in a row: the last one counts
+        saver.pictures(&s, &dir, false);
+        saver.pictures(&s, &dir, true);
+        assert!(saver.save(&s, &dir, false));
+        change(false);
+        assert_eq!((files(".png"), files(".dat")), (12, 0));
+        assert!(whole());
+        // deleted: not brought back; a picture of no item is left alone
+        delete_image(&dir, ids[0]);
+        assert_eq!(reseal_image(&dir, ids[0], false, true), Ok(()));
+        assert!(write_image(&dir, 99, false, b"of a history set aside", false));
+        change(true);
+        assert!(read_image(&dir, ids[0], false).is_none());
+        assert_eq!((files(".png"), files(".dat")), (1, 10));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_link_with_an_accent_opens() {
         for (t, want) in [
@@ -1041,7 +1273,7 @@ mod tests {
         let (pic, _) = s.add(Item::image(1, 1, 1, 1), 1);
         let it = Entry::Item;
         let text = |text: &str, secret| Some(Together::Text { text: text.into(), secret });
-        assert_eq!(s.together(&[it(ids[1]), it(ids[2]), Entry::Snippet(sig)]), text("two\r\none\r\nBest,\nMe", false));
+        assert_eq!(s.together(&[it(ids[1]), it(ids[2]), Entry::Snippet(sig)]), text("two\r\none\r\nBest,\r\nMe", false));
         assert_eq!(s.together(&[it(ids[2]), it(ids[0])]), text("one\r\nGx7#kLm2pQ!v", true));
         assert_eq!(s.together(&[it(b), it(a)]), Some(Together::Files(vec![r"C:\c.txt".into(), r"C:\a.txt".into(), r"C:\b.txt".into()])));
         assert_eq!(s.together(&[it(ids[2]), it(b)]), text("one\r\nC:\\c.txt", false));
@@ -1374,6 +1606,10 @@ mod tests {
         };
         orphans(&dir);
         std::fs::write(dir.join("images").join("notes.txt"), b"not a picture").unwrap();
+        let unfinished = [format!("{kept}.png.new"), format!("{kept}-t.dat.tmp"), "50.png.new".into()];
+        for name in &unfinished {
+            std::fs::write(dir.join("images").join(name), b"half of a pict").unwrap();
+        }
         let back = Store::load_from(&dir);
         assert_eq!(back.items.len(), 1);
         assert_eq!(read_image(&dir, kept, false).unwrap(), b"kept");
@@ -1381,6 +1617,7 @@ mod tests {
         assert!(read_image(&dir, 50, false).is_none() && read_image(&dir, 50, true).is_none(), "picture #50 belongs to no item");
         assert!(read_image(&dir, 51, false).is_none(), "picture #51 belongs to no item");
         assert!(dir.join("images").join("notes.txt").exists(), "a file that is not a picture of Plume is left alone");
+        assert!(unfinished.iter().all(|n| !dir.join("images").join(n).exists()), "what was being written when the PC stopped");
         // a history set aside: its pictures stay as long as it is there
         orphans(&dir);
         std::fs::write(dir.join("history.dat.bad"), b"sealed elsewhere").unwrap();

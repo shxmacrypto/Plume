@@ -189,6 +189,17 @@ fn sec_stop() {
     }
 }
 
+impl Tab {
+    /// L'onglet change de site : ce que l'ancien site a demandé n'est plus montré.
+    pub fn si_moved(&mut self, url: &str) {
+        let o = origin(url).unwrap_or_default();
+        self.asked.retain(|(a, _)| *a == o);
+        if self.bad_cert.as_deref().is_some_and(|c| c != o) {
+            self.bad_cert = None;
+        }
+    }
+}
+
 impl App {
     /// Page dont le profil sert à lire et à changer les choix du site ; None si l'onglet privé n'a plus de page.
     fn si_core(&self, id: u32) -> Option<ICoreWebView2> {
@@ -245,16 +256,6 @@ impl App {
         {
             self.tabs[i].bad_cert = Some(o);
             self.push();
-        }
-    }
-
-    /// L'onglet change de site : ce que l'ancien site a demandé n'est plus montré.
-    pub fn si_moved(&mut self, i: usize, url: &str) {
-        let o = origin(url).unwrap_or_default();
-        let t = &mut self.tabs[i];
-        t.asked.retain(|(a, _)| *a == o);
-        if t.bad_cert.as_deref().is_some_and(|c| c != o) {
-            t.bad_cert = None;
         }
     }
 

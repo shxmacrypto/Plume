@@ -1,9 +1,12 @@
 //! The library: every song Plume Music knows (files on this PC, YouTube Music songs, SoundCloud tracks), the
 //! playlists, likes and play counts. Kept in %LOCALAPPDATA%\Plume\Music\library.json (PLUME_MUSIC_DIR for tests).
 
+use crate::{art, jam::bridge, there};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
+    fs::Metadata,
+    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -58,7 +61,7 @@ pub struct Track {
 impl Track {
     /// Something to play (a file, or a source yt-dlp can fetch).
     pub fn playable(&self) -> bool {
-        self.path.as_ref().is_some_and(|p| p.is_file()) || self.yt.is_some() || self.url.is_some()
+        self.yt.is_some() || self.url.is_some() || self.local()
     }
     /// This file says nothing the song does not have already.
     fn says(&self, f: &Track) -> bool {
@@ -67,8 +70,13 @@ impl Track {
             && self.dur == f.dur
             && self.gain == f.gain
     }
+    /// Its file is there (on a network share: as last known, see there.rs).
     pub fn local(&self) -> bool {
-        self.path.as_ref().is_some_and(|p| p.is_file())
+        self.path.as_ref().is_some_and(|p| there::file(p))
+    }
+    /// A file of a music folder that was removed from the list, kept only while it is in the queue.
+    pub fn left(&self) -> bool {
+        self.added == 0 && self.key.starts_with("f:")
     }
     pub fn album_key(&self) -> String {
         let artist = self.artist.split([',', '&']).next().unwrap_or("").trim().to_lowercase();
@@ -95,7 +103,8 @@ pub struct Playlist {
 pub struct Library {
     pub tracks: HashMap<String, Track>,
     pub playlists: Vec<Playlist>,
-    /// Folders scanned for music files.
+    /// Folders scanned for music files (none is a choice too: the last one was removed).
+    #[serde(default = "first_folders")]
     pub folders: Vec<PathBuf>,
     /// Recently played keys, newest first.
     pub recent: Vec<String>,
@@ -108,6 +117,12 @@ pub struct Library {
     /// library.json was there but could not be read (another program held it): this session never writes over it.
     #[serde(skip)]
     pub frozen: bool,
+}
+
+/// The songs of the queue kept from last time (`App::save_queue`). Nothing when it cannot be read.
+fn queued(path: &Path) -> Vec<String> {
+    let v: serde_json::Value = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    ["queue", "unshuffled"].iter().filter_map(|k| v[*k].as_array()).flatten().filter_map(|k| k.as_str().map(String::from)).collect()
 }
 
 /// How a state file of the app was read: what it holds (None: missing or unreadable), and whether the app may write
@@ -171,6 +186,11 @@ pub fn music_folder() -> PathBuf {
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Music")
 }
 
+/// The folders of a library that has no list of them yet.
+fn first_folders() -> Vec<PathBuf> {
+    if std::env::var_os("PLUME_MUSIC_DIR").is_some() { Vec::new() } else { vec![music_folder()] }
+}
+
 impl Library {
     fn file() -> PathBuf {
         data_dir().join("library.json")
@@ -183,8 +203,14 @@ impl Library {
     fn load_from(path: &Path) -> Library {
         // (a file that cannot be read is never replaced by an empty library: see read_state)
         let (lib, may_write) = read_state::<Library>(path);
-        let mut lib = lib.unwrap_or_default();
+        let mut lib = lib.unwrap_or_else(|| Library { folders: first_folders(), ..Default::default() });
         lib.frozen = !may_write;
+        // songs that were only a name in a Jam (the app was closed during it): the next Jam gives their keys to others
+        lib.tracks.retain(|k, _| !bridge::only_named(k));
+        for l in lib.playlists.iter_mut().map(|p| &mut p.tracks).chain([&mut lib.recent]) {
+            l.retain(|k| !bridge::only_named(k));
+        }
+        lib.swaps.retain(|s| !bridge::only_named(&s.old) && !bridge::only_named(&s.new));
         // songs only seen in a search or an autoplay last time, never kept: forgotten
         let keep: std::collections::HashSet<String> = lib
             .playlists
@@ -192,11 +218,10 @@ impl Library {
             .flat_map(|p| p.tracks.iter().cloned())
             .chain(lib.recent.iter().cloned())
             .chain(lib.swaps.iter().flat_map(|s| [s.old.clone(), s.new.clone()]))
+            // (the queue goes on where it was: most songs of a radio or a mix were not heard yet)
+            .chain(queued(&path.with_file_name("queue.json")))
             .collect();
-        lib.tracks.retain(|k, t| t.added != 0 || t.plays > 0 || t.liked || t.local() || keep.contains(k));
-        if lib.folders.is_empty() && std::env::var_os("PLUME_MUSIC_DIR").is_none() {
-            lib.folders.push(music_folder());
-        }
+        lib.tracks.retain(|k, t| t.added != 0 || t.plays > 0 || t.liked || keep.contains(k) || !t.left() && t.local());
         lib
     }
 
@@ -298,6 +323,9 @@ impl Library {
 
     pub fn played(&mut self, key: &str) {
         if let Some(t) = self.tracks.get_mut(key) {
+            if t.left() {
+                return;
+            }
             t.plays += 1;
             t.last = now();
         }
@@ -310,8 +338,8 @@ impl Library {
     /// Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
     pub fn songs(&self) -> Vec<&Track> {
         // (the songs of every playlist at once: each song used to look through every playlist, songs × playlist songs)
-        let listed: HashSet<&str> = self.playlists.iter().flat_map(|p| p.tracks.iter().map(String::as_str)).collect();
-        let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.liked || listed.contains(t.key.as_str()) || t.local()).collect();
+        let listed = self.listed();
+        let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.liked || listed.contains(t.key.as_str()) || !t.left() && t.local()).collect();
         v.sort_by(|a, b| {
             a.artist
                 .to_lowercase()
@@ -324,8 +352,9 @@ impl Library {
         v
     }
 
-    fn in_playlist(&self, key: &str) -> bool {
-        self.playlists.iter().any(|p| p.tracks.iter().any(|k| k == key))
+    /// The songs of every playlist.
+    fn listed(&self) -> HashSet<&str> {
+        self.playlists.iter().flat_map(|p| p.tracks.iter().map(String::as_str)).collect()
     }
 
     /// Albums (artist, album, its songs in order), the most recently added first. The order never depends on the map (it
@@ -388,7 +417,7 @@ impl Library {
             .tracks
             .values()
             // (the person's songs: not those only seen in a search or on an artist's page)
-            .filter(|t| t.added != 0 || t.plays > 0 || t.liked || t.local())
+            .filter(|t| t.added != 0 || t.plays > 0 || t.liked || !t.left() && t.local())
             .filter(|t| {
                 let hay = format!("{} {} {}", t.title, t.artist, t.album).to_lowercase();
                 words.iter().all(|w| hay.contains(w.as_str()))
@@ -489,65 +518,210 @@ impl Library {
         n
     }
 
-    /// Songs read from files or links: added, or the ones already known by the same file (however its path is written).
+    /// Songs read from files or links: added, or the ones already known by the same file (however its path is written) or
+    /// the same link: those stay as they are (a list says less of a song than what is known of it).
     pub fn take_in(&mut self, tracks: Vec<Track>) -> Vec<String> {
-        let low = |p: &Path| p.to_string_lossy().to_lowercase();
         let known: HashMap<String, String> = self.tracks.values().filter_map(|t| Some((low(t.path.as_ref()?), t.key.clone()))).collect();
         tracks
             .into_iter()
-            .map(|t| match t.path.as_ref().and_then(|p| known.get(&low(p))) {
-                Some(k) => k.clone(),
-                None => self.upsert(t),
+            .map(|t| {
+                let key = match &t.path {
+                    Some(p) => known.get(&low(p)).cloned(),
+                    None => self.tracks.contains_key(&t.key).then(|| t.key.clone()),
+                };
+                match key {
+                    Some(k) => {
+                        if let Some(o) = self.tracks.get_mut(&k).filter(|o| o.added == 0) {
+                            o.added = now();
+                        }
+                        k
+                    }
+                    None => self.upsert(t),
+                }
             })
             .collect()
     }
 
-    /// What a watched folder told: songs `found` (new or changed files), places `gone` (files or folders; a folder
-    /// looked at again is there too). A file moved or renamed keeps its likes, its plays and its places in the
-    /// playlists. Returns the keys that changed, old then new.
-    pub fn changed(&mut self, found: Vec<Track>, gone: &[PathBuf]) -> Vec<(String, String)> {
-        let lost: Vec<String> = if gone.is_empty() {
-            Vec::new()
-        } else {
-            self.tracks
-                .values()
-                .filter(|t| t.key.starts_with("f:") && t.path.as_ref().is_some_and(|p| gone.iter().any(|g| p.starts_with(g)) && !p.is_file()))
-                .map(|t| t.key.clone())
-                .collect()
-        };
-        let mut moved = Vec::new();
-        for t in found {
-            let same = |o: &Track| {
-                (&o.title, &o.artist, &o.album, o.no) == (&t.title, &t.artist, &t.album, t.no) && !o.artist.is_empty() && (o.dur - t.dur).abs() < 0.05
-            };
-            // (one song, and only one, is like this one: it is that file, elsewhere)
-            let mut like = lost.iter().filter(|k| self.tracks.get(*k).is_some_and(same));
-            if !self.tracks.contains_key(&t.key)
-                && t.key.starts_with("f:")
-                && let (Some(old), None) = (like.next(), like.next())
-                && let Some(mut o) = self.tracks.remove(old)
-            {
-                o.key.clone_from(&t.key);
-                o.path.clone_from(&t.path);
-                moved.push((old.clone(), t.key.clone()));
-                let keys = self.playlists.iter_mut().flat_map(|p| p.tracks.iter_mut()).chain(self.recent.iter_mut());
-                for k in keys.chain(self.swaps.iter_mut().flat_map(|s| [&mut s.old, &mut s.new])).filter(|k| *k == old) {
-                    k.clone_from(&t.key);
+    /// Where the songs' files are.
+    pub fn files(&self) -> Vec<PathBuf> {
+        self.tracks.values().filter_map(|t| t.path.clone()).collect()
+    }
+
+    /// What a look at the music folders told (`Seen`, made on a thread). A file moved, or renamed (its capitals alone
+    /// too), keeps its likes, its plays and its places in the playlists: the song that lost its file is the one song like
+    /// it that has one and that the person did nothing with yet. A file really gone: its song stays when it can be
+    /// streamed, when it is liked or in a playlist. Returns the keys that changed, old then new. (Nothing here asks the
+    /// disk for each song: this runs on the window's thread.)
+    pub fn changed(&mut self, seen: Seen) -> Vec<(String, String)> {
+        let mut moved: Vec<(String, String)> = Vec::new();
+        // the songs that are files, by their place whatever its capitals
+        let mut at: HashMap<String, Vec<String>> = HashMap::new();
+        for k in self.tracks.keys().filter(|k| k.starts_with("f:")) {
+            at.entry(k[2..].to_lowercase()).or_default().push(k.clone());
+        }
+        let told: HashSet<PathBuf> = seen.found.iter().filter_map(|t| t.path.clone()).collect();
+        for t in seen.found {
+            for k in t.path.as_ref().and_then(|p| at.get(&low(p))).into_iter().flatten() {
+                // (a folder can tell capitals apart: two files, both there, are two songs)
+                if *k != t.key && !told.contains(Path::new(&k[2..])) && self.join(k, &t) {
+                    moved.push((k.clone(), t.key.clone()));
                 }
-                self.tracks.insert(t.key.clone(), o);
-                self.dirty = true;
             }
             // (nothing new in it: nothing to write)
             if self.tracks.get(&t.key).is_none_or(|o| !o.says(&t)) {
+                let (key, before, dirty) = (t.key.clone(), self.tracks.get(&t.key).cloned(), self.dirty);
                 self.retag(t, false);
+                self.dirty = dirty || self.tracks.get(&key) != before.as_ref();
+            } else if let Some(o) = self.tracks.get_mut(&t.key).filter(|o| o.added == 0) {
+                o.added = now();
+                self.dirty = true;
             }
         }
-        if !gone.is_empty() {
-            let had: Vec<(String, bool)> = lost.iter().map(|k| (k.clone(), self.tracks.contains_key(k))).collect();
-            self.forget_missing();
-            self.dirty |= had.iter().any(|(_, there)| *there);
+        self.rename(&moved);
+        if !seen.named.is_empty() {
+            let mut known: HashMap<String, String> = self.tracks.keys().filter(|k| k.starts_with("f:")).map(|k| (k[2..].to_lowercase(), k.clone())).collect();
+            known.extend(self.tracks.values().filter_map(|t| Some((low(t.path.as_ref()?), t.key.clone()))));
+            for t in seen.named {
+                let Some(o) = t.path.as_ref().and_then(|p| known.get(&low(p))).and_then(|k| self.tracks.get_mut(k)) else {
+                    self.upsert(t);
+                    continue;
+                };
+                // (what is known of it stays: its name says less)
+                if o.path.is_none() || o.added == 0 {
+                    o.path = t.path;
+                    o.added = if o.added == 0 { now() } else { o.added };
+                    self.dirty = true;
+                }
+            }
+        }
+        // the songs without their file: is it somewhere else now?
+        let twins = self.twins(&seen.missing);
+        for (old, new) in &twins {
+            if let Some(n) = self.tracks.get(new).cloned() {
+                self.join(old, &n);
+            }
+        }
+        self.rename(&twins);
+        moved.extend(twins);
+        if !seen.wait && !seen.missing.is_empty() {
+            let mut gone = Vec::new();
+            for t in self.tracks.values_mut() {
+                if t.path.as_ref().is_some_and(|p| seen.missing.contains(p)) {
+                    t.path = None;
+                    self.dirty = true;
+                    if t.yt.is_none() && t.url.is_none() && !t.liked {
+                        gone.push(t.key.clone());
+                    }
+                }
+            }
+            let listed = self.listed();
+            gone.retain(|k| !listed.contains(k.as_str()));
+            for k in gone {
+                self.tracks.remove(&k);
+            }
         }
         moved
+    }
+
+    /// The songs that lost their file (`missing`, or before), each with the song that is the same recording at another
+    /// place: the only one like it, its file there, never played, not liked, in no playlist.
+    fn twins(&self, missing: &HashSet<PathBuf>) -> Vec<(String, String)> {
+        let has = |t: &Track| t.path.as_ref().is_some_and(|p| !missing.contains(p));
+        let files = || self.tracks.values().filter(|t| t.key.starts_with("f:") && t.added != 0 && !t.artist.is_empty());
+        let lost: Vec<&Track> = files().filter(|t| !has(t)).collect();
+        if lost.is_empty() {
+            return Vec::new();
+        }
+        let listed = self.listed();
+        fn says(t: &Track) -> (&str, &str, &str, u32) {
+            (&t.title, &t.artist, &t.album, t.no)
+        }
+        let mut free: HashMap<(&str, &str, &str, u32), Vec<&Track>> = HashMap::new();
+        for t in files().filter(|t| has(t) && t.plays == 0 && !t.liked && !listed.contains(t.key.as_str())) {
+            free.entry(says(t)).or_default().push(t);
+        }
+        lost.iter()
+            .filter_map(|o| {
+                let mut like = free.get(&says(o))?.iter().filter(|t| (o.dur - t.dur).abs() < 0.05);
+                match (like.next(), like.next()) {
+                    (Some(t), None) if t.local() => Some((o.key.clone(), t.key.clone())),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// The song `old` is this one now: what the person did with it goes there (its playlists: `rename`).
+    fn join(&mut self, old: &str, new: &Track) -> bool {
+        let Some(mut o) = self.tracks.remove(old) else { return false };
+        match self.tracks.get_mut(&new.key) {
+            Some(n) => {
+                n.liked |= o.liked;
+                n.plays += o.plays;
+                n.last = n.last.max(o.last);
+                n.added = if n.added == 0 || o.added == 0 { n.added.max(o.added) } else { n.added.min(o.added) };
+                n.level = n.level.or(o.level);
+                n.checked = n.checked.max(o.checked);
+                n.explicit |= o.explicit;
+            }
+            None => {
+                o.key.clone_from(&new.key);
+                o.path.clone_from(&new.path);
+                self.tracks.insert(new.key.clone(), o);
+            }
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// These songs have another key (old, new): in the playlists, the recent songs and the versions replaced.
+    fn rename(&mut self, moved: &[(String, String)]) {
+        if moved.is_empty() {
+            return;
+        }
+        let to: HashMap<&str, &str> = moved.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        for list in self.playlists.iter_mut().map(|p| &mut p.tracks).chain([&mut self.recent]) {
+            if !list.iter().any(|k| to.contains_key(k.as_str())) {
+                continue;
+            }
+            // (both were there: once is enough; a song the person put twice stays twice)
+            let mut from: HashMap<String, String> = list.iter().filter(|k| !to.contains_key(k.as_str())).map(|k| (k.clone(), k.clone())).collect();
+            let old = std::mem::take(list);
+            list.extend(old.into_iter().filter_map(|k| {
+                let Some(n) = to.get(k.as_str()) else { return Some(k) };
+                (*from.entry(n.to_string()).or_insert_with(|| k.clone()) == k).then(|| n.to_string())
+            }));
+        }
+        for k in self.swaps.iter_mut().flat_map(|s| [&mut s.old, &mut s.new]) {
+            if let Some(n) = to.get(k.as_str()) {
+                *k = n.to_string();
+            }
+        }
+    }
+
+    /// "Remove" on a music folder: its songs leave the library with it, except those that another folder of the list
+    /// holds, the liked ones and those of a playlist. `used`: songs of the queue, kept as long as they are in it, out of sight.
+    pub fn drop_folder(&mut self, folder: &Path, used: &HashSet<String>) {
+        self.folders.retain(|f| f != folder);
+        let listed = self.listed();
+        let out: HashSet<String> = self
+            .tracks
+            .values()
+            .filter(|t| t.key.starts_with("f:") && !t.liked && !listed.contains(t.key.as_str()))
+            .filter(|t| {
+                let p = Path::new(&t.key[2..]);
+                under(p, folder) && !self.folders.iter().any(|f| under(p, f))
+            })
+            .map(|t| t.key.clone())
+            .collect();
+        self.recent.retain(|k| !out.contains(k));
+        self.tracks.retain(|k, t| {
+            if out.contains(k) {
+                (t.added, t.plays, t.last) = (0, 0, 0);
+            }
+            !out.contains(k) || used.contains(k)
+        });
+        self.dirty = true;
     }
 
     /// The file of a song says something else now: exactly that is known of it (an emptied field too).
@@ -572,45 +746,150 @@ impl Library {
         }
         self.upsert(t)
     }
+}
 
-    /// Files that disappeared: the song stays (with its YouTube source if it has one) but loses its file. A file whose
-    /// music folder, or whose drive or network share, is not there now (a USB drive unplugged) is away, not gone: its
-    /// song stays as it is, plays and dates with it, and plays again once the drive is back.
-    pub fn forget_missing(&mut self) {
-        let missing: Vec<&PathBuf> = self.folders.iter().filter(|f| !f.is_dir()).collect();
-        let mut roots: HashMap<PathBuf, bool> = HashMap::new();
-        let mut away = |p: &Path| {
-            let root: PathBuf = p.components().take_while(|c| matches!(c, std::path::Component::Prefix(_) | std::path::Component::RootDir)).collect();
-            missing.iter().any(|f| p.starts_with(f)) || (!root.as_os_str().is_empty() && !*roots.entry(root).or_insert_with_key(|r| r.exists()))
-        };
-        let mut gone = Vec::new();
-        for t in self.tracks.values_mut() {
-            if t.path.as_ref().is_some_and(|p| !p.is_file() && !away(p)) {
-                t.path = None;
-                if !t.playable() && !t.liked {
-                    gone.push(t.key.clone());
-                }
-            }
-        }
-        for k in gone {
-            if !self.in_playlist(&k) {
-                self.tracks.remove(&k);
-            }
+/// A path in small letters: the disk does not tell "Song.mp3" from "song.mp3".
+fn low(p: &Path) -> String {
+    p.to_string_lossy().to_lowercase()
+}
+
+/// `p` is this folder, or in it (whatever the capitals).
+pub fn under(p: &Path, folder: &Path) -> bool {
+    low(p).strip_prefix(low(folder).trim_end_matches('\\')).is_some_and(|r| r.is_empty() || r.starts_with('\\'))
+}
+
+/// `p` as the disk writes it below its music folder. (A renamed file is told by its old name and its new one, and Windows
+/// opens it under both.)
+pub fn spelled(p: &Path, folders: &[PathBuf]) -> PathBuf {
+    let Some(folder) = folders.iter().find(|f| under(p, f)) else { return p.to_path_buf() };
+    let mut out = folder.clone();
+    for c in p.components().skip(folder.components().count()) {
+        out.push(name_on_disk(&out.join(c)).unwrap_or_else(|| c.as_os_str().to_os_string()));
+    }
+    out
+}
+
+/// The last part of a path, as its folder writes it.
+fn name_on_disk(p: &Path) -> Option<std::ffi::OsString> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::Storage::FileSystem::{FindClose, FindFirstFileW, WIN32_FIND_DATAW};
+    let mut d = WIN32_FIND_DATAW::default();
+    unsafe {
+        let h = FindFirstFileW(&windows::core::HSTRING::from(p), &mut d).ok()?;
+        let _ = FindClose(h);
+    }
+    let end = d.cFileName.iter().position(|c| *c == 0).unwrap_or(d.cFileName.len());
+    Some(std::ffi::OsString::from_wide(&d.cFileName[..end]))
+}
+
+/// What a look at the disk told. Made on a thread: a folder can be big, or on a slow share.
+#[derive(Default)]
+pub struct Seen {
+    /// Music files read: new, changed, or as they were.
+    pub found: Vec<Track>,
+    /// Files that are only online (OneDrive "free up space"), known by their name alone: opening one would download it.
+    pub named: Vec<Track>,
+    /// Songs' files that are not there any more (`missing`).
+    pub missing: HashSet<PathBuf>,
+    /// A song of `missing` that is nowhere else stays for now: another folder may tell its new place in a moment.
+    pub wait: bool,
+    /// Pictures kept (`art::source`) that are not what the files say now.
+    pub covers: Vec<String>,
+}
+
+impl Seen {
+    /// Looks at one file.
+    pub fn file(&mut self, p: &Path) {
+        if only_online(p) { self.named.extend(by_name(p)) } else { self.found.extend(read_file(p)) }
+    }
+
+    /// Forgets what is under none of these folders (one was removed from the list during the look).
+    pub fn only_in(&mut self, folders: &[PathBuf]) {
+        for v in [&mut self.found, &mut self.named] {
+            v.retain(|t| t.path.as_ref().is_some_and(|p| folders.iter().any(|f| under(p, f))));
         }
     }
+}
+
+/// Which of these files are not there any more (blocking). A file whose music folder, or whose drive or network share, is
+/// not there now (a USB drive unplugged) is away, not gone: its song stays as it is, plays and dates with it, and plays
+/// again once the drive is back.
+pub fn missing(files: Vec<PathBuf>, folders: &[PathBuf]) -> HashSet<PathBuf> {
+    // (sure answers only: "no such file", "no such folder", a name no file can have; not a share that failed, nor a refusal)
+    let gone = |p: &Path| match std::fs::metadata(p) {
+        Ok(m) => !m.is_file(),
+        Err(e) => matches!(e.raw_os_error(), Some(2 | 3 | 123 | 161 | 267)),
+    };
+    let look = |files: Vec<PathBuf>, test: &dyn Fn(&Path) -> bool| -> HashSet<PathBuf> {
+        let not_here: Vec<&PathBuf> = folders.iter().filter(|f| !f.is_dir()).collect();
+        let mut roots: HashMap<PathBuf, bool> = HashMap::new();
+        files
+            .into_iter()
+            .filter(|p| {
+                let root = there::root(p);
+                let here = root.as_os_str().is_empty() || *roots.entry(root).or_insert_with_key(|r| r.exists());
+                here && !not_here.iter().any(|f| under(p, f)) && test(p)
+            })
+            .collect()
+    };
+    let out = look(files, &gone);
+    // (asked again: a share can go away while its songs are looked at)
+    if out.is_empty() { out } else { look(out.into_iter().collect(), &|_| true) }
+}
+
+/// Reading this file would download it first (OneDrive and the like).
+pub fn online(m: &Metadata) -> bool {
+    // FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
+    m.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0
+}
+
+fn only_online(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| online(&m))
+}
+
+fn is_audio(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO_EXT.contains(&e.to_lowercase().as_str()))
+}
+
+/// A music file by its name alone.
+fn by_name(path: &Path) -> Option<Track> {
+    if !is_audio(path) {
+        return None;
+    }
+    let mut t = Track { key: format!("f:{}", path.display()), path: Some(path.to_path_buf()), ..Default::default() };
+    title_from_name(&mut t, path);
+    Some(t)
+}
+
+/// A file without a title: "Artist - Title.mp3".
+fn title_from_name(t: &mut Track, path: &Path) {
+    if !t.title.is_empty() {
+        return;
+    }
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    match stem.split_once(" - ") {
+        Some((a, b)) if t.artist.is_empty() => {
+            t.artist = a.trim().to_string();
+            t.title = b.trim().to_string();
+        }
+        _ => t.title = stem.to_string(),
+    }
+}
+
+/// A song a list names: its tags, or its name alone when its file is only online.
+pub fn peek_file(path: &Path) -> Option<Track> {
+    if only_online(path) { by_name(path) } else { read_file(path) }
 }
 
 /// Reads a music file's tags (lofty). None: not audio, or unreadable.
 pub fn read_file(path: &Path) -> Option<Track> {
     use lofty::{file::AudioFile, file::TaggedFileExt, prelude::Accessor, tag::ItemKey};
-    let ext = path.extension()?.to_str()?.to_lowercase();
-    if !AUDIO_EXT.contains(&ext.as_str()) {
+    if !is_audio(path) {
         return None;
     }
     let f = lofty::read_from_path(path).ok()?;
     let dur = f.properties().duration().as_secs_f64();
     let tag = f.primary_tag().or_else(|| f.first_tag());
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
     let mut t = Track { key: format!("f:{}", path.display()), path: Some(path.to_path_buf()), dur, ..Default::default() };
     if let Some(tag) = tag {
         t.title = tag.title().map(|s| s.to_string()).unwrap_or_default();
@@ -625,16 +904,7 @@ pub fn read_file(path: &Path) -> Option<Track> {
             t.key = format!("yt:{}", t.yt.as_deref().unwrap_or(""));
         }
     }
-    if t.title.is_empty() {
-        // "Artist - Title.mp3"
-        match stem.split_once(" - ") {
-            Some((a, b)) if t.artist.is_empty() => {
-                t.artist = a.trim().to_string();
-                t.title = b.trim().to_string();
-            }
-            _ => t.title = stem,
-        }
-    }
+    title_from_name(&mut t, path);
     Some(t)
 }
 
@@ -644,28 +914,48 @@ pub fn yt_from_comment(c: &str) -> Option<String> {
     c.strip_prefix("plume:yt:").map(|s| s.trim().to_string()).filter(|id| crate::community::yt_id_ok(id))
 }
 
-/// Every music file under these folders (not following links, at most 20 levels deep).
-pub fn scan(folders: &[PathBuf], mut each: impl FnMut(Track)) {
-    fn walk(dir: &Path, depth: u32, each: &mut dyn FnMut(Track)) {
+/// Every music file under these folders (not following links, at most 20 levels deep). `kept`: the pictures kept, to
+/// tell those that are older than what they were made from.
+pub fn scan(folders: &[PathBuf], kept: Option<&art::Kept>, seen: &mut Seen) {
+    fn walk(dir: &Path, depth: u32, kept: Option<&art::Kept>, seen: &mut Seen) {
         if depth > 20 {
             return;
         }
         let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let (mut files, mut dirs) = (Vec::new(), Vec::new());
         for e in rd.flatten() {
-            let Ok(ft) = e.file_type() else { continue };
-            let p = e.path();
-            if ft.is_dir() {
-                walk(&p, depth + 1, each);
-            } else if ft.is_file()
-                && let Some(t) = read_file(&p)
-            {
-                each(t);
+            match e.file_type() {
+                Ok(t) if t.is_dir() => dirs.push(e.path()),
+                Ok(t) if t.is_file() => files.extend(e.metadata().ok().map(|m| (e.path(), m))),
+                _ => {}
             }
         }
+        let beside = kept.and_then(|_| art::beside(&files));
+        for (p, m) in &files {
+            if online(m) {
+                seen.named.extend(by_name(p));
+            } else if let Some(t) = read_file(p) {
+                if kept.is_some_and(|k| k.old(p, m, beside)) {
+                    seen.covers.push(art::file_source(p));
+                }
+                seen.found.push(t);
+            }
+        }
+        for d in dirs {
+            walk(&d, depth + 1, kept, seen);
+        }
     }
-    for f in folders {
-        walk(f, 0, &mut each);
+    for (i, f) in folders.iter().enumerate() {
+        // (a folder inside another one of the list is read with it)
+        if !inside_another(folders, i) {
+            walk(f, 0, kept, seen);
+        }
     }
+}
+
+/// The folder number `i` is in another one of the list (or is there twice).
+pub fn inside_another(folders: &[PathBuf], i: usize) -> bool {
+    folders.iter().enumerate().any(|(j, o)| j != i && under(&folders[i], o) && (!under(o, &folders[i]) || j < i))
 }
 
 /// "3:07", "1:02:03".
@@ -736,7 +1026,13 @@ mod tests {
         for n in ["a.mp3", "b.mp3", "c.mp3"] {
             std::fs::write(d.join(n), b"x").unwrap();
         }
-        assert!(l.changed(vec![song("a.mp3", "One"), song("b.mp3", "Two"), song("c.mp3", "Three")], &[]).is_empty());
+        // what a look at the folder tells
+        let told = |found: Vec<Track>, gone: &[&str]| Seen {
+            found,
+            missing: missing(gone.iter().map(|n| d.join(n)).collect(), std::slice::from_ref(&d)),
+            ..Default::default()
+        };
+        assert!(l.changed(told(vec![song("a.mp3", "One"), song("b.mp3", "Two"), song("c.mp3", "Three")], &[])).is_empty());
         l.played(&song("a.mp3", "").key);
         l.tracks.get_mut(&song("a.mp3", "").key).unwrap().liked = true;
         let p = l.new_playlist("Kept");
@@ -744,7 +1040,7 @@ mod tests {
         // moved: the same song elsewhere
         std::fs::create_dir(d.join("sub")).unwrap();
         std::fs::rename(d.join("a.mp3"), d.join("sub\\a.mp3")).unwrap();
-        let moved = l.changed(vec![song("sub\\a.mp3", "One")], &[d.join("a.mp3")]);
+        let moved = l.changed(told(vec![song("sub\\a.mp3", "One")], &["a.mp3"]));
         let new = song("sub\\a.mp3", "").key;
         assert_eq!(moved, vec![(song("a.mp3", "").key, new.clone())]);
         let t = &l.tracks[&new];
@@ -752,25 +1048,243 @@ mod tests {
         assert_eq!((l.recent.clone(), l.playlist(&p).unwrap().tracks[0].clone()), (vec![new.clone()], new));
         // told again, nothing new: nothing written
         l.dirty = false;
-        l.changed(vec![song("b.mp3", "Two")], &[]);
+        l.changed(told(vec![song("b.mp3", "Two")], &[]));
         assert!(!l.dirty);
         // its loudness stays known while its sound is the same
         let b = song("b.mp3", "").key;
         l.tracks.get_mut(&b).unwrap().level = Some(-4.0);
-        l.changed(vec![Track { year: 2019, ..song("b.mp3", "Two") }], &[]);
+        l.changed(told(vec![Track { year: 2019, ..song("b.mp3", "Two") }], &[]));
         assert_eq!(l.tracks[&b].level, Some(-4.0));
-        l.changed(vec![Track { dur: l.tracks[&b].dur + 9.0, ..song("b.mp3", "Two") }], &[]);
+        l.changed(told(vec![Track { dur: 109.0, ..song("b.mp3", "Two") }], &[]));
         assert_eq!(l.tracks[&b].level, None);
         // changed by another program, a field emptied
-        l.changed(vec![Track { artist: String::new(), year: 2020, ..song("b.mp3", "Two again") }], &[]);
+        l.changed(told(vec![Track { artist: String::new(), year: 2020, ..song("b.mp3", "Two again") }], &[]));
         let t = &l.tracks[&song("b.mp3", "").key];
         assert!(l.dirty && t.title == "Two again" && t.artist.is_empty() && t.year == 2020);
         // deleted: out of the library, unless a playlist has it
         for n in ["b.mp3", "c.mp3"] {
             std::fs::remove_file(d.join(n)).unwrap();
         }
-        l.changed(vec![], &[d.join("b.mp3"), d.join("c.mp3")]);
+        l.changed(told(vec![], &["b.mp3", "c.mp3"]));
         assert!(l.tracks.contains_key(&song("b.mp3", "").key) && !l.tracks.contains_key(&song("c.mp3", "").key));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn wav(p: &Path) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, include_bytes!("testdata/tone.wav")).unwrap();
+    }
+
+    /// A look at all the music folders, as at each launch.
+    fn look(l: &mut Library) -> Vec<(String, String)> {
+        let (files, mut seen) = (l.files(), Seen::default());
+        scan(&l.folders, None, &mut seen);
+        seen.missing = missing(files, &l.folders);
+        l.changed(seen)
+    }
+
+    fn key(p: &Path) -> String {
+        format!("f:{}", p.display())
+    }
+
+    /// Files renamed or moved while the app was closed keep their likes, their plays and their places, as when it is
+    /// open; and nothing is written when nothing changed.
+    #[test]
+    fn a_file_moved_while_the_app_was_closed() {
+        let d = scratch("closed");
+        let mut l = Library { folders: vec![d.join("one"), d.join("two")], ..Default::default() };
+        let (old, new) = (d.join("one\\Mira Holt - Slow Harbour.wav"), d.join("two\\x\\Mira Holt - Slow Harbour.wav"));
+        wav(&old);
+        wav(&d.join("one\\Mira Holt - Other.wav"));
+        assert!(look(&mut l).is_empty() && l.tracks.len() == 2);
+        l.played(&key(&old));
+        l.tracks.get_mut(&key(&old)).unwrap().liked = true;
+        let id = l.new_playlist("Kept");
+        l.playlist_mut(&id).unwrap().tracks = vec![key(&old)];
+        l.dirty = false;
+        assert!(look(&mut l).is_empty() && !l.dirty, "nothing changed: nothing written");
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        assert_eq!(look(&mut l), [(key(&old), key(&new))]);
+        let t = &l.tracks[&key(&new)];
+        assert!(t.liked && t.plays == 1 && l.tracks.len() == 2 && l.dirty);
+        assert_eq!((&l.playlist(&id).unwrap().tracks, &l.recent), (&vec![key(&new)], &vec![key(&new)]));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The disk does not tell "band" from "Band": the song renamed is the same song, not a second one.
+    #[test]
+    fn a_folder_whose_capitals_changed() {
+        let d = scratch("capitals");
+        let mut l = Library { folders: vec![d.clone()], ..Default::default() };
+        let old = d.join("mira holt\\slow harbour.wav");
+        wav(&old);
+        look(&mut l);
+        l.played(&key(&old));
+        std::fs::rename(d.join("mira holt"), d.join("Mira Holt")).unwrap();
+        std::fs::rename(d.join("Mira Holt\\slow harbour.wav"), d.join("Mira Holt\\Slow Harbour.wav")).unwrap();
+        let new = d.join("Mira Holt\\Slow Harbour.wav");
+        assert_eq!(look(&mut l), [(key(&old), key(&new))]);
+        assert!(l.tracks.len() == 1 && l.tracks[&key(&new)].plays == 1 && l.tracks[&key(&new)].path.as_ref() == Some(&new));
+        // the watch tells the old name too, which Windows still opens
+        assert_eq!(spelled(&old, std::slice::from_ref(&d)), new);
+        assert_eq!(spelled(&d.join("Mira Holt\\gone.wav"), std::slice::from_ref(&d)), d.join("Mira Holt\\gone.wav"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Moved to another music folder: that one is told later. The song waits for it with what the person did.
+    #[test]
+    fn a_file_gone_waits_for_its_new_place() {
+        let d = scratch("waits");
+        let mut l = Library { folders: vec![d.join("one"), d.join("two")], ..Default::default() };
+        let (old, new) = (d.join("one\\Mira Holt - Slow Harbour.wav"), d.join("two\\Mira Holt - Slow Harbour.wav"));
+        wav(&old);
+        look(&mut l);
+        l.played(&key(&old));
+        std::fs::create_dir_all(d.join("two")).unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        let gone = missing(vec![old.clone()], &l.folders);
+        assert_eq!(gone.len(), 1);
+        assert!(l.changed(Seen { missing: gone.clone(), wait: true, ..Default::default() }).is_empty());
+        assert_eq!(l.tracks[&key(&old)].plays, 1, "not forgotten yet");
+        let mut seen = Seen::default();
+        seen.file(&new);
+        l.changed(seen);
+        assert_eq!(l.changed(Seen { missing: gone, ..Default::default() }), [(key(&old), key(&new))]);
+        assert!(l.tracks.len() == 1 && l.tracks[&key(&new)].plays == 1);
+        // two files alike: which one it is cannot be known, so nothing is guessed
+        let again = d.join("two\\b\\Mira Holt - Slow Harbour.wav");
+        wav(&again);
+        wav(&d.join("two\\c\\Mira Holt - Slow Harbour.wav"));
+        std::fs::remove_file(&new).unwrap();
+        assert!(look(&mut l).is_empty() && l.tracks.len() == 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// "Remove" on a music folder takes its songs away, but not those the person kept, those of another folder, nor
+    /// those of the queue (kept out of sight until the next launch).
+    #[test]
+    fn a_folder_removed_takes_its_songs_with_it() {
+        let d = scratch("dropped");
+        let mut l = Library { folders: vec![d.join("Music"), d.join("Music\\Inside")], ..Default::default() };
+        let p = |n: &str| d.join("Music").join(n);
+        for n in ["plain.wav", "liked.wav", "listed.wav", "queued.wav", "Inside\\other.wav"] {
+            wav(&p(n));
+        }
+        look(&mut l);
+        assert_eq!(l.tracks.len(), 5);
+        l.played(&key(&p("plain.wav")));
+        l.played(&key(&p("queued.wav")));
+        l.tracks.get_mut(&key(&p("liked.wav"))).unwrap().liked = true;
+        let id = l.new_playlist("Kept");
+        l.playlist_mut(&id).unwrap().tracks = vec![key(&p("listed.wav"))];
+        l.drop_folder(&d.join("Music"), &HashSet::from([key(&p("queued.wav"))]));
+        let mut shown: Vec<String> = l.songs().iter().map(|t| t.title.clone()).collect();
+        shown.sort();
+        assert_eq!(shown, ["liked", "listed", "other"]);
+        assert!(l.tracks.contains_key(&key(&p("queued.wav"))) && l.search("queued").is_empty() && l.recent.is_empty());
+        // heard to its end in the queue: still not back
+        l.played(&key(&p("queued.wav")));
+        assert!(l.recent.is_empty());
+        let f = d.join("library.json");
+        l.save_to(&f);
+        assert_eq!(Library::load_from(&f).tracks.len(), 3);
+        // (a library not there yet begins with Windows' Music folder)
+        assert_eq!(Library::load_from(&d.join("none.json")).folders, first_folders());
+        // the last folder removed stays removed; and put back, its songs are back
+        l.drop_folder(&d.join("Music\\Inside"), &HashSet::new());
+        l.save_to(&f);
+        let mut l = Library::load_from(&f);
+        assert!(l.folders.is_empty() && l.tracks.len() == 2);
+        l.folders.push(d.join("Music"));
+        look(&mut l);
+        assert_eq!(l.songs().len(), 5);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A radio or a mix is heard over several days: its songs not played yet are still known at the next launch; those
+    /// only seen in a search are not.
+    #[test]
+    fn the_songs_of_the_queue_are_kept() {
+        let d = scratch("queue");
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("library.json");
+        let mut l = Library::default();
+        for k in ["yt:next", "yt:mixed", "yt:seen"] {
+            l.tracks.insert(k.into(), Track { key: k.into(), title: k.into(), yt: Some(k[3..].into()), ..Default::default() });
+        }
+        l.save_to(&f);
+        let known = |queue: &str| {
+            std::fs::write(d.join("queue.json"), queue).unwrap();
+            let l = Library::load_from(&f);
+            assert!(l.songs().is_empty() && l.search("yt").is_empty(), "never shown as the person's songs");
+            let mut v: Vec<String> = l.tracks.into_keys().collect();
+            v.sort();
+            v
+        };
+        assert_eq!(known(r#"{"queue":["yt:next","yt:gone",3],"pos":0,"unshuffled":["yt:mixed","yt:next"]}"#), ["yt:mixed", "yt:next"]);
+        assert_eq!(known(r#"{"queue":["yt:next"],"unshuffled":null}"#), ["yt:next"]);
+        for damaged in ["", "[1]", r#"{"queue":["yt:ne"#, r#"{"queue":"yt:next"}"#] {
+            assert!(known(damaged).is_empty(), "{damaged}");
+        }
+        std::fs::remove_file(d.join("queue.json")).unwrap();
+        assert!(Library::load_from(&f).tracks.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A list opened (Plume's own export, another player's) never changes what is known of a song.
+    #[test]
+    fn a_list_does_not_rename_known_songs() {
+        let mut l = Library::default();
+        let t = Track {
+            key: "yt:abcDEF12-_x".into(),
+            title: "Slow - Harbour".into(),
+            artist: "Mira Holt".into(),
+            dur: 187.4,
+            liked: true,
+            added: 5,
+            yt: Some("abcDEF12-_x".into()),
+            ..Default::default()
+        };
+        l.upsert(t.clone());
+        for said in ["abcDEF12-_x", "Harbour"] {
+            assert_eq!(
+                l.take_in(vec![Track { title: said.into(), artist: "Mira Holt - Slow".into(), dur: 187.0, liked: false, added: 0, ..t.clone() }]),
+                [t.key.as_str()]
+            );
+            assert_eq!(l.tracks[&t.key], t);
+        }
+        // only seen in a search until now: kept from now on
+        l.tracks.get_mut(&t.key).unwrap().added = 0;
+        l.take_in(vec![t.clone()]);
+        assert!(l.tracks[&t.key].added > 0);
+        assert_eq!(l.take_in(vec![Track { key: "yt:new00000001".into(), title: "New".into(), ..Default::default() }]), ["yt:new00000001"]);
+    }
+
+    /// A file only online (OneDrive) is known by its name, never opened; once here, by its tags. What is known stays.
+    #[test]
+    fn a_file_only_online_is_not_opened() {
+        use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE, SetFileAttributesW};
+        let d = scratch("online");
+        let mut l = Library { folders: vec![d.clone()], ..Default::default() };
+        let (p, q) = (d.join("Mira Holt - Slow Harbour.wav"), d.join("notes.txt"));
+        wav(&p);
+        std::fs::write(&q, b"x").unwrap();
+        let set = |a| unsafe { SetFileAttributesW(&windows::core::HSTRING::from(p.as_path()), a).unwrap() };
+        set(FILE_ATTRIBUTE_OFFLINE);
+        look(&mut l);
+        let t = l.tracks[&key(&p)].clone();
+        assert_eq!((t.title.as_str(), t.artist.as_str(), t.dur, l.tracks.len()), ("Slow Harbour", "Mira Holt", 0.0, 1));
+        assert_eq!(peek_file(&p).map(|t| t.dur), Some(0.0));
+        set(FILE_ATTRIBUTE_NORMAL);
+        look(&mut l);
+        let here = l.tracks[&key(&p)].clone();
+        assert!(here.dur > 0.0 && here.added == t.added);
+        set(FILE_ATTRIBUTE_OFFLINE);
+        l.dirty = false;
+        look(&mut l);
+        assert!(l.tracks[&key(&p)] == here && !l.dirty);
+        set(FILE_ATTRIBUTE_NORMAL);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -805,6 +1319,23 @@ mod tests {
         assert_eq!(aside.len(), 1, "the broken file is kept next to it: {aside:?}");
         assert_eq!(std::fs::read(&aside[0]).unwrap(), cut, "kept as it was");
         assert!(aside[0].file_name().unwrap().to_string_lossy().starts_with("library.broken-"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Songs of a Jam only known by their name, kept by an older version: they are not taken for those of the next Jam.
+    #[test]
+    fn songs_only_named_in_a_jam_are_not_kept() {
+        let d = scratch("jam-names");
+        let path = d.join("library.json");
+        let mut lib = one_song();
+        lib.upsert(Track { key: "jam:s1".into(), title: "Theirs".into(), artist: "A".into(), liked: true, added: 5, ..Default::default() });
+        lib.playlists[0].tracks = vec!["jam:s1".into(), "yt:abcdefghijk".into(), "jam:s2".into()];
+        lib.recent = vec!["jam:s1".into(), "yt:abcdefghijk".into()];
+        lib.save_to(&path);
+        let lib = Library::load_from(&path);
+        assert_eq!(lib.tracks.keys().collect::<Vec<_>>(), ["yt:abcdefghijk"]);
+        assert_eq!(lib.playlists[0].tracks, ["yt:abcdefghijk"]);
+        assert_eq!(lib.recent, ["yt:abcdefghijk"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -961,7 +1492,8 @@ mod tests {
         for p in [away.join("Band").join("a.mp3"), no_drive.join("Music").join("b.mp3"), no_drive.join("Elsewhere").join("c.mp3"), here.join("gone.mp3")] {
             l.upsert(song(p));
         }
-        l.forget_missing();
+        let away_too = missing(l.files(), &l.folders);
+        l.changed(Seen { missing: away_too, ..Default::default() });
         assert_eq!(l.tracks.len(), 3, "{:?}", l.tracks.keys().collect::<Vec<_>>());
         assert!(!l.tracks.contains_key(&format!("f:{}", here.join("gone.mp3").display())), "gone from a folder that is there: forgotten");
         for t in l.tracks.values() {

@@ -1016,13 +1016,7 @@ impl App {
             Hit::Shuffle => self.toggle_shuffle(cx),
             Hit::Repeat => self.cycle_repeat(cx),
             Hit::Mute => {
-                match self.muted_volume.take() {
-                    Some(v) => self.set.volume = v,
-                    None => {
-                        self.muted_volume = Some(self.set.volume);
-                        self.set.volume = 0.0;
-                    }
-                }
+                self.set.toggle_mute();
                 self.engine.send(Cmd::Volume(self.set.volume));
             }
             Hit::LikeNow => {
@@ -1255,8 +1249,7 @@ impl App {
             }
             Drag::Volume => {
                 if let Some(r) = self.rect_of(&Hit::Volume) {
-                    self.set.volume = frac(r);
-                    self.muted_volume = None;
+                    self.set.move_volume(frac(r));
                     self.engine.send(Cmd::Volume(self.set.volume));
                 }
             }
@@ -1316,12 +1309,14 @@ impl App {
     pub fn track_menu(&mut self, key: &str, in_playlist: Option<(String, usize)>, p: Pt, cx: &mut Cx) {
         let Some(t) = self.lib.tracks.get(key).cloned() else { return };
         let k = key.to_string();
-        let mut items: Vec<(String, MenuAct)> = vec![
-            (tr("Play next").into(), MenuAct::PlayNext(k.clone())),
-            (tr("Add to queue").into(), MenuAct::AddQueue(k.clone())),
-            ((if t.liked { "♥ " } else { "♡ " }).to_string() + tr("Like"), MenuAct::Like(k.clone())),
-        ];
-        if !t.local() {
+        let mut items: Vec<(String, MenuAct)> =
+            vec![(tr("Play next").into(), MenuAct::PlayNext(k.clone())), (tr("Add to queue").into(), MenuAct::AddQueue(k.clone()))];
+        // (a song of a Jam only known by its name lasts as long as the Jam: nothing to keep)
+        let keep = !crate::jam::bridge::only_named(&k);
+        if keep {
+            items.push(((if t.liked { "♥ " } else { "♡ " }).to_string() + tr("Like"), MenuAct::Like(k.clone())));
+        }
+        if keep && !t.local() {
             items.push((tr("Download").into(), MenuAct::Download(k.clone())));
         }
         if t.yt.is_some() {
@@ -1352,12 +1347,14 @@ impl App {
             }
             items.push((tr("Remove from playlist").into(), MenuAct::RemoveFrom(id, i)));
         }
-        items.push((tr("Add to playlist").into(), MenuAct::Header));
-        items.push(("+ ".to_string() + tr("New playlist"), MenuAct::NewPlaylistWith(k.clone())));
-        // as many playlists as the window holds, then the others a menu further (before: the first 8 only, the newer
-        // ones could never get a song from here)
-        let fit = Self::menu_room(self.win_h).saturating_sub(items.len());
-        self.more_playlists(&mut items, &k, 0, fit, p);
+        if keep {
+            items.push((tr("Add to playlist").into(), MenuAct::Header));
+            items.push(("+ ".to_string() + tr("New playlist"), MenuAct::NewPlaylistWith(k.clone())));
+            // as many playlists as the window holds, then the others a menu further (before: the first 8 only, the newer
+            // ones could never get a song from here)
+            let fit = Self::menu_room(self.win_h).saturating_sub(items.len());
+            self.more_playlists(&mut items, &k, 0, fit, p);
+        }
         self.menu = Some(Menu { x: p.x, y: p.y, items });
         self.menu_sel = None;
         cx.repaint();

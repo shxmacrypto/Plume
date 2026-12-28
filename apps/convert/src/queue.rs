@@ -118,6 +118,11 @@ fn run_in(spec: &Spec, dir: PathBuf, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> 
     let r = encode(spec, ctl, report, &info, &output, &passlog);
     clean_passlog(&passlog);
     match r {
+        // (FFmpeg can end well without having had a picture to write)
+        Ok(()) if folder && count_files(&output) == 0 => {
+            remove_made(&output, true);
+            Err(last_error(""))
+        }
         Ok(()) => {
             let size = if folder { folder_size(&output) } else { std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0) };
             Ok((output, size))
@@ -238,10 +243,14 @@ fn run_picture(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) 
     let output = naming::reserve_file(&spec.src, dir, &ext).map_err(|e| e.to_string())?;
     report(Msg::Progress(0.3));
     let webp = |png: &Path, dst: &Path, q: u32| -> Result<(), String> { run_ffmpeg(&ffmpeg::webp_args(png, dst, q), ctl, &mut |_| {}) };
-    match image::convert(&spec.src, &output, fmt, o.img_quality, o.img_max, &webp) {
-        Ok(()) => {
+    let made = image::convert(&spec.src, &output, fmt, o.img_quality, o.img_max, &webp).and_then(|()| {
+        // an empty file is not a picture: it was only the name kept for it
+        let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
+        if size > 0 { Ok(size) } else { Err(last_error("")) }
+    });
+    match made {
+        Ok(size) => {
             report(Msg::Progress(1.0));
-            let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
             Ok((output, size))
         }
         Err(e) => {

@@ -27,6 +27,9 @@ pub struct Shot {
     pub app: String,
     /// The window it is, when one was chosen.
     pub window: Option<isize>,
+    /// From the window that marks up, to be saved: that window and the number of its request. It keeps the picture until
+    /// it hears that it is written.
+    pub editor: Option<(isize, u32)>,
 }
 
 /// What did not work.
@@ -38,6 +41,8 @@ pub enum Fail {
     Picture,
     Clipboard,
     Save,
+    /// The folder refused it: it is among the app's own captures.
+    Folder,
     Open,
     Print,
 }
@@ -68,8 +73,18 @@ pub enum Msg {
         thumb: Vec<u8>,
         why: Option<Do>,
     },
-    /// The editor: this capture of the history is now that picture.
-    Rewrite(u64, Arc<Bgra>),
+    /// The editor: this capture of the history, in this file, is now that picture.
+    Rewrite(u64, PathBuf, Shot),
+    /// What the editor asked to save is on the disk, or not.
+    Written {
+        editor: (isize, u32),
+        ok: bool,
+    },
+    /// The person chose no file for this capture, or the file could not be written.
+    Unsaved {
+        shot: Shot,
+        failed: bool,
+    },
     /// It was written again.
     Again {
         id: u64,

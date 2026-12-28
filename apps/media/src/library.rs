@@ -11,8 +11,8 @@ use std::{
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering as AtOrd},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering as AtOrd},
     },
     time::UNIX_EPOCH,
 };
@@ -130,6 +130,21 @@ fn skip_dir(name: &str, attrs: u32) -> bool {
 pub struct Progress {
     pub files: AtomicUsize,
     pub stop: AtomicBool,
+    /// The files deleted from Plume Media since it began: it may have seen them before.
+    pub deleted: Mutex<HashSet<PathBuf>>,
+}
+
+/// What a scan found, with what was done while it ran: the files deleted since stay out, and those it knows as they are
+/// `now` keep their proportions (a photo turned meanwhile, a video whose thumbnail came).
+pub fn merge<'a>(mut items: Vec<Item>, now: impl Iterator<Item = &'a Item>, deleted: &HashSet<PathBuf>) -> Vec<Item> {
+    items.retain(|i| !deleted.contains(&i.path));
+    let now: HashMap<&Path, &Item> = now.filter(|i| i.ratio > 0.0).map(|i| (i.path.as_path(), i)).collect();
+    for it in &mut items {
+        if let Some(n) = now.get(it.path.as_path()).filter(|n| n.mtime == it.mtime && n.size == it.size) {
+            it.ratio = n.ratio;
+        }
+    }
+    items
 }
 
 /// Why a folder gave no list: true when it is only out of reach (a disk unplugged, a network folder, no right to read it),
@@ -238,10 +253,22 @@ pub fn load_index() -> Vec<Item> {
     items
 }
 
-pub fn save_index(items: &[Item]) {
-    // (after a scan and after a rotation: never two at once)
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+/// The number of a list to be saved: the later the list, the higher.
+pub fn save_number() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, AtOrd::Relaxed) + 1
+}
+
+/// Keeps the list for the next start. `number` ([`save_number`]) is taken when the list is: one that was overtaken by a
+/// later one is not written.
+pub fn save_index(items: &[Item], number: u64) {
+    // (after a scan, a rotation, a deletion: never two at once)
+    static WRITTEN: Mutex<u64> = Mutex::new(0);
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    if number < *written {
+        return;
+    }
+    *written = number;
     let plain = |s: &str| s.replace(['\t', '\n', '\r'], " ");
     let mut s = String::with_capacity(items.len() * 80);
     for it in items {
@@ -303,8 +330,11 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 
 /// The photos and videos of a folder, in File Explorer's order (for ← → after opening a file from Explorer).
 pub fn folder_files(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> =
-        std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && image::is_media(p)).collect()).unwrap_or_default();
+    // (the list says what each one is: only a link is asked about, on its own; a question per file is long on a network)
+    let file = |e: &std::fs::DirEntry| e.file_type().is_ok_and(|t| t.is_file() || t.is_symlink() && e.path().is_file());
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().filter(|e| image::is_media(Path::new(&e.file_name())) && file(e)).map(|e| e.path()).collect())
+        .unwrap_or_default();
     v.sort_by(|a, b| {
         let n = |p: &PathBuf| p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         natural_cmp(&n(a), &n(b))
@@ -366,8 +396,8 @@ fn read_disk(f: &Path) -> Disk {
     }
 }
 
-/// Moves a damaged store to the first free name of "store.json.bad", "store.json.bad1"…; false when it stayed.
-fn keep_aside(f: &Path) -> bool {
+/// Moves a damaged file to the first free name of "store.json.bad", "store.json.bad1"…; false when it stayed.
+pub fn keep_aside(f: &Path) -> bool {
     let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     (0..100)
         .map(|i| f.with_file_name(if i == 0 { format!("{name}.bad") } else { format!("{name}.bad{i}") }))
@@ -412,11 +442,8 @@ impl Store {
             self.held = false;
         }
         let _ = std::fs::create_dir_all(data_dir());
-        let tmp = Self::file().with_extension("tmp");
-        if let Ok(b) = serde_json::to_vec(self)
-            && std::fs::write(&tmp, b).is_ok()
-        {
-            let _ = std::fs::rename(&tmp, &f);
+        if let Ok(b) = serde_json::to_vec(self) {
+            let _ = crate::settings::write_whole(&f, &b);
         }
     }
     /// Adds what the file held that this session never saw (it could not be read at start).
@@ -506,21 +533,20 @@ pub fn clock(t: f64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
-/// "3.4 MB".
+/// "3.4 MB" ("3,4 Mo" in French, "3,4 MB" in German).
 pub fn bytes(n: u64) -> String {
-    let fr = crate::i18n::french();
     let (v, unit) = match n {
-        0..1024 => return format!("{n} {}", if fr { "o" } else { "B" }),
-        1024..1_048_576 => (n as f64 / 1024.0, if fr { "Ko" } else { "KB" }),
-        1_048_576..1_073_741_824 => (n as f64 / 1_048_576.0, if fr { "Mo" } else { "MB" }),
-        _ => (n as f64 / 1_073_741_824.0, if fr { "Go" } else { "GB" }),
+        0..1024 => (n as f64, "B"),
+        1024..1_048_576 => (n as f64 / 1024.0, "KB"),
+        1_048_576..1_073_741_824 => (n as f64 / 1_048_576.0, "MB"),
+        _ => (n as f64 / 1_073_741_824.0, "GB"),
     };
-    let s = if v < 10.0 { format!("{v:.1}") } else { format!("{v:.0}") };
-    format!("{} {unit}", if fr { s.replace('.', ",") } else { s })
+    let s = if v < 10.0 && n >= 1024 { format!("{v:.1} {unit}") } else { format!("{v:.0} {unit}") };
+    plume_ui::lang::size(plume_ui::dates::lang(crate::i18n::french()), &s)
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -556,7 +582,7 @@ mod tests {
     }
 
     /// The store tests share one data folder (PLUME_MEDIA_DIR, set once to a temp folder, never the real one).
-    static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn store_dir() -> PathBuf {
         static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -570,7 +596,7 @@ mod tests {
     }
 
     /// A fresh data folder; the store file's path.
-    fn fresh_store() -> PathBuf {
+    pub fn fresh_store() -> PathBuf {
         let d = store_dir();
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -579,7 +605,7 @@ mod tests {
     }
 
     /// The file opened with no sharing at all (as a backup tool or an antivirus can hold it).
-    fn hold(p: &Path) -> std::fs::File {
+    pub fn hold(p: &Path) -> std::fs::File {
         use std::os::windows::fs::OpenOptionsExt;
         std::fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap()
     }
@@ -765,6 +791,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// What was done while a scan ran is not undone by what the scan had read before.
+    #[test]
+    fn a_scan_does_not_undo_what_was_done_meanwhile() {
+        let item = |name: &str, video: bool, size: u64, ratio: f32| Item {
+            path: PathBuf::from(format!(r"C:\p\{name}")),
+            video,
+            taken: 5,
+            mtime: 1,
+            size,
+            ratio,
+            camera: "X".into(),
+            place: String::new(),
+            read: true,
+            away: false,
+        };
+        let found =
+            vec![item("deleted.jpg", false, 1, 1.5), item("turned.jpg", false, 1, 1.5), item("film.mp4", true, 1, 0.0), item("saved.jpg", false, 9, 2.0)];
+        let now = [item("turned.jpg", false, 1, 0.5), item("film.mp4", true, 1, 0.56), item("saved.jpg", false, 1, 1.0), item("gone.jpg", false, 1, 1.0)];
+        let deleted = HashSet::from([PathBuf::from(r"C:\p\deleted.jpg")]);
+        let list: Vec<(String, f32)> =
+            merge(found, now.iter(), &deleted).iter().map(|i| (i.path.file_name().unwrap().to_string_lossy().to_string(), i.ratio)).collect();
+        assert_eq!(list, [("turned.jpg".into(), 0.5), ("film.mp4".into(), 0.56), ("saved.jpg".to_string(), 2.0)]);
+    }
+
+    #[test]
+    fn the_photos_beside_a_file_in_their_order() {
+        let dir = std::env::temp_dir().join(format!("plume-media-beside-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("folder.jpg")).unwrap();
+        for f in ["IMG_10.jpg", "IMG_2.JPG", "film.mp4", "notes.txt"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        let mut want = vec!["film.mp4", "IMG_2.JPG", "IMG_10.jpg"];
+        // (links need a right that not everyone has)
+        if std::os::windows::fs::symlink_file(dir.join("IMG_2.JPG"), dir.join("link.jpg")).is_ok() {
+            want.push("link.jpg");
+            std::os::windows::fs::symlink_file(dir.join("none.jpg"), dir.join("nowhere.jpg")).unwrap();
+        }
+        let got: Vec<String> = folder_files(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(got, want);
+    }
+
     #[test]
     fn the_list_is_kept_with_what_the_search_needs() {
         let _l = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -781,7 +849,11 @@ mod tests {
             read: true,
             away: false,
         };
-        save_index(std::slice::from_ref(&it));
+        let (first, second) = (save_number(), save_number());
+        save_index(std::slice::from_ref(&it), second);
+        assert_eq!(load_index(), std::slice::from_ref(&it));
+        // an earlier list whose turn comes late does not replace it
+        save_index(&[], first);
         assert_eq!(load_index(), std::slice::from_ref(&it));
         // a list of an older version: to be read again
         std::fs::write(index_file(), "C:\\p\\a.jpg\tp\t5\t6\t7\t1.500\n").unwrap();

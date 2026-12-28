@@ -3,8 +3,9 @@ keyboard or the focus of the PC, and with its clock stopped (Wednesday 2026-12-2
 
 Build first:  cargo build --profile fast -p plume-calendar --features test-hook
 Run:          CALENDAR_EXE=<the built exe> python apps/calendar/tests/ui/test_calendar.py   (port: CALENDAR_PORT, 48820)
+CALENDAR_POPUPS=1 also opens the reminder popup, always on top: only on a desktop of its own, never on somebody's screen.
 """
-import json, os, shutil, socket, subprocess, sys, tempfile, time
+import calendar, json, os, shutil, socket, subprocess, sys, tempfile, time
 
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
@@ -15,11 +16,12 @@ ESC, ENTER, TAB, DEL = 0x1B, 0x0D, 0x09, 0x2E
 
 
 class Cal:
-    def __init__(self):
+    def __init__(self, *args, **more):
         env = {k: v for k, v in os.environ.items() if not k.startswith("PLUME_")}
         env.update(LOCALAPPDATA=os.path.join(WORK, "local"), APPDATA=os.path.join(WORK, "roaming"), PLUME_CALENDAR_DIR=os.path.join(WORK, "data"), PLUME_CALENDAR_NOACTIVATE="1",
                    PLUME_CALENDAR_TEST_PORT=str(PORT), PLUME_CALENDAR_RUN_KEY=r"Software\PlumeCalendarTest\Run", PLUME_CALENDAR_TZ="Europe/Paris", PLUME_SUITE_LANG="en", PLUME_SUITE_THEME="dark", PLUME_CRASH_LOG=os.path.join(WORK, "crash.log"))
-        self.p = subprocess.Popen([EXE], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x04000000)
+        env.update(more)
+        self.p = subprocess.Popen([EXE, *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x04000000)
         end = time.time() + 60
         while True:
             try:
@@ -59,6 +61,33 @@ class Cal:
             self.p.wait(timeout=10)
         except subprocess.TimeoutExpired:
             self.p.kill()
+
+
+def hold(files):
+    """Opens files so that nobody can write them, until `free`."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    held = [k32.CreateFileW(f, 0x80000000, 1, None, 3, 0, None) for f in files]   # shared for reading alone
+    return lambda: [k32.CloseHandle(h) for h in held]
+
+
+def PARIS(t):
+    """Hours Paris is ahead of UTC at `t` (the test's zone, whatever the PC's)."""
+    last = lambda m: calendar.timegm((time.gmtime(t).tm_year, m, 31 - (calendar.weekday(time.gmtime(t).tm_year, m, 31) + 1) % 7, 1, 0, 0))
+    return 2 if last(3) <= t < last(10) else 1
+
+
+def until(cond, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.2)
+    return False
 
 
 bad = []
@@ -239,25 +268,154 @@ try:
     # ── the file cannot be written: it is said, nothing is lost, and it is written once it can be
     files = [os.path.join(r, f) for r, _, fs in os.walk(os.path.join(WORK, "data")) for f in fs if f.endswith(".ics")]
     check("the calendars are files", files, files)
-    import ctypes
-    from ctypes import wintypes
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.CreateFileW.restype = wintypes.HANDLE
-    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-    k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    held = [k32.CreateFileW(f, 0x80000000, 1, None, 3, 0, None) for f in files]   # shared for reading alone
+    free = hold(files)
     x.cmd("quick", text="Dentist 2027-01-08 9:00")
     end = time.time() + 15   # (said with the next event or tick)
     while not x.state()["trouble"] and time.time() < end:
         time.sleep(0.2)
     s = x.state()
     check("a file held by another program: not saved, and said", s["trouble"], (s["trouble"], s["toast"]))
-    for h in held:
-        k32.CloseHandle(h)
+    free()
     end = time.time() + 40
     while x.state()["trouble"] and time.time() < end:
         time.sleep(0.5)
     check("written once the file is free", not x.state()["trouble"] and any("Dentist" in open(f, encoding="utf-8").read() for f in files), x.state()["trouble"])
+    x.close()
+    ics = lambda name, body: (open(os.path.join(WORK, name), "w", encoding="utf-8", newline="").write("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + "".join("BEGIN:VEVENT\r\n%s\r\nEND:VEVENT\r\n" % e.replace("\n", "\r\n") for e in body) + "END:VCALENDAR\r\n"), os.path.join(WORK, name))[1]
+    fresh = lambda name: dict(PLUME_CALENDAR_DIR=os.path.join(WORK, name))
+    # ── an invitation to one occurrence of a series that is not here: an event like any other
+    x = Cal(**fresh("one"))
+    x.cmd("now", t="2027-01-04T10:20")
+    one = ics("one.ics", ["UID:inv\nRECURRENCE-ID:20270106T080000Z\nDTSTART:20270106T090000Z\nDTEND:20270106T100000Z\nSUMMARY:Invitation"])
+    x.cmd("import", path=one); x.cmd("go", view="week", date="2027-01-04")
+    def rename(title, to):
+        x.cmd("dclick", id="Occ(%d)" % x.occ(title)[0]["i"]); x.cmd("click", id="Field(Title)"); x.cmd("type", text=to); x.cmd("click", id="EdSave")
+    rename("Invitation", "Alone"); s = x.state()
+    check("the only event of the calendar, changed without a question", not s["scope"] and s["editor"] is None and [o["title"] for o in s["occs"]] == ["Alone"], (s["scope"], s["occs"]))
+    x.cmd("add", title="Dentist", start="2027-01-05T09:00")
+    x.cmd("import", path=ics("two.ics", ["UID:inv2\nRECURRENCE-ID:20270107T120000Z\nDTSTART:20270107T090000Z\nDTEND:20270107T100000Z\nSUMMARY:Second"])); x.cmd("go", view="week", date="2027-01-04")
+    rename("Second", "Mine"); s = x.state()
+    check("the other events stay as they are", sorted(o["title"] for o in s["occs"]) == ["Alone", "Dentist", "Mine"], s["occs"])
+    x.cmd("click", id="Occ(%d)" % x.occ("Mine")[0]["i"]); x.cmd("click", id="PeekDelete"); s = x.state()
+    check("deleted without a question, and gone", not s["scope"] and sorted(o["title"] for o in s["occs"]) == ["Alone", "Dentist"], s["occs"])
+    # ── a series stops repeating and changes calendar at once, with a changed occurrence before it in the list
+    x.cmd("import", path=ics("series.ics", ["UID:s\nRECURRENCE-ID:20270120T080000Z\nDTSTART:20270120T100000Z\nDTEND:20270120T110000Z\nSUMMARY:Later", "UID:s\nDTSTART:20270106T080000Z\nDTEND:20270106T090000Z\nRRULE:FREQ=WEEKLY;COUNT=5\nSUMMARY:Choir"]))
+    x.cmd("add", title="Last", start="2027-01-08T09:00")
+    x.cmd("click", id="CalAdd")
+    x.cmd("click", id="MenuItem(0)"); x.cmd("type", text="Other"); x.cmd("click", id="DlgOk")
+    def send(day, scope):
+        x.cmd("go", view="week", date=day)
+        x.cmd("dclick", id="Occ(%d)" % x.occ("Choir")[0]["i"]); x.cmd("click", id="EdFreq(0)"); x.cmd("click", id="EdCal"); x.cmd("click", id="MenuItem(1)"); x.cmd("click", id="EdSave")
+        x.cmd("click", id=scope); x.cmd("go", view="month", date="2027-01-15")
+        return sorted((o["title"], o["start"][:10], o["cal"]) for o in x.state()["occs"])
+    got = send("2027-01-13", "ScopeNext")
+    check("this and following: the first stays, the rest is one event in the other calendar", [g[:2] for g in got if g[2] == "Other"] == [("Choir", "2027-01-13")] and [g[1] for g in got if g[0] == "Choir" and g[2] != "Other"] == ["2027-01-06"], got)
+    check("and the others did not move", all(any(g[0] == n and g[2] != "Other" for g in got) for n in ("Alone", "Dentist", "Last")), got)
+    x.cmd("key", vk=0x5A, ctrl=True)
+    check("Ctrl+Z takes both calendars back", len(x.occ("Choir")) == 4 and len(x.occ("Later")) == 1 and x.state()["calendars"][1]["events"] == 0, x.state()["occs"])
+    got = send("2027-01-06", "ScopeAll")
+    check("all events: the series goes, not the one after it", [g[:2] for g in got if g[2] == "Other"] == [("Choir", "2027-01-06")] and any(g[0] == "Last" and g[2] != "Other" for g in got), got)
+    # ── a reminder put off, and its event deleted since
+    for name in ("Bus", "Train"):
+        x.cmd("add", title=name, start="2027-01-04T11:00", alarms=[600])
+    x.cmd("now", t="2027-01-04T10:50"); x.cmd("tick")
+    check("two reminders at once", sorted(d["title"] for d in x.state()["alerts"]) == ["Bus", "Train"], x.state()["alerts"])
+    x.cmd("click", id="AlertSnooze(0, 5)"); x.cmd("click", id="AlertSnooze(0, 5)")
+    x.cmd("go", view="week", date="2027-01-04")
+    x.cmd("click", id="Occ(%d)" % x.occ("Bus")[0]["i"]); x.cmd("click", id="PeekDelete")
+    rename("Train", "Night train")
+    x.cmd("now", t="2027-01-04T10:55", reset=False); x.cmd("tick")
+    check("put off: the deleted one is silent, the other has its new name", [d["title"] for d in x.state()["alerts"]] == ["Night train"], x.state()["alerts"])
+    x.cmd("click", id="AlertDismiss(0)")
+    # ── with nothing to say, the moment of the last check is seldom written
+    x.cmd("now")
+    kept = os.path.join(WORK, "one", "reminders.json")
+    until(lambda: os.path.exists(kept), 5); time.sleep(1.5)
+    was = os.stat(kept).st_mtime_ns
+    time.sleep(6)
+    check("six checks with nothing to say write nothing", os.stat(kept).st_mtime_ns == was)
+    # ── a reminder put off while that file is held: written as soon as it is free, not five minutes later
+    start = (int(time.time()) // 60 + 2) * 60
+    paris = time.strftime("%Y-%m-%dT%H:%M", time.gmtime(start + 3600 * PARIS(start)))
+    x.cmd("add", title="Soon", start=paris, alarms=[start - int(time.time()) - 3])
+    check("a reminder of the real clock", until(lambda: x.state()["alerts"], 15), x.state()["alerts"])
+    free = hold([kept])
+    x.cmd("click", id="AlertSnooze(0, 60)"); time.sleep(2.5)
+    check("held: not written yet", "Soon" not in open(kept, encoding="utf-8").read())
+    free()
+    check("put off: on the disk once the file is free", until(lambda: "Soon" in open(kept, encoding="utf-8").read(), 5))
+    # (its event goes, so that it does not ring among the next ones)
+    x.cmd("go", view="day", date=paris[:10]); x.cmd("click", id="Occ(%d)" % x.occ("Soon")[0]["i"]); x.cmd("click", id="PeekDelete")
+    # ── the popup outside the window: one for all, the first four on it
+    if os.environ.get("CALENDAR_POPUPS"):
+        x.cmd("popups", on=True)
+        for k in range(6):
+            x.cmd("add", title="R%d" % k, start="2027-02-01T09:%02d" % (k // 3 * 5), alarms=[0])
+        x.cmd("now", t="2027-02-01T09:00"); x.cmd("tick"); time.sleep(0.5)
+        p = x.cmd("popup")
+        check("three reminders of one check: one popup with the three", p and p["items"] == ["R0", "R1", "R2"], p)
+        x.cmd("now", t="2027-02-01T09:05", reset=False); x.cmd("tick"); time.sleep(0.5)
+        p = x.cmd("popup")
+        check("three more join it, four are shown", p and p["items"] == ["R%d" % k for k in range(6)] and "Dismiss(3)" in p["hits"] and "Dismiss(4)" not in p["hits"], p)
+        x.cmd("popup", click="Close"); time.sleep(0.5)
+        p = x.cmd("popup")
+        check("Close takes the four that were seen, the others come up", p and p["items"] == ["R4", "R5"], p)
+        x.cmd("popup", click="Close")
+        check("closed again: no popup is left", until(lambda: not x.state()["popup"], 5))
+        x.cmd("add", title="R9", start="2027-02-01T09:10", alarms=[0])
+        x.cmd("now", t="2027-02-01T09:10", reset=False); x.cmd("tick"); time.sleep(0.5)
+        check("a later reminder has a popup", (x.cmd("popup") or {}).get("items") == ["R9"], x.cmd("popup"))
+        # (the notification of Windows: in tests only what it would say is noted)
+        x.cmd("set", key="reminder_style", value="toast")
+        for k in range(2):
+            x.cmd("add", title="N%d" % k, start="2027-02-01T09:15", alarms=[0])
+        x.cmd("now", t="2027-02-01T09:15", reset=False); x.cmd("tick")
+        n = [l for l in x.state()["log"] if l.startswith("notification")]
+        check("Windows notifications: one for the two", n == ["notification: N0"], n)
+        x.cmd("quit")
+        check("Quit with the popup open ends the program", until(lambda: x.p.poll() is not None, 10))
+    x.close()
+    # ── quitting while the disk refuses: a question, answered once
+    x = Cal(**fresh("held"))
+    x.cmd("quick", text="Dentist tomorrow 9:00")
+    files = [os.path.join(r, f) for r, _, fs in os.walk(os.path.join(WORK, "held")) for f in fs if f.endswith(".ics")]
+    free = hold(files)
+    x.cmd("quick", text="Lost tomorrow 10:00")
+    until(lambda: x.state()["trouble"], 15)
+    x.cmd("quit")
+    check("quitting asks first", until(lambda: x.state()["confirm"], 15), x.state()["confirm"])
+    x.cmd("click", id="ConfirmCancel"); s = x.state()
+    check("Cancel: it stays, and its window hides again when closed", s["confirm"] is None and s["keep"] and s["trouble"], (s["confirm"], s["keep"], s["trouble"]))
+    x.cmd("quit"); until(lambda: x.state()["confirm"], 15)
+    x.cmd("click", id="ConfirmOk")
+    check("Quit: it quits, without asking again", until(lambda: x.p.poll() is not None, 15))
+    free()
+    # ── started hidden with Windows, "keep running near the clock" being off: its icon is there all the same
+    x = Cal(**fresh("held"))
+    check("without --background, the icon follows the setting", x.state()["tray"] is False)
+    x.cmd("set", key="background", value="off"); x.close()
+    if os.environ.get("CALENDAR_POPUPS"):   # (an icon: only where nobody sees it)
+        x = Cal("--background", PLUME_CALENDAR_TEST_TRAY="1", **fresh("held"))
+        s = x.state()
+        check("a hidden start always has its icon", s["tray"] and not s["keep"], (s["tray"], s["keep"]))
+        x.close()
+        x = Cal(PLUME_CALENDAR_TEST_TRAY="1", **fresh("held"))
+        check("a normal start has none when the setting is off", x.state()["tray"] is False)
+    # ── a subscription last downloaded "next year" (the PC's clock was ahead): downloaded again all the same
+    x.close()
+    x = Cal(**fresh("sub"))
+    x.cmd("subscribe", url="file:///" + one.replace("\\", "/").replace(" ", "%20"))
+    sub = lambda: next(c for c in x.state()["calendars"] if c["url"])
+    check("a calendar is subscribed to", until(lambda: sub()["events"] == 1 and sub()["refreshed"] > 0, 15), sub())
+    x.close()
+    held = os.path.join(WORK, "sub", "calendars.json")
+    cals = json.load(open(held, encoding="utf-8"))
+    for c in cals:
+        c["refreshed"] = c["refreshed"] and int(time.time()) + 366 * 86400
+    json.dump(cals, open(held, "w", encoding="utf-8"))
+    ics("one.ics", ["UID:new\nDTSTART:20270106T090000Z\nSUMMARY:New", "UID:new2\nDTSTART:20270107T090000Z\nSUMMARY:New 2"])
+    x = Cal(**fresh("sub"))
+    check("a date to come does not stop its downloads", until(lambda: sub()["events"] == 2 and sub()["refreshed"] <= time.time() + 1, 15), sub())
 finally:
     x.close()
     check("no crash was noted", not os.path.exists(os.path.join(WORK, "crash.log")) or not open(os.path.join(WORK, "crash.log"), encoding="utf-8", errors="replace").read().strip())

@@ -13,7 +13,7 @@ use crate::{
 use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Theme, Window, dialogs, parts, pt};
 use std::{
     any::Any,
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     net::{IpAddr, Ipv4Addr},
     path::{Path, PathBuf},
     rc::Rc,
@@ -107,6 +107,8 @@ pub struct Arrival {
     /// Oldest first.
     pub ids: Vec<u64>,
     pub last: Instant,
+    /// A text: it is in the clipboard.
+    pub copied: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,11 +139,15 @@ pub struct App {
     /// Newest first.
     pub history: Vec<Entry>,
     history_dirty: bool,
+    /// The history's file could not be read: nothing is written over it.
+    history_hold: bool,
     pub devices: Vec<DeviceView>,
     pub asks: Vec<Ask>,
     pub view: View,
     pub composing: bool,
     compose_pending: bool,
+    /// The text being written, while a question hides its field.
+    compose_kept: Option<String>,
     pub toast: Option<(String, Instant)>,
     copied: Option<Instant>,
     pub scroll: f32,
@@ -152,9 +158,9 @@ pub struct App {
     pub got: Option<Arrival>,
     /// Files that stopped on their way: their phone left, and may come back to send the rest (lines of the history).
     pub waiting: HashSet<u64>,
-    /// The pictures of received files, by line of the history (None: asked, or there is none).
-    pub thumbs: HashMap<u64, Option<Rc<thumb::Pix>>>,
-    thumb_ask: mpsc::Sender<(u64, PathBuf)>,
+    /// The pictures of received files.
+    pub thumbs: thumb::Shelf,
+    thumb_ask: mpsc::Sender<(u64, PathBuf, u32)>,
     /// The column on the left, when it is taller than the window.
     pub pane_scroll: f32,
     pub pane_h: f32,
@@ -227,13 +233,14 @@ impl App {
             if let Some(pix) = pix {
                 sender.send(move |h, cx| {
                     if let Some(app) = with_app(h) {
-                        app.thumbs.insert(id, Some(Rc::new(pix)));
+                        app.thumbs.arrives(id, pix);
                         cx.repaint();
                     }
                 });
             }
         });
         win.timer(TICK, Some(1000));
+        let (history, history_hold) = settings::load_history();
         App {
             win,
             gfx,
@@ -246,13 +253,15 @@ impl App {
             port,
             ip: net::lan_ip(),
             ip_checked: Instant::now(),
-            history: settings::load_history(),
+            history,
             history_dirty: false,
+            history_hold,
             devices,
             asks: Vec::new(),
             view: View::Home,
             composing: false,
             compose_pending: false,
+            compose_kept: None,
             toast: None,
             copied: None,
             scroll: 0.0,
@@ -261,7 +270,7 @@ impl App {
             menu: None,
             got: None,
             waiting: HashSet::new(),
-            thumbs: HashMap::new(),
+            thumbs: thumb::Shelf::default(),
             thumb_ask,
             pane_scroll: 0.0,
             pane_h: 0.0,
@@ -300,7 +309,9 @@ impl App {
     }
 
     fn save_history(&mut self) {
-        settings::save_history(&self.history);
+        if !self.history_hold {
+            settings::save_history(&self.history);
+        }
         crate::today::publish(&self.history);
         self.history_dirty = false;
     }
@@ -342,15 +353,8 @@ impl App {
                 }
             }
             HubEvent::Received { id, path } => {
-                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let name = self.is_whole(id, path);
                 self.note(format!("received {name}"));
-                self.waiting.remove(&id);
-                if let Some(e) = self.entry(id) {
-                    e.state = State::Done;
-                    e.done = e.size;
-                    e.name = name.clone();
-                    e.path = Some(path);
-                }
                 self.still_arriving();
                 self.say_away(&fill(tr("Received {}"), &[&name]), cx);
                 self.call(&fill(tr("Received {}"), &[&name]));
@@ -384,7 +388,8 @@ impl App {
                 let text = if link { text.trim().to_string() } else { text };
                 let size = text.len() as u64;
                 let kind = if link { Kind::Link } else { Kind::Text };
-                self.got = Some(Arrival { device: device.clone(), ids: vec![id], last: Instant::now() });
+                let copied = !link && self.settings.copy_text && self.win.copy_text(&text);
+                self.got = Some(Arrival { device: device.clone(), ids: vec![id], last: Instant::now(), copied });
                 self.call(tr(if link { "Link received" } else { "Received text" }));
                 self.history.insert(
                     0,
@@ -395,7 +400,7 @@ impl App {
                         self.win.open(&text);
                     }
                     self.say_away(tr("Link received"), cx);
-                } else if self.settings.copy_text && self.win.copy_text(&text) {
+                } else if copied {
                     self.say_away(tr("Text copied to the clipboard"), cx);
                 } else {
                     self.say_away(tr("Received text"), cx);
@@ -425,8 +430,21 @@ impl App {
                 g.last = Instant::now();
                 self.got = Some(g);
             }
-            _ => self.got = Some(Arrival { device: device.to_string(), ids: vec![id], last: Instant::now() }),
+            _ => self.got = Some(Arrival { device: device.to_string(), ids: vec![id], last: Instant::now(), copied: false }),
         }
+    }
+
+    /// A file has come whole, under the name it has here (returned).
+    fn is_whole(&mut self, id: u64, path: PathBuf) -> String {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        self.waiting.remove(&id);
+        if let Some(e) = self.entry(id) {
+            e.state = State::Done;
+            e.done = e.size;
+            e.name = name.clone();
+            e.path = Some(path);
+        }
+        name
     }
 
     fn arriving(&self, g: &Arrival) -> bool {
@@ -459,11 +477,11 @@ impl App {
             return None;
         }
         let path = e.path.as_ref().filter(|p| thumb::pictured(p))?;
-        if let Some(t) = self.thumbs.get(&e.id) {
-            return t.clone();
+        if let Some(t) = self.thumbs.look(e.id) {
+            return t;
         }
-        self.thumbs.insert(e.id, None);
-        let _ = self.thumb_ask.send((e.id, path.clone()));
+        self.thumbs.asked(e.id);
+        let _ = self.thumb_ask.send((e.id, path.clone(), thumb::needed(self.win.scale())));
         None
     }
 
@@ -523,10 +541,16 @@ impl App {
             }
             RowAct::Remove => {
                 self.history.retain(|e| e.id != id);
-                self.thumbs.remove(&id);
+                self.forget_pictures();
                 self.save_history();
             }
         }
+    }
+
+    /// The pictures of the lines that are no longer in the history leave the memory.
+    fn forget_pictures(&mut self) {
+        let there: HashSet<u64> = self.history.iter().map(|e| e.id).collect();
+        self.thumbs.keep(|id| there.contains(&id));
     }
 
     /// Offers files and folders to the phones (picked, dropped on the window, copied in Explorer, or given on the
@@ -708,6 +732,7 @@ impl App {
 
     fn close_compose(&mut self, cx: &mut Cx) {
         self.composing = false;
+        self.compose_kept = None;
         cx.after(|w| {
             w.edit_set_text("");
             w.edit_hide();
@@ -831,6 +856,7 @@ impl App {
             }
             Id::ClearHistory => {
                 self.history.retain(|e| matches!(e.state, State::Running | State::Shared));
+                self.forget_pictures();
                 self.save_history();
             }
             Id::Open(id) => self.row_act(id, RowAct::Open, cx),
@@ -1023,7 +1049,14 @@ impl Handler for App {
                 self.win.bring_to_front();
             }
             Event::Close | Event::EndSession => {
-                self.hub.close();
+                // (the server's threads reach the window no more: what became whole at the last moment is said here)
+                for (id, path) in self.hub.close() {
+                    self.is_whole(id, path);
+                }
+                // a file still on its way stopped with the window
+                for e in self.history.iter_mut().filter(|e| e.state == State::Running) {
+                    e.state = State::Failed;
+                }
                 self.save_history();
             }
             Event::Resized | Event::Scale | Event::Active(_) | Event::SystemTheme => cx.repaint(),

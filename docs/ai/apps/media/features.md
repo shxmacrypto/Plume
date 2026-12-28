@@ -8,7 +8,7 @@ Paths start at `apps/media/src/`. `App` is `ui/mod.rs`.
 | Feature | Code | Limits / defaults |
 |---|---|---|
 | Instant open from Explorer | `main` decodes on a thread before the window exists | screen-size version first |
-| Sequence ← → | `App::open_file` → `library::folder_files` (Explorer's natural order); from the library: the page's list | wraps around; Home/End first/last; Space next |
+| Sequence ← → | `App::open_file` → `library::folder_files` (Explorer's natural order); from the library: the page's list | wraps around; Home/End first/last; Space next. The window waits 150 ms at most for the folder's list (`soon`); a longer one comes by itself (`App::folder_listed`), the file shows alone meanwhile |
 | Neighbours decoded ahead | `App::preload` | next and previous |
 | Zoom | wheel ×1.2 per notch, Ctrl+wheel (pinch) ×1.1, +/− ×1.25/0.8, 0 fit, 1 actual size, double click fit ↔ 100 % at the pointer | from the smaller of 5 % and the fit zoom up to 3200 %; full-size decode past the screen version |
 | Pan | drag (`Drag::Pan`) | kept inside the stage (`clamp_pan`), centred when smaller |
@@ -19,7 +19,7 @@ Paths start at `apps/media/src/`. `App` is `ui/mod.rs`.
 | Film strip | T, its button (setting `strip`, on) | thumbnails of the neighbours under the photo, the shown one larger; click or wheel to go; not in a slideshow |
 | Delete | Delete, its button | to the Recycle Bin, after a question; the next file takes its place |
 | Full screen | F, F11, double click (videos) | borderless popup over the monitor; Esc leaves |
-| Slideshow | S, button | 3/5/8/12/20 s (default 5), videos skipped, goes full screen, Esc stops |
+| Slideshow | S, button | 3/5/8/12/20 s (default 5), videos skipped, goes full screen, Esc stops. A photo reached by hand has its whole time; a video reached by hand is seen to its end; a file opened from elsewhere ends it |
 | Animated GIF | `image::gif_frames` | ≤ ~300 MiB of frames |
 | Colours | `image::to_srgb` | a profile (Display P3, Adobe RGB, CMYK…) converted to sRGB; none, or one Windows cannot follow: as they are |
 | Screen kept on | `App::hold_screen` | while a film plays or a slideshow runs; asked at every event, every image and every news of the player (nobody touches the mouse during a film) |

@@ -15,8 +15,10 @@ python apps/replay/tests/e2e.py <plume-replay.exe> [part ...] [--shots DIR]
 | Part | What it proves |
 |---|---|
 | `clip` | a game, the key, a whole MP4 in the right folder, picture and sound of the same length, none missing; without a game, the key says why; an unknown program: the key says yes, also where no word can be seen |
-| `page` | playing, cutting, copying, "under", tall |
+| `shape` | a stretched desktop: the size of the clip with and without the setting, nothing black on its sides |
+| `page` | playing, cutting, copying, "under", tall; a clip whose length the list does not know, or that is gone |
 | `library` | names, favourites, bin, files changed outside |
+| `tray` | the menu of the icon: the last clip after another folder is chosen or once it is gone, the folder of the clips on a slow or missing disk, what is said when the window is closed |
 | `settings` | changes while a game is kept |
 | `first` | nothing is captured before the end of the first start; the trial |
 | `away` | window closed: little memory, no file written while a game is kept, a clip saved without the window, a minimized game, memory given back once it is turned off after a game |

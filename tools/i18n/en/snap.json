@@ -618,6 +618,11 @@
    "fr": "Enregistré dans « {} »"
   },
   {
+   "id": 256,
+   "en": "The capture is kept in the history.",
+   "fr": "La capture est gardée dans l'historique."
+  },
+  {
    "id": 123,
    "en": "This file is no longer there",
    "fr": "Ce fichier n'est plus là"

@@ -15,7 +15,7 @@ One handle on the folder and large buffers: `GetFileInformationByHandleEx` retur
 
 `RawEntry` (borrows the UTF-16 name from the buffer, no allocation): `name`, `attrs`, `size` (EndOfFile), `mtime`, `ctime` (FILETIME, UTC), `file_id` (0 when unknown), `reparse_tag` (taken from `EaSize`, which holds the tag for a reparse point). `Entry` is the owned copy (`From<&RawEntry>`, lossy UTF-16 decoding).
 
-`Entry` helpers: `is_dir`, `is_hidden`, `is_system`, `is_link` (reparse point with tag `TAG_MOUNT_POINT` 0xA000_0003 or `TAG_SYMLINK` 0xA000_000C; a OneDrive reparse point is not a link), `is_cloud_only` (`ATTR_RECALL_ON_DATA_ACCESS` 0x0040_0000 or `ATTR_OFFLINE` 0x1000), `ext` (after the last `.`, empty for a folder, a leading-dot name like `.gitignore` or a trailing dot).
+`Entry` helpers: `is_dir`, `is_hidden`, `is_system`, `is_link` (the function `listing::is_link(attrs, tag)`: reparse point whose tag has the "name surrogate" bit 0x2000_0000, as a junction 0xA000_0003 and a symbolic link 0xA000_000C; a OneDrive reparse point is not a link), `is_cloud_only` (`ATTR_RECALL_ON_DATA_ACCESS` 0x0040_0000 or `ATTR_OFFLINE` 0x1000), `ext` (after the last `.`, empty for a folder, a leading-dot name like `.gitignore` or a trailing dot).
 
 Constants: `ATTR_READONLY` 0x1, `ATTR_HIDDEN` 0x2, `ATTR_SYSTEM` 0x4, `ATTR_DIRECTORY` 0x10, `ATTR_REPARSE` 0x400, `ATTR_OFFLINE` 0x1000, `ATTR_RECALL_ON_DATA_ACCESS` 0x0040_0000.
 

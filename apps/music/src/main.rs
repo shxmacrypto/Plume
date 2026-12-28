@@ -43,6 +43,7 @@ mod taskbar;
 mod taste;
 #[cfg(feature = "test-hook")]
 mod test_hook;
+mod there;
 mod today;
 mod translate;
 mod ui;
@@ -53,7 +54,7 @@ mod webpage;
 mod yt;
 mod zip;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{Gfx, launch, window};
 use std::rc::Rc;
 use windows::{
     Win32::{
@@ -106,7 +107,7 @@ fn started() -> u64 {
 }
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<String> = launch::args();
     // --register-defaults / --unregister-defaults: Windows default app (run by Plume Suite and the installer)
     if let Some(code) = plume_defaults::switch(&plume_defaults::MUSIC, &raw) {
         std::process::exit(code);

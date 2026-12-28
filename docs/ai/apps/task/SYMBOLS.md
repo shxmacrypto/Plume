@@ -11,19 +11,19 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 8: pub fn set(lang: &str)
 19: pub fn french() -> bool
 24: pub fn decimal_comma() -> bool — "1,5" rather than "1.5": French and most of Plume's other languages (not Japanese and Chinese).
-30: pub fn thousands() -> char — What groups the thousands: "1,234,567", "1 234 567", "1.234.567".
-42: fn system_french() -> bool
-49: pub fn fill(s: &str, args: &[&str]) -> String — `{}` holes filled in order.
-64: pub fn tr(en: &'static str) -> &'static str
-75: fn fr(en: &str) -> Option<&'static str> — The French of a text of the app;
-284: pub fn test_lang() -> std::sync::MutexGuard<'static, ()> — Tests that read or change the language take this first: the language is one for the whole program, and tests run side by side.
-293: pub fn has_french(en: &str) -> bool — A text the app shows is in the French table (and so reaches `tools/i18n` and every other language).
+29: pub fn thousands() -> char — What groups the thousands: "1,234,567", "1 234 567", "1.234.567".
+33: fn system_french() -> bool
+40: pub fn fill(s: &str, args: &[&str]) -> String — `{}` holes filled in order.
+55: pub fn tr(en: &'static str) -> &'static str
+66: fn fr(en: &str) -> Option<&'static str> — The French of a text of the app;
+278: pub fn test_lang() -> std::sync::MutexGuard<'static, ()> — Tests that read or change the language take this first: the language is one for the whole program, and tests run side by side.
+287: pub fn has_french(en: &str) -> bool — A text the app shows is in the French table (and so reaches `tools/i18n` and every other language).
 
 ## apps/task/src/main.rs
-35: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-task-256.png");
-36: const MARK: &str = "PlumeTaskWindow";
-40: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-44: fn main()
+41: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-task-256.png");
+42: const MARK: &str = "PlumeTaskWindow";
+46: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+50: fn main()
 
 ## apps/task/src/model.rs
 9: pub struct Proc — One process, with its rates over the last interval.
@@ -33,34 +33,34 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 71: pub struct Disk — A disk of the PC.
 85: pub fn disks(read: &[(String, f64)], write: &[(String, f64)], idle: &[(String, f64)]) -> Vec<Disk> — The disks from Windows' counters, each a list of (instance, value): bytes read per second, written, and the share of the time each
 101: pub struct Sys — The whole PC.
-131: Sys::pub fn mem_pct(&self) -> f32
-138: pub fn cpu_percent(busy_before: i64, busy_now: i64, wall: i64, ncpu: u32) -> f32 — Share of the processor used between two readings: `busy` is the process's user + kernel time (100 ns units), `wall` the time that 
-146: pub fn system_cpu(idle: (u64, u64), kernel: (u64, u64), user: (u64, u64)) -> f32 — Processor use of the whole PC from two GetSystemTimes readings (kernel time includes idle time).
-153: pub fn impact_score(cpu: f32, gpu: f32, disk_bytes: f64) -> f32 — What a program costs the battery right now: the processor counts most, then graphics, then the disk (MB/s).
-158: pub fn impact_level(score: f32) -> usize — 0 very low … 4 very high.
-168: pub fn impact_label(level: usize) -> &'static str
-174: pub fn group(procs: Vec<Proc>, describe: &mut dyn FnMut(&str) -> Option<(String, String)>) -> Vec<Group> — Groups processes by executable.
-205: pub fn pretty_name(exe: &str) -> String — "chrome.exe" → "Chrome";
-233: pub enum Col
-243: Col::pub const ALL: [Col; 6]
-244: Col::pub fn label(self) -> &'static str
-256: fn cmp_f(a: f64, b: f64) -> std::cmp::Ordering
-260: fn proc_value(p: &Proc, col: Col) -> f64
-270: fn group_value(g: &Group, col: Col) -> f64
-281: pub fn sort_groups(groups: &mut [Group], col: Col, desc: bool) — Sorts programs (and the processes inside each) by a column.
-296: pub fn matches(g: &Group, q: &str) -> bool — Keeps the programs whose name, executable, path or a PID matches `q` (case-insensitive).
-308: pub fn proc_label(p: &Proc) -> String — What a process is called in the list: a host of Windows services by the services in it ("Windows Update, 2 more").
-318: pub struct Summary — The "what's slowing my PC" card.
-328: enum Res
-336: pub fn summary(sys: &Sys, groups: &[Group]) -> Summary — Averages of the last seconds (`sys`) and the programs: one sentence on what slows the PC, and who.
-411: pub fn size(b: u64) -> String — 1536 → "1.5 KB";
-430: fn decimal(n: String) -> String — A number written with a point, with the decimal mark of the language in use.
-435: pub fn rate(bps: f64) -> String — Bytes per second → "1.2 MB/s" ("0 MB/s" when idle, like a quiet column should read).
-445: pub fn bits(bps: f64) -> String — Network speeds are in bits: 1 250 000 B/s → "10 Mbps".
-459: pub fn percent(v: f32) -> String — 0.04 → "0 %", 7.46 → "7.5 %", 42.4 → "42 %".
-473: pub fn net_delta(before: &[(u64, u64, u64)], now: &[(u64, u64, u64)]) -> (u64, u64) — Bytes received and sent since the last reading, from the counters of each network adapter: (adapter, received, sent) then and now.
-487: pub fn parents_first(procs: &[(u32, u32, i64)]) -> Vec<(u32, i64)> — The order to end a program's processes in, each before the processes it started: a parent still running would start a helper again
-507: pub fn uptime(s: u64) -> String — 93784 s → "1 d 2 h 3 min" (each form is a text of the app, in every language).
+133: Sys::pub fn mem_pct(&self) -> f32
+140: pub fn cpu_percent(busy_before: i64, busy_now: i64, wall: i64, ncpu: u32) -> f32 — Share of the processor used between two readings: `busy` is the process's user + kernel time (100 ns units), `wall` the time that
+148: pub fn system_cpu(idle: (u64, u64), kernel: (u64, u64), user: (u64, u64)) -> f32 — Processor use of the whole PC from two GetSystemTimes readings (kernel time includes idle time).
+155: pub fn impact_score(cpu: f32, gpu: f32, disk_bytes: f64) -> f32 — What a program costs the battery right now: the processor counts most, then graphics, then the disk (MB/s).
+160: pub fn impact_level(score: f32) -> usize — 0 very low … 4 very high.
+170: pub fn impact_label(level: usize) -> &'static str
+176: pub fn group(procs: Vec<Proc>, describe: &mut dyn FnMut(&str) -> Option<(String, String)>) -> Vec<Group> — Groups processes by executable.
+207: pub fn pretty_name(exe: &str) -> String — "chrome.exe" → "Chrome";
+235: pub enum Col
+245: Col::pub const ALL: [Col; 6]
+246: Col::pub fn label(self) -> &'static str
+258: fn cmp_f(a: f64, b: f64) -> std::cmp::Ordering
+262: fn proc_value(p: &Proc, col: Col) -> f64
+272: fn group_value(g: &Group, col: Col) -> f64
+283: pub fn sort_groups(groups: &mut [Group], col: Col, desc: bool) — Sorts programs (and the processes inside each) by a column.
+298: pub fn matches(g: &Group, q: &str) -> bool — Keeps the programs whose name, executable, path or a PID matches `q` (case-insensitive).
+310: pub fn proc_label(p: &Proc) -> String — What a process is called in the list: a host of Windows services by the services in it ("Windows Update, 2 more").
+320: pub struct Summary — The "what's slowing my PC" card.
+330: enum Res
+338: pub fn summary(sys: &Sys, groups: &[Group]) -> Summary — Averages of the last seconds (`sys`) and the programs: one sentence on what slows the PC, and who.
+420: pub fn size(b: u64) -> String — 1536 → "1.5 KB";
+439: fn decimal(n: String) -> String — A number written with a point, with the decimal mark of the language in use.
+444: pub fn rate(bps: f64) -> String — Bytes per second → "1.2 MB/s" ("0 MB/s" when idle, like a quiet column should read).
+454: pub fn bits(bps: f64) -> String — Network speeds are in bits: 1 250 000 B/s → "10 Mbps".
+468: pub fn percent(v: f32) -> String — 0.04 → "0 %", 7.46 → "7.5 %", 42.4 → "42 %".
+482: pub fn net_delta(before: &[(u64, u64, u64)], now: &[(u64, u64, u64)]) -> (u64, u64) — Bytes received and sent since the last reading, from the counters of each network adapter: (adapter, received, sent) then and now.
+496: pub fn parents_first(procs: &[(u32, u32, i64)]) -> Vec<(u32, i64)> — The order to end a program's processes in, each before the processes it started: a parent still running would start a helper again
+516: pub fn uptime(s: u64) -> String — 93784 s → "1 d 2 h 3 min" (each form is a text of the app, in every language).
 
 ## apps/task/src/pdh.rs
 14: const NOCAP: PDH_FMT = PDH_FMT(PDH_FMT_DOUBLE.0 | 0x8000); — Values above 100 % are kept (several engines, several disks).
@@ -76,17 +76,19 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/task/src/sampler.rs
 21: pub struct Sample
-32: pub struct Control — What the window tells the thread.
-41: Control::pub fn wake(&self) — Reads again now (after ending a task, a new interval, the window coming back).
-46: pub fn icon_key(path: &str) -> u64
-53: pub type Deliver = Box<dyn FnOnce(&mut dyn plume_ui::Handler, &mut plume_ui::Cx) + Send>; — Work for the window's thread, made from a sample.
-55: pub type Pixels = (u32, u32, Vec<u8>); — An icon: width, height, premultiplied BGRA pixels.
-57: pub fn start(sender: Sender, interval_ms: u32, deliver: fn(Sample) -> Deliver) -> Arc<Control>
-93: struct Prev
-99: struct Sampler
-127: Sampler::fn new() -> Sampler
-157: Sampler::fn sample(&mut self, visible: bool) -> Sample
-304: fn own_busy() -> i64 — This process's user + kernel time, 100 ns.
+36: pub struct Control — What the window tells the thread.
+45: Control::pub fn wake(&self) — Reads again now (after ending a task, a new interval, the window coming back).
+50: pub fn icon_key(path: &str) -> u64
+57: const SETTLE: Duration = Duration::from_millis(500); — How soon the rates come after a reading that has none (the first one, or the window coming back).
+61: fn wait(ms: u32, spent: Duration, settle: bool) -> Duration — The wait before the next reading: `ms` between two (0: paused, only a wake-up reads again), less the time this one took (`spent`).
+67: pub type Deliver = Box<dyn FnOnce(&mut dyn plume_ui::Handler, &mut plume_ui::Cx) + Send>; — Work for the window's thread, made from a sample.
+69: pub type Pixels = (u32, u32, Vec<u8>); — An icon: width, height, premultiplied BGRA pixels.
+71: pub fn start(sender: Sender, interval_ms: u32, deliver: fn(Sample) -> Deliver) -> Arc<Control>
+109: struct Prev
+115: struct Sampler
+143: Sampler::fn new() -> Sampler
+173: Sampler::fn sample(&mut self, visible: bool) -> Sample
+330: fn own_busy() -> i64 — This process's user + kernel time, 100 ns.
 
 ## apps/task/src/services.rs
 11: pub fn running() -> HashMap<u32, Vec<String>> — PID → the names people see ("Windows Update"), in alphabetical order.
@@ -104,106 +106,123 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 16: pub fn parse(line: &str, there: &dyn Fn(&Path) -> bool) -> Option<Task> — Reads the line the way Windows+R does: in quotes, the program is what is between them;
 46: pub enum NotRun — Why nothing was started.
 58: pub fn run(t: &Task, admin: bool) -> Result<(), NotRun> — Starts it (`admin`: with administrator rights, Windows asks first), from the person's own folder.
-101: pub fn desktop_pid() -> Option<u32> — The process that draws the taskbar and the desktop (None: there is none now).
-117: pub fn restart(end: impl FnOnce(), up: impl Fn() -> bool, start: impl FnOnce(), wait: impl Fn(Duration)) -> bool — Ends Explorer and makes sure the desktop is there again: Windows may bring it back by itself (given three seconds to);
-135: pub fn restart_explorer(list: &[(u32, i64)]) -> bool — Restarts Windows Explorer: `list` are its processes (PID, start time).
-142: pub fn restart_explorer(list: &[(u32, i64)]) -> bool
-159: fn explorer() -> std::path::PathBuf
-165: fn token_of(pid: u32) -> Option<windows::Win32::Foundation::HANDLE> — A copy of the rights a process runs with, to start another one with them.
-184: fn start_explorer(token: Option<windows::Win32::Foundation::HANDLE>)
+102: pub fn run_line(line: &str, admin: bool, there: &dyn Fn(&Path) -> bool) -> Option<(Task, Result<(), NotRun>)> — Reads a line typed in "Run new task" and starts it (None: it names nothing, `""`).
+109: pub fn desktop_pid() -> Option<u32> — The process that draws the taskbar and the desktop (None: there is none now).
+125: pub fn restart(end: impl FnOnce(), up: impl Fn() -> bool, start: impl FnOnce(), wait: impl Fn(Duration)) -> bool — Ends Explorer and makes sure the desktop is there again: Windows may bring it back by itself (given three seconds to);
+143: pub fn restart_explorer(list: &[(u32, i64)]) -> bool — Restarts Windows Explorer: `list` are its processes (PID, start time).
+150: pub fn restart_explorer(list: &[(u32, i64)]) -> bool
+167: fn explorer() -> std::path::PathBuf
+173: fn token_of(pid: u32) -> Option<windows::Win32::Foundation::HANDLE> — A copy of the rights a process runs with, to start another one with them.
+192: fn start_explorer(token: Option<windows::Win32::Foundation::HANDLE>)
 
 ## apps/task/src/startup.rs
-26: pub enum Kind
-38: Kind::pub fn place(self) -> &'static str
-50: pub struct Entry
-63: pub struct Source — Where startup entries are read from.
-68: const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-69: const RUN32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
-70: const APPROVED: &str
-72: fn w(s: &str) -> Vec<u16>
-76: struct Key(HKEY);
-78: Key::fn drop(&mut self)
-85: fn open_key(root: HKEY, path: &str, access: windows::Win32::System::Registry::REG_SAM_FLAGS) -> Option<Key>
-92: pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> — A text value of the registry.
-105: fn values(root: HKEY, path: &str) -> Vec<(String, String)> — Every text value of a key: (name, data, data with %VARIABLES% expanded).
-145: pub fn expand(s: &str) -> String — "%ProgramFiles%\x" → "C:\Program Files\x".
-160: pub fn approved_on(data: Option<&[u8]>) -> bool — Whether the "StartupApproved" value says the entry is on (no value: on).
-165: pub fn approved_value(on: bool, now_filetime: u64) -> [u8; 12] — The value written to turn an entry on or off (the off value also says when, like Windows writes it).
-174: fn read_binary(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>>
-188: pub fn exe_of(command: &str) -> Option<String> — The program a command starts: `"C:\a b\x.exe" -flag` or `C:\a\x.exe -flag` → the path.
-201: Source::pub fn from_env() -> Source
-208: Source::pub fn is_test(&self) -> bool
-213: Source::fn run_place(&self, kind: Kind) -> Option<(HKEY, String, HKEY, String)> — (root, Run key, approved root, approved key) for a registry kind.
-226: Source::fn folder_place(&self, kind: Kind) -> Option<(std::path::PathBuf, HKEY, String)> — (folder, approved root, approved key) for a folder kind.
-245: Source::pub fn list(&self) -> Vec<Entry> — Every startup entry.
-287: Source::pub fn set_enabled(&self, e: &Entry, on: bool) -> Result<(), Refused> — Turns an entry on or off.
-316: pub enum Refused — Why an entry could not be turned on or off.
-325: Refused::pub fn text(self) -> &'static str — A short reason for the person.
-333: fn variant_i4(v: i32) -> VARIANT
-343: fn service() -> Option<ITaskService>
-353: fn logon_tasks() -> Vec<Entry> — The scheduled tasks that start a program when someone signs in (Windows' own tasks, under \Microsoft, left out).
-361: fn walk(folder: &ITaskFolder, out: &mut Vec<Entry>, depth: u32)
-423: fn set_task(path: &str, on: bool) -> Result<(), Refused>
-433: const _H: Option<HSTRING> = None;
+27: pub enum Kind
+39: Kind::pub fn place(self) -> &'static str
+51: pub struct Entry
+65: enum Account — Whose entries "your account" are.
+76: pub struct Source — Where startup entries are read from.
+82: const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+83: const RUN32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
+84: const APPROVED: &str
+86: fn w(s: &str) -> Vec<u16>
+90: struct Key(HKEY);
+92: Key::fn drop(&mut self)
+99: fn open_key(root: HKEY, path: &str, access: windows::Win32::System::Registry::REG_SAM_FLAGS) -> Option<Key>
+106: pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> — A text value of the registry.
+119: fn values(root: HKEY, path: &str, var: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> — Every text value of a key: (name, data, its %VARIABLES% replaced by `var`).
+159: pub fn expand(s: &str) -> String — "%ProgramFiles%\x" → "C:\Program Files\x".
+163: fn expand_with(s: &str, value: &dyn Fn(&str) -> Option<String>) -> String
+178: pub fn approved_on(data: Option<&[u8]>) -> bool — Whether the "StartupApproved" value says the entry is on (no value: on).
+183: pub fn approved_value(on: bool, now_filetime: u64) -> [u8; 12] — The value written to turn an entry on or off (the off value also says when, like Windows writes it).
+192: fn read_binary(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>>
+206: pub fn exe_of(command: &str) -> Option<String> — The program a command starts: `"C:\a b\x.exe" -flag` or `C:\a\x.exe -flag` → the path.
+220: fn account(sid: &str) -> Account — The account a launch works for: `sid` is what the copy of Plume Task that asked for administrator rights said it runs as (`--user`
+233: fn signed_in(sid: &str) -> Option<std::path::PathBuf> — The folder of an account whose registry is loaded (None: it is not signed in, or not on this PC).
+241: Account::fn key(&self, key: &str) -> Option<(HKEY, String)> — (root, key) of a key of this account.
+250: Account::fn var(&self, name: &str) -> Option<String> — A variable as this account has it: those of its folders are not the administrator's.
+268: Source::pub fn for_account(sid: &str) -> Source — For a launch with administrator rights asked by the account `sid` (see [`account`]).
+272: Source::pub fn from_env() -> Source
+280: Source::pub fn is_test(&self) -> bool
+285: Source::fn run_place(&self, kind: Kind) -> Option<(HKEY, String, HKEY, String)> — (root, Run key, approved root, approved key) for a registry kind.
+302: Source::fn folder_place(&self, kind: Kind) -> Option<(std::path::PathBuf, HKEY, String)> — (folder, approved root, approved key) for a folder kind.
+323: Source::pub fn list(&self) -> Vec<Entry> — Every startup entry.
+367: Source::pub fn set_enabled(&self, e: &Entry, on: bool) -> Result<(), Refused> — Turns an entry on or off.
+396: pub enum Refused — Why an entry could not be turned on or off.
+405: Refused::pub fn text(self) -> &'static str — A short reason for the person.
+413: fn variant_i4(v: i32) -> VARIANT
+423: fn service() -> Option<ITaskService>
+433: fn logon_tasks() -> Vec<Entry> — The scheduled tasks that start a program when someone signs in (Windows' own tasks, under \Microsoft, left out).
+441: fn walk(folder: &ITaskFolder, out: &mut Vec<Entry>, depth: u32)
+503: fn set_task(path: &str, on: bool) -> Result<(), Refused>
+513: const _H: Option<HSTRING> = None;
 
 ## apps/task/src/sys.rs
-47: struct SpiFixed — The fixed part of SYSTEM_PROCESS_INFORMATION (64-bit layout);
-88: pub struct Raw — One process as Windows counts it (totals since it started).
-104: pub fn processes(buf: &mut Vec<u8>) -> Vec<Raw> — Every process, in one call.
-160: pub fn own_pid() -> u32
-164: fn ft(f: FILETIME) -> u64
-169: pub fn system_times() -> (u64, u64, u64) — (idle, kernel, user) times of the whole PC, 100 ns.
-178: pub fn now_100ns() -> i64 — Wall clock now, 100 ns.
-184: pub fn ncpu() -> u32
-190: pub fn uptime_s() -> u64
-194: pub struct Mem
-202: pub fn memory() -> Mem
-221: pub fn net_counters() -> Vec<(u64, u64, u64)> — The network adapters that are up (loopback and virtual filters left out), each with the bytes it received and sent since Windows s
-244: fn class_of(hwnd: HWND) -> String — A window's class name.
-250: fn pid_of(hwnd: HWND) -> u32
-256: const FRAME: &str = "ApplicationFrameWindow";
-257: const CORE: &str = "Windows.UI.Core.CoreWindow";
-261: pub struct Windows — The windows of the taskbar, by process (apps, as opposed to background processes).
-270: Windows::pub fn new() -> Windows — On a thread where COM is ready, and always the same one.
-276: Windows::pub fn read(&mut self) -> HashMap<u32, bool> — Each process with a window on the taskbar, and whether one of its windows doesn't respond.
-313: Windows::fn on_taskbar(&self, hwnd: HWND) -> bool
-330: pub fn hear_launches(hwnd: HWND) — Lets a new launch of Plume Task, which has fewer rights when this one was restarted as administrator, ask this window to come forw
-338: pub fn free_space(drive: &str) -> Option<(u64, u64)> — Free and total bytes of a drive ("C:").
-345: struct Handle(HANDLE);
-347: Handle::fn drop(&mut self)
-354: fn open(pid: u32, access: windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS) -> Option<Handle>
-359: pub fn image_path(pid: u32) -> Option<String> — Full path of a process's executable (None for protected system processes).
-368: pub fn command_line(pid: u32) -> Option<String> — The command line a process was started with, when Windows lets us read it.
-394: pub fn file_info(path: &str) -> Option<(String, String)> — The file description and company of an executable ("Google Chrome", "Google LLC").
-435: pub fn icon_pixels(path: &str) -> Option<(u32, u32, Vec<u8>)> — A program's icon as premultiplied BGRA pixels (width, height, pixels).
-459: pub fn cpu_name() -> String — The processor's name from the registry ("AMD Ryzen 7 5800X 8-Core Processor").
-466: pub fn gpu_info() -> (String, u64) — The first real graphics card: its name and dedicated memory.
-485: pub enum Why — Why a process can't be ended.
-497: pub fn can_end(pid: u32, session: u32) -> Result<(), Why> — Whether Plume Task may end this process, and if not, why.
-511: pub fn why_blocked(session: u32, target_elevated: bool, self_elevated: bool) -> Why — Why a process Windows doesn't let Plume Task end is out of reach: a service (session 0), a program that runs as administrator whil
-522: fn token_elevated(process: HANDLE) -> Option<bool> — Whether a process runs with administrator rights (None: its token can't be read).
-533: pub fn elevated() -> bool — Plume Task itself runs with administrator rights.
-541: pub fn run_as_admin(hwnd: HWND, args: &str) -> bool — Starts Plume Task again with administrator rights and `args`: Windows asks the person first.
-549: pub fn run_as_admin(_hwnd: HWND, args: &str) -> bool
-560: pub fn unmark(hwnd: HWND, id: &str) — Takes a window's mark (`plume_ui::Window::mark`) off, so that a new launch doesn't find it.
-568: pub fn end(pid: u32, create: i64) -> Result<(), Why> — Ends a process (only after the user confirmed).
-589: fn creation_time(h: HANDLE) -> Option<i64> — When the process behind a handle started (FILETIME, 100 ns since 1601), as the process list gives it.
-597: pub fn local_time(create: i64) -> String — FILETIME (100 ns since 1601, UTC) → local "2026-11-11 09:41".
-613: pub fn show_in_folder(path: &str) — Opens Explorer on the folder of `path`, the file selected.
-625: const _P: Option<PCWSTR> = None;
+48: struct SpiFixed — The fixed part of SYSTEM_PROCESS_INFORMATION (64-bit layout);
+89: pub struct Raw — One process as Windows counts it (totals since it started).
+105: pub fn processes(buf: &mut Vec<u8>) -> Vec<Raw> — Every process, in one call.
+161: pub fn own_pid() -> u32
+165: fn ft(f: FILETIME) -> u64
+170: pub fn system_times() -> (u64, u64, u64) — (idle, kernel, user) times of the whole PC, 100 ns.
+179: pub fn now_100ns() -> i64 — Wall clock now, 100 ns.
+185: pub fn ncpu() -> u32
+191: pub fn uptime_s() -> u64
+195: pub struct Mem
+203: pub fn memory() -> Mem
+222: pub fn net_counters() -> Vec<(u64, u64, u64)> — The network adapters that are up (loopback and virtual filters left out), each with the bytes it received and sent since Windows s
+245: fn class_of(hwnd: HWND) -> String — A window's class name.
+251: fn pid_of(hwnd: HWND) -> u32
+257: const FRAME: &str = "ApplicationFrameWindow";
+258: const CORE: &str = "Windows.UI.Core.CoreWindow";
+262: pub struct Windows — The windows of the taskbar, by process (apps, as opposed to background processes).
+271: Windows::pub fn new() -> Windows — On a thread where COM is ready, and always the same one.
+277: Windows::pub fn read(&mut self) -> HashMap<u32, bool> — Each process with a window on the taskbar, and whether one of its windows doesn't respond.
+314: Windows::fn on_taskbar(&self, hwnd: HWND) -> bool
+331: pub fn hear_launches(hwnd: HWND) — Lets a new launch of Plume Task, which has fewer rights when this one was restarted as administrator, ask this window to come forw
+339: pub fn free_space(drive: &str) -> Option<(u64, u64)> — Free and total bytes of a drive ("C:").
+346: struct Handle(HANDLE);
+348: Handle::fn drop(&mut self)
+355: fn open(pid: u32, access: windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS) -> Option<Handle>
+360: pub fn image_path(pid: u32) -> Option<String> — Full path of a process's executable (None for protected system processes).
+369: pub fn command_line(pid: u32) -> Option<String> — The command line a process was started with, when Windows lets us read it.
+395: pub fn file_info(path: &str) -> Option<(String, String)> — The file description and company of an executable ("Google Chrome", "Google LLC").
+436: pub fn icon_pixels(path: &str) -> Option<(u32, u32, Vec<u8>)> — A program's icon as premultiplied BGRA pixels (width, height, pixels).
+460: pub fn cpu_name() -> String — The processor's name from the registry ("AMD Ryzen 7 5800X 8-Core Processor").
+467: pub fn gpu_info() -> (String, u64) — The first real graphics card: its name and dedicated memory.
+486: pub enum Why — Why a process can't be ended.
+501: pub struct Facts — What decides whether a process may be ended.
+517: pub fn can_end(p: &Proc) -> Result<(), Why> — Whether Plume Task may end this process, and if not, why.
+537: pub fn verdict(f: &Facts) -> Result<(), Why> — The right to end a process is not enough (an administrator has it for most of Windows): the processes Windows can't do without sta
+557: fn critical(process: HANDLE) -> bool — Windows can't go on without this process.
+564: fn holds_session(p: &Proc) -> bool — The sign-in processes: Windows does not have to call them critical, but it closes the session (and every program in it) or restart
+569: fn hosts_services(p: &Proc) -> bool — This process runs services.
+575: fn of_windows(p: &Proc) -> bool — The program of this process is one of Windows' own: its file is in the folder of Windows.
+588: pub fn keeps_windows_running(p: &Proc) -> bool — One of Windows' own processes that nobody should be told to end: its kernel, the sign-in, or a host of its services.
+594: pub fn valid_sid(s: &str) -> bool — An account's SID in the strict form Windows writes for user accounts: "S-1-5-" ("S-1-12-1-" for a work or school account) then 1 t
+601: pub fn own_sid() -> Option<String> — The account Plume Task runs as, "S-1-5-…" (None: not readable).
+626: fn token_elevated(process: HANDLE) -> Option<bool> — Whether a process runs with administrator rights (None: its token can't be read).
+637: pub fn elevated() -> bool — Plume Task itself runs with administrator rights.
+645: pub fn run_as_admin(hwnd: HWND, args: &str) -> bool — Starts Plume Task again with administrator rights and `args`: Windows asks the person first.
+653: pub fn run_as_admin(_hwnd: HWND, args: &str) -> bool
+664: pub fn unmark(hwnd: HWND, id: &str) — Takes a window's mark (`plume_ui::Window::mark`) off, so that a new launch doesn't find it.
+673: pub enum Ended — A process Windows accepted to end.
+680: pub fn end(pid: u32, create: i64) -> Result<Ended, Why> — Ends a process (only after the user confirmed).
+704: fn creation_time(h: HANDLE) -> Option<i64> — When the process behind a handle started (FILETIME, 100 ns since 1601), as the process list gives it.
+712: pub fn local_time(create: i64) -> String — FILETIME (100 ns since 1601, UTC) → local "2026-11-11 09:41".
+728: pub fn show_in_folder(path: &str) — Opens Explorer on the folder of `path`, the file selected.
+740: const _P: Option<PCWSTR> = None;
 
 ## apps/task/src/test_hook.rs
-34: pub fn start(win: Window)
-57: fn click(app: &mut App, want: &str, clicks: u8, right: bool, cx: &mut plume_ui::Cx) -> Value
-76: fn run(sender: &Sender, line: &str) -> String
-177: fn state(app: &mut App) -> Value
+35: pub fn start(win: Window)
+58: fn click(app: &mut App, want: &str, clicks: u8, right: bool, cx: &mut plume_ui::Cx) -> Value
+77: fn run(sender: &Sender, line: &str) -> String
+183: fn state(app: &mut App) -> Value
 
 ## apps/task/src/ui/apps.rs
 20: fn col_w(col: Col) -> f32 — Widths of the number columns.
 32: App::pub fn paint_apps(&mut self, c: &mut Canvas, page: Rect)
-179: App::fn columns(&self, r: Rect) -> Vec<(Col, Rect)> — Where each column sits in a band `r` (same x for the header and the rows).
-194: App::fn paint_row(&mut self, c: &mut Canvas, i: usize, row: Rect, cols: &[(Col, Rect)], (selected, stop): (bool, bool))
-299: const _C: Option<Color> = None;
+183: App::fn columns(&self, r: Rect) -> Vec<(Col, Rect)> — Where each column sits in a band `r` (same x for the header and the rows).
+198: App::fn paint_row(&mut self, c: &mut Canvas, i: usize, row: Rect, cols: &[(Col, Rect)], (selected, stop): (bool, bool))
+303: const _C: Option<Color> = None;
 
 ## apps/task/src/ui/draw.rs
 26: fn col(c: Color) -> D2D1_COLOR_F
@@ -233,62 +252,65 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 163: pub enum Start — What a launch asks for (Plume Task restarted as administrator says where it was).
 172: Start::pub fn parse(args: &[String]) -> Option<Start>
 193: Start::pub fn args(self) -> String — The arguments that ask for this.
-204: pub struct Pal — The colours of the window: plume-ui's theme (the same as every Plume app) with Plume Task's accent, the purple of its icon.
-226: pub const ACCENT: u32 = 0xa855f7; — Plume Task's icon colour.
-229: Pal::pub fn new(dark: bool) -> Pal
-257: pub struct Hist — The graphs' history.
-269: fn push(q: &mut VecDeque<f32>, v: f32)
-276: fn avg(q: &VecDeque<f32>, n: usize) -> f32
-281: pub struct App
-337: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-341: fn deliver(s: Sample) -> sampler::Deliver
-350: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
-410: App::pub fn start(&mut self, s: Start, cx: &mut Cx) — What the launch asked for: a page, or the End dialog of a program once the list is read.
-422: App::fn open_pending_end(&mut self, cx: &mut Cx) — The End dialog asked for at launch, once the list is read: the same program (or process) selected and its dialog open;
-444: App::pub fn elevate(&mut self, s: Start, cx: &mut Cx) — Restarts Plume Task with administrator rights (Windows asks first), to come back to `s`.
-461: App::fn elevate_for_end(&mut self, cx: &mut Cx) — "Restart as administrator" from the End dialog: back to the same program, or the same process.
-469: App::pub fn note(&mut self, s: impl Into<String>)
-476: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-484: App::pub fn set_theme(&mut self)
-494: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-509: App::pub fn go(&mut self, p: Page, cx: &mut Cx)
-522: App::pub fn scroll(&self) -> f32
-526: App::pub fn set_scroll(&mut self, v: f32)
-531: App::pub fn on_sample(&mut self, s: Sample, cx: &mut Cx)
-569: App::pub fn rebuild(&mut self) — Sorts, filters and flattens the programs into the list's rows.
-601: App::pub fn group_by_key(&self, key: &str) -> Option<usize>
-605: App::pub fn row_sel(&self, r: Row) -> Option<Sel>
-616: App::pub fn sel_row(&self) -> Option<usize>
-622: App::pub fn selected(&self) -> Option<(usize, Option<usize>)> — The selected program, and the process if one is selected.
-631: App::pub fn toggle_expand(&mut self, gi: usize)
-640: App::pub fn reveal(&mut self, key: &str) — Selects a program and brings its row into view.
-650: App::pub fn show_sel(&mut self) — Brings the selected row into view, in the middle of the list when it was out of sight.
-662: App::fn follow_sel(&mut self) — Keeps the selected row in sight after a move with the arrow keys: the list scrolls just as far as needed.
-675: App::pub fn open_end(&mut self, cx: &mut Cx)
-708: App::fn desktop_pid(&self) -> Option<u32>
-713: App::fn is_desktop(&self, r: Row) -> bool — Whether this row is (or holds) the Explorer that draws the taskbar and the desktop.
-723: App::fn restart_explorer(&mut self, cx: &mut Cx) — Restarts Windows Explorer, on another thread.
-745: App::pub fn open_run(&mut self, cx: &mut Cx) — "Run new task".
-754: App::fn run_task(&mut self, cx: &mut Cx) — Starts what is typed in "Run new task".
-786: App::fn close_modal(&mut self) — Closes the dialog in front, and its text field.
-793: App::pub fn open_details(&mut self, cx: &mut Cx)
-841: App::pub fn open_location(&mut self, cx: &mut Cx)
-856: App::pub fn confirm_end(&mut self, cx: &mut Cx) — Ends what the dialog lists (only those Windows allows), on another thread.
-888: App::pub fn load_startup(&mut self, cx: &mut Cx)
-917: App::pub fn toggle_startup(&mut self, i: usize, cx: &mut Cx)
-953: App::pub fn startup_details(&mut self, i: usize, cx: &mut Cx)
-967: App::pub fn own_cpu_avg(&self) -> f32
-973: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-977: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-981: App::fn area(&self, p: Pt) -> Area
-991: App::fn cursor(&self, p: Pt) -> Cursor
-998: App::fn as_any(&mut self) -> &mut dyn Any
-1004: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-1128: App::fn click_row(&mut self, i: usize, clicks: u8, _mods: Mods, cx: &mut Cx)
-1155: App::fn row_menu(&mut self, i: usize, p: Pt, cx: &mut Cx)
-1170: App::fn menu_act(&mut self, a: MenuAct, cx: &mut Cx)
-1189: App::pub fn act(&mut self, hit: Hit, _p: Pt, cx: &mut Cx)
-1283: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+202: pub fn user_arg(args: &[String]) -> Option<&str> — The account that asked for administrator rights: the value of `--user`, empty when it is missing (None: not given).
+209: pub struct Pal — The colours of the window: plume-ui's theme (the same as every Plume app) with Plume Task's accent, the purple of its icon.
+231: pub const ACCENT: u32 = 0xa855f7; — Plume Task's icon colour.
+234: Pal::pub fn new(dark: bool) -> Pal
+262: pub struct Hist — The graphs' history.
+276: Hist::fn add(&mut self, sys: &Sys, own: bool) — The numbers of one more reading (`own`: Plume Task's share of the processor counts already).
+298: fn push(q: &mut VecDeque<f32>, v: f32)
+305: fn avg(q: &VecDeque<f32>, n: usize) -> f32
+310: pub struct App
+372: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+377: fn end_said(refused: usize, closing: usize) -> &'static str — What is said once End task is done: how many processes are out of reach, and how many Windows is still closing.
+387: fn deliver(s: Sample) -> sampler::Deliver
+396: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
+460: App::pub fn start(&mut self, s: Start, cx: &mut Cx) — What the launch asked for: a page, or the End dialog of a program once the list is read.
+472: App::fn open_pending_end(&mut self, cx: &mut Cx) — The End dialog asked for at launch, once the list is read: the same program (or process) selected and its dialog open;
+494: App::pub fn elevate(&mut self, s: Start, cx: &mut Cx) — Restarts Plume Task with administrator rights (Windows asks first), to come back to `s`.
+515: App::fn elevate_for_end(&mut self, cx: &mut Cx) — "Restart as administrator" from the End dialog: back to the same program, or the same process.
+523: App::pub fn note(&mut self, s: impl Into<String>)
+530: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+538: App::pub fn set_theme(&mut self)
+548: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+563: App::pub fn go(&mut self, p: Page, cx: &mut Cx)
+576: App::pub fn scroll(&self) -> f32
+580: App::pub fn set_scroll(&mut self, v: f32)
+585: App::pub fn on_sample(&mut self, s: Sample, cx: &mut Cx)
+616: App::pub fn rebuild(&mut self) — Sorts, filters and flattens the programs into the list's rows.
+648: App::pub fn group_by_key(&self, key: &str) -> Option<usize>
+652: App::pub fn row_sel(&self, r: Row) -> Option<Sel>
+663: App::pub fn sel_row(&self) -> Option<usize>
+669: App::pub fn selected(&self) -> Option<(usize, Option<usize>)> — The selected program, and the process if one is selected.
+678: App::pub fn toggle_expand(&mut self, gi: usize)
+687: App::pub fn reveal(&mut self, key: &str) — Selects a program and brings its row into view.
+697: App::pub fn show_sel(&mut self) — Brings the selected row into view, in the middle of the list when it was out of sight.
+709: App::fn follow_sel(&mut self) — Keeps the selected row in sight after a move with the arrow keys: the list scrolls just as far as needed.
+722: App::pub fn open_end(&mut self, cx: &mut Cx)
+755: App::fn desktop_pid(&self) -> Option<u32>
+760: App::fn is_desktop(&self, r: Row) -> bool — Whether this row is (or holds) the Explorer that draws the taskbar and the desktop.
+770: App::fn restart_explorer(&mut self, cx: &mut Cx) — Restarts Windows Explorer, on another thread.
+792: App::pub fn open_run(&mut self, cx: &mut Cx) — "Run new task".
+802: App::fn run_task(&mut self, cx: &mut Cx) — Starts what is typed in "Run new task".
+853: App::fn close_modal(&mut self) — Closes the dialog in front, and its text field.
+861: App::pub fn open_details(&mut self, cx: &mut Cx)
+909: App::pub fn open_location(&mut self, cx: &mut Cx)
+924: App::pub fn confirm_end(&mut self, cx: &mut Cx) — Ends what the dialog lists (only those Windows allows), on another thread.
+957: App::pub fn load_startup(&mut self, cx: &mut Cx)
+986: App::pub fn toggle_startup(&mut self, i: usize, cx: &mut Cx)
+1022: App::pub fn startup_details(&mut self, i: usize, cx: &mut Cx)
+1036: App::pub fn own_cpu_avg(&self) -> f32
+1042: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1046: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1050: App::fn area(&self, p: Pt) -> Area
+1060: App::fn cursor(&self, p: Pt) -> Cursor
+1067: App::fn as_any(&mut self) -> &mut dyn Any
+1073: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+1197: App::fn click_row(&mut self, i: usize, clicks: u8, _mods: Mods, cx: &mut Cx)
+1224: App::fn row_menu(&mut self, i: usize, p: Pt, cx: &mut Cx)
+1239: App::fn menu_act(&mut self, a: MenuAct, cx: &mut Cx)
+1258: App::pub fn act(&mut self, hit: Hit, _p: Pt, cx: &mut Cx)
+1352: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
 
 ## apps/task/src/ui/paint.rs
 21: App::pub fn hovered(&self, h: &Hit) -> bool
@@ -303,10 +325,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 158: App::pub fn page_title(&mut self, c: &mut Canvas, page: Rect, title: &str, sub: &str) -> f32 — The title of a page, at the top left.
 162: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32)
 178: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32)
-371: App::fn dialog_box(&mut self, c: &mut Canvas, b: Rect, veil: f32) -> Rect
-377: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
-386: App::pub fn empty_state(&mut self, c: &mut Canvas, r: Rect, icon: &Icon, title: &str, line: &str, button: Option<(&str, Hit)>) — An empty page or list: an icon, a title, one line, and (when there is something to do) one primary button.
-397: pub fn level_color(p: &super::Pal, v: f32) -> Color — Green, orange or red for a load between 0 and 100.
+373: App::fn dialog_box(&mut self, c: &mut Canvas, b: Rect, veil: f32) -> Rect
+379: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
+388: App::pub fn empty_state(&mut self, c: &mut Canvas, r: Rect, icon: &Icon, title: &str, line: &str, button: Option<(&str, Hit)>) — An empty page or list: an icon, a title, one line, and (when there is something to do) one primary button.
+399: pub fn level_color(p: &super::Pal, v: f32) -> Color — Green, orange or red for a load between 0 and 100.
 
 ## apps/task/src/ui/perf.rs
 12: struct Card<'a>
@@ -334,16 +356,22 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 17: App::pub fn paint_startup(&mut self, c: &mut Canvas, page: Rect)
 
 ## apps/task/tests/e2e.py
-47: def ok(name, cond, found=""):
-56: def until(f, secs=15):
-65: def alive(pid):
-75: class App:
-76: def __init__(self, lang="en", theme="dark"):
-92: def cmd(self, cmd, **kw):
-97: def __call__(self):
-100: def click(self, i):
-108: def wait(self, pred, secs=15):
-111: def close(self):
-118: def shot(self, name):
-141: def row(s, pid=None, key=None):
-146: def main():
+48: def ok(name, cond, found=""):
+57: def until(f, secs=15):
+66: def alive(pid):
+76: class App:
+77: def __init__(self, lang="en", theme="dark", args=(), samples=2):
+93: def cmd(self, cmd, **kw):
+98: def __call__(self):
+101: def click(self, i):
+109: def wait(self, pred, secs=15):
+112: def close(self):
+119: def shot(self, name):
+142: def row(s, pid=None, key=None):
+147: def count(word):
+155: def end_task(app):
+197: def run_once(app):
+237: def minimized(app):
+253: def opened_again():
+297: def explorer(app, pid):
+311: def main():

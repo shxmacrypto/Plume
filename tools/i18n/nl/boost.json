@@ -546,7 +546,7 @@
  "546": "Gaat uit bij Toepassen",
  "547": "De grafische kaart {} zit niet meer in deze pc: er was niets om terug te zetten.",
  "548": "Windows vraagt beheerdersrechten voor een van de instellingen, en bij het aanmelden wordt niets gevraagd. Laad het profiel zonder de vermogenslimiet, sla het op en kies dat.",
- "549": "Plume Boost stopte voordat u had gezegd de nieuwe instellingen te houden.",
+ "549": "Plume Boost stopte voordat je kon bevestigen dat je de nieuwe instellingen wilde behouden.",
  "550": "Energieplan gemaakt door Plume Boost, verwijderd:",
  "556": "Opnieuw toepassen",
  "557": "Windows of een ander programma heeft dit sindsdien ongedaan gemaakt",
@@ -560,7 +560,7 @@
  "560": "Scherm {}: {} Hz",
  "564": "Op dit formaat kan het {} Hz aan.",
  "562": "Geheugen: {} MT/s",
- "565": "Het is gemaakt voor {} MT/s. Als de processor het toelaat, stelt u dit in het BIOS van de pc in.",
+ "565": "Het is gemaakt voor {} MT/s. Als de processor het toelaat, stel je dit in het BIOS van de pc in.",
  "566": "Windows of het stuurprogramma heeft deze instelling geweigerd.",
  "567": "Minimale processorstatus (snelle kernen)",
  "568": "Maximale processorstatus (snelle kernen)",
@@ -695,5 +695,12 @@
  "697": "Kon niet worden gelezen op deze pc",
  "698": "Wat te doen",
  "699": "Bron: {}",
- "700": "Plume Boost heeft geen FPS-teller. Sommige laden code in de game, en anti-cheatsystemen kunnen dat signaleren; andere, zoals PresentMon, lezen alleen wat Windows meet. De monitor injecteert niets: het is een eigen venster. Gebruik voor je FPS de eigen teller van de game, of de prestatiewidget van de Game Bar (Win+G)."
+ "700": "Plume Boost heeft geen FPS-teller. Sommige laden code in de game, en anti-cheatsystemen kunnen dat signaleren; andere, zoals PresentMon, lezen alleen wat Windows meet. De monitor injecteert niets: het is een eigen venster. Gebruik voor je FPS de eigen teller van de game, of de prestatiewidget van de Game Bar (Win+G).",
+ "701": "Er is niets hersteld. Deze momentopname is niet meer leesbaar.",
+ "702": "Windows heeft het herstelpunt van de afgelopen 24 uur behouden en geen nieuw punt gemaakt.",
+ "703": "Plume Backup installeren…",
+ "704": "Terugzetten…",
+ "705": "Plume Boost kon de lijst om ongedaan te maken niet opslaan, dus er is niets gewijzigd.",
+ "706": "{} Een deel was al gedaan en kon niet worden teruggezet: maak het ongedaan via Wijzigingen.",
+ "707": "Geen pieken van indexering op schijf en processor nadat je veel bestanden toevoegt; te meten in Taakbeheer als SearchIndexer.exe."
 }

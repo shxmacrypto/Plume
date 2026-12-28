@@ -42,6 +42,20 @@ pub fn fill(s: &str, args: &[&str]) -> String {
     out
 }
 
+/// `tr(en)`, its holes filled: `args` as the holes come in the English text. A translation may need another order.
+pub fn filled(en: &'static str, args: &[&str]) -> String {
+    by_name(en, tr(en), args)
+}
+
+fn holes(s: &str) -> impl Iterator<Item = &str> {
+    s.split('{').skip(1).filter_map(|p| p.split_once('}').map(|h| h.0))
+}
+
+fn by_name(en: &str, said: &str, args: &[&str]) -> String {
+    let named: Vec<&str> = holes(said).map(|h| holes(en).position(|e| e == h).and_then(|i| args.get(i)).copied().unwrap_or("")).collect();
+    fill(said, &named)
+}
+
 pub fn tr(en: &'static str) -> &'static str {
     if let Some(t) = crate::i18n_more::tr(en) {
         return t;
@@ -51,6 +65,14 @@ pub fn tr(en: &'static str) -> &'static str {
     }
     match en {
         "Home" => "Accueil",
+        // why a link gave nothing (import.rs)
+        "This link is not from Spotify, Apple Music, Deezer, SoundCloud or YouTube." => {
+            "Ce lien ne vient pas de Spotify, Apple Music, Deezer, SoundCloud ou YouTube."
+        }
+        "Use a Spotify playlist, album or song link." => "Utilisez le lien d'une playlist, d'un album ou d'un titre Spotify.",
+        "Use a Deezer playlist, album or song link." => "Utilisez le lien d'une playlist, d'un album ou d'un titre Deezer.",
+        "No songs found at this link. Is the playlist public?" => "Aucun titre trouvé avec ce lien. La playlist est-elle publique ?",
+        "The page behind this link could not be read." => "La page de ce lien n'a pas pu être lue.",
         // the lists of songs: finding, sorting, undoing (ui/order.rs)
         "Find in this list" => "Chercher dans cette liste",
         "Sort by" => "Trier par",
@@ -184,6 +206,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Erase the listening history" => "Effacer l'historique d'écoute",
         "Erase" => "Effacer",
         "Erase for good?" => "Effacer pour de bon ?",
+        "The listening history could not be erased: another program is using it." => {
+            "L'historique d'écoute n'a pas pu être effacé : un autre programme l'utilise."
+        }
         "Listening history erased" => "Historique d'écoute effacé",
         "Discoveries" => "Découvertes",
         "Some you love, some new" => "Vos favoris et des nouveautés",
@@ -292,6 +317,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Other devices… (Windows)" => "Autres appareils… (Windows)",
         "The chosen output" => "La sortie choisie",
         "{name} is not there any more: the sound is back on Windows' output." => "{name} n'est plus là : le son repasse sur la sortie de Windows.",
+        "The sound cannot be played: no output is available." => "Le son ne peut pas être joué : aucune sortie n'est disponible.",
         "Playing on {name}" => "Lecture sur {name}",
         "Link: every song" => "Lien : tous les titres",
         "Paste a link to a playlist, an album or a song from Spotify, Apple Music, Deezer, SoundCloud or YouTube." => {
@@ -475,6 +501,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Glass card" => "Carte en verre",
         "Lyrics over games" => "Paroles par-dessus les jeux",
         "Show the lyrics over games" => "Afficher les paroles par-dessus les jeux",
+        "Another program uses Ctrl+Shift+L: use this switch, or close that program." => {
+            "Un autre programme utilise Ctrl+Maj+L : utilisez cet interrupteur, ou fermez ce programme."
+        }
         "Ctrl+Shift+L shows or hides them, from any game." => "Ctrl+Maj+L les affiche ou les cache, depuis n'importe quel jeu.",
         "Color of the line sung" => "Couleur de la ligne chantée",
         "Size of the words" => "Taille des mots",
@@ -807,5 +836,30 @@ mod tests {
     fn holes() {
         assert_eq!(fill("{a} of {b}", &["3", "10"]), "3 of 10");
         assert_eq!(fill("no holes", &["x"]), "no holes");
+    }
+
+    /// Japanese or Turkish say the total before the part: each value goes where its name is.
+    #[test]
+    fn a_translation_may_move_the_holes() {
+        let en = "{a} of {b} songs";
+        assert_eq!(by_name(en, en, &["3", "10"]), "3 of 10 songs");
+        assert_eq!(by_name(en, "{b} 曲中 {a} 曲", &["3", "10"]), "10 曲中 3 曲");
+        assert_eq!(by_name(en, "{b}: {a} / {b}", &["{b}", "10"]), "10: {b} / 10", "a value is never read as a hole");
+        assert_eq!(by_name(en, "{a} {other}", &["3", "10"]), "3 ");
+    }
+
+    /// Every text with several values goes through `filled`.
+    #[test]
+    fn no_text_with_several_holes_is_filled_by_place() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files: Vec<_> = [dir.join("ui"), dir].iter().flat_map(|d| std::fs::read_dir(d).unwrap().flatten().map(|e| e.path())).collect();
+        files.retain(|p| p.extension().is_some_and(|x| x == "rs"));
+        assert!(files.len() > 40);
+        for p in files {
+            let s = std::fs::read_to_string(&p).unwrap();
+            for t in s.split(concat!("fill(", "tr(\"")).skip(1).filter_map(|t| t.split('"').next()) {
+                assert!(super::holes(t).count() < 2, "{}: {t}", p.display());
+            }
+        }
     }
 }

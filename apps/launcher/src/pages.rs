@@ -749,6 +749,11 @@ const ZH: &[(&str, &str)] = &[
     ("Settings", "设置, 控制面板"),
 ];
 
+/// The page that opens with `uri`.
+pub fn of(uri: &str) -> Option<&'static Page> {
+    PAGES.iter().find(|p| p.uri.eq_ignore_ascii_case(uri))
+}
+
 /// The settings pages that match `q` (folded), with their score; the name in the interface's language first.
 pub fn search(q: &str, french: bool) -> Vec<(&'static Page, i32)> {
     let mut out = vec![];

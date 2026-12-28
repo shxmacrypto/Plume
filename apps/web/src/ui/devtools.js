@@ -1,18 +1,20 @@
 // Plume DevTools — panneau intégré (F12). Parle à l'onglet via le protocole Chrome DevTools (pont Rust).
 const DT = {
   open: false, h: store.get('dtH', 320), tab: store.get('dtTab', 'console'), rid: 0, wait: new Map(),
-  logs: [], errs: 0, warns: 0, hist: store.get('dtHist', []), hi: -1,
+  logs: [], openO: new Map(), errs: 0, warns: 0, hist: store.get('dtHist', []), hi: -1,
   nodes: new Map(), root: null, exp: new Set(), selN: null, picking: false, side: null,
   net: new Map(), netOrder: [], netSel: null, netF: '', noCache: false, preserve: false,
   perf: null, perfHist: [], perfTimer: 0, storeData: null,
   call(m, p) { const r = ++this.rid; send('dt', { m, p: p || {}, r }); return new Promise((res) => this.wait.set(r, res)); },
 };
 window.DT = DT;
+// openO: the objects opened in the console, their id → what is in them (written again at each redraw)
+DT.noLogs = () => { DT.logs = []; DT.errs = DT.warns = 0; DT.openO.clear(); };
 DT.res = (r, j) => { const f = DT.wait.get(r); if (f) { DT.wait.delete(r); f(j); } };
 window.devOpen = (on) => { DT.open = on; $('dt').classList.toggle('on', on); if (on) { DT.reset(); dtRender(); } else stopPerf(); sendH(); };
 window.devReset = () => { DT.reset(); dtRender(); };
 DT.reset = () => {
-  if (!DT.preserve) { DT.logs = []; DT.errs = DT.warns = 0; DT.net.clear(); DT.netOrder = []; }
+  if (!DT.preserve) { DT.noLogs(); DT.net.clear(); DT.netOrder = []; }
   DT.nodes.clear(); DT.root = null; DT.exp = new Set(); DT.selN = null; DT.side = null; DT.storeData = null;
   if (DT.tab === 'elements') loadDoc();
   if (DT.noCache) DT.call('Network.setCacheDisabled', { cacheDisabled: true });
@@ -24,7 +26,7 @@ DT.ev = (name, p) => {
     case 'Runtime.consoleAPICalled': {
       const lvl = p.type === 'error' || p.type === 'assert' ? 'error' : p.type === 'warning' ? 'warning' : p.type === 'info' || p.type === 'debug' ? 'info' : 'log';
       const fr = p.stackTrace && p.stackTrace.callFrames && p.stackTrace.callFrames[0];
-      if (p.type === 'clear') { DT.logs = []; DT.errs = DT.warns = 0; break; }
+      if (p.type === 'clear') { DT.noLogs(); break; }
       addLog({ lvl, args: p.args || [], src: fr ? `${fileOf(fr.url)}:${fr.lineNumber + 1}` : '' });
       break;
     }
@@ -38,7 +40,7 @@ DT.ev = (name, p) => {
       addLog({ lvl: e.level === 'error' ? 'error' : e.level === 'warning' ? 'warning' : 'info', text: e.text, src: e.url ? fileOf(e.url) : e.source });
       break;
     }
-    case 'Runtime.executionContextsCleared': if (!DT.preserve) { DT.logs = []; DT.errs = DT.warns = 0; } break;
+    case 'Runtime.executionContextsCleared': if (!DT.preserve) { DT.noLogs(); } break;
     case 'Page.frameNavigated': if (!p.frame.parentId && !DT.preserve) { DT.net.clear(); DT.netOrder = []; } break;
     case 'Network.requestWillBeSent': {
       if (!DT.net.has(p.requestId)) DT.netOrder.push(p.requestId);
@@ -83,6 +85,8 @@ function dtRender(soft) {
   const input = $('dtin') && $('dtin').querySelector('textarea');
   const draft = input ? input.value : '';
   const hadFocus = input && document.activeElement === input;
+  const caretOf = (x) => x && document.activeElement === x ? [x.selectionStart, x.selectionEnd, x.selectionDirection] : null;
+  const caret = caretOf(input), filterCaret = caretOf($('netf'));
   if (!soft || !el.querySelector('.dth')) {
     el.innerHTML = `<div class="grip" aria-hidden="true"></div><div class="dth" role="tablist">`
       + `<button class="ib${DT.picking ? ' on' : ''}" data-dta="pick" aria-label="${esc(t('dt.pick'))}" title="${esc(t('dt.pick'))}">${svg('<path d="M3 3h6M3 3v6M3 3l9.5 9.5M13 9v4H9"/>')}</button>`
@@ -100,7 +104,8 @@ function dtRender(soft) {
   const np = el.querySelector('.pane');
   if (np) np.scrollTop = stick ? np.scrollHeight : keepScroll;
   const ni = $('dtin') && $('dtin').querySelector('textarea');
-  if (ni) { ni.value = draft; if (hadFocus || !soft) { ni.focus(); ni.setSelectionRange(draft.length, draft.length); } }
+  if (ni) { ni.value = draft; if (hadFocus || !soft) { ni.focus(); ni.setSelectionRange(...(caret || [draft.length, draft.length])); } }
+  if (filterCaret && $('netf')) { $('netf').focus(); $('netf').setSelectionRange(...filterCaret); }
 }
 function gripDrag(e) {
   e.preventDefault();
@@ -130,7 +135,7 @@ function fmtObj(o, deep) {
         const inner = pv.properties.map((p) => (arr ? '' : `<span class="tok-u">${esc(p.name)}</span>: `) + (p.type === 'string' ? `<span class="tok-s">"${esc(p.value)}"</span>` : p.type === 'number' ? `<span class="tok-n">${esc(p.value)}</span>` : esc(p.value ?? p.subtype ?? p.type))).join(', ');
         s = `${arr ? esc(o.description) + ' ' : o.className && o.className !== 'Object' ? esc(o.className) + ' ' : ''}${arr ? '[' : '{'}${inner}${pv.overflow ? ', …' : ''}${arr ? ']' : '}'}`;
       }
-      return o.objectId ? `<span class="obj" data-oid="${esc(o.objectId)}">${s}</span>` : s;
+      return o.objectId ? `<span class="obj" data-oid="${esc(o.objectId)}">${s}</span>${DT.openO.has(o.objectId) ? kidsHtml(o.objectId) : ''}` : s;
     }
   }
   return esc(o.description ?? o.value ?? '');
@@ -149,13 +154,16 @@ async function evalCmd(src) {
   else DT.logs.push({ lvl: 'ret', args: [r.result] });
   dtRender(true);
 }
+const kidsHtml = (oid) => '<div class="kids">' + DT.openO.get(oid).map((p) => `<div><span class="tok-u">${esc(p.name)}</span>: ${p.value ? fmtObj(p.value, true) : '<span class="tok-u">(…)</span>'}</div>`).join('') + '</div>';
 async function expandObj(el) {
-  if (el.nextElementSibling && el.nextElementSibling.classList.contains('kids')) return el.nextElementSibling.remove();
-  const r = await DT.call('Runtime.getProperties', { objectId: el.dataset.oid, ownProperties: true, generatePreview: true });
-  const kids = document.createElement('div');
-  kids.className = 'kids';
-  kids.innerHTML = (r.result || []).filter((p) => p.enumerable || p.name === '__proto__' || p.name === 'length').slice(0, 200).map((p) => `<div><span class="tok-u">${esc(p.name)}</span>: ${p.value ? fmtObj(p.value, true) : '<span class="tok-u">(…)</span>'}</div>`).join('');
-  el.after(kids);
+  const oid = el.dataset.oid, logs = DT.logs;
+  if (DT.openO.delete(oid)) { if (el.nextElementSibling && el.nextElementSibling.classList.contains('kids')) el.nextElementSibling.remove(); return; }
+  const r = await DT.call('Runtime.getProperties', { objectId: oid, ownProperties: true, generatePreview: true });
+  if (DT.logs !== logs || DT.openO.has(oid)) return; // (cleared, or clicked twice, meanwhile)
+  DT.openO.set(oid, (r.result || []).filter((p) => p.enumerable || p.name === '__proto__' || p.name === 'length').slice(0, 200));
+  // (the console may have been drawn again since the click)
+  const at = el.isConnected ? el : [...document.querySelectorAll('#dt .obj')].find((x) => x.dataset.oid === oid);
+  if (at) at.insertAdjacentHTML('afterend', kidsHtml(oid));
 }
 
 /* Éléments */
@@ -320,7 +328,7 @@ $('dt').addEventListener('click', (e) => {
       DT.picking = !DT.picking;
       DT.call('Overlay.setInspectMode', { mode: DT.picking ? 'searchForNode' : 'none', highlightConfig: HL });
       return dtRender(true);
-    case 'clog': DT.logs = []; DT.errs = DT.warns = 0; DT.call('Runtime.discardConsoleEntries'); return dtRender(true);
+    case 'clog': DT.noLogs(); DT.call('Runtime.discardConsoleEntries'); return dtRender(true);
     case 'cnet': DT.net.clear(); DT.netOrder = []; DT.netSel = null; return dtRender(true);
     case 'rst': DT.storeData = null; return dtRender(true);
     case 'gc': return DT.call('HeapProfiler.collectGarbage').then(pollPerf);
@@ -333,7 +341,7 @@ $('dt').addEventListener('change', (e) => {
   if (d.dta === 'nocache') { DT.noCache = e.target.checked; DT.call('Network.setCacheDisabled', { cacheDisabled: DT.noCache }); }
 });
 $('dt').addEventListener('input', (e) => {
-  if (e.target.id === 'netf') { DT.netF = e.target.value; const pos = e.target.selectionStart; dtRender(true); const n = $('netf'); n.focus(); n.setSelectionRange(pos, pos); }
+  if (e.target.id === 'netf') { DT.netF = e.target.value; dtRender(true); }
   if (e.target.closest('#dtin')) { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; }
 });
 $('dt').addEventListener('keydown', (e) => {
@@ -344,7 +352,7 @@ $('dt').addEventListener('keydown', (e) => {
     e.preventDefault();
     DT.hi = Math.max(-1, Math.min(DT.hist.length - 1, DT.hi + (e.key === 'ArrowUp' ? 1 : -1)));
     ta.value = DT.hi < 0 ? '' : DT.hist[DT.hi];
-  } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); DT.logs = []; DT.errs = DT.warns = 0; dtRender(true); }
+  } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); DT.noLogs(); dtRender(true); }
 });
 // Survol d'un élément → surbrillance dans la page
 let lastHl = 0;

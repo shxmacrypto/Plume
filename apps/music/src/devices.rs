@@ -204,6 +204,15 @@ pub fn real_id(id: Option<&str>) -> Option<String> {
     if pretended() { None } else { id.map(String::from) }
 }
 
+/// Pretended outputs, none of them there: nothing can be opened, as when Windows has no output at all.
+pub fn none_left() -> bool {
+    #[cfg(feature = "test-hook")]
+    if let Some(none) = fake::with(|f| f.outs.iter().all(|o| !o.on)) {
+        return none;
+    }
+    false
+}
+
 /// The connector (the real one; the pretended one when outputs are pretended).
 pub fn connector() -> Box<dyn Connect> {
     #[cfg(feature = "test-hook")]

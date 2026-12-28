@@ -15,6 +15,7 @@ pub mod gfx;
 pub mod glass;
 pub mod icons;
 pub mod lang;
+pub mod launch;
 pub mod look;
 pub mod parts;
 pub mod program;

@@ -7,7 +7,10 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, WPARAM},
         Graphics::Gdi::{FW_NORMAL, LOGFONTW},
-        System::{LibraryLoader::GetModuleHandleW, Threading::GetExitCodeProcess, Threading::INFINITE, Threading::WaitForSingleObject},
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        },
         UI::{
             Input::{
                 Ime::{CFS_POINT, COMPOSITIONFORM, ImmGetContext, ImmReleaseContext, ImmSetCompositionFontW, ImmSetCompositionWindow},
@@ -358,9 +361,28 @@ pub fn assoc_changed() {
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }
 
-/// The command line as Windows gave it (the arguments after the exe name, untouched).
+/// This process has no window, it only waits for `next`, which it started: Windows no longer shows that a program is
+/// starting, whoever waits for this one to be ready goes on, and `next` may come to the front.
+pub fn no_window(next: u32) {
+    unsafe {
+        let _ = AllowSetForegroundWindow(next);
+        let mut m = MSG::default();
+        // (ready is, for Windows, a program that waits for messages and has none: the timer ends that wait)
+        let t = SetTimer(None, 0, 10, None);
+        if t != 0 {
+            let _ = GetMessageW(&mut m, None, 0, 0);
+            let _ = KillTimer(None, t);
+        }
+    }
+}
+
+/// The command line as Windows gave it (the arguments after the exe name, untouched; a file name may hold what is not
+/// valid text: U+FFFD in its place).
 pub fn raw_args() -> String {
-    let full = unsafe { windows::Win32::System::Environment::GetCommandLineW().to_string().unwrap_or_default() };
+    let full = unsafe {
+        let p = windows::Win32::System::Environment::GetCommandLineW();
+        if p.is_null() { String::new() } else { String::from_utf16_lossy(p.as_wide()) }
+    };
     let full = full.trim_start();
     let rest = if let Some(r) = full.strip_prefix('"') {
         r.split_once('"').map_or("", |(_, b)| b)

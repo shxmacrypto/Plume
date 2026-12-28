@@ -77,6 +77,11 @@ impl Hotkey {
         (self.ctrl || self.alt || self.win) && key_name(self.vk).is_some()
     }
 
+    /// Ctrl+V itself: what Plume presses to paste. As the shortcut, it would open the panel instead of pasting.
+    pub fn pastes(&self) -> bool {
+        self.ctrl && !self.shift && !self.alt && !self.win && self.vk == 0x56
+    }
+
     pub fn label(&self) -> String {
         let mut s = String::new();
         for (on, n) in [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+"), (self.win, "Win+")] {
@@ -89,6 +94,11 @@ impl Hotkey {
     }
 
     pub fn register(&self, hwnd: HWND) -> bool {
+        // (a settings file can still have it)
+        if self.pastes() {
+            unregister(hwnd);
+            return false;
+        }
         let mut m = MOD_NOREPEAT;
         for (on, f) in [(self.ctrl, MOD_CONTROL), (self.shift, MOD_SHIFT), (self.alt, MOD_ALT), (self.win, MOD_WIN)] {
             if on {
@@ -142,5 +152,8 @@ mod tests {
         assert!(Hotkey::parse("Ctrl+Nope").is_none());
         assert!(Hotkey::parse("Hyper+V").is_none());
         assert!(Hotkey::parse("").is_none());
+        for (keys, pastes) in [("Ctrl+V", true), ("Ctrl+Shift+V", false), ("Ctrl+Alt+V", false), ("Alt+V", false), ("Ctrl+Win+V", false), ("Ctrl+F9", false)] {
+            assert_eq!(Hotkey::parse(keys).unwrap().pastes(), pastes, "{keys}");
+        }
     }
 }

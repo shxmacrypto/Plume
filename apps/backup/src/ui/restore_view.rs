@@ -4,6 +4,7 @@
 use super::{
     App, Browse, Field, Id, MenuKind, Zone,
     paint::{I_HISTORY, fit_middle},
+    with_app,
 };
 use crate::{
     engine::{self, Change, Found, Kind, Snapshot},
@@ -65,23 +66,56 @@ impl App {
         self.snaps.get(i + 1..)?.iter().find(|s| s.kind == Kind::Version)
     }
 
-    fn list_with(&mut self, query: Option<String>, of: PathBuf, work: impl FnOnce(&AtomicBool) -> Option<Vec<Found>> + Send + 'static) {
+    /// `work` gives the files; what it says before its end is shown at once.
+    fn list_with(
+        &mut self,
+        query: Option<String>,
+        of: PathBuf,
+        work: impl FnOnce(&AtomicBool, &mut dyn FnMut(Vec<Found>)) -> Option<Vec<Found>> + Send + 'static,
+    ) {
         let stop = Arc::new(AtomicBool::new(false));
         self.sel = None;
         self.history.clear();
         self.scroll[Zone::Rows as usize] = 0.0;
         self.list = Some(List { query, of, items: Vec::new(), busy: true, stop: stop.clone() });
-        let mine = stop.clone();
+        let (mine, first) = (stop.clone(), stop.clone());
+        let sender = self.win.sender();
         self.bg(
-            move || work(&stop),
+            move || {
+                work(&stop, &mut |found| {
+                    let first = first.clone();
+                    sender.send(move |h, cx| {
+                        if let Some(app) = with_app(h) {
+                            app.fill_list(&first, found, true);
+                            cx.repaint();
+                        }
+                    });
+                })
+            },
             move |app, found, _| {
-                // (another search, or the folder again: this answer is not wanted any more)
-                if let (Some(l), Some(found)) = (app.list.as_mut().filter(|l| Arc::ptr_eq(&l.stop, &mine)), found) {
-                    l.items = found;
-                    l.busy = false;
+                if let Some(found) = found {
+                    app.fill_list(&mine, found, false);
                 }
             },
         );
+    }
+
+    /// The files of the list made by the work `of` (its stop flag). The row chosen meanwhile stays chosen.
+    fn fill_list(&mut self, of: &Arc<AtomicBool>, found: Vec<Found>, busy: bool) {
+        // (another search, or the folder again: this answer is not wanted any more)
+        let Some(l) = self.list.as_mut().filter(|l| Arc::ptr_eq(&l.stop, of)) else { return };
+        let chosen = self.sel.and_then(|i| l.items.get(i)).cloned();
+        l.items = found;
+        l.busy = busy;
+        self.sel = chosen.and_then(|f| {
+            let i = l.items.iter().position(|x| x.rel == f.rel)?;
+            // (with the version of it that was chosen)
+            l.items[i] = f;
+            Some(i)
+        });
+        if self.sel.is_none() {
+            self.history.clear();
+        }
     }
 
     /// The text of the search field changed.
@@ -94,7 +128,7 @@ impl App {
         }
         let snaps = self.snaps.clone();
         let words = q.clone();
-        self.list_with(Some(q), PathBuf::new(), move |stop| engine::find(&words, &snaps, LIMIT, stop));
+        self.list_with(Some(q), PathBuf::new(), move |stop, said| engine::find(&words, &snaps, LIMIT, stop, said));
     }
 
     /// "Only what changed": the files of the chosen backup that differ from the one before; again: its folders.
@@ -105,7 +139,7 @@ impl App {
         }
         self.query.clear();
         let (path, prev) = (s.path.clone(), self.before(self.snap).map(|p| p.path.clone()));
-        self.list_with(None, path.clone(), move |stop| engine::changes(&path, prev.as_deref(), stop));
+        self.list_with(None, path.clone(), move |stop, _| engine::changes(&path, prev.as_deref(), stop));
     }
 
     /// Back to the folders of the chosen backup.

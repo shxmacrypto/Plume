@@ -22,10 +22,10 @@ Navigation `Tab(View)`; Drives `ScanDrive(i)`, `ScanFolder`, `OpenMap`; Map `Up`
 
 | Key | Does |
 |---|---|
-| Esc | closes the menu, else the dialog, else the review page |
+| Esc | closes the dialog, else the menu, else the review page |
 | Backspace, Alt+Left | Map: up one folder |
 | F5 | Map: rescan; Cleanup: measure again; Drives: reread drives |
-| Enter | dialog OK; in a menu, choose the highlighted item |
+| Enter | dialog OK (with a dialog open, only Enter and Esc do something); in a menu, choose the highlighted item |
 | Up, Down, Home, End | move in an open menu |
 | Up, Down, Page Up, Page Down, Home, End | Map: move in the list; review: move the current row (`list_step`) |
 | Enter | Map: enters the folder chosen, shows a file in Explorer |

@@ -12,7 +12,7 @@ use status::{Info, State};
 use crate::{
     engine::{self, Entry, Fail, Mode, Phase, Plan, Progress, Report, Schedule, Snapshot, Target},
     i18n::{self, fill, tr},
-    settings::{Last, PlanState, Settings, Store, fail_code},
+    settings::{PlanState, Settings, Store, fail_code, past},
     sys,
 };
 use plume_ui::{Area, Button, Color, Cursor, Cx, Event, Gfx, Handler, Hits, Pt, Rect, Theme, Window, dialogs, parts};
@@ -160,6 +160,29 @@ pub struct Draft {
     pub excludes: String,
 }
 
+impl Draft {
+    /// The destination was chosen (the same one, after another drive took its place, included): the drive that is
+    /// there now is the plan's, its serial number is read when the plan is saved.
+    pub fn set_dest(&mut self, p: PathBuf) {
+        self.plan.dest = p;
+        self.plan.dest_serial = None;
+    }
+
+    pub fn set(&mut self, f: Field, text: String) {
+        match f {
+            Field::Name => self.plan.name = text,
+            Field::Dest => {
+                let p = PathBuf::from(text.trim());
+                if p != self.plan.dest {
+                    self.set_dest(p);
+                }
+            }
+            Field::Excludes => self.excludes = text,
+            Field::Find => {}
+        }
+    }
+}
+
 pub struct Running {
     pub id: u64,
     pub stop: Arc<AtomicBool>,
@@ -229,6 +252,10 @@ pub struct App {
     pressed: Option<Id>,
     // the editor
     pub draft: Option<Draft>,
+    /// The plan being saved, while its destination is read on another thread: the number of that save, and the plan
+    /// as it is kept if the app is closed before the answer.
+    saving: Option<(u64, Plan)>,
+    saves: u64,
     pub field: Option<Field>,
     edit_pending: bool,
     pub confirm_delete: bool,
@@ -334,6 +361,8 @@ impl App {
             hover: None,
             pressed: None,
             draft: None,
+            saving: None,
+            saves: 0,
             field: None,
             edit_pending: false,
             confirm_delete: false,
@@ -384,7 +413,26 @@ impl App {
     /// Starts the clock of the schedules (once the window exists).
     pub fn start(&mut self) {
         self.win.timer(SCHED, Some(30_000));
+        if self.store.held {
+            self.toast = Some((crate::cli::held_text(), Instant::now()));
+            self.win.timer(TICK, Some(500));
+        }
         self.check_schedules(true);
+    }
+
+    /// plans.json could not be read when the app started (`Store::held`): once it can be, the plans come back.
+    fn take_back(&mut self) {
+        let made = !self.store.plans.is_empty();
+        if self.store.held && self.store.take_back(&Store::file()) {
+            if made {
+                self.store.save();
+            }
+            self.confirm_room = None;
+            self.note(format!("plans read: {}", self.store.plans.len()));
+            if self.view == View::Restore {
+                self.load_snaps();
+            }
+        }
     }
 
     pub fn note(&mut self, what: String) {
@@ -549,6 +597,7 @@ impl App {
             let id = self.queue.remove(0);
             let Some(mut plan) = self.store.plan(id).cloned() else { continue };
             let others: Vec<String> = self.store.plans.iter().filter(|p| p.id != id).map(|p| p.folder.clone()).collect();
+            let runs = self.store.state(id).runs();
             let stop = Arc::new(AtomicBool::new(false));
             self.running = Some(Running { id, stop: stop.clone(), prog: Progress::default(), copying: None });
             crate::today::running(&self.store, Some(&plan.name));
@@ -568,8 +617,9 @@ impl App {
                             let mut last = Instant::now() - Duration::from_secs(1);
                             let mut end_shown = None;
                             let s2 = sender;
-                            // its folder there is another PC's: it takes one of its own, kept in its plan at once
-                            if let Some(folder) = engine::own_folder(&plan, &dest, &engine::machine(), &others) {
+                            // its folder there is another PC's or a deleted plan's: it takes one of its own, kept in
+                            // its plan at once
+                            if let Some(folder) = engine::own_folder(&plan, &dest, &engine::machine(), &others, &runs) {
                                 plan.folder = folder.clone();
                                 s2.send(move |h, _| {
                                     if let Some(app) = with_app(h) {
@@ -627,18 +677,16 @@ impl App {
         }
     }
 
-    pub fn on_done(&mut self, id: u64, now: u64, result: Result<Report, Fail>, cx: &mut Cx) {
+    /// `start`: when the run began.
+    pub fn on_done(&mut self, id: u64, start: u64, result: Result<Report, Fail>, cx: &mut Cx) {
         if self.running.as_ref().is_some_and(|r| r.id == id) {
             self.running = None;
             crate::today::running(&self.store, None);
         }
         let name = self.store.plan(id).map(|p| p.name.clone()).unwrap_or_default();
-        let st = self.store.states.entry(id).or_default();
-        st.last_try = now;
+        self.store.states.entry(id).or_default().record(start, engine::now(), &result);
         match &result {
             Ok(r) => {
-                st.last_ok = now;
-                st.last = Some(Last { time: now, ok: true, report: r.clone(), fail: String::new() });
                 self.note(format!(
                     "done {name} copied={} linked={} unchanged={} removed={} errors={}",
                     r.copied,
@@ -648,10 +696,7 @@ impl App {
                     r.errors.len()
                 ));
             }
-            Err(f) => {
-                st.last = Some(Last { time: now, ok: false, report: Report::default(), fail: fail_code(f) });
-                self.note(format!("failed {name} {}", fail_code(f)));
-            }
+            Err(f) => self.note(format!("failed {name} {}", fail_code(f))),
         }
         self.store.save();
         // a command line waiting for this plan (`--run-plan`) gets its answer
@@ -683,21 +728,33 @@ impl App {
     /// A request of `plume-backup.exe --ensure-plan` / `--run-plan` handed to this window, which owns plans.json.
     pub fn cli_request(&mut self, req: crate::cli::Cli, nonce: String, cx: &mut Cx) {
         use crate::cli::{Answer, Cli};
+        self.take_back();
+        if self.store.held {
+            // (its plan may be among those that cannot be read: a second one would be made)
+            return crate::cli::write_answer(&nonce, &Answer { ok: false, message: crate::cli::held_text() });
+        }
         match req {
-            Cli::Ensure(e) => {
-                let answer = match crate::cli::ensure(&mut self.store, &e, new_id()) {
-                    Ok((_, changed)) => {
-                        if changed {
-                            self.store.save();
-                        }
-                        self.note(format!("cli ensure {} changed={changed}", e.name));
-                        Answer { ok: true, message: crate::cli::ensure_text(changed) }
-                    }
-                    Err(m) => Answer { ok: false, message: m },
-                };
-                crate::cli::write_answer(&nonce, &answer);
-                cx.repaint();
-            }
+            Cli::Ensure(e) => match crate::cli::ensure_known(&mut self.store, &e) {
+                Ok(None) => {
+                    // a new plan: its destination is read on another thread (a share can take a while)
+                    let taken = crate::cli::folders(&self.store);
+                    self.bg(
+                        move || (crate::cli::new_plan(&e, new_id(), &taken), e),
+                        move |app, (plan, e), cx| {
+                            // (the same request twice: the plan is there now)
+                            let done = match crate::cli::ensure_known(&mut app.store, &e) {
+                                Ok(None) => plan.map(|p| {
+                                    app.store.plans.push(p);
+                                    true
+                                }),
+                                known => known.map(|k| k.is_some_and(|k| k.1)),
+                            };
+                            app.ensured(&e.name, done, &nonce, cx);
+                        },
+                    );
+                }
+                known => self.ensured(&e.name, known.map(|k| k.is_some_and(|k| k.1)), &nonce, cx),
+            },
             Cli::Run(name) => match crate::cli::runnable(&self.store, &name) {
                 Ok(plan) => {
                     self.note(format!("cli run {}", plan.name));
@@ -711,6 +768,20 @@ impl App {
                 Err(m) => crate::cli::write_answer(&nonce, &Answer { ok: false, message: m }),
             },
         }
+    }
+
+    /// The answer to `--ensure-plan`: whether the plan changed, or why it could not be made.
+    fn ensured(&mut self, name: &str, done: Result<bool, String>, nonce: &str, cx: &mut Cx) {
+        let done = done.and_then(|changed| if changed && !self.store.save() { Err(crate::cli::held_text()) } else { Ok(changed) });
+        if let Ok(changed) = done {
+            self.note(format!("cli ensure {name} changed={changed}"));
+        }
+        let answer = match done {
+            Ok(changed) => crate::cli::Answer { ok: true, message: crate::cli::ensure_text(changed) },
+            Err(message) => crate::cli::Answer { ok: false, message },
+        };
+        crate::cli::write_answer(nonce, &answer);
+        cx.repaint();
     }
 
     fn notify(&mut self, name: &str, result: &Result<Report, Fail>) {
@@ -776,13 +847,21 @@ impl App {
         if f == Field::Find {
             return self.search(text);
         }
-        let Some(d) = &mut self.draft else { return };
-        match f {
-            Field::Name => d.plan.name = text,
-            Field::Dest => d.plan.dest = PathBuf::from(text.trim()),
-            Field::Excludes => d.excludes = text,
-            Field::Find => {}
+        if let Some(d) = &mut self.draft {
+            d.set(f, text);
         }
+    }
+
+    /// Is the plan of the editor being saved?
+    fn saving_draft(&self) -> bool {
+        matches!((&self.saving, &self.draft), (Some((_, p)), Some(d)) if p.id == d.plan.id)
+    }
+
+    fn cancel_draft(&mut self, cx: &mut Cx) {
+        if self.saving_draft() {
+            self.saving = None;
+        }
+        self.goto(View::Plans, cx);
     }
 
     /// Closes the open field (its text is already in the draft).
@@ -803,12 +882,15 @@ impl App {
 
     pub fn set_dest(&mut self, p: PathBuf) {
         if let Some(d) = &mut self.draft {
-            d.plan.dest = p;
+            d.set_dest(p);
         }
     }
 
     fn save_draft(&mut self, cx: &mut Cx) {
         self.close_field(cx);
+        if self.saving.is_some() {
+            return;
+        }
         let Some(d) = &self.draft else { return };
         let mut plan = d.plan.clone();
         plan.excludes = engine::parse_patterns(&d.excludes);
@@ -823,39 +905,89 @@ impl App {
             return self.say(tr("Choose where to save the backup.").into(), cx);
         }
         // the checks that don't need the drive to be there
-        if let Err(f @ Fail::Overlap) = engine::check(&plan, &plan.dest) {
+        if let Err(f @ Fail::Overlap) = engine::check_paths(&plan, &plan.dest) {
             return self.say(Self::fail_text(&f), cx);
         }
-        let me = engine::machine();
-        if plan.folder.is_empty() {
-            // two plans saving to the same place get their own folders
-            // and a folder another PC uses there (the same drive for two PCs) is left to it
-            let base = engine::safe_name(&plan.name);
-            let (plans, id) = (&self.store.plans, plan.id);
-            plan.folder = engine::free_folder(&plan.dest, &base, &plan.sources, &me, |f| plans.iter().any(|p| p.id != id && p.folder.eq_ignore_ascii_case(f)));
+        if !plan.folder.is_empty() && plan.dest_serial.is_some() {
+            return self.store_plan(plan, cx);
         }
-        let old_dest = d.index.and_then(|i| self.store.plans.get(i)).map(|p| p.dest.clone());
-        if old_dest.as_ref() != Some(&plan.dest) || plan.dest_serial.is_none() {
-            plan.dest_serial = sys::serial_of(&plan.dest);
+        // what only the destination can tell, asked on another thread: a share that is off takes Windows many seconds
+        let taken: Vec<String> = self.store.plans.iter().filter(|p| p.id != plan.id).map(|p| p.folder.clone()).collect();
+        let kept = self.store.plan(plan.id).filter(|p| p.dest == plan.dest).and_then(|p| p.dest_serial);
+        let mut known = plan.clone();
+        if known.folder.is_empty() {
+            // (what is there is looked at before the first run: `own_folder`)
+            known.folder = engine::numbered(&engine::safe_name(&plan.name), |f| taken.iter().any(|t| t.eq_ignore_ascii_case(f)));
         }
-        let name = plan.name.clone();
-        match d.index {
-            Some(i) if i < self.store.plans.len() => self.store.plans[i] = plan,
-            _ => self.store.plans.push(plan),
+        known.dest_serial = known.dest_serial.or(kept);
+        self.saves += 1;
+        let save = self.saves;
+        self.saving = Some((save, known));
+        self.bg(
+            move || {
+                #[cfg(feature = "test-hook")]
+                crate::test_hook::slow_drive();
+                if plan.folder.is_empty() {
+                    // two plans saving to the same place get their own folders
+                    // and a folder another PC or a deleted plan used there is left to it
+                    let base = engine::safe_name(&plan.name);
+                    plan.folder =
+                        engine::free_folder(&plan.dest, &base, &plan.sources, &engine::machine(), |f| taken.iter().any(|t| t.eq_ignore_ascii_case(f)));
+                }
+                if plan.dest_serial.is_none() {
+                    // (the same place, the drive away: it is still the one that is looked for)
+                    plan.dest_serial = sys::serial_of(&plan.dest).or(kept);
+                }
+                plan
+            },
+            move |app, plan, cx| {
+                // (cancelled meanwhile, perhaps saved again since: this one is not wanted any more)
+                if app.saving.as_ref().is_some_and(|s| s.0 == save) {
+                    app.saving = None;
+                    app.store_plan(plan, cx);
+                }
+            },
+        );
+    }
+
+    /// The end of `save_draft`: the plan takes its place in the list and in plans.json.
+    fn store_plan(&mut self, plan: Plan, cx: &mut Cx) {
+        let (id, name) = (plan.id, plan.name.clone());
+        let before = self.store.clone();
+        if !self.keep_plan(plan) {
+            // nothing was kept: the editor stays open, to try again
+            self.store = before;
+            return self.say(crate::cli::held_text(), cx);
         }
-        self.store.save();
         self.note(format!("saved {name}"));
-        self.draft = None;
-        self.view = View::Plans;
+        // (another page may have been opened meanwhile)
+        if self.draft.as_ref().is_some_and(|d| d.plan.id == id) {
+            self.draft = None;
+            self.view = View::Plans;
+        }
         self.say(fill(tr("Plan “{}” saved"), &[&name]), cx);
         self.check_schedules(true);
     }
 
-    fn delete_plan(&mut self, cx: &mut Cx) {
-        let Some(i) = self.draft.as_ref().and_then(|d| d.index) else { return };
-        if i >= self.store.plans.len() {
-            return;
+    /// Puts a plan in the list and in plans.json. False: it could not be written.
+    fn keep_plan(&mut self, mut plan: Plan) -> bool {
+        match self.store.plans.iter_mut().find(|p| p.id == plan.id) {
+            Some(p) => {
+                // (a run may have given it a folder of its own since the editor was opened)
+                if !p.folder.is_empty() {
+                    plan.folder = std::mem::take(&mut p.folder);
+                }
+                *p = plan;
+            }
+            None => self.store.plans.push(plan),
         }
+        self.store.save()
+    }
+
+    fn delete_plan(&mut self, cx: &mut Cx) {
+        let Some(id) = self.draft.as_ref().map(|d| d.plan.id) else { return };
+        let Some(i) = self.store.plans.iter().position(|p| p.id == id) else { return };
+        self.saving.take_if(|(_, p)| p.id == id);
         let plan = self.store.plans.remove(i);
         self.store.states.remove(&plan.id);
         self.info.remove(&plan.id);
@@ -1126,6 +1258,10 @@ impl App {
         self.menu = None;
         self.list = None;
         self.query.clear();
+        if v == View::Settings {
+            // (Plume Suite and Windows can switch it too)
+            self.autostart = sys::autostart();
+        }
         if v == View::Restore {
             if self.rplan >= self.store.plans.len() {
                 self.rplan = 0;
@@ -1153,6 +1289,10 @@ impl App {
     }
 
     pub fn act(&mut self, id: Id, cx: &mut Cx) {
+        // the plan of this page is being saved: a change made now would not be in it
+        if self.saving_draft() && !matches!(id, Id::Min | Id::Max | Id::Close | Id::Nav(_) | Id::Cancel) {
+            return;
+        }
         match id {
             Id::Min => cx.after(|w| w.minimize()),
             Id::Max => cx.after(|w| w.toggle_maximize()),
@@ -1274,7 +1414,7 @@ impl App {
                 }
             }
             Id::Save => self.save_draft(cx),
-            Id::Cancel => self.goto(View::Plans, cx),
+            Id::Cancel => self.cancel_draft(cx),
             Id::Delete => {
                 self.close_field(cx);
                 self.confirm_delete = true;
@@ -1396,6 +1536,10 @@ impl App {
 
     /// The window goes away for good: a backup in progress stops (it carries on next time), the icon goes.
     pub fn shutdown(&mut self) {
+        // "Save" was pressed and its destination has not answered yet: the plan is kept all the same
+        if let Some((_, plan)) = self.saving.take() {
+            self.keep_plan(plan);
+        }
         if let Some(r) = &self.running {
             r.stop.store(true, Ordering::Relaxed);
         }
@@ -1519,20 +1663,21 @@ pub fn is_due(plan: &Plan, st: &PlanState, busy: bool, here: bool, was: Option<b
     if !here || plan.paused || busy {
         return false;
     }
+    let (ok, tried) = (past(st.last_ok, now), past(st.last_try, now));
     // after a failed (or stopped) attempt, wait a little before trying again
-    if st.last_try > st.last_ok && now.saturating_sub(st.last_try) < RETRY {
+    if tried > ok && now.saturating_sub(tried) < RETRY {
         return false;
     }
     match plan.schedule {
         Schedule::Manual => false,
-        Schedule::Hourly => now.saturating_sub(st.last_ok) >= 3600,
-        Schedule::Daily => {
-            let start = sys::day_start(now) + plan.hour as u64 * 3600;
-            let boundary = if now >= start { start } else { start.saturating_sub(86_400) };
-            st.last_ok < boundary
+        Schedule::Hourly => now.saturating_sub(ok) >= 3600,
+        Schedule::Daily => ok < sys::day_from(now, plan.hour).0,
+        // plugged in now, or there all along and not backed up for half a day; or the last try failed (the cable moved
+        // during the backup): it was not seen away after the wait
+        Schedule::Plug => {
+            let failed = tried > ok && st.last.as_ref().is_some_and(|l| !l.ok && l.fail != fail_code(&Fail::Stopped));
+            was == Some(false) || failed || now.saturating_sub(ok) >= 12 * 3600
         }
-        // plugged in now, or there all along and not backed up for half a day
-        Schedule::Plug => was == Some(false) || now.saturating_sub(st.last_ok) >= 12 * 3600,
     }
 }
 
@@ -1651,7 +1796,7 @@ impl Handler for App {
                 } else if self.view == View::Restore {
                     self.rows_key(0x1B);
                 } else if self.view == View::Edit {
-                    self.goto(View::Plans, cx);
+                    self.cancel_draft(cx);
                 }
                 cx.repaint();
             }
@@ -1676,6 +1821,7 @@ impl Handler for App {
                 cx.repaint();
             }
             Event::Timer(SCHED) | Event::Devices => {
+                self.take_back();
                 self.check_schedules(self.active);
                 if self.view == View::Restore && self.browse == Browse::Missing {
                     self.load_snaps();
@@ -1717,6 +1863,7 @@ impl Handler for App {
             Event::Active(on) => {
                 // back in front: what the destinations hold is read at once
                 if on && !self.active {
+                    self.autostart = sys::autostart();
                     self.check_schedules(true);
                 }
                 self.active = on;
@@ -1751,6 +1898,23 @@ impl Handler for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Last;
+
+    /// The drive was formatted, or another one has its letter: choosing the same folder again takes the new one.
+    #[test]
+    fn a_destination_chosen_again_is_the_drive_there_now() {
+        let plan = Plan { id: 1, dest: PathBuf::from(r"E:\Backups"), dest_serial: Some(7), ..Default::default() };
+        let mut d = Draft { index: Some(0), plan, excludes: String::new() };
+        d.set(Field::Name, "Photos".into());
+        d.set(Field::Excludes, "*.iso".into());
+        d.set(Field::Dest, r"E:\Backups ".into());
+        assert_eq!((d.plan.dest_serial, d.plan.name.as_str(), d.excludes.as_str()), (Some(7), "Photos", "*.iso"));
+        d.set_dest(PathBuf::from(r"E:\Backups"));
+        assert_eq!(d.plan.dest_serial, None);
+        d.plan.dest_serial = Some(7);
+        d.set(Field::Dest, r"F:\Backups".into());
+        assert_eq!((d.plan.dest_serial, d.plan.dest), (None, PathBuf::from(r"F:\Backups")));
+    }
 
     #[test]
     fn the_window_gets_each_end_once_and_the_rest_at_its_pace() {
@@ -1803,7 +1967,7 @@ mod tests {
     /// A disk at rest is not woken for a window nobody looks at when nothing is due.
     #[test]
     fn a_drive_with_nothing_to_do_is_left_alone() {
-        let now = sys::day_start(engine::now()) + 15 * 3600;
+        let now = sys::clock_at(engine::now(), 0, 15);
         let mut plan = Plan { schedule: Schedule::Daily, hour: 12, ..Default::default() };
         let st = PlanState { last_ok: now - 3600, last_try: now - 3600, ..Default::default() };
         let of = |plan: &Plan, st: &PlanState, was, read| look(plan, st, was, read, now);
@@ -1819,7 +1983,7 @@ mod tests {
 
     #[test]
     fn schedules() {
-        let now = sys::day_start(engine::now()) + 15 * 3600; // 15:00 today
+        let now = sys::clock_at(engine::now(), 0, 15); // 15:00 today
         let mut plan = Plan { schedule: Schedule::Hourly, ..Default::default() };
         let mut st = PlanState::default();
         assert!(is_due(&plan, &st, false, true, None, now), "never backed up");
@@ -1862,6 +2026,44 @@ mod tests {
         plan.paused = true;
         st.last_ok = 0;
         assert!(!is_due(&plan, &st, false, true, None, now));
+    }
+
+    /// A backup made while the PC's date was ahead: the schedules do not wait for that date.
+    #[test]
+    fn a_date_in_the_future_stops_no_schedule() {
+        let now = sys::clock_at(engine::now(), 0, 15);
+        let ahead = now + 90 * 86_400;
+        let st = PlanState { last_ok: ahead, last_try: ahead, last: Some(Last { time: ahead, ok: true, ..Default::default() }) };
+        let mut failed = st.clone();
+        failed.last_try = ahead + 60;
+        for schedule in [Schedule::Hourly, Schedule::Daily, Schedule::Plug] {
+            let plan = Plan { schedule, sources: vec![PathBuf::from("x")], ..Default::default() };
+            assert!(is_due(&plan, &st, false, true, Some(true), now), "{schedule:?}");
+            assert!(is_due(&plan, &failed, false, true, Some(true), now), "{schedule:?}");
+            assert_ne!(State::of(&plan, &st, Some(true), false, false, now), State::Fresh, "{schedule:?}");
+            assert_eq!(crate::today::next_run(&plan, &st, now as i64), None, "in a moment, not in three months");
+        }
+        // a clock put right by a minute changes nothing
+        let st = PlanState { last_ok: now + 60, last_try: now + 60, ..Default::default() };
+        for schedule in [Schedule::Hourly, Schedule::Daily, Schedule::Plug] {
+            assert!(!is_due(&Plan { schedule, ..Default::default() }, &st, false, true, Some(true), now), "{schedule:?}");
+        }
+    }
+
+    /// "When the drive is plugged in", the cable moved during the backup: it starts again after the wait.
+    #[test]
+    fn a_plugged_in_backup_cut_short_is_tried_again() {
+        let now = 1_800_000_000;
+        let plan = Plan { schedule: Schedule::Plug, ..Default::default() };
+        let of = |ago: u64, fail: &str| PlanState {
+            last_ok: now - 3600,
+            last_try: now - ago,
+            last: Some(Last { time: now - ago, ok: false, fail: fail.into(), ..Default::default() }),
+        };
+        assert!(!is_due(&plan, &of(300, "io:gone"), false, true, Some(false), now), "five minutes ago: it waits");
+        assert!(is_due(&plan, &of(960, "io:gone"), false, true, Some(true), now));
+        assert!(is_due(&plan, &of(960, "dest_missing"), false, true, Some(true), now));
+        assert!(!is_due(&plan, &of(960, "stopped"), false, true, Some(true), now), "the person stopped it");
     }
 
     #[test]

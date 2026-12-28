@@ -6,8 +6,9 @@ Files: `src/art.rs` (covers, palette, blur, `motion`, `Gif`), `src/yt.rs` ("musi
 
 ## Covers (`art.rs`)
 
-- Source of a song's cover (`source`): `file:<path>` for a local file (its embedded front cover, else `cover.jpg`, `folder.jpg`, `cover.png`, `front.jpg`, `album.jpg`, `Cover.jpg`, `Folder.jpg` next to it), else the track's `cover` URL.
-- Cache `<data_dir>\covers\<fnv64(source)>.img` (written `.tmp` + rename). An HTTP 4xx answer or a missing picture writes `<…>.none` (never asked again); a network error is retried later. Bodies ≤ 100 bytes are refused.
+- Source of a song's cover (`source`): `file:<path>` for a local file (its embedded front cover, else `cover.jpg`, `folder.jpg`, `cover.png`, `front.jpg`, `album.jpg` next to it, `BESIDE`), else the track's `cover` URL.
+- Cache `<data_dir>\covers\<fnv64(source)>.img` (written `.tmp` + rename). An HTTP 4xx answer (not 408 or 429) or a missing picture writes `<…>.none` (not asked again: `Got::None`); a network error, a file held, away or only online is asked again when it is drawn a minute later or more (`Got::NotNow`, `Missing`). Bodies ≤ 100 bytes are refused.
+- For a file, `<…>.from` holds what the picture (or the `.none`) was made from: size and date of the file and of the picture next to it (`stamp`). The scan compares (`Kept::old`; without `.from`, kept before 2.3.1: by the dates) and the watch sees a picture next to songs change (`is_beside`): the kept one is forgotten.
 - Decoding with WIC (`decode_file`, `decode_bytes`, scaled). `prepare(src)`: a 720 px picture, a 256 px blurred copy (three box-blur passes, radius = size/75), the palette and darkness.
 - `palette`: from a 48 px decode, up to five colours from different parts of the colour wheel (36 hue bins, `hues`), each covering a real part of the picture; a cover without colour uses `boxes`. `darkness` = share of pixels with max channel < 0.2; `dimming(dark)` = `(dark − 0.5)/0.4` clamped (a mostly black cover gets a dark background). `lively`/`vivid` brighten a colour for backgrounds and the accent.
 - Accent setting `cover` uses the playing song's first palette colour.
@@ -15,7 +16,7 @@ Files: `src/art.rs` (covers, palette, blur, `motion`, `Gif`), `src/yt.rs` ("musi
 ## Animated covers (Apple Music motion artwork, `art::motion`)
 
 - Setting `animated_covers` (default true); needs FFmpeg (the toggle offers to install it).
-- Per album key `<first artist lowercased>\u{1}<album or title lowercased>`: `<data_dir>\motion\<fnv>.mjpg` (frames) or `.none`.
+- Per album key `<first artist lowercased>\u{1}<album or title lowercased>`: `<data_dir>\motion\<fnv>.mjpg` (frames) or `.none` (Apple answered that there is none; believed 30 days). When Apple could not be asked, nothing is written and the album rests 5 minutes.
 - Steps: Apple search `entity=album&limit=5`, best album with `yt::score > 0.6` → its page → `editorial-video--cover` video `src` (an HLS master) → the smallest variant ≥ 400 px wide → FFmpeg reads 8 s at 15 fps scaled to 480 px wide into an MJPEG pipe (`motion_args`): `-protocol_whitelist http,https,tls,tcp,crypto,hls`, `-rw_timeout 15000000`; the address must be a plain http(s) URL with a host (`motion_source_ok`); FFmpeg is killed after 40 s (`output_within`). Accepted when > 10,000 bytes and > 4 frames; played at 15 fps.
 
 ## GIF background

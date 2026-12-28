@@ -84,6 +84,8 @@ pub enum Id {
     /// Install an app, or (it waits for its turn) no longer; then all of them.
     Install(usize),
     InstallAll,
+    /// The heading of the apps that get no more updates: opens or closes their section.
+    Retired,
     /// "Try again" / "Download": the tools an installed app needs (tools.rs).
     Tools(usize),
     Open(usize),
@@ -216,6 +218,8 @@ pub struct Hub {
     /// stay where Install was pressed.
     pub queue: Vec<usize>,
     pub fresh: [bool; COUNT],
+    /// The section of the apps that get no more updates is open (closed at each start).
+    pub retired_open: bool,
     /// The apps to update from the kept installer once the one under way is over.
     pub updates: Vec<usize>,
     /// The next image is wanted at once (see `paint`).
@@ -331,12 +335,19 @@ pub fn run_update(
         return Err(fill(tr("version {v} is not ready to download yet. Try again in a few minutes"), &[("v", offered.trim_start_matches('v'))]));
     }
     let file = download(&rel)?;
+    // closing the window no longer cuts what follows
+    let _hold = apps::must_finish().ok_or("closing")?;
     install(&file)?;
     // (Settings › Repair › Go back)
     if let Some(bytes) = before {
         keep(&bytes, &rel.tag);
     }
     Ok(())
+}
+
+/// The language chosen in the settings (None: Windows').
+fn lang_choice() -> Option<plume_ui::lang::Lang> {
+    plume_ui::lang::chosen_in(&std::fs::read_to_string(crate::apps::data_dir().join("settings.json")).ok()?)
 }
 
 /// La vérification des mises à jour n'a de sens que pour la suite installée (ou un serveur d'essai local).
@@ -373,13 +384,14 @@ impl Hub {
             find_rect: None,
             queue: Vec::new(),
             fresh: [false; COUNT],
+            retired_open: false,
             updates: Vec::new(),
             again: false,
             confirm: None,
             lang_open: false,
             lang_at: pt(0.0, 0.0),
             foot_open: false,
-            lang_choice: std::fs::read_to_string(crate::apps::data_dir().join("settings.json")).ok().and_then(|c| plume_ui::lang::chosen_in(&c)),
+            lang_choice: lang_choice(),
             defaults: [None; COUNT],
             explain: None,
             defaulting: None,
@@ -497,6 +509,8 @@ impl Hub {
     /// Scrolls the page until the app `i` shows (at the top when the card up there speaks of it).
     #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
     pub fn reveal(&mut self, i: usize) {
+        // (its section is closed: its heading comes into view, and the app at the next call)
+        self.retired_open |= ALL[i].retired();
         if self.fetches[i].is_some() && !self.fresh[i] {
             self.scroll = 0.0;
             return;
@@ -659,6 +673,20 @@ impl Hub {
         cx.after(|w| w.close());
     }
 
+    /// The window speaks this language (None: Windows') from its next image on.
+    fn speak(&mut self, choice: Option<plume_ui::lang::Lang>) {
+        plume_ui::lang::choose(choice.map_or("system", |l| l.code()));
+        self.lang_choice = choice;
+        self.s = crate::i18n::strings(matches!(plume_ui::lang::current(), plume_ui::lang::Lang::Fr));
+    }
+
+    /// The settings file was replaced (a restore, its undo): the window takes its language and its look, as the other apps
+    /// do when they open.
+    pub fn take_settings(&mut self, cx: &mut Cx) {
+        self.speak(lang_choice());
+        pages::look::apply(self, cx);
+    }
+
     // ───────────────────────── applications ─────────────────────────
 
     pub fn run(&mut self, i: usize, install: bool, cx: &mut Cx) {
@@ -672,6 +700,7 @@ impl Hub {
         let key = ALL[i].key();
         let sender = self.win.sender();
         std::thread::spawn(move || {
+            let Some(_hold) = apps::must_finish() else { return };
             // (3: installed, without its shortcut or its entry in Windows' settings)
             let r = apps::run_setup(&[if install { "--install" } else { "--uninstall" }, key])
                 .map(|c| if install && c == plume_update::EXIT_REGISTRATION { 0 } else { c });
@@ -700,9 +729,10 @@ impl Hub {
                         Ok(0) => {}
                         // 1 : l'utilisateur a renoncé (désinstallation de Plume Web)
                         Ok(1) if !install => {}
-                        // 4 : l'appli est encore ouverte ; 6 : Plume Notepad remplace encore le Bloc-notes. L'installeur
-                        // vient de le dire dans son propre message : pas de second « erreur 4 » ici
-                        Ok(4 | 6) if !install => {}
+                        // 4 : l'appli est encore ouverte ; 6 : Plume Notepad remplace encore le Bloc-notes ; 8 : les
+                        // réglages de Plume Boost ne sont pas annulés. L'installeur vient de le dire dans son propre
+                        // message : pas de second « erreur 4 » ici
+                        Ok(4 | 6 | 8) if !install => {}
                         Ok(code) => hub.say(fill(s.failed, &[("e", &code.to_string())]), cx),
                         Err(e) if e == "missing-setup" => hub.say(s.missing_setup.to_string(), cx),
                         Err(e) => hub.say(fill(s.failed, &[("e", &e)]), cx),
@@ -763,6 +793,8 @@ impl Hub {
                 Err(_) => return show(None, Some(false)),
             };
             let names: Vec<String> = missing.iter().map(|(t, _)| t.clone()).collect();
+            // (the question is asked to Windows through COM, on this thread)
+            startup::use_com();
             if !clicked && startup::metered() {
                 let mb = missing.iter().map(|(_, mb)| mb).sum();
                 return show(Some(Fetch::Metered { tools: names, mb }), None);
@@ -847,6 +879,7 @@ impl Hub {
             Id::Close => cx.after(|w| w.close()),
             Id::Install(i) => self.ask_install(i, cx),
             Id::InstallAll => self.install_all(cx),
+            Id::Retired => self.retired_open = !self.retired_open,
             Id::UpdateKept => self.update_kept(cx),
             Id::Finish => self.outcome_finish(cx),
             Id::OutcomeClose => self.outcome_close(),
@@ -920,11 +953,8 @@ impl Hub {
             Id::Lang(i) => {
                 // kept for every Plume app (they read it when they open), and this window speaks it at once
                 let choice = i.checked_sub(1).and_then(|k| plume_ui::lang::ALL.get(k)).map(|l| l.0);
-                let code = choice.map_or("system", |l| l.code());
-                pages::set_setting("lang", code.into());
-                plume_ui::lang::choose(code);
-                self.lang_choice = choice;
-                self.s = crate::i18n::strings(matches!(plume_ui::lang::current(), plume_ui::lang::Lang::Fr));
+                pages::set_setting("lang", choice.map_or("system", |l| l.code()).into());
+                self.speak(choice);
                 self.lang_open = false;
             }
             Id::Update => match self.upd {

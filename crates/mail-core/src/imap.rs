@@ -133,6 +133,14 @@ pub struct Folder {
     pub no_select: bool,
     /// Nombre de dossiers au-dessus de lui.
     pub depth: usize,
+    /// Among the folders that have this role, the one where Plume Mail puts what goes there.
+    pub chosen: bool,
+}
+
+/// The folder of an account where what has this role goes (sent copies, drafts, deleted messages...).
+pub fn folder_of(folders: &[Folder], role: Role) -> Option<&Folder> {
+    // (a list kept by a version before 2.3.1 chose none)
+    folders.iter().find(|f| f.role == role && f.chosen).or_else(|| folders.iter().find(|f| f.role == role))
 }
 
 /// L'état d'un dossier au moment où on l'ouvre.
@@ -212,8 +220,9 @@ pub fn decode_name(raw: &str) -> String {
     out
 }
 
-/// À quoi sert un dossier : d'après les marques du serveur, sinon d'après son nom (en anglais et en français).
-fn role_of(flags: &[Tok], name: &str) -> Role {
+/// À quoi sert un dossier, et si c'est le serveur qui le dit : d'après ses marques, sinon d'après son nom. Where sent, unfinished
+/// and deleted messages go is known by the names of all the languages of the interface.
+fn role_of(flags: &[Tok], name: &str) -> (Role, bool) {
     let has = |f: &str| flags.iter().any(|t| t.atom().is_some_and(|a| a.eq_ignore_ascii_case(f)));
     for (flag, role) in [
         ("\\Sent", Role::Sent),
@@ -224,19 +233,50 @@ fn role_of(flags: &[Tok], name: &str) -> Role {
         ("\\All", Role::All),
     ] {
         if has(flag) {
-            return role;
+            return (role, true);
         }
     }
-    let n = name.to_lowercase();
-    match n.as_str() {
+    #[rustfmt::skip]
+    let role = match name.to_lowercase().as_str() {
         "inbox" => Role::Inbox,
-        "sent" | "sent items" | "sent mail" | "sent messages" | "envoyés" | "éléments envoyés" | "messages envoyés" => Role::Sent,
-        "drafts" | "draft" | "brouillons" => Role::Drafts,
-        "trash" | "deleted items" | "deleted messages" | "bin" | "corbeille" | "éléments supprimés" => Role::Trash,
+        "sent" | "sent items" | "sent mail" | "sent messages" | "envoyés" | "éléments envoyés" | "messages envoyés"
+        | "enviados" | "elementos enviados" | "mensajes enviados" | "correo enviado" | "itens enviados" | "mensagens enviadas" | "enviadas"
+        | "gesendet" | "gesendete elemente" | "gesendete objekte" | "gesendete nachrichten" | "inviati" | "inviata" | "posta inviata" | "messaggi inviati"
+        | "elementi inviati" | "verzonden" | "verzonden items" | "verzonden berichten" | "wysłane" | "elementy wysłane" | "wiadomości wysłane"
+        | "gönderilenler" | "gönderilmiş öğeler" | "gönderilmiş postalar" | "送信済み" | "送信済みアイテム" | "送信済みメール" | "送信済みトレイ"
+        | "已发送" | "已发送邮件" | "已傳送" | "寄件備份" => Role::Sent,
+        "drafts" | "draft" | "brouillons" | "borradores" | "rascunhos" | "entwürfe" | "bozze" | "concepten" | "kopie robocze" | "wersje robocze" | "szkice"
+        | "taslaklar" | "下書き" | "草稿" | "草稿箱" => Role::Drafts,
+        "trash" | "deleted items" | "deleted messages" | "bin" | "corbeille" | "éléments supprimés"
+        | "papelera" | "elementos eliminados" | "lixeira" | "itens excluídos" | "itens eliminados" | "papierkorb" | "gelöschte elemente" | "gelöschte objekte"
+        | "cestino" | "posta eliminata" | "elementi eliminati" | "prullenbak" | "prullenmand" | "verwijderde items" | "kosz" | "elementy usunięte"
+        | "çöp kutusu" | "silinmiş öğeler" | "ゴミ箱" | "削除済みアイテム" | "已删除" | "已删除邮件" => Role::Trash,
         "junk" | "spam" | "junk e-mail" | "junk email" | "bulk mail" | "courrier indésirable" | "indésirables" | "pourriel" => Role::Junk,
         "archive" | "archives" => Role::Archive,
         "all mail" | "tous les messages" => Role::All,
         _ => Role::Other,
+    };
+    (role, false)
+}
+
+/// Settles what each folder is for, now that they are all known (`marked`: the server says so). Several can have a role: what
+/// goes there goes to the one the server marks, else to the one nearest to the top.
+fn choose(folders: &mut [(String, Folder)], marked: &std::collections::HashSet<String>) {
+    // at Gmail, archiving is leaving the inbox (« All Mail » has everything): a label of that name is only a label
+    if folders.iter().any(|(top, _)| top == "[gmail]" || top == "[google mail]") {
+        folders.iter_mut().filter(|(_, f)| f.role == Role::Archive && !marked.contains(&f.raw)).for_each(|(_, f)| f.role = Role::Other);
+    }
+    // (Orange calls it so; elsewhere « Outbox » is where messages wait)
+    if !folders.iter().any(|(_, f)| f.role == Role::Sent)
+        && let Some((_, f)) = folders.iter_mut().find(|(_, f)| f.path == "OUTBOX" && f.role == Role::Other)
+    {
+        f.role = Role::Sent;
+    }
+    for role in [Role::Drafts, Role::Sent, Role::Archive, Role::Junk, Role::Trash, Role::All] {
+        let of_role = folders.iter_mut().filter(|(_, f)| f.role == role);
+        if let Some((_, f)) = of_role.min_by_key(|(top, f)| (f.no_select, !marked.contains(&f.raw), f.depth, top != "inbox", f.path.to_lowercase())) {
+            f.chosen = true;
+        }
     }
 }
 
@@ -645,6 +685,7 @@ impl Imap {
     /// Tous les dossiers du compte, la boîte de réception d'abord, puis par rôle, puis par nom.
     pub fn folders(&mut self) -> Result<Vec<Folder>> {
         let data = self.command("LIST \"\" \"*\"")?;
+        let mut marked = std::collections::HashSet::new();
         let mut folders: Vec<(String, Folder)> = data
             .iter()
             .filter(|r| r.first().and_then(Tok::atom).is_some_and(|a| a.eq_ignore_ascii_case("LIST")))
@@ -662,11 +703,16 @@ impl Imap {
                 };
                 let name = parts.last().copied().unwrap_or(full.as_str()).to_string();
                 let has = |f: &str| flags.iter().any(|t| t.atom().is_some_and(|a| a.eq_ignore_ascii_case(f)));
-                let role = if parts.len() == 1 && full.eq_ignore_ascii_case("INBOX") { Role::Inbox } else { role_of(flags, &name) };
+                let (role, by_mark) = if parts.len() == 1 && full.eq_ignore_ascii_case("INBOX") { (Role::Inbox, false) } else { role_of(flags, &name) };
+                if by_mark {
+                    marked.insert(raw.clone());
+                }
                 let depth = parts.len() - 1;
-                Some((parts[0].to_lowercase(), Folder { raw, name, role, no_select: has("\\Noselect") || has("\\NonExistent"), depth, path: full.clone() }))
+                let no_select = has("\\Noselect") || has("\\NonExistent");
+                Some((parts[0].to_lowercase(), Folder { raw, name, role, no_select, depth, path: full.clone(), chosen: false }))
             })
             .collect();
+        choose(&mut folders, &marked);
         let rank = |f: &Folder| match f.role {
             Role::Inbox => 0,
             Role::Drafts => 1,
@@ -1043,6 +1089,61 @@ pub(crate) mod tests {
         assert_eq!(quoted("a\"b\\c").as_deref(), Some("\"a\\\"b\\\\c\""));
         assert_eq!(quoted("Envoyés"), None);
         assert_eq!(quoted("a\r\nb"), None);
+    }
+
+    /// What a server lists (its marks, its path), and the folder each role leads to.
+    #[test]
+    fn each_role_leads_to_one_folder() {
+        let of = |list: &[(&str, &str)]| {
+            let lines: String = list.iter().map(|(marks, path)| format!("* LIST ({marks}) \"/\" {{{}}}\r\n{path}\r\n", path.len())).collect();
+            let caps = || ("CAPABILITY", "* CAPABILITY IMAP4rev1\r\n{tag} OK\r\n".to_string());
+            let port = stage("* OK hi\r\n", vec![caps(), ("LOGIN", "{tag} OK\r\n".into()), caps(), ("LIST", lines + "{tag} OK\r\n")]);
+            let mut imap = Imap::connect(&Endpoint::new("127.0.0.1", port, Security::Plain)).unwrap();
+            imap.login("sam", "pw").unwrap();
+            let folders = imap.folders().unwrap();
+            assert_eq!(folders[0].role, Role::Inbox);
+            move |role| folder_of(&folders, role).map(|f| f.path.clone()).unwrap_or_default()
+        };
+        // the mark of the server comes before a name, wherever they are
+        let f = of(&[
+            ("", "INBOX"),
+            ("", "Deleted Items"),
+            ("\\Trash", "Trash"),
+            ("", "Sent"),
+            ("\\Sent", "Sent Messages"),
+            ("", "Drafts"),
+            ("\\Drafts", "INBOX/Unfinished"),
+        ]);
+        assert_eq!((f(Role::Trash).as_str(), f(Role::Sent).as_str(), f(Role::Drafts).as_str()), ("Trash", "Sent Messages", "INBOX/Unfinished"));
+        // no mark: the name, the one nearest to the top; and one that can be opened
+        let f = of(&[("", "INBOX"), ("", "Deleted Items"), ("", "Clients/Drafts"), ("", "Drafts"), ("\\Noselect", "Archive"), ("", "Archive/Archives")]);
+        assert_eq!((f(Role::Trash).as_str(), f(Role::Drafts).as_str(), f(Role::Archive).as_str()), ("Deleted Items", "Drafts", "Archive/Archives"));
+        let f = of(&[("", "Clients/Trash"), ("", "INBOX"), ("", "INBOX/Trash"), ("", "INBOX/Gesendet")]);
+        assert_eq!((f(Role::Trash).as_str(), f(Role::Sent).as_str(), f(Role::Drafts).as_str()), ("INBOX/Trash", "INBOX/Gesendet", ""));
+        // Gmail: a label called Archive is not where archiving puts things
+        let f =
+            of(&[("", "INBOX"), ("", "Archive"), ("", "Work/Archive"), ("\\Noselect", "[Gmail]"), ("\\All", "[Gmail]/All Mail"), ("\\Trash", "[Gmail]/Bin")]);
+        assert_eq!((f(Role::Archive).as_str(), f(Role::All).as_str(), f(Role::Trash).as_str()), ("", "[Gmail]/All Mail", "[Gmail]/Bin"));
+        // elsewhere it is, even beside a folder of everything
+        let f = of(&[("", "INBOX"), ("", "Archive"), ("\\All", "Everything")]);
+        assert_eq!((f(Role::Archive).as_str(), f(Role::All).as_str()), ("Archive", "Everything"));
+        // Orange, and an Outbox where messages wait
+        assert_eq!(of(&[("", "INBOX"), ("", "OUTBOX"), ("", "DRAFT")])(Role::Sent), "OUTBOX");
+        assert_eq!(of(&[("", "INBOX"), ("", "Outbox"), ("", "Skickat")])(Role::Sent), "");
+        assert_eq!(of(&[("", "INBOX"), ("", "OUTBOX"), ("", "Sent Items")])(Role::Sent), "Sent Items");
+        for (name, role) in [
+            ("Gesendete Elemente", Role::Sent),
+            ("ENVIADOS", Role::Sent),
+            ("Wysłane", Role::Sent),
+            ("Gönderilmiş Öğeler", Role::Sent),
+            ("送信済み", Role::Sent),
+            ("Entwürfe", Role::Drafts),
+            ("Papierkorb", Role::Trash),
+            ("Çöp Kutusu", Role::Trash),
+            ("Outbox", Role::Other),
+        ] {
+            assert_eq!(role_of(&[], name), (role, false), "{name}");
+        }
     }
 
     /// Without UIDPLUS, removing a message never removes for good the ones another program only marked deleted; a draft

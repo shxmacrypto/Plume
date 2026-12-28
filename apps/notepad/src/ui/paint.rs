@@ -31,18 +31,9 @@ pub fn editor_colors(t: &Theme) -> Colors {
     }
 }
 
-/// "1 234" with a thin space, "1,234" in English.
+/// "1,234" in English, "1 234" with a thin space in French, "1.234" in German.
 pub fn thousands(n: usize) -> String {
-    let s = n.to_string();
-    let sep = if crate::i18n::french() { '\u{202f}' } else { ',' };
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(ch);
-    }
-    out
+    plume_ui::lang::count(plume_ui::dates::lang(crate::i18n::french()), n as u64)
 }
 
 /// What a tool of the bar does, as its tooltip says it, and its word on the bar.

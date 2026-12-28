@@ -60,6 +60,10 @@ impl App {
                 self.button(c, rect(card.right() - 20.0 - bw, card.y + 22.0, bw, 36.0), &Btn::new(tr("Show")), false, Hit::SummaryShow);
             }
             y += 80.0 + 14.0;
+        } else if !self.groups.is_empty() {
+            // its place, for the moment before the rates are known: the list does not move when it comes
+            c.card(rect(x, y, w, 80.0));
+            y += 80.0 + 14.0;
         }
 
         // the search and the buttons

@@ -28,13 +28,13 @@ Read this when you change `src/store.rs`: the item format, dedupe, limits, pins,
 ## Operations
 
 - `Store::add(item, now)`: same `hash` and `kind` → moved to the top, `at` = now, `count + 1`, app updated if known, HTML/RTF replaced when the new copy has any. Else inserted at index 0. Returns `(id, fresh)`.
-- `Store::touch`: move to top (picked).
+- `Store::touch`: move to top (picked). `Store::unpin`: no pin any more and moved to the top with a new `at`, or the limits would delete an old item within the minute.
 - `Store::prune(max, days, secret_secs, now)`: pins always kept; others kept while fewer than `max`, not older than `days` (0 = no limit) and, if sensitive, not older than `secret_secs`. Returns removed items (their pictures are deleted by the caller).
 - `Store::clear`: everything but pins. `Store::clear_secrets`: every sensitive item, pins included.
 - Pins: `set_pin` gives the next order number; `pins()` sorted by order; `move_pin(id, ±1)` swaps and renumbers 0..n.
 - `Store::search(q, filter)`: words = whitespace split, lowercased; every word in the text (or label) or the app. Pinned filter returns pin order, else newest first.
 - `Store::panel(q)`: snippets matching (`Snippet::matches`: trigger starts with the query, name contains it, or text contains it for 3+ chars), exact trigger first; if the query starts with `;` and equals a trigger, only snippets; then pins in order; then the other items.
-- `Store::together(lines)`: several lines as one paste ([capture and paste](internals-capture-and-paste.md)).
+- `Store::together(lines)`: several lines as one paste, a snippet's lines ended by CRLF ([capture and paste](internals-capture-and-paste.md)).
 - `contains_lower`: case-insensitive search that lowercases large texts in slices (4 KB growing to 64 KB), cutting after a space near the slice end, keeping a tail for matches across cuts, and stopping at the first hit.
 - `Item::preview(max)`: whitespace folded, at most `max` chars plus `…`, reading only the start (`fold_start`, `join_start`); files show their names joined by `, `; pictures `w × h`; sensitive items the mask.
 
@@ -58,7 +58,7 @@ Read this when you change `src/store.rs`: the item format, dedupe, limits, pins,
 2. A file that exists but cannot be read, unsealed or parsed is renamed aside with `keep_aside`; if that fails `hold` = true and nothing will be saved this session.
 3. `next_id` raised to the highest number in `images\` (`last_image_id`, ignoring absurd values ≥ 2^48) so new pictures never overwrite files of a set-aside history.
 4. Sensitive items unsealed (see [sensitive](internals-sensitive.md)).
-5. Orphan pictures (`clean_images`) are deleted only if a history was read, nothing is held and no `history.*.bad*` file exists.
+5. Orphan pictures, and files left half written (`.new`, `.tmp`), are deleted (`clean_images`) only if a history was read, nothing is held and no `history.*.bad*` file exists.
 6. `Model::load` then prunes with the current limits and deletes removed pictures.
 
 ## Saving
@@ -67,6 +67,6 @@ Read this when you change `src/store.rs`: the item format, dedupe, limits, pins,
 - `SAVE` fires `Model::save`: if dirty (or the last write failed) → `Saver::save`, which builds `for_disk` (sensitive items sealed; returns `None` if DPAPI fails, then nothing is saved) and hands it to the saver thread "history saver". A newer request replaces a waiting one. Without a thread, written inline. `CHECK` then asks whether it reached the disk (`Model::check_saved`): if not, `Model.unsaved` is shown in the window and by the icon and the save is tried again.
 - `store::write_synced(path, bytes)`: the full name plus `.tmp`, `sync_all`, then rename over the file; used for the history, `settings.json` and every picture file.
 - `Store::write_to`: JSON → DPAPI if `encrypt` → `write_synced`; on success deletes the other format's file.
-- `Saver::flush` waits for the queue; `Model::save_and_wait` used at `Event::Close` and on `WM_ENDSESSION`.
-- Switching `encrypt` (`Model::reseal`): every picture rewritten the new way (`reseal_images`), history saved now.
+- `Saver::flush` waits for the history, then at most 3 s for the pictures (`PICTURES_PATIENCE`); `Model::save_and_wait` used at `Event::Close` and on `WM_ENDSESSION`.
+- Switching `encrypt` (`Model::reseal`): the history is saved now, then `Saver::pictures` gives every picture of the history the wanted form on the saver's thread, one file at a time (`Pictures::step`, `reseal_image`: written beside as `.new`, flushed, renamed, then the other form removed; a picture deleted meanwhile does not come back: the `FILES` lock). A history to save goes first, and the last form asked counts. A file held by another program or a full disk: `Saver::pictures_failed`, said like a failed save and tried again with it. `main` asks the same at each start (`Model::seal_pictures`): what a stop left is finished then. `read_image` looks twice, since a file can change form between its two looks.
 - Pictures are written at capture time (`write_image`, through `write_synced`); the other format's file of the same id is removed.

@@ -41,6 +41,7 @@ pub enum Hit {
     Key,
     Sharp(usize),
     Tall(usize),
+    Stretch,
     Fps(usize),
     Pointer,
     Sound(usize),
@@ -796,6 +797,7 @@ impl Form {
             Hit::Key => self.type_key(!self.typing, core, cx),
             Hit::Sharp(i) => change(core, Part::Capture, |s| s.sharp = SHARPS[i].into()),
             Hit::Tall(i) => change(core, Part::Capture, |s| s.tall = TALLS[i]),
+            Hit::Stretch => change(core, Part::Capture, |s| s.stretch = !s.stretch),
             Hit::Fps(i) => change(core, Part::Capture, |s| s.fps = FPS[i]),
             Hit::Pointer => change(core, Part::Capture, |s| s.pointer = !s.pointer),
             Hit::Sound(i) => change(core, Part::Capture, |s| s.sound = SOUNDS[i].into()),
@@ -923,6 +925,11 @@ impl SettingsPage {
         let mut v = vec![
             row(tr("Quality"), weight, Ctl::Choices(sharps, at(&SHARPS, &s.sharp.as_str()), Hit::Sharp)),
             row(tr("Height at most"), "", Ctl::Choices(talls, at(&TALLS, &s.tall), Hit::Tall)),
+            row(
+                tr("Same shape as on the screen"),
+                tr("A game in 4:3 that your screen stretches is stretched in the clip too."),
+                Ctl::Toggle(Hit::Stretch, s.stretch),
+            ),
             row(tr("Frames per second"), "", Ctl::Choices(FPS.iter().map(|n| format!("{n} fps")).collect(), at(&FPS, &s.fps), Hit::Fps)),
         ];
         // (Windows 10 gives the pictures without it)

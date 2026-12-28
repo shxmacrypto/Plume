@@ -8,12 +8,12 @@ All files are in `%LOCALAPPDATA%\Plume` (`setup::data_dir`; `main` uses `LOCALAP
 
 | File | Format | Writer (item) | Notes |
 |---|---|---|---|
-| `plume.json` | JSON `{bookmarks, history, session, windows, groups, active, space, cfg, pwhosts, spaces, lost}` | `App::save` (atomic, own thread) | Written on most changes, 4 s after tabs change, and each minute. `session` = first window with tabs: `[{u, t, f, g group, pin, lv last visit ms, sp space, c container}]`; `windows` = other windows `{session, active, space}`; private tabs and blank tabs never written. `history` ≤ 3000 `{u, t, f, n ms, c count}`, newest first. `bookmarks` `{u, t, f, sp?, d?}` (`d` = folder name, one level; favorites of a folder follow each other). `lost` = tabs offered after a bad end. `cfg.zooms` = `{host: zoom}`. `pwhosts` = hosts that have a saved login (so the "unlock" bar can show while locked). UTF-8 BOM accepted on read |
+| `plume.json` | JSON `{bookmarks, history, session, windows, groups, active, space, cfg, pwhosts, spaces, lost}` | `App::save` (atomic, own thread) | Written on most changes, 4 s after tabs change, and each minute. `session` = first window with tabs (or the last normal window, closed while InPrivate ones stayed): `[{u, t, f, g group, pin, lv last visit ms, sp space, c container}]`; `windows` = other windows `{session, active, space}`; private tabs and blank tabs never written. `history` ≤ 3000 `{u, t, f, n ms, c count}`, newest first. `bookmarks` `{u, t, f, sp?, d?}` (`d` = folder name, one level; favorites of a folder follow each other). `lost` = tabs offered after a bad end. `cfg.zooms` = `{host: zoom}`. `cfg.contTop` = highest container number given. `pwhosts` = hosts that have a saved login (so the "unlock" bar can show while locked). UTF-8 BOM accepted on read |
 | `plume.bak` | copy of `plume.json` | `store.rs`, every 12 h | Used when `plume.json` is damaged or gone |
 | `plume.open` | a number | `recover.rs` | There while Plume Web runs; left = bad end |
 | `stats.json` | `{days: {"YYYY-MM-DD": {b, f, fb}}}` | `App::save` when `stats_dirty` (`tabs07::write_atomic`) | Local day from `GetLocalTime` |
-| `archive.json` | `[{u, t, f, closed}]`, ≤ 2000 | `tabs07::save_json` (atomic) | Auto-closed tabs |
-| `sessions.json` | `[{id, n name, t ms, auto, tabs, groups}]` | `save_json` | Export file: `{"plume": "sessions", "v": 1, sessions}` |
+| `archive.json` | `[{u, t, f, c container, closed}]`, ≤ 2000 | `tabs07::save_json` (atomic) | Auto-closed tabs |
+| `sessions.json` | `[{id, n name, t ms, auto, tabs [{u, t, f, g, pin, c container, note?}], groups}]` | `save_json` | Export file: `{"plume": "sessions", "v": 1, sessions}` |
 | `notes.json` / `notes.bin` | `{"site:<host>"|"url:<url>": text}` | `App::save_notes` | Plain JSON while no vault exists; encrypted with the vault key (`Vault::seal`: nonce 12 + AES-GCM) once one exists; plain file migrated and deleted at first unlock |
 | `todo.json` | `[{t, d}]` ≤ 50 | `look07` `todo_done` (atomic) | |
 | `custom.json` | `{host: {css, js, on}}` | `cc_changed` (atomic) | Per-site CSS/JS |
@@ -23,9 +23,11 @@ All files are in `%LOCALAPPDATA%\Plume` (`setup::data_dir`; `main` uses `LOCALAP
 | `vault.bin` | `"PLV1"` + salt 16 + nonce 12 + AES-256-GCM(JSON array of items) | `Vault::save` (atomic) | See [internals-vault.md](internals-vault.md) |
 | `vault.bak` | previous `vault.bin` | `Vault::save` | Used when `vault.bin` is damaged or gone; deleted by a reset |
 | `hello.bin` | challenge 32 + nonce 12 + encrypted vault key | `hello::enable` (atomic) | |
-| `extensions\meta.json` | `{webview2Id: {popup, options, side, icon, dir, store, auto?}}` | `App::save_ext_meta` (atomic) | Only extensions listed here are shown; a missing or unreadable file is rebuilt from what WebView2 reports (`ext::adopt`) |
+| `extensions\meta.json` | `{webview2Id: {popup, options, side, icon, dir, store, on?, auto?, tries?}}` | `App::save_ext_meta` (atomic) | Only extensions listed here are shown; a missing or unreadable file is rebuilt from what WebView2 reports (`ext::adopt`) |
 | `extensions\<storeId>\` (+ `<storeId>.part` download waiting for confirmation, `<storeId>.old` previous copy during a swap, `<storeId>.next` checked update for the next start) | unpacked CRX | `ext::unpack`, `ext::swap_in` | Leftovers undone at start by `ext::recover` |
-| `clear-pending.json` | the clear-on-exit plan `{ck, ca, hi, st, keep, sites, conts}` | `App::clear_on_exit` (`save_json`) | Exists only when clearing did not finish; run again by `App::clear_pending` at the next start |
+| `clear-pending.json` | the clear-on-exit plan `{ck, ca, hi, st, keep, sites, hosts, conts}` | `App::clear_on_exit` (`save_json`) | Exists only when clearing did not finish; run again by `App::clear_pending` at the next start |
+| `clear-sites.json` | `[[container, host], …]` | `App::save_visited` | Sites visited and not cleared yet; exists only with "clear on exit" and its storage choice on |
+| `media-parts.json` | `[folder, …]` | `media.rs` `parts_edit` | Folders of unfinished video downloads, in Downloads |
 | `extensions\ubol-lite\` (+ `.next`, `.old`, `.part`), `extensions\ubol.json` | `{done, auto, id, v, next?, note, why?}` | `ubol.rs` (`store` atomic) | |
 | `EBWebView\` | WebView2 user data | WebView2 | Containers: `EBWebView\WV2Profile_plume-c<n>`. `EBWebView\Local State` is edited by `priv07::doh_prefs` (key `dns_over_https`, atomic via `.plume-tmp`) |
 | `updates\` | downloaded `PlumeSetup.exe` | `update_install` | Deleted after install and by `setup::cleanup` |

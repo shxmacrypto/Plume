@@ -2,7 +2,7 @@
 Every text of tools/i18n/en/<app>.json must be in tools/i18n/<code>/<app>.json as {"<id>": "text"}, with the same
 {placeholders}, line breaks and spaces at both ends, and not much longer than the English or the French."""
 import json, os, re, sys
-from common import HERE
+from common import HERE, space_separator
 
 code = sys.argv[1]
 only = sys.argv[2] if len(sys.argv) > 2 else None
@@ -35,6 +35,9 @@ for name in sorted(os.listdir(os.path.join(HERE, "en"))):
         k, en, fr = str(it["id"]), it["en"], it["fr"]
         t = got.get(k)
         why = None
+        if space_separator(it, t):
+            done += 1
+            continue
         if not isinstance(t, str) or (not t.strip() and en.strip()):
             why = "missing"
         elif sorted(HOLE.findall(t)) != sorted(HOLE.findall(en)):

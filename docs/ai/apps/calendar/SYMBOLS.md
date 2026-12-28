@@ -73,31 +73,33 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 192: pub fn format_duration(secs: i64) -> String
 220: fn parse_dt(value: &str, tzid: Option<&str>, value_type: Option<&str>, zones: &HashMap<String, Zone>) -> Option<(i64, bool, String)> — A date or date-time value: (instant, all-day, tzid).
 255: fn parse_dt_list(l: &Line, zones: &HashMap<String, Zone>) -> Vec<(i64, bool, String)> — A list of dates (EXDATE and RDATE can hold several;
-260: fn wall_date(t: i64, tzid: &str) -> Date — The date on the wall clock of `tzid` ("" = the PC's zone) at the instant `t`.
-265: fn color_of(v: &str) -> Option<String> — Colors written as "#rrggbb" (or the few CSS names calendars use).
-287: type Alarm = (i64, bool, Option<i64>); — A reminder as written: (offset, relative to the end?, absolute instant?).
-290: struct Draft
-306: const EXTRA_MAX: usize = 64 * 1024; — Lines kept from the file per event, in bytes at most: a file cannot make the calendar grow without end.
-310: Draft::fn keep(&mut self, lines: Vec<String>) — Keeps lines this program does not model, whole or not at all, while they fit.
-321: fn safe_line(l: &str) -> bool — A line that can be written back as it came: a property name (letters, digits, '-') then parameters and a value, and nothing that w
-327: pub fn names_a_rule(l: &str) -> bool — A kept line that holds a repeating rule (RRULE, EXRULE): not for a single occurrence, and not twice in a series.
-334: struct Observance — A part of a VTIMEZONE (STANDARD or DAYLIGHT): the offsets before and after, its first change, when it comes back.
-345: Observance::fn in_year(&self, y: i32) -> Vec<(i64, i32, i32)> — Its changes in a year: (instant, offset before, offset after).
-365: fn described_zones(lines: &[Line]) -> HashMap<String, Zone> — The zones described in a file that Windows does not know by their name.
-405: fn plain_wall(v: &str) -> Option<Wall> — "20260329T020000": the wall clock it says, whatever the zone.
-413: pub fn parse(text: &str) -> Parsed
-567: fn finish(d: Draft) -> Option<Event>
-627: fn dt_prop(name: &str, t: i64, ev: &Event) -> String — An instant written for a property: all-day dates as VALUE=DATE, zoned times with their TZID, else UTC.
-644: fn stamp(t: i64) -> String
-650: pub fn write(name: &str, color: Option<&str>, events: &[Event]) -> String — A whole calendar as an .ics file.
-688: fn write_event(ev: &Event, series: Option<&Event>) -> String — One event;
+262: fn form_of(series: &Event) -> impl Fn((i64, bool, String)) -> i64 + use<> — How EXDATE, RDATE and RECURRENCE-ID values are put in the form of their series, else they never match an occurrence: a date on a t
+274: fn wall_date(t: i64, tzid: &str) -> Date — The date on the wall clock of `tzid` ("" = the PC's zone) at the instant `t`.
+279: fn color_of(v: &str) -> Option<String> — Colors written as "#rrggbb" (or the few CSS names calendars use).
+301: type Alarm = (i64, bool, Option<i64>); — A reminder as written: (offset, relative to the end?, absolute instant?).
+304: struct Draft
+322: const EXTRA_MAX: usize = 64 * 1024; — Lines kept from the file per event, in bytes at most: a file cannot make the calendar grow without end.
+326: Draft::fn keep(&mut self, lines: Vec<String>) — Keeps lines this program does not model, whole or not at all, while they fit.
+337: fn safe_line(l: &str) -> bool — A line that can be written back as it came: a property name (letters, digits, '-') then parameters and a value, and nothing that w
+343: pub fn names_a_rule(l: &str) -> bool — A kept line that holds a repeating rule (RRULE, EXRULE): not for a single occurrence, and not twice in a series.
+350: struct Observance — A part of a VTIMEZONE (STANDARD or DAYLIGHT): the offsets before and after, its first change, when it comes back.
+361: Observance::fn in_year(&self, y: i32) -> Vec<(i64, i32, i32)> — Its changes in a year: (instant, offset before, offset after).
+381: fn described_zones(lines: &[Line]) -> HashMap<String, Zone> — The zones described in a file that Windows does not know by their name.
+421: fn plain_wall(v: &str) -> Option<Wall> — "20260329T020000": the wall clock it says, whatever the zone.
+429: pub fn parse(text: &str) -> Parsed
+611: fn finish(d: Draft) -> Option<Event>
+661: fn dt_prop(name: &str, t: i64, ev: &Event) -> String — An instant written for a property: all-day dates as VALUE=DATE, zoned times with their TZID, else UTC.
+678: fn stamp(t: i64) -> String
+684: pub fn write(name: &str, color: Option<&str>, events: &[Event]) -> String — A whole calendar as an .ics file.
+722: fn write_event(ev: &Event, series: Option<&Event>) -> String — One event;
 
 ## apps/calendar/src/main.rs
-41: const MARK: &str = "PlumeCalendarWindow"; — Marks the window: a second launch finds it and hands it its arguments.
-45: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-50: pub fn split_args(line: &str) -> Vec<String> — `"a b" c` → [a b, c].
-71: fn test_port() -> bool
-75: fn main()
+45: const MARK: &str = "PlumeCalendarWindow"; — Marks the window: a second launch finds it and hands it its arguments.
+49: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+54: pub fn split_args(line: &str) -> Vec<String> — `"a b" c` → [a b, c].
+77: fn wants_icon(hidden: bool, setting: bool, quiet: bool, asked: bool) -> bool — The icon near the clock is there from the start: the setting wants it, or the window starts hidden (nothing else would say that th
+81: fn test_port() -> bool
+85: fn main()
 
 ## apps/calendar/src/model.rs
 18: pub struct Event
@@ -150,25 +152,29 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 512: Store::pub fn merge(&mut self, i: usize, evs: Vec<Event>) -> usize — Adds or replaces (same UID and occurrence) events in calendar `i`;
 535: Store::pub fn replace(&mut self, i: usize, evs: Vec<Event>) — A subscription's new content replaces the old.
 542: Store::pub fn occurrences(&self, from: i64, to: i64) -> Vec<Occ> — Occurrences of the visible calendars touching [from, to) (UTC instants), sorted by start.
-600: Store::pub fn event(&self, o: &Occ) -> &Event
-604: Store::pub fn color(&self, o: &Occ) -> String
-609: Store::pub fn skip_occurrence(&mut self, cal: usize, ev: usize, rid: i64) -> Removed — Removes one occurrence of a series (it becomes an exception).
-632: Store::pub fn delete_event(&mut self, cal: usize, ev: usize) -> Removed — Removes an event;
-650: Store::pub fn restore(&mut self, r: Removed) -> bool — Undo of a delete: puts back what it took away, in the calendar it was taken from (found by its id: a calendar removed since then g
-675: Store::pub fn change_occurrence(&mut self, cal: usize, ev: usize, rid: i64, mut new: Event) — Changes one occurrence of a series: a new event with the same UID replaces it.
-701: Store::pub fn shift_series(&mut self, cal: usize, ev: usize, by: i64, longer: i64) — Moves a whole series by `by` seconds on its wall clock, and makes it `longer` seconds longer: the days of its rule, its exceptions
-741: Store::pub fn save_series(&mut self, cal: usize, master: usize, mut ev: Event, occ_start: i64, keep_days: bool) — "All events" of a series saved from the editor: `ev` was built for the occurrence that started at `occ_start` (store terms);
-813: Store::pub fn split_series(&mut self, cal: usize, master: usize, rid: i64) -> Option<usize> — "This and the following ones": the series ends before its occurrence `rid`, and a new one like it starts there (its exceptions and
-864: Store::pub fn send_to(&mut self, cal: usize, ev: usize, to: usize) -> usize — Moves an event to another calendar, a series with its changed occurrences.
-876: Store::pub fn changes_since(&self, before: Vec<(String, Vec<Event>)>) -> Change — What changed in calendars since `before` (their ids and events then), for Undo.
-898: Store::pub fn picture(&self, cals: &[usize]) -> Vec<(String, Vec<Event>)> — The events of these calendars as they are, for `changes_since`.
-911: Store::pub fn find(&self, cal: &str, uid: &str, rid: Option<i64>, guess: (usize, usize)) -> Option<(usize, usize)> — Where an event is now: calendar and place in it (`guess`: where it was).
-923: Store::pub fn search(&self, text: &str, now: i64) -> (Vec<Occ>, usize) — The events of the visible calendars that hold every word of `text` in their title, place or notes (capitals and accents do not mat
-989: Store::pub fn undo_change(&mut self, c: Change) -> bool — Undo of a change: the events that came go, those that went come back;
-1004: Store::fn drop_unmatched_overrides(&mut self, cal: usize, uid: &str) — Keeps only the changed occurrences of series `uid` that still name one of its occurrences.
-1022: Store::fn shift_overrides(&mut self, cal: usize, uid: &str, zone: &Zone, by: i64, secs: u32) — The changed occurrences of series `uid` move with it (by `by` seconds on the wall clock of `zone`), and keep naming the occurrence
-1040: pub fn fold(s: &str) -> String — Lower case and without accents, to compare what is searched.
-1058: fn holds_calendar(b: &[u8]) -> bool — The bytes of a calendar file (a file full of zeros, left by a power cut, is not one).
+548: Store::pub fn occurrences_within(&self, from: i64, to: i64, budget: &mut u32, wanted: impl Fn(&Event) -> bool) -> Vec<Occ> — The same for the events that `wanted` keeps, for several looks that share one `budget` of periods.
+604: Store::pub fn event(&self, o: &Occ) -> &Event
+608: Store::pub fn color(&self, o: &Occ) -> String
+614: Store::pub fn in_series(&self, cal: usize, ev: usize) -> bool — Part of a series: it repeats, or it is a changed occurrence whose series is in this calendar (an invitation to a single occurrence
+623: Store::pub fn series_of(&self, cal: usize, uid: &str) -> Option<usize> — Where the series `uid` is in this calendar (its own event, not a changed occurrence).
+628: Store::pub fn replace_event(&mut self, cal: usize, ev: usize, mut new: Event, to: usize) — Replaces a single event by what the card holds;
+655: Store::pub fn skip_occurrence(&mut self, cal: usize, ev: usize, rid: i64) -> Removed — Removes one occurrence of a series (it becomes an exception).
+678: Store::pub fn delete_event(&mut self, cal: usize, ev: usize) -> Removed — Removes an event;
+696: Store::pub fn restore(&mut self, r: Removed) -> bool — Undo of a delete: puts back what it took away, in the calendar it was taken from (found by its id: a calendar removed since then g
+721: Store::pub fn change_occurrence(&mut self, cal: usize, ev: usize, rid: i64, mut new: Event) — Changes one occurrence of a series: a new event with the same UID replaces it.
+747: Store::pub fn shift_series(&mut self, cal: usize, ev: usize, by: i64, longer: i64) — Moves a whole series by `by` seconds on its wall clock, and makes it `longer` seconds longer: the days of its rule, its exceptions
+788: Store::pub fn save_series(&mut self, cal: usize, master: usize, mut ev: Event, occ_start: i64, keep_days: bool) -> usize — "All events" of a series saved from the editor: `ev` was built for the occurrence that started at `occ_start` (store terms);
+863: Store::pub fn split_series(&mut self, cal: usize, master: usize, rid: i64) -> Option<usize> — "This and the following ones": the series ends before its occurrence `rid`, and a new one like it starts there (its exceptions and
+914: Store::pub fn send_to(&mut self, cal: usize, ev: usize, to: usize) -> usize — Moves an event to another calendar, a series with its changed occurrences.
+926: Store::pub fn changes_since(&self, before: Vec<(String, Vec<Event>)>) -> Change — What changed in calendars since `before` (their ids and events then), for Undo.
+948: Store::pub fn picture(&self, cals: &[usize]) -> Vec<(String, Vec<Event>)> — The events of these calendars as they are, for `changes_since`.
+961: Store::pub fn find(&self, cal: &str, uid: &str, rid: Option<i64>, guess: (usize, usize)) -> Option<(usize, usize)> — Where an event is now: calendar and place in it (`guess`: where it was).
+973: Store::pub fn search(&self, text: &str, now: i64) -> (Vec<Occ>, usize) — The events of the visible calendars that hold every word of `text` in their title, place or notes (capitals and accents do not mat
+1039: Store::pub fn undo_change(&mut self, c: Change) -> bool — Undo of a change: the events that came go, those that went come back;
+1054: Store::fn drop_unmatched_overrides(&mut self, cal: usize, uid: &str) — Keeps only the changed occurrences of series `uid` that still name one of its occurrences.
+1072: Store::fn shift_overrides(&mut self, cal: usize, uid: &str, zone: &Zone, by: i64, secs: u32) — The changed occurrences of series `uid` move with it (by `by` seconds on the wall clock of `zone`), and keep naming the occurrence
+1090: pub fn fold(s: &str) -> String — Lower case and without accents, to compare what is searched.
+1108: fn holds_calendar(b: &[u8]) -> bool — The bytes of a calendar file (a file full of zeros, left by a power cut, is not one).
 
 ## apps/calendar/src/net.rs
 9: pub const UA: &str
@@ -186,18 +192,24 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 39: pub const SNOOZES: [(u32, &str); 3] = [(5, "5 min"), (30, "30 min"), (60, "1 h")]; — How long a reminder can be put off: minutes, and how it is written.
 41: const W: f32 = 360.0;
 42: const ROW: f32 = 112.0;
-45: pub fn when(d: &Due, now: i64, h24: bool) -> String — "In 10 min · 12:30", "Starting now", "Tomorrow · All day".
-64: pub fn open(main: Window, gfx: Rc<Gfx>, t: Theme, d: Due, h24: bool) -> Option<Window> — Opens the popup with a first reminder.
-83: fn place(w: Window, n: usize)
-90: Popup::pub fn add(&mut self, d: Due, h24: bool, cx: &mut Cx)
-99: Popup::fn to_main(&self, f: impl FnOnce(&mut ui::App, &mut Cx) + Send + 'static)
-108: Popup::fn remove(&mut self, i: usize, cx: &mut Cx)
-120: Popup::fn act(&mut self, id: Id, cx: &mut Cx)
-144: Popup::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-189: Popup::fn event(&mut self, ev: Event, cx: &mut Cx)
-222: Popup::fn area(&self, p: Pt) -> Area
-230: Popup::fn cursor(&self, p: Pt) -> Cursor
-234: Popup::fn as_any(&mut self) -> &mut dyn Any
+44: const SHOWN: usize = 4; — The reminders shown at once;
+45: const MORE_H: f32 = 26.0;
+47: const TICK: usize = 1; — Its timer: "In 10 min" is written again as time goes by.
+50: pub fn when(d: &Due, now: i64, h24: bool) -> String — "In 10 min · 12:30", "Starting now", "Tomorrow · All day".
+70: pub fn notice(due: &[Due], now: i64, h24: bool) -> (String, String) — The reminders of one check as a single Windows notification (title, text): the first one, the names of the others, how many more.
+94: pub fn open(main: Window, gfx: Rc<Gfx>, t: Theme, d: Due, h24: bool) -> Option<Window> — Opens the popup with a first reminder.
+114: fn place(w: Window, n: usize)
+122: Popup::pub fn add(&mut self, d: Due, h24: bool, cx: &mut Cx) -> Option<Due> — One more reminder.
+135: Popup::fn to_main(&self, f: impl FnOnce(&mut ui::App, &mut Cx) + Send + 'static)
+144: Popup::fn remove(&mut self, i: usize, cx: &mut Cx)
+152: Popup::fn shown_again(&mut self, cx: &mut Cx) — After reminders went: the size for those left, or nothing left to show.
+161: Popup::fn act(&mut self, id: Id, cx: &mut Cx)
+188: Popup::pub fn test(&mut self, click: Option<&str>, cx: &mut Cx) -> serde_json::Value — Tests: clicks one of its elements (named as in `hits`), then says what it holds.
+202: Popup::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+251: Popup::fn event(&mut self, ev: Event, cx: &mut Cx)
+291: Popup::fn area(&self, p: Pt) -> Area
+299: Popup::fn cursor(&self, p: Pt) -> Cursor
+303: Popup::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/calendar/src/quickadd.rs
 15: pub struct Quick
@@ -210,7 +222,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 198: const NEXT_AFTER: &[&str] — After a weekday ("lundi prochain", "lunedì prossimo", "el lunes próximo").
 201: const THIS_BEFORE: &[&str] — Before a weekday: the coming one ("this friday", "este viernes", "diesen Freitag", "bu cuma").
 205: const LINKS: &[&str] = &[ — Words that only link the others ("at", "on"…): dropped when they end up at the edge of the title or before a date or a time.
-212: const LINKS_BEFORE: &[&str] = &[ — Linking words of the other languages: dropped only just before a date or a time (at the start of a title they can be a real word: 
+212: const LINKS_BEFORE: &[&str] = &[ — Linking words of the other languages: dropped only just before a date or a time (at the start of a title they can be a real word:
 257: const LINKS_OWN: &[(Lang, &[&str])] = &[ — Linking words that are ordinary words of another language (English "van", "as", "we", "do"): only in their own interface language.
 267: const TIME_LINKS: &[&str] = &[ — After these a plain number is an hour ("at 9", "um 15", "alle 15", "às 9", "saat 15").
 273: const TIME_LINKS_OWN: &[(Lang, &[&str])] — The same in their own interface language only ("om" and "van" are Dutch, "o" Polish, "as" Portuguese).
@@ -296,13 +308,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 489: fn pick(all: Vec<Date>, n: i32) -> Vec<Date>
 
 ## apps/calendar/src/reminders.rs
-9: pub struct Due
-28: Due::pub fn key(&self) -> (String, i64, i64) — Same reminder (to drop duplicates).
-33: fn of(store: &Store, o: &Occ, before: i64) -> Due
-51: pub fn due(store: &Store, from: i64, to: i64) -> Vec<Due> — Reminders due in (from, to], in order.
-81: fn file() -> std::path::PathBuf
-86: pub fn load_last() -> (Option<i64>, Vec<Due>) — The last moment reminders were checked (to not ring twice after a restart), and the reminders put off until later.
-91: pub fn save_last(t: i64, snoozed: &[Due])
+13: pub struct Due
+34: Due::pub fn key(&self) -> (String, i64, i64) — Same reminder (to drop duplicates).
+39: fn of(store: &Store, o: &Occ, before: i64) -> Due
+58: const NEAR: RangeInclusive<i64> = -30 * DAY..=30 * DAY; — The reminders found by one look around the moment: up to 30 days before or after the start.
+60: const FAR: RangeInclusive<i64> = -3660 * DAY..=3660 * DAY; — Those further away (a file can hold them) are looked for one by one: up to ten years, and so many different ones.
+61: const FAR_MAX: usize = 64;
+64: pub fn due(store: &Store, from: i64, to: i64) -> Vec<Due> — Reminders due in (from, to], in order.
+109: pub fn again(store: &Store, d: Due) -> Option<Due> — A reminder put off, once its time has come, as its event is now: its name and place may have changed.
+133: pub fn to_write(saved: i64, now: i64, news: bool) -> bool — Is it time to write when the reminders were last checked? `saved`: when it last was;
+137: fn file() -> std::path::PathBuf
+142: pub fn load_last() -> (Option<i64>, Vec<Due>) — The last moment reminders were checked (to not ring twice after a restart), and the reminders put off until later.
+148: pub fn save_last(t: i64, snoozed: &[Due]) -> bool — False: it could not be written.
 
 ## apps/calendar/src/settings.rs
 13: pub struct Settings
@@ -335,13 +352,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 151: pub fn set_autostart(on: bool) -> bool
 
 ## apps/calendar/src/test_hook.rs
-41: pub fn start(win: Window, quitting: Rc<Cell<bool>>)
-71: fn local(s: &str) -> Option<(Date, Option<u32>)> — "2026-11-12T09:30" (local) or "2026-11-12".
-89: fn target(app: &App, v: &Value) -> Option<Pt>
-98: fn click_at(app: &mut App, p: Pt, button: Button, clicks: u8, cx: &mut Cx)
-111: fn run(sender: &Sender, line: &str) -> String
-127: fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value
-329: fn state(app: &mut App) -> Value
+41: pub fn start(win: Window)
+65: fn local(s: &str) -> Option<(Date, Option<u32>)> — "2026-11-12T09:30" (local) or "2026-11-12".
+83: fn target(app: &App, v: &Value) -> Option<Pt>
+92: fn click_at(app: &mut App, p: Pt, button: Button, clicks: u8, cx: &mut Cx)
+105: fn run(sender: &Sender, line: &str) -> String
+121: fn command(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value
+332: fn state(app: &mut App) -> Value
 
 ## apps/calendar/src/today.rs
 10: const MAX: usize = 6; — At most this many events are written.
@@ -411,119 +428,121 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 33: pub const TICK: usize = 1; — Timers: the clock (reminders, the now line, subscriptions), the toast.
 34: pub const TOAST: usize = 2;
 36: pub const REFRESH_EVERY: i64 = 3600; — How long subscriptions are kept before downloading again.
-39: pub enum View
-47: View::pub fn key(self) -> &'static str
-55: View::pub fn from_key(k: &str) -> View
-67: pub enum Field — Text fields (the window has one native edit field at a time).
-85: pub enum Id — Everything that can be clicked.
-175: pub struct OccRef — An occurrence remembered across recomputations.
-189: OccRef::pub fn of(s: &Store, o: &Occ) -> OccRef
-205: OccRef::pub fn is(&self, o: &Occ) -> bool — Is this occurrence on screen that one?
-210: OccRef::fn follow(&mut self, s: &Store) -> bool — Finds its event again after a change of the calendars.
-222: pub enum Drag
-258: pub struct Geo — Layout of the last image, for turning the pointer into a moment.
-275: pub struct Peek
-281: pub enum DlgKind
-287: pub struct Dialog
-293: pub enum MenuAct
-313: MenuAct::fn icon(&self) -> Option<&'static Icon>
-326: MenuAct::fn danger(&self) -> bool
-331: pub struct Menu
-341: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
-346: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
-352: pub enum ScopeAct — What waits for "this event / this one and the following / all events".
-368: pub enum Span — The occurrences of a series that a change is for.
-374: pub struct Scope
-380: pub enum ConfirmAct
-386: pub struct Confirm
-391: pub struct Toast
-397: pub struct App
-479: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-483: pub fn theme_for(set: &Settings) -> Theme
-494: pub fn color(s: &str) -> Color — A color written "#rrggbb".
-499: App::pub fn new(win: Window, gfx: Rc<Gfx>, set: Settings, keep: Rc<Cell<bool>>, quiet: bool) -> App
-579: App::pub fn now(&self) -> i64
-583: App::pub fn zone(&self) -> Zone
-587: App::pub fn today(&self) -> Date
-591: App::pub fn h24(&self) -> bool
-595: App::pub fn note(&mut self, what: impl Into<String>)
-602: App::pub fn say(&mut self, text: impl Into<String>, undo: bool, cx: &mut Cx)
-610: App::pub fn update_keep(&mut self)
-614: App::fn scroll_to_hour(&mut self, h: f32)
-619: App::pub fn weeks_shown(&self) -> usize — The weeks the month needs (4 to 6): each one gets the most room.
-624: App::pub fn range(&self) -> (Date, Date) — First and last+1 day the view covers.
-642: App::fn settle(&mut self) — The calendars changed (a download, an import, a reminder's window): what is open finds its event again, or closes when it is gone.
-672: App::fn follow_occs(&mut self, before: &[u64]) — The same occurrences in the new list: what is pressed, dragged, under the pointer and drawn means the same ones.
-700: App::pub fn refresh_occs(&mut self) — Recomputes the occurrences on screen when the range or the data changed.
-718: App::pub fn go(&mut self, view: View, date: Date)
-731: App::fn step(&mut self, dir: i64)
-744: App::pub fn close_overlays(&mut self)
-752: App::pub fn open_field(&mut self, f: Field, cx: &mut Cx) — Opens a text field (closing and keeping the one that was open).
-761: App::pub fn close_field(&mut self, cx: &mut Cx)
-768: App::fn field_text(&self, f: Field) -> String — The text a field starts with.
-777: App::fn field_changed(&mut self, text: String)
-802: App::fn commit_field(&mut self) — A date or time field is read when it is left.
-810: App::pub fn sync_edit(&mut self) — After painting: the native field follows what the image wants.
-854: App::pub fn new_event(&mut self, start: Wall, end: Wall, all_day: bool, cx: &mut Cx) — The editor for a new event.
-868: App::pub fn edit_occ(&mut self, r: OccRef, cx: &mut Cx) — The editor for an occurrence on screen.
-887: App::pub fn copy_occ(&mut self, r: OccRef, cx: &mut Cx) — The editor for a new event like this occurrence.
-903: App::fn done(&mut self, before: Vec<(String, Vec<Event>)>, text: impl Into<String>, cx: &mut Cx) — What was done to calendars since the picture `before` can be undone;
-912: App::pub fn undo_last(&mut self)
-925: App::pub fn save_editor(&mut self, cx: &mut Cx) — The event the editor builds is saved (asking "this one or all" for a series).
-968: App::fn replace_event(&mut self, r: &OccRef, mut ev: Event, cal: usize) — Replaces a single event (it may change calendar).
-992: App::pub fn apply_scope(&mut self, mut span: Span, cx: &mut Cx) — "This event", "this and the following" or "all events" was chosen.
-1084: App::fn store_start_of(&self, r: &OccRef) -> i64 — The start, in the store's terms (floating for all-day), of an occurrence on screen.
-1089: App::fn to_store(&self, start: i64, end: i64, all_day: bool) -> (i64, i64) — Instants on screen to the store's (all-day: floating midnights).
-1100: App::pub fn delete_occ(&mut self, r: OccRef, cx: &mut Cx)
-1121: App::fn move_occ(&mut self, i: usize, start: i64, end: i64, cx: &mut Cx) — A drag ended on new times.
-1160: App::pub fn understood(&self, text: &str) -> Option<(Event, quickadd::Quick)> — The event a sentence of the quick-add box describes, and the hour it starts at.
-1190: App::pub fn quick_add(&mut self, text: &str, cx: &mut Cx) -> bool — The quick-add box: Enter.
-1219: App::pub fn subscribe(&mut self, url: &str, cx: &mut Cx)
-1230: App::pub fn refresh_cal(&mut self, i: usize, first: bool, cx: &mut Cx) — Downloads a subscription again (in the background).
-1251: App::fn refreshed(&mut self, id: &str, result: Result<ics::Parsed, String>, first: bool, cx: &mut Cx)
-1290: App::fn refresh_due(&mut self, cx: &mut Cx) — Subscriptions older than an hour are downloaded again.
-1310: App::pub fn import_file(&mut self, path: &std::path::Path, cx: &mut Cx) — Imports an .ics file: a few events go to the default calendar, a whole calendar becomes a new one.
-1348: App::pub fn export_cal(&mut self, i: usize, cx: &mut Cx)
-1363: App::pub fn pick_import(&mut self, cx: &mut Cx)
-1370: App::fn menu_act(&mut self, act: MenuAct, cx: &mut Cx)
-1420: App::fn paint_calendar(&mut self, i: usize, color: &str) — Gives a calendar this color.
-1432: App::fn dialog_cancel(&mut self) — Closes the dialog without its changes.
-1440: App::fn dialog_ok(&mut self, cx: &mut Cx)
-1469: App::pub fn check_reminders(&mut self, cx: &mut Cx)
-1490: App::fn save_reminders(&self)
+40: fn refresh_is_due(refreshed: i64, now: i64) -> bool — Is a subscription last downloaded at `refreshed` to be downloaded again? A time still to come was written while the PC's clock was
+45: pub enum View
+53: View::pub fn key(self) -> &'static str
+61: View::pub fn from_key(k: &str) -> View
+73: pub enum Field — Text fields (the window has one native edit field at a time).
+91: pub enum Id — Everything that can be clicked.
+181: pub struct OccRef — An occurrence remembered across recomputations.
+195: OccRef::pub fn of(s: &Store, o: &Occ) -> OccRef
+211: OccRef::pub fn is(&self, o: &Occ) -> bool — Is this occurrence on screen that one?
+216: OccRef::fn follow(&mut self, s: &Store) -> bool — Finds its event again after a change of the calendars.
+228: pub enum Drag
+264: pub struct Geo — Layout of the last image, for turning the pointer into a moment.
+281: pub struct Peek
+287: pub enum DlgKind
+293: pub struct Dialog
+299: pub enum MenuAct
+319: MenuAct::fn icon(&self) -> Option<&'static Icon>
+332: MenuAct::fn danger(&self) -> bool
+337: pub struct Menu
+347: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+352: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
+358: pub enum ScopeAct — What waits for "this event / this one and the following / all events".
+374: pub enum Span — The occurrences of a series that a change is for.
+380: pub struct Scope
+386: pub enum ConfirmAct
+392: pub struct Confirm
+397: pub struct Toast
+403: pub struct App
+491: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+495: pub fn theme_for(set: &Settings) -> Theme
+506: pub fn color(s: &str) -> Color — A color written "#rrggbb".
+511: App::pub fn new(win: Window, gfx: Rc<Gfx>, set: Settings, keep: Rc<Cell<bool>>, quiet: bool) -> App
+594: App::pub fn now(&self) -> i64
+598: App::pub fn zone(&self) -> Zone
+602: App::pub fn today(&self) -> Date
+606: App::pub fn h24(&self) -> bool
+610: App::pub fn note(&mut self, what: impl Into<String>)
+617: App::pub fn say(&mut self, text: impl Into<String>, undo: bool, cx: &mut Cx)
+625: App::pub fn update_keep(&mut self)
+629: App::fn scroll_to_hour(&mut self, h: f32)
+634: App::pub fn weeks_shown(&self) -> usize — The weeks the month needs (4 to 6): each one gets the most room.
+639: App::pub fn range(&self) -> (Date, Date) — First and last+1 day the view covers.
+657: App::fn settle(&mut self) — The calendars changed (a download, an import, a reminder's window): what is open finds its event again, or closes when it is gone.
+687: App::fn follow_occs(&mut self, before: &[u64]) — The same occurrences in the new list: what is pressed, dragged, under the pointer and drawn means the same ones.
+715: App::pub fn refresh_occs(&mut self) — Recomputes the occurrences on screen when the range or the data changed.
+733: App::pub fn go(&mut self, view: View, date: Date)
+746: App::fn step(&mut self, dir: i64)
+759: App::pub fn close_overlays(&mut self)
+767: App::pub fn open_field(&mut self, f: Field, cx: &mut Cx) — Opens a text field (closing and keeping the one that was open).
+776: App::pub fn close_field(&mut self, cx: &mut Cx)
+783: App::fn field_text(&self, f: Field) -> String — The text a field starts with.
+792: App::fn field_changed(&mut self, text: String)
+817: App::fn commit_field(&mut self) — A date or time field is read when it is left.
+825: App::pub fn sync_edit(&mut self) — After painting: the native field follows what the image wants.
+869: App::pub fn new_event(&mut self, start: Wall, end: Wall, all_day: bool, cx: &mut Cx) — The editor for a new event.
+883: App::pub fn edit_occ(&mut self, r: OccRef, cx: &mut Cx) — The editor for an occurrence on screen.
+902: App::pub fn copy_occ(&mut self, r: OccRef, cx: &mut Cx) — The editor for a new event like this occurrence.
+918: App::fn done(&mut self, before: Vec<(String, Vec<Event>)>, text: impl Into<String>, cx: &mut Cx) — What was done to calendars since the picture `before` can be undone;
+927: App::pub fn undo_last(&mut self)
+940: App::pub fn save_editor(&mut self, cx: &mut Cx) — The event the editor builds is saved (asking "this one or all" for a series).
+984: App::pub fn apply_scope(&mut self, mut span: Span, cx: &mut Cx) — "This event", "this and the following" or "all events" was chosen.
+1079: App::fn store_start_of(&self, r: &OccRef) -> i64 — The start, in the store's terms (floating for all-day), of an occurrence on screen.
+1084: App::fn to_store(&self, start: i64, end: i64, all_day: bool) -> (i64, i64) — Instants on screen to the store's (all-day: floating midnights).
+1095: App::pub fn delete_occ(&mut self, r: OccRef, cx: &mut Cx)
+1116: App::fn move_occ(&mut self, i: usize, start: i64, end: i64, cx: &mut Cx) — A drag ended on new times.
+1156: App::pub fn understood(&self, text: &str) -> Option<(Event, quickadd::Quick)> — The event a sentence of the quick-add box describes, and the hour it starts at.
+1186: App::pub fn quick_add(&mut self, text: &str, cx: &mut Cx) -> bool — The quick-add box: Enter.
+1215: App::pub fn subscribe(&mut self, url: &str, cx: &mut Cx)
+1226: App::pub fn refresh_cal(&mut self, i: usize, first: bool, cx: &mut Cx) — Downloads a subscription again (in the background).
+1247: App::fn refreshed(&mut self, id: &str, result: Result<ics::Parsed, String>, first: bool, cx: &mut Cx)
+1286: App::fn refresh_due(&mut self, cx: &mut Cx) — Subscriptions older than an hour are downloaded again.
+1306: App::pub fn import_file(&mut self, path: &std::path::Path, cx: &mut Cx) — Imports an .ics file: a few events go to the default calendar, a whole calendar becomes a new one.
+1344: App::pub fn export_cal(&mut self, i: usize, cx: &mut Cx)
+1359: App::pub fn pick_import(&mut self, cx: &mut Cx)
+1366: App::fn menu_act(&mut self, act: MenuAct, cx: &mut Cx)
+1416: App::fn paint_calendar(&mut self, i: usize, color: &str) — Gives a calendar this color.
+1428: App::fn dialog_cancel(&mut self) — Closes the dialog without its changes.
+1436: App::fn dialog_ok(&mut self, cx: &mut Cx)
+1465: App::pub fn check_reminders(&mut self, cx: &mut Cx)
+1489: App::fn save_reminders(&mut self)
 1497: App::fn look_after(&mut self, retry: bool, cx: &mut Cx) — What could not be written is tried again;
-1512: App::pub fn quit_unsaved(&mut self, cx: &mut Cx) — Asked to quit while something is not on the disk: a last try, then the person decides.
-1523: App::fn deliver(&mut self, d: Due, cx: &mut Cx)
-1569: App::pub fn notify_toast(&mut self, d: Due) — A reminder as a Windows notification (tests: only remembered and logged).
-1581: App::pub fn toast_clicked(&mut self, cx: &mut Cx) — The Windows notification of a reminder was clicked: the window, on that reminder's day.
-1590: App::pub fn snooze(&mut self, mut d: Due, mins: u32) — From a reminder: again in so many minutes.
-1598: App::fn show_occ(&mut self, o: &Occ) — Shows an occurrence: its day, at its hour, and what it is.
-1608: App::pub fn open_due(&mut self, d: &Due) — From a reminder: show its day.
-1619: App::pub fn act(&mut self, id: Id, clicks: u8, cx: &mut Cx)
-1859: App::pub fn change_setting(&mut self, k: &str, v: &str, cx: &mut Cx)
-1905: App::pub fn grid_instant(&self, p: Pt) -> Option<(Date, i64)> — The instant under the pointer in the week / day grid (snapped to 15 minutes), and its day.
-1919: App::pub fn day_at(&self, p: Pt) -> Option<Date> — The day under the pointer in the month grid or the all-day row.
-1935: App::fn mouse_down(&mut self, p: Pt, clicks: u8, cx: &mut Cx)
-1991: App::fn pull(&mut self, y: f32) — The scroll bar being dragged follows the pointer: its middle comes at the height `y`.
-2009: App::fn mouse_move(&mut self, p: Pt, cx: &mut Cx)
-2079: App::fn mouse_up(&mut self, p: Pt, cx: &mut Cx)
-2137: App::fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx)
-2172: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-2278: App::fn edit_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-2329: App::pub fn open_args(&mut self, line: &str, cx: &mut Cx) — Text given on the command line or by another launch: .ics files to import, or "open".
-2343: App::pub fn tray_tip(&self) -> String
-2348: App::pub fn modal(&self) -> bool — A dialog, a card or the search is open over the views.
-2353: App::fn save_now(&mut self) — Everything on the disk, at once.
-2359: App::pub fn shutdown(&mut self)
-2371: pub fn weeks_of(month: Date, week_start: u32) -> usize — The weeks of a grid that starts with the week of the 1st and ends with that of the last day.
-2379: pub enum ArgAction — What an argument of the command line or of another launch asks for.
-2387: pub fn arg_action(arg: &str) -> ArgAction
-2399: App::fn on_event(&mut self, ev: UiEvent, cx: &mut Cx)
-2509: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-2514: App::fn event(&mut self, ev: UiEvent, cx: &mut Cx)
-2522: App::fn area(&self, p: Pt) -> Area
-2534: App::fn cursor(&self, p: Pt) -> Cursor
-2545: App::fn as_any(&mut self) -> &mut dyn Any
+1516: App::pub fn quit_unsaved(&mut self, cx: &mut Cx) — Asked to quit while something is not on the disk: a last try, then the person decides.
+1528: App::fn deliver(&mut self, due: Vec<Due>, cx: &mut Cx) — Shows the reminders of a check: in the window when it is in front, else outside it.
+1551: App::pub fn notify_toast(&mut self, due: Vec<Due>) — The reminders of a check as one Windows notification (tests: only remembered and logged).
+1563: App::pub fn toast_clicked(&mut self, cx: &mut Cx) — The Windows notification of a reminder was clicked: the window, on that reminder's day.
+1572: App::pub fn snooze(&mut self, mut d: Due, mins: u32) — From a reminder: again in so many minutes.
+1580: App::fn show_occ(&mut self, o: &Occ) — Shows an occurrence: its day, at its hour, and what it is.
+1590: App::pub fn open_due(&mut self, d: &Due) — From a reminder: show its day.
+1600: App::fn confirm_cancel(&mut self) — The question is answered by no.
+1609: App::pub fn act(&mut self, id: Id, clicks: u8, cx: &mut Cx)
+1850: App::pub fn change_setting(&mut self, k: &str, v: &str, cx: &mut Cx)
+1896: App::pub fn grid_instant(&self, p: Pt) -> Option<(Date, i64)> — The instant under the pointer in the week / day grid (snapped to 15 minutes), and its day.
+1910: App::pub fn day_at(&self, p: Pt) -> Option<Date> — The day under the pointer in the month grid or the all-day row.
+1926: App::fn mouse_down(&mut self, p: Pt, clicks: u8, cx: &mut Cx)
+1982: App::fn pull(&mut self, y: f32) — The scroll bar being dragged follows the pointer: its middle comes at the height `y`.
+2000: App::fn mouse_move(&mut self, p: Pt, cx: &mut Cx)
+2070: App::fn mouse_up(&mut self, p: Pt, cx: &mut Cx)
+2128: App::fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx)
+2163: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+2269: App::fn edit_key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+2320: App::pub fn open_args(&mut self, line: &str, cx: &mut Cx) — Text given on the command line or by another launch: .ics files to import, or "open".
+2334: App::pub fn tray_tip(&self) -> String
+2339: App::pub fn modal(&self) -> bool — A dialog, a card or the search is open over the views.
+2344: App::fn save_now(&mut self) — Everything on the disk, at once.
+2350: App::pub fn shutdown(&mut self)
+2363: fn show_popup(main: Window, d: Due) — A reminder in the popup: added to the one that is there, else a popup opens with it.
+2386: pub fn weeks_of(month: Date, week_start: u32) -> usize — The weeks of a grid that starts with the week of the 1st and ends with that of the last day.
+2394: pub enum ArgAction — What an argument of the command line or of another launch asks for.
+2402: pub fn arg_action(arg: &str) -> ArgAction
+2414: App::fn on_event(&mut self, ev: UiEvent, cx: &mut Cx)
+2524: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+2529: App::fn event(&mut self, ev: UiEvent, cx: &mut Cx)
+2537: App::fn area(&self, p: Pt) -> Area
+2549: App::fn cursor(&self, p: Pt) -> Cursor
+2560: App::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/calendar/src/ui/paint.rs
 28: pub const TOOLBAR_H: f32 = 52.0; — The bar under the title bar: the period shown, how to move in it, the views.
@@ -610,12 +629,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 736: App::fn agenda_sub(&self, i: usize) -> String — The second line of an event in the agenda: where, and that it comes back.
 
 ## apps/calendar/tests/ui/test_calendar.py
-17: class Cal:
-18: def __init__(self):
-35: def cmd(self, c, **kw):
-44: def state(self):
-47: def hits(self):
-50: def occ(self, title):
-53: def close(self):
-67: def check(label, cond, extra=""):
-189: def drag_yoga(k, days):
+18: class Cal:
+19: def __init__(self, *args, **more):
+37: def cmd(self, c, **kw):
+46: def state(self):
+49: def hits(self):
+52: def occ(self, title):
+55: def close(self):
+66: def hold(files):
+78: def PARIS(t):
+84: def until(cond, seconds):
+96: def check(label, cond, extra=""):
+218: def drag_yoga(k, days):
+291: def rename(title, to):
+306: def send(day, scope):

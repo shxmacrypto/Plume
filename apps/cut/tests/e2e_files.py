@@ -17,7 +17,8 @@ class Cut:
     def __init__(self, root, lang="en", theme="dark", **answers):
         env = dict(os.environ, PLUME_CUT_TEST_PORT=str(PORT), PLUME_CUT_DIR=os.path.join(root, "data"), PLUME_CUT_PROJECTS=os.path.join(root, "projects"),
                    PLUME_CUT_OUT=os.path.join(root, "out"), PLUME_CUT_MUTE="1", PLUME_CUT_NOACTIVATE="1", PLUME_SUITE_LANG=lang, PLUME_SUITE_THEME=theme,
-                   PLUME_TOOLS_DIR=TOOLS, LOCALAPPDATA=os.path.join(root, "local"), APPDATA=os.path.join(root, "roaming"), **answers)
+                   PLUME_TOOLS_DIR=TOOLS, LOCALAPPDATA=os.path.join(root, "local"), APPDATA=os.path.join(root, "roaming"))
+        env.update(answers)
         self.proc = subprocess.Popen([EXE], env=env)
         self.h = Hook()
         self.h.wait(lambda s: s["tools"] == "Ready", 20, "FFmpeg found")

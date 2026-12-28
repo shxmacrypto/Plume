@@ -15,9 +15,11 @@ Source: `src/startup.rs` (`Source`, `Entry`, `Kind`, `list`, `set_enabled`, `app
 | `FolderCommon` | files of `%ProgramData%\Microsoft\Windows\Start Menu\Programs\StartUp` | `HKLM\...\StartupApproved\StartupFolder` |
 | `Task` | Task Scheduler (`ITaskService`), every folder from `\` (depth ≤ 7), hidden tasks included, except the `\Microsoft` folder; only tasks with a logon trigger (`TASK_TRIGGER_LOGON`) | the task's Enabled flag |
 
+HKCU and `%APPDATA%` are those of the account Plume Task runs as (`Account::Own`). When it was restarted with the administrator rights of another account (`--user <SID>`, `Source::for_account`), "your account" is still the one that asked: `HKEY_USERS\<SID>` and `<its profile>\AppData\Roaming` (`Account::Other`, profile from `ProfileList`). If the SID is not well formed or that account can't be read (`Account::Unknown`), the kinds `RunUser` and `FolderUser` are left out; those of the administrator never take their place.
+
 All registry opens use `KEY_WOW64_64KEY`. Values longer than 8 KB are read again with a bigger buffer up to 1 MB (test `a_long_run_value_hides_nothing`).
 `Entry { kind, id, name, command, exe, publisher, enabled }`: `id` = value name, file name, or task path. `exe` = `exe_of(command)` (quoted path, else text up to the first `.exe` in any case, else first word); for folders, the file itself; for tasks, the first exec action's path (expanded, quotes trimmed). For Run entries the name becomes the exe's `FileDescription` when it has one; `publisher` = `CompanyName`. Sorted by name.
-Listing runs on a thread (COM MTA) with the icons of the exes; it is loaded when the page is first opened and on Refresh.
+Listing runs on a thread (COM MTA) with the icons of the exes; it is loaded when the page is first shown (`App::go`, also for the page of last time at launch) and on Refresh.
 
 ## On or off (`approved_on`, `approved_value`)
 

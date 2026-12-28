@@ -31,7 +31,11 @@ mod test_hook;
 mod tweaks;
 mod ui;
 
-use plume_ui::{Gfx, window};
+use plume_ui::{
+    Gfx,
+    launch::{self, Start},
+    window,
+};
 use std::rc::Rc;
 use windows::{
     Win32::{
@@ -62,7 +66,7 @@ pub fn system_dark() -> bool {
 /// Starts Plume Boost again as administrator: Windows shows its UAC prompt and the user decides. Never in a test
 /// build. `wait`: waits for it and returns its exit code. None when Windows didn't start it (prompt refused).
 pub fn run_elevated(owner: Option<HWND>, args: &str, wait: bool) -> Option<u32> {
-    if cfg!(feature = "test-hook") {
+    if cfg!(any(test, feature = "test-hook")) {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
@@ -108,35 +112,67 @@ fn user_arg(args: &[String]) -> Option<&str> {
     args.iter().position(|a| a == "--user").map(|i| args.get(i + 1).map_or("", String::as_str))
 }
 
-/// `--undo-all`: 0 when everything was put back (or nothing had been changed), 1 otherwise.
+/// `--undo-all`: 0 when everything was put back (or nothing had been changed), 1 when something is still as Plume Boost
+/// set it, or may be: the undo list could not be read.
 fn undo_all_headless(be: backend::Shared) -> i32 {
-    let mut e = engine::Engine::new(be.clone(), Some(settings::data_dir()));
+    // (the imaginary PC asks nobody)
+    let test = be.is_test();
+    undo_all(be, &mut || if test { None } else { run_elevated(None, "--undo-all", true) })
+}
+
+/// `ask`: runs a copy as administrator that does the same, and gives its code (None: refused). Asked once at most.
+fn undo_all(be: backend::Shared, ask: &mut dyn FnMut() -> Option<u32>) -> i32 {
+    let dir = settings::data_dir();
+    let open = || engine::Engine::new(be.clone(), Some(dir.clone()));
+    let mut e = open();
+    // changes this list does not tell: it is damaged (now, or found so by an earlier run and nobody was told), locked, or
+    // holds something Plume Boost never writes
+    let told = settings::Settings::load().told_logs;
+    let unknown = e.locked || e.bad_log.is_some() || !e.refused.is_empty() || engine::untold_log(&dir, &told).is_some();
     if e.log.entries.is_empty() {
-        gpu::Guard::clear();
-        return 0;
+        if !unknown {
+            gpu::Guard::clear();
+        }
+        return unknown as i32;
     }
-    if e.undo_needs_admin() && !be.is_admin() && !be.is_test() {
-        let code = match run_elevated(None, "--undo-all", true) {
-            Some(code) => code as i32,
-            None => 1,
-        };
-        ui::flows::signin_headless(&be);
-        return code;
+    let mut may_ask = !be.is_admin();
+    if may_ask && e.undo_needs_admin() {
+        may_ask = false;
+        match ask() {
+            Some(0) => {
+                ui::flows::signin_headless(&be);
+                return unknown as i32;
+            }
+            // (it changed the list)
+            Some(_) => e = open(),
+            None => {}
+        }
+        // without those rights: what is this account's own still goes back
+        if e.log.entries.iter().all(|x| x.before.needs_admin()) {
+            ui::flows::signin_headless(&be);
+            return 1;
+        }
     }
     // a snapshot first, like Undo everything in the window (kept on this PC: no window to answer about Plume Backup)
     let _ = snapshot::take(&be, snapshot::Why::UndoAll, "--undo-all");
     let fails = e.undo_all();
-    // (a card that could not be put back stays watched)
-    if !e.log.entries.iter().any(|x| x.tweak == "gpu") {
+    let mut left = !fails.is_empty();
+    // (a card's driver may refuse for want of rights that nothing announced)
+    if may_ask && fails.iter().any(|(_, f)| *f == backend::Fail::NeedsAdmin) && ask() == Some(0) {
+        left = false;
+        e = open();
+    }
+    // (a card that could not be put back stays watched, and one that a lost list may have told of)
+    if !unknown && !e.log.entries.iter().any(|x| x.tweak == "gpu") {
         gpu::Guard::clear();
     }
     // like the window: a profile no longer applied at sign-in is no longer shown as chosen
     ui::flows::signin_headless(&be);
-    if fails.is_empty() { 0 } else { 1 }
+    (left || unknown) as i32
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = launch::args();
     let (be, fake_dir) = backend::choose();
     let headless = args.iter().any(|a| a == "--undo-all" || a == "--apply-gpu-profile");
     // started as administrator for an account: its registry and its data folder (another account's rights were given)
@@ -169,11 +205,7 @@ fn main() {
     let elevated_start = args.iter().any(|a| a == "--elevated");
     // already open: it comes forward (not for the copy started as administrator: the other one is closing; one that
     // doesn't answer is left alone, and this one opens)
-    if std::env::var_os("PLUME_BOOST_TEST_PORT").is_none()
-        && !elevated_start
-        && let Some(w) = window::find(MARK)
-        && w.send_text("")
-    {
+    if std::env::var_os("PLUME_BOOST_TEST_PORT").is_none() && !elevated_start && launch::start(MARK, Some("")) == Start::Given {
         return;
     }
     unsafe {
@@ -209,6 +241,119 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use backend::fake::Fake;
+    use std::sync::Arc;
+
+    /// An imaginary PC with one change of the account and one of the whole PC, and its undo list on the disk.
+    fn changed_pc() -> (Arc<Fake>, backend::fake::State) {
+        let fake = Arc::new(Fake::memory(backend::fake::State { admin: true, ..Default::default() }));
+        let start = fake.snapshot();
+        let mut e = engine::Engine::new(fake.clone(), Some(settings::data_dir()));
+        assert!(e.apply(&["gamedvr_off", "hags"]).failed.is_empty());
+        assert!(e.undo_needs_admin() && e.log.entries.iter().any(|x| !x.before.needs_admin()));
+        fake.poke(|s| s.admin = false);
+        (fake, start)
+    }
+
+    /// The uninstaller reads the code: 0 only when nothing is left as Plume Boost set it.
+    #[test]
+    fn undo_all_says_what_it_could_not_undo() {
+        let _one = ui::flows::tests::folder();
+        let list = settings::data_dir().join("undo.json");
+        let never = &mut || panic!("no rights are needed");
+        let (fake, start) = changed_pc();
+        let be: backend::Shared = fake.clone();
+        let entries = || engine::Engine::new(be.clone(), Some(settings::data_dir())).log.entries;
+
+        // the prompt is refused: this account's change goes back all the same, the other stays in the list
+        let mut asked = 0;
+        assert_eq!(
+            undo_all(be.clone(), &mut || {
+                asked += 1;
+                None
+            }),
+            1
+        );
+        assert_eq!(asked, 1);
+        let left = entries();
+        assert!(!left.is_empty() && left.iter().all(|x| x.before.needs_admin()));
+        // refused again: nothing more to do without rights
+        assert_eq!(undo_all(be.clone(), &mut || None), 1);
+        assert_eq!(entries(), left);
+        // the copy started as administrator could not start its work
+        assert_eq!(undo_all(be.clone(), &mut || Some(1)), 1);
+        // it does its work (and asks for nothing itself)
+        let other = be.clone();
+        let code = undo_all(be.clone(), &mut || {
+            fake.poke(|s| s.admin = true);
+            let code = undo_all(other.clone(), &mut || panic!("it has those rights"));
+            fake.poke(|s| s.admin = false);
+            Some(code as u32)
+        });
+        assert_eq!((code, entries()), (0, vec![]));
+        assert_eq!(fake.snapshot().reg, start.reg);
+        assert_eq!(undo_all(be.clone(), never), 0, "nothing is left");
+
+        // a damaged list: not "nothing had been changed", and not at the second run either, until the window said it
+        std::fs::write(&list, b"{ damaged").unwrap();
+        assert_eq!(undo_all(be.clone(), never), 1);
+        assert_eq!(undo_all(be.clone(), never), 1);
+        let set = settings::Settings { told_logs: engine::kept_aside(&settings::data_dir()), ..Default::default() };
+        set.save();
+        assert_eq!(undo_all(be.clone(), never), 0);
+        // the file that was told of is deleted, and the next damaged list takes its name
+        std::fs::remove_file(settings::data_dir().join("undo.bad.json")).unwrap();
+        std::fs::write(&list, b"{ damaged").unwrap();
+        assert_eq!(undo_all(be.clone(), never), 1);
+        // one that can't even be moved aside
+        std::fs::remove_file(&list).ok();
+        std::fs::write(&list, b"{ damaged").unwrap();
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().read(true).share_mode(1).open(&list).unwrap()
+        };
+        assert_eq!(undo_all(be.clone(), never), 1);
+        drop(held);
+        assert!(list.exists());
+        // an entry Plume Boost never writes
+        std::fs::remove_file(&list).unwrap();
+        let mut log = engine::UndoLog::default();
+        let before = engine::Before::Reg { hive: backend::Hive::User, path: "Software\\Other".into(), name: "x".into(), old: None, made: None };
+        log.entries.push(engine::Entry { tweak: "gamedvr_off".into(), when: 1, before });
+        assert!(settings::save_json(&list, &log));
+        assert_eq!(undo_all(be, never), 1);
+    }
+
+    /// A card's driver refuses for want of rights: they are asked for then, once.
+    #[test]
+    fn undo_all_asks_for_the_rights_a_card_wants() {
+        let _one = ui::flows::tests::folder();
+        let card = "nvidia-1-rtx4070";
+        let gpus = vec![backend::fake::fake_gpu("nvidia").unwrap()];
+        let fake = Arc::new(Fake::memory(backend::fake::State { gpus, ..Default::default() }));
+        let be: backend::Shared = fake.clone();
+        let stock = be.gpu_get(card).unwrap();
+        let mut t = stock.clone();
+        t.knobs.insert(gpu::Knob::Power, 150.0);
+        engine::Engine::new(be.clone(), Some(settings::data_dir())).set_gpu(card, &t).unwrap();
+        fake.poke(|s| s.gpu_refuses = "power".into());
+        let mut asked = 0;
+        assert_eq!(
+            undo_all(be.clone(), &mut || {
+                asked += 1;
+                None
+            }),
+            1
+        );
+        assert_eq!((asked, be.gpu_get(card)), (1, Some(t)));
+        let other = be.clone();
+        let code = undo_all(be.clone(), &mut || {
+            fake.poke(|s| (s.admin, s.gpu_refuses) = (true, String::new()));
+            Some(undo_all(other.clone(), &mut || panic!("it has those rights")) as u32)
+        });
+        assert_eq!((code, be.gpu_get(card)), (0, Some(stock)));
+    }
 
     #[test]
     fn the_elevated_copy_is_told_its_account() {

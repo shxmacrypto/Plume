@@ -18,6 +18,7 @@ use crate::{
     store::{self, Session, TabInfo, There},
     sys,
     text::{Doc, Kind, Pos, Sel, pos},
+    wait::Waited,
 };
 use plume_ui::{Area, Button, Canvas, Cursor, Cx, EditStyle, Event, Handler, Hits, Mods, PaintCx, Pt, Rect, Window, dialogs};
 use std::{
@@ -269,7 +270,7 @@ pub fn is_prose(path: Option<&Path>) -> bool {
     ext.is_none_or(|e| matches!(e.as_str(), "" | "txt" | "text" | "md" | "markdown"))
 }
 
-/// What "Save as" changed in a tab, put back if nothing was written in the end.
+/// What "Save as" (or the answer to a question about its file) changed in a tab, put back if nothing was written in the end.
 struct Renamed {
     id: u64,
     path: Option<PathBuf>,
@@ -332,7 +333,7 @@ pub struct App {
     /// "Save all" under way: the tabs already done (a tab that asks a question waits for its answer, then the
     /// next one is saved).
     pub save_all: Option<Vec<u64>>,
-    /// "Save as" under way.
+    /// "Save as" under way, or a save after a question about the file.
     renamed: Option<Renamed>,
     /// The texts not saved could not be kept on the disk: said once, tried again.
     unkept: bool,
@@ -343,6 +344,12 @@ pub struct App {
     pub spell_armed: bool,
     /// The wrong word of the menu, where it is, and what could have been meant.
     meant: Option<(Pos, Pos, Vec<String>)>,
+    /// The programs that wait for the file of a tab to be closed.
+    pub waits: Vec<Waited>,
+    /// The drives and servers whose files are being looked at, in the background.
+    looking: Vec<PathBuf>,
+    /// A big text: its tab, and how long after a change it is written (`model::save_delay`).
+    slow: Option<(u64, u32)>,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -434,6 +441,9 @@ impl App {
             speller: None,
             spell_armed: false,
             meant: None,
+            waits: Vec::new(),
+            looking: Vec::new(),
+            slow: None,
         };
         app.restore();
         if app.tabs.is_empty() {
@@ -532,8 +542,9 @@ impl App {
                 Some((d, _)) if !info.unsaved => (d.enc, d.eol, d.bom),
                 _ => (info.enc, info.eol, !info.no_bom),
             };
-            // the file has bytes not valid in the encoding the tab saves in: saving asks first, as after an open
-            let lossy = file.as_ref().is_some_and(|(d, _)| d.lossy && d.enc == enc);
+            // the file has bytes not valid in the encoding the tab saves in: saving asks first, as after an open. (A text
+            // not saved remembers it: the file may have been read, or be written, in another encoding than the one guessed)
+            let lossy = info.unsaved && info.lossy || file.as_ref().is_some_and(|(d, _)| d.lossy && d.enc == enc);
             let (lines, now) = file.as_ref().map_or((None, None), |(d, s)| (d.lines.clone(), *s));
             // a tab not saved yet keeps the stamp of the file it was compared with: a change made while Plume
             // Notepad was closed is asked about at the next save (an old session has none: the file as it is now)
@@ -598,7 +609,12 @@ impl App {
             if keep.contains(&id) {
                 continue;
             }
-            let Some(text) = store::read_backup(&dir, id) else { continue };
+            let Some(text) = store::read_backup(&dir, id) else {
+                // (held by another program: it stays listed and comes back at the next start)
+                keep.push(id);
+                self.held.push(TabInfo { id, unsaved: true, ..Default::default() });
+                continue;
+            };
             let mut doc = Doc::new(&text);
             doc.mark_unsaved();
             let ed = self.make_editor(doc);
@@ -626,7 +642,7 @@ impl App {
         }
         if restored.lost {
             let n = restored.orphans.len();
-            self.sh.borrow_mut().note(format!("session.json unreadable: kept aside, {n} backups reopened"));
+            self.sh.borrow_mut().note(format!("session.json lost (unreadable or not there): {n} backups reopened"));
             self.restore_note = Some(tr("Your list of open tabs couldn't be read. Unsaved texts were reopened.").to_string());
         }
         store::end_restore(&dir, &keep, &restored);
@@ -661,11 +677,26 @@ impl App {
         self.active = self.tabs.len() - 1;
     }
 
+    /// The tab that shows this file.
+    fn tab_of(&self, path: &Path) -> Option<usize> {
+        self.tabs.iter().position(|t| t.path.as_deref().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())))
+    }
+
+    /// A program waits until this file, just opened, is closed (`name`: of `wait::Waited`).
+    pub fn wait_for(&mut self, name: &str, path: &Path) {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let tab = self.tab_of(&path).map(|i| self.tabs[i].id);
+        // (it could not be opened: closed at once)
+        if let (Some(w), Some(_)) = (Waited::new(name, tab.unwrap_or(0)), tab) {
+            self.waits.push(w);
+        }
+    }
+
     /// Opens a file in a tab (or goes to its tab). A file that does not exist yet opens empty: it is created when
     /// saved, like Windows Notepad does from the command line.
     pub fn open_path(&mut self, path: &Path, cx: &mut Cx) -> bool {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str()))) {
+        if let Some(i) = self.tab_of(&path) {
             self.active = i;
             cx.repaint();
             return true;
@@ -803,7 +834,7 @@ impl App {
             return false;
         };
         // another program changed or removed the file since this tab read it: never written over without asking
-        let on_disk = Self::on_disk(tab, &path);
+        let on_disk = Self::on_disk(&path, tab.disk, tab.fresh);
         if on_disk != OnDisk::Same {
             let (id, name) = (tab.id, tab.name());
             self.active = i;
@@ -901,8 +932,8 @@ impl App {
     /// Save as: the tab takes the new path and is written there. If it is not in the end (a full disk, "Cancel" in a
     /// question), the tab keeps the name it had.
     pub fn save_to(&mut self, i: usize, path: PathBuf, then_close: bool, cx: &mut Cx) -> bool {
-        let t = &self.tabs[i];
-        self.renamed = Some(Renamed { id: t.id, path: t.path.clone(), number: t.number, disk: t.disk, lossy: t.lossy, fresh: t.fresh });
+        self.renamed = None;
+        self.remember(i);
         // another file: the one read (with its bytes not valid) stays as it is, nothing is lost by saving
         if !self.tabs[i].path.as_deref().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())) {
             self.tabs[i].lossy = false;
@@ -917,7 +948,15 @@ impl App {
         saved
     }
 
-    /// "Save as" ended (no question is left to answer): not written, the tab is again the file it was.
+    /// What tab `i` is before a save changes it (the first time: a save may ask several questions).
+    fn remember(&mut self, i: usize) {
+        let t = &self.tabs[i];
+        if self.renamed.is_none() {
+            self.renamed = Some(Renamed { id: t.id, path: t.path.clone(), number: t.number, disk: t.disk, lossy: t.lossy, fresh: t.fresh });
+        }
+    }
+
+    /// The save ended (no question is left to answer): not written, the tab is again the file it was.
     fn settle_name(&mut self) {
         if self.dialog.is_some() {
             return;
@@ -929,12 +968,18 @@ impl App {
         }
     }
 
-    /// What became of the tab's file since the tab read or wrote it.
-    fn on_disk(tab: &Tab, path: &Path) -> OnDisk {
-        if tab.fresh {
+    /// The program ends on a question nobody answered: nothing was written, so the tab is remembered as it was before.
+    fn leave_question(&mut self) {
+        self.dialog = None;
+        self.settle_name();
+    }
+
+    /// What became of a tab's file since the tab read or wrote it (`was`, `fresh`: the tab's own).
+    fn on_disk(path: &Path, was: Option<store::Stamp>, fresh: bool) -> OnDisk {
+        if fresh {
             return if path.exists() { OnDisk::Changed } else { OnDisk::Same };
         }
-        let Some(was) = tab.disk else { return OnDisk::Same };
+        let Some(was) = was else { return OnDisk::Same };
         match store::stamp(path) {
             Some(now) if now == was => OnDisk::Same,
             Some(_) => OnDisk::Changed,
@@ -950,9 +995,7 @@ impl App {
         let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else { return Ok(false) };
         let (d, stamp) = read_file(&path)?;
         let t = &mut self.tabs[i];
-        if t.ed.doc.text() != d.text {
-            t.ed.doc.set_text(&d.text);
-        }
+        t.ed.doc.set_text(&d.text);
         t.ed.doc.mark_saved();
         t.enc = d.enc;
         t.eol = d.eol;
@@ -962,6 +1005,8 @@ impl App {
         t.fresh = false;
         t.lossy = d.lossy;
         t.ed.ensure_visible();
+        // (read again after a save that asked several questions: nothing of before is put back)
+        self.renamed = self.renamed.take().filter(|r| r.id != self.tabs[i].id);
         let note = format!("reloaded {}", path.display());
         self.sh.borrow_mut().note(note);
         Ok(d.lossy)
@@ -1002,15 +1047,48 @@ impl App {
 
     /// The window is back in front: a tab without changes whose file another program changed shows the new
     /// text (as other editors do). A tab with changes is left alone: saving it asks first.
+    ///
+    /// The files are looked at in the background, each drive or server by itself: one that no longer answers takes most of a
+    /// minute to say so.
     pub fn check_disk(&mut self, cx: &mut Cx) {
-        let mut any = false;
-        let mut warn = None;
-        for i in 0..self.tabs.len() {
-            let t = &self.tabs[i];
-            let Some(path) = t.path.clone() else { continue };
-            if t.dirty() || Self::on_disk(t, &path) != OnDisk::Changed {
+        type Asked = (u64, PathBuf, Option<store::Stamp>, bool);
+        let mut roots: Vec<(PathBuf, Vec<Asked>)> = Vec::new();
+        for t in self.tabs.iter().filter(|t| !t.dirty()) {
+            let Some(path) = &t.path else { continue };
+            let root = path.ancestors().last().unwrap_or(path);
+            // (asked already, and not answered yet)
+            if self.looking.iter().any(|r| r == root) {
                 continue;
             }
+            let asked = (t.id, path.clone(), t.disk, t.fresh);
+            match roots.iter_mut().find(|(r, _)| r == root) {
+                Some((_, l)) => l.push(asked),
+                None => roots.push((root.to_path_buf(), vec![asked])),
+            }
+        }
+        for (root, mut asked) in roots {
+            self.looking.push(root.clone());
+            let sender = cx.sender();
+            std::thread::spawn(move || {
+                test_slow_disk();
+                asked.retain(|(_, path, was, fresh)| Self::on_disk(path, *was, *fresh) == OnDisk::Changed);
+                sender.send(move |h, cx| {
+                    if let Some(a) = with_app(h) {
+                        a.looking.retain(|r| *r != root);
+                        a.reload_changed(&asked, cx);
+                    }
+                });
+            });
+        }
+    }
+
+    /// The files of these tabs were changed by another program: read again, unless the tab changed meanwhile.
+    fn reload_changed(&mut self, changed: &[(u64, PathBuf, Option<store::Stamp>, bool)], cx: &mut Cx) {
+        let mut any = false;
+        let mut warn = None;
+        for (id, path, was, fresh) in changed {
+            let same = |t: &Tab| t.id == *id && t.path.as_ref() == Some(path) && t.disk == *was && t.fresh == *fresh && !t.dirty();
+            let Some(i) = self.tabs.iter().position(same) else { continue };
             // (a file being written right now may not read: tried again next time)
             if let Ok(lossy) = self.reload(i) {
                 any = true;
@@ -1050,6 +1128,7 @@ impl App {
             return;
         }
         let tab = self.tabs.remove(i);
+        self.waits.retain(|w| w.tab != tab.id);
         if let Some(p) = &tab.path {
             self.closed.retain(|c| c != p);
             self.closed.push(p.clone());
@@ -1067,7 +1146,9 @@ impl App {
 
     /// Something changed: the session is written soon, the window redrawn.
     pub fn touch(&mut self, cx: &mut Cx) {
-        self.sh.borrow_mut().arm_save();
+        let waiting = self.tabs.iter().filter(|t| t.dirty() && t.backed != t.ed.doc.version).map(|t| t.id);
+        let ms = model::save_in(self.slow, self.tab().id, waiting);
+        self.sh.borrow_mut().arm_save_in(ms);
         cx.repaint();
     }
 
@@ -1080,7 +1161,8 @@ impl App {
         if !std::mem::replace(&mut self.unkept, true) {
             self.say(tr("Your unsaved texts couldn't be kept on the disk. Is it full? Plume Notepad keeps trying."), cx);
         }
-        self.sh.borrow_mut().save_armed = true;
+        // (no sooner, whatever is typed meanwhile)
+        self.sh.borrow_mut().save_due = Some(Instant::now());
         cx.timer(SAVE, Some(5000));
     }
 
@@ -1112,8 +1194,16 @@ impl App {
             let keep = t.dirty() || (t.path.is_none() && !t.ed.doc.is_empty());
             if keep {
                 if t.backed != t.ed.doc.version {
-                    if store::write_backup(&dir, t.id, &t.ed.doc.text()) {
+                    let start = Instant::now();
+                    let text = t.ed.doc.text();
+                    if store::write_backup(&dir, t.id, &text) {
                         t.backed = t.ed.doc.version;
+                        let ms = model::save_delay(text.len(), start.elapsed());
+                        if ms > model::SAVE_MS {
+                            self.slow = Some((t.id, ms));
+                        } else if self.slow.is_some_and(|s| s.0 == t.id) {
+                            self.slow = None;
+                        }
                     } else {
                         kept = false;
                     }
@@ -1145,6 +1235,7 @@ impl App {
                     no_bom: !t.bom,
                     disk: t.disk,
                     fresh: t.fresh,
+                    lossy: t.lossy && t.dirty(),
                     away: 0,
                 })
                 .chain(self.held.iter().cloned())
@@ -1545,6 +1636,7 @@ impl App {
                 // save mine: the file as it is now is the one written over (asked again if it changes once more)
                 0 => {
                     if let Some(t) = tab(self, id) {
+                        self.remember(t);
                         let path = self.tabs[t].path.clone();
                         self.tabs[t].disk = path.as_deref().and_then(store::stamp);
                         self.tabs[t].fresh = false;
@@ -1562,6 +1654,8 @@ impl App {
                 if i == 1
                     && let Some(t) = tab(self, id)
                 {
+                    // (made again: nothing to compare with, for this save only)
+                    self.remember(t);
                     self.tabs[t].disk = None;
                     self.save_tab(t, false, close, cx);
                 }
@@ -1571,6 +1665,7 @@ impl App {
                 if i == 0
                     && let Some(t) = tab(self, id)
                 {
+                    self.remember(t);
                     self.tabs[t].lossy = false;
                     self.save_tab(t, false, close, cx);
                 }
@@ -2453,8 +2548,8 @@ impl Handler for App {
                 cx.repaint();
             }
             Event::MouseUp { p, button, mods } => {
-                if self.tab().ed.dragging() {
-                    self.ed().mouse_up();
+                // (of every tab: Ctrl+Tab may have changed the one in front while the button was down)
+                if self.tabs.iter_mut().fold(false, |was, t| t.ed.mouse_up() | was) {
                     cx.capture(false);
                     self.pressed = None;
                     cx.repaint();
@@ -2553,7 +2648,7 @@ impl Handler for App {
             }
             Event::Timer(SAVE) => {
                 cx.timer(SAVE, None);
-                self.sh.borrow_mut().save_armed = false;
+                self.sh.borrow_mut().save_due = None;
                 self.keep_texts(cx);
             }
             Event::Timer(SPELL) => {
@@ -2604,12 +2699,15 @@ impl Handler for App {
             Event::Opened(msg) => self.opened(&msg, cx),
             // (Windows ends the program right after)
             Event::EndSession => {
+                self.leave_question();
                 self.flush();
             }
             // Explorer restarted: the icon near the clock is put back
             Event::TaskbarCreated => pads::refresh_tray(&self.sh),
             Event::Close => {
+                self.leave_question();
                 self.flush();
+                self.waits.clear();
                 pads::close_all_windows(&self.sh);
             }
             _ => {}
@@ -2635,6 +2733,12 @@ impl Handler for App {
         }
     }
 
+    fn field_back(&mut self, cx: &mut Cx) {
+        self.field_focus = self.field.is_some();
+        self.ed().focused = !self.field_focus;
+        cx.repaint();
+    }
+
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
@@ -2652,7 +2756,7 @@ impl App {
             && matches!(self.hits.at(p), Some(Hit::Editor))
     }
 
-    /// A message from another launch: "open\n<file>\n<file>", "show", "pad", "pads", "quit".
+    /// A message from another launch: "open\n<file>\n<file>", "wait\n<name>\n<file>", "show", "pad", "pads", "quit".
     pub fn opened(&mut self, msg: &str, cx: &mut Cx) {
         let mut lines = msg.lines();
         let noact = self.sh.borrow().noactivate;
@@ -2672,6 +2776,11 @@ impl App {
                 self.new_tab();
                 sys::show(self.win.hwnd, true, !noact);
             }
+            "wait" => {
+                if let (Some(name), Some(file)) = (lines.next(), lines.next()) {
+                    self.wait_for(name, Path::new(file));
+                }
+            }
             "show" => sys::show(self.win.hwnd, true, !noact),
             "pad" => self.new_pad(cx),
             "pads" => {
@@ -2682,6 +2791,15 @@ impl App {
             _ => {}
         }
         self.touch(cx);
+    }
+}
+
+/// A test build can have a disk that takes its time (PLUME_NOTEPAD_TEST_SLOW_DISK, in ms).
+fn test_slow_disk() {
+    if cfg!(feature = "test-hook")
+        && let Some(ms) = std::env::var("PLUME_NOTEPAD_TEST_SLOW_DISK").ok().and_then(|v| v.parse().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 }
 

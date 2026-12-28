@@ -47,7 +47,7 @@ Plume Music: local files and YouTube Music songs in one native player (Rust, Win
 ## Worst traps
 
 1. State that could not be read is never written over (`library::read_state`, `frozen`); keep that when adding a state file.
-2. Songs inserted for display have `added = 0` and vanish at the next launch unless kept (liked, played, in a playlist…).
+2. Songs inserted for display have `added = 0` and vanish at the next launch unless kept (liked, played, in a playlist, in the queue…).
 3. The audio engine is the clock: lyrics, clips and crossfade visuals follow `Status`, never their own timers; prepare `Cmd::Next` with the id you will `Load`.
 4. Every id from outside (Jam, community, file comments, phone) is validated before reaching yt-dlp, and yt-dlp gets `--` before URLs; tools are installed only when their checksum matches.
 5. Wrong lyrics or a wrong music video are worse than none: keep the strict `judge` / `find_clip` rules.

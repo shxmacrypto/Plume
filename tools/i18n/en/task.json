@@ -288,6 +288,11 @@
    "fr": "{} en utilise {}."
   },
   {
+   "id": 166,
+   "en": "{} uses {} of the processor.",
+   "fr": "{} utilise {} du processeur."
+  },
+  {
    "id": 57,
    "en": "End {}?",
    "fr": "Arrêter {} ?"
@@ -326,6 +331,11 @@
    "id": 64,
    "en": "It is a Windows service. Services are stopped from Windows' Services app.",
    "fr": "C'est un service de Windows. Les services s'arrêtent depuis l'application Services de Windows."
+  },
+  {
+   "id": 164,
+   "en": "Close its window instead.",
+   "fr": "Fermez plutôt sa fenêtre."
   },
   {
    "id": 65,
@@ -461,6 +471,11 @@
    "id": 68,
    "en": "{} was ended.",
    "fr": "{} a été arrêté."
+  },
+  {
+   "id": 165,
+   "en": "Windows is still closing {}.",
+   "fr": "Windows est encore en train de fermer {}."
   },
   {
    "id": 69,

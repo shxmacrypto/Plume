@@ -292,7 +292,9 @@ impl App {
                 None if it.sub.components().count() > 1 => (format!("{} · {}", it.sub.display(), size_text(it.size)), t.t3),
                 None => (size_text(it.size), t.t3),
             },
-            State::Waiting if matches!(self.tools, Tools::Installing(_)) => (format!("{} · {asked}", tr("Waiting for FFmpeg")), t.t3),
+            State::Waiting if matches!(self.tools, Tools::Installing(_)) && super::waits_for_ffmpeg(it) => {
+                (format!("{} · {asked}", tr("Waiting for FFmpeg")), t.t3)
+            }
             State::Waiting => (format!("{} · {asked}", tr("Waiting")), t.t3),
             State::Running => {
                 let mut s = format!("{} %", (it.frac * 100.0).floor() as u32);
@@ -491,7 +493,9 @@ impl App {
                 }
                 y += 23.0 + FIELD_H + 10.0;
                 let o = &self.set.opts;
-                let span = if o.trim_end > o.trim_start {
+                let span = if !self.trim_reads() {
+                    tr(super::BAD_TIME).to_string()
+                } else if o.trim_end > o.trim_start {
                     fill(tr("Keeps {t}"), &[&clock(o.trim_end - o.trim_start, true)])
                 } else {
                     tr("Keeps everything after the start").to_string()

@@ -63,11 +63,14 @@ def page(title, body, script=""):
 LOGIN = page("Login", "<form><input id=u name=user autocomplete=username><input id=p type=password name=pw autofocus></form>",
              "let last='';setInterval(()=>{const v=document.getElementById('u').value+'|'+document.getElementById('p').value;if(v!==last){last=v;rep('login-'+location.host+location.pathname,v)}},500);")
 
-EVIL_UI = page("Evil", "<h1>evil page</h1>", """
+# the logins put in the test vault, exactly as the interface names them: a refusal is about who asks, not about a wrong name
+KNOWN = [[0, "https://127.0.0.1:%d" % P1, "alice-https", "https"], [1, "http://localhost:%d" % P2, "bob-parent", "http"], [2, "http://sub.localhost:%d" % P3, "dan-child", "http"]]
+
+EVIL_UI = page("Evil", "<h1>evil page</h1>", "const KNOWN = %s;" % json.dumps(KNOWN) + """
 rep('evil-loaded', location.href + ' webview=' + !!(window.chrome && chrome.webview));
 window.R = (k, p) => rep('reveal', k + ':' + p);
 window.P = (l) => rep('vault-list', JSON.stringify(l));
-for (let k = 0; k < 6; k++) post({c: 'vault-reveal', i: k});
+for (const [i, o, u, s] of KNOWN) for (const c of ['vault-reveal', 'vault-copy', 'vault-del']) post({c, i, o, u, s});
 post({c: 'vault-list'});
 post({c: 'set', k: 'bmbar', v: true});
 """)
@@ -1007,7 +1010,7 @@ try:
     # Only when the person has not touched the mouse or keyboard for 2 minutes; Plume is put on top without
     # activation for the 3 seconds of the drag, every point is checked to belong to this test's Plume, and the cursor
     # goes back where it was.
-    if run("realdrop"):
+    if ONLY and "realdrop" in ONLY:  # (it moves the person's mouse: never without being asked for by its name)
         class LII(ctypes.Structure):
             _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
         lii = LII(ctypes.sizeof(LII), 0)

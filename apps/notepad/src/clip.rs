@@ -24,6 +24,20 @@ pub fn set(win: Window, text: &str) -> bool {
     win.copy_text(&text)
 }
 
+/// Opens the clipboard, tried again for a moment: another program, a clipboard history for example, may be reading it at
+/// this very instant (`Window::copy_text` waits as long).
+fn patiently(mut open: impl FnMut() -> bool) -> bool {
+    for tries in 0..6 {
+        if tries > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        if open() {
+            return true;
+        }
+    }
+    false
+}
+
 /// The text on the clipboard, if any.
 pub fn get(win: Window) -> Option<String> {
     #[cfg(feature = "test-hook")]
@@ -40,7 +54,7 @@ pub fn get(win: Window) -> Option<String> {
     };
     const CF_UNICODETEXT: u32 = 13;
     unsafe {
-        if IsClipboardFormatAvailable(CF_UNICODETEXT).is_err() || OpenClipboard(Some(win.hwnd)).is_err() {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT).is_err() || !patiently(|| OpenClipboard(Some(win.hwnd)).is_ok()) {
             return None;
         }
         let mut out = None;
@@ -57,5 +71,24 @@ pub fn get(win: Window) -> Option<String> {
         }
         let _ = CloseClipboard();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A clipboard another program holds for a moment is opened once it is free; one held all along is given up soon.
+    #[test]
+    fn the_clipboard_is_waited_for_a_moment() {
+        let start = std::time::Instant::now();
+        assert!(patiently(|| start.elapsed().as_millis() >= 40));
+        let mut tries = 0;
+        assert!(!patiently(|| {
+            tries += 1;
+            false
+        }));
+        assert_eq!(tries, 6);
+        assert!(patiently(|| true));
     }
 }

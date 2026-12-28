@@ -273,7 +273,16 @@ pub struct StressResult {
 impl StressResult {
     /// Passed: no reset, no wrong result, not stopped.
     pub fn passed(&self) -> bool {
-        !self.device_removed && self.errors == 0 && !self.stopped && self.failed_to_start.is_none()
+        !self.unstable() && !self.stopped && self.failed_to_start.is_none()
+    }
+    /// The settings failed, whether the test went to its end or not. (One that was stopped, or could not start, says
+    /// nothing of them.)
+    pub fn unstable(&self) -> bool {
+        self.device_removed || self.errors > 0
+    }
+    /// It ran, and nothing it saw is worth a warning.
+    pub fn calm(&self) -> bool {
+        !self.unstable() && self.failed_to_start.is_none() && !self.throttled()
     }
     /// The clock fell by more than a quarter under load (heat or power throttling).
     pub fn throttled(&self) -> bool {
@@ -306,11 +315,36 @@ impl Profiles {
     fn file() -> PathBuf {
         crate::settings::data_dir().join("gpu_profiles.json")
     }
+    /// To show or to apply them: none when the file can't be read. Never saved again from here (see
+    /// [`Profiles::to_change`]).
     pub fn load() -> Profiles {
-        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        Self::read().unwrap_or_default()
     }
-    pub fn save(&self) {
-        crate::settings::save_json(&Self::file(), self);
+    /// None: the file is there but can't be read, or is damaged.
+    pub fn read() -> Option<Profiles> {
+        match std::fs::read(Self::file()) {
+            Ok(b) => serde_json::from_slice(&b).ok(),
+            Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then(Profiles::default),
+        }
+    }
+    /// The profiles, about to be changed and saved again. A damaged file is first kept aside ("gpu_profiles.bad.json").
+    /// An error (Windows' own words) when the file can't be read now: it must not be written over.
+    pub fn to_change() -> Result<Profiles, String> {
+        let f = Self::file();
+        let b = match std::fs::read(&f) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Profiles::default()),
+            Err(e) => return Err(e.to_string()),
+        };
+        match serde_json::from_slice(&b) {
+            Ok(p) => Ok(p),
+            Err(_) => crate::engine::keep_aside(&f).map(|_| Profiles::default()).ok_or_else(|| crate::settings::disk_refused().into()),
+        }
+    }
+    /// False when it could not be written: the file is then as it was.
+    #[must_use]
+    pub fn save(&self) -> bool {
+        crate::settings::save_json(&Self::file(), self)
     }
     pub fn get(&self, name: &str) -> Option<&Profile> {
         self.list.iter().find(|p| p.name == name)
@@ -345,6 +379,18 @@ pub struct Guard {
     pub uptime: u64,
     /// "Keep these settings?" has not been answered yet: they are not kept if Plume Boost is gone.
     pub asking: bool,
+    /// Driver resets before this are not this change's: another one was tried since, and undone (0: all of them count,
+    /// from the change on).
+    pub resets_from: u64,
+}
+
+/// What gpu_guard.json holds when it can't be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoGuard {
+    /// Windows refuses to read it for now.
+    Unread,
+    /// It is damaged, as a PC that stops while it is written leaves it.
+    Damaged,
 }
 
 /// What the guard looks at.
@@ -357,9 +403,9 @@ pub struct Sight {
     pub uptime: u64,
     /// When Windows last shut down properly.
     pub clean_shutdown: u64,
-    /// The last sign of life before this start (0: not known).
+    /// The last sign of life before this start (0: not known, or Windows was not started again since the change).
     pub last_alive: u64,
-    /// Driver resets in the minutes after the change.
+    /// Driver resets blamed on the change (see [`Guard::blamed`]).
     pub resets: u32,
 }
 
@@ -457,7 +503,15 @@ impl Guard {
         crate::settings::data_dir().join("gpu_guard.json")
     }
     pub fn load() -> Option<Guard> {
-        std::fs::read(Self::file()).ok().and_then(|b| serde_json::from_slice(&b).ok())
+        Self::read().ok().flatten()
+    }
+    /// The guard, or none (no card was changed); an error when there is one but what it says is not known.
+    pub fn read() -> Result<Option<Guard>, NoGuard> {
+        match std::fs::read(Self::file()) {
+            Ok(b) => serde_json::from_slice(&b).map(Some).map_err(|_| NoGuard::Damaged),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(NoGuard::Unread),
+        }
     }
     /// False when it could not be written: then no card may be changed.
     #[must_use]
@@ -472,14 +526,22 @@ impl Guard {
         let _ = std::fs::remove_file(Self::file());
     }
 
+    /// The seconds in which a driver reset is blamed on this change (from, to).
+    pub fn blamed(&self) -> (u64, u64) {
+        (self.changed_at.max(self.resets_from), self.changed_at + GUARD_SECS)
+    }
+
+    /// Windows was started again since the change (by its time only when its number isn't known: a minute of tolerance).
+    pub fn restarted(&self, s: &Sight) -> bool {
+        if self.boot_id != 0 && s.boot_id != 0 { s.boot_id != self.boot_id } else { s.uptime < self.uptime || s.boot > self.boot + 60 }
+    }
+
     /// What to do with this guard now. Only trouble in the GUARD_SECS after the change is blamed on it.
     pub fn verdict(&self, s: &Sight) -> Verdict {
         if s.resets > 0 {
             return Verdict::Revert(Reason::DriverReset);
         }
-        // a start of Windows since the change (by its time only when its number isn't known: a minute of tolerance)
-        let restarted = if self.boot_id != 0 && s.boot_id != 0 { s.boot_id != self.boot_id } else { s.uptime < self.uptime || s.boot > self.boot + 60 };
-        if restarted {
+        if self.restarted(s) {
             if s.clean_shutdown < self.changed_at && (s.last_alive == 0 || s.last_alive <= self.changed_at + GUARD_SECS) {
                 return Verdict::Revert(Reason::UncleanRestart);
             }
@@ -655,8 +717,16 @@ mod tests {
     fn stress_verdicts() {
         let ok = StressResult { secs: 60.0, max_clock: Some(2700.0), min_clock_late: Some(2600.0), ..Default::default() };
         assert!(ok.passed() && !ok.throttled());
-        assert!(!StressResult { device_removed: true, ..ok.clone() }.passed());
-        assert!(!StressResult { errors: 3, ..ok.clone() }.passed());
-        assert!(StressResult { min_clock_late: Some(1500.0), ..ok }.throttled());
+        assert!(ok.calm() && !ok.unstable());
+        // (passed, unstable, calm) of each way a test ends
+        let says = |r: StressResult| (r.passed(), r.unstable(), r.calm());
+        assert_eq!(says(StressResult { device_removed: true, ..ok.clone() }), (false, true, false));
+        assert_eq!(says(StressResult { errors: 3, ..ok.clone() }), (false, true, false));
+        assert_eq!(says(StressResult { errors: 3, stopped: true, ..ok.clone() }), (false, true, false), "wrong results, then Stop");
+        assert_eq!(says(StressResult { stopped: true, ..ok.clone() }), (false, false, true));
+        assert_eq!(says(StressResult { failed_to_start: Some("no device".into()), ..Default::default() }), (false, false, false));
+        let slowed = StressResult { min_clock_late: Some(1500.0), ..ok };
+        assert!(slowed.throttled());
+        assert_eq!(says(slowed), (true, false, false));
     }
 }

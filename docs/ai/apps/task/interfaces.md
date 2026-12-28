@@ -9,9 +9,10 @@ Read this when you start Plume Task from another program or a test, or need an e
 | (none) | the window; a second launch brings the open one forward (its arguments are not passed on) |
 | `--end g:<pid>:<create>` | Apps page; once the list is read, the End dialog of the program holding that process (create = FILETIME start time) |
 | `--end p:<pid>:<create>` | same, for that one process |
-| `--page <apps|perf|startup|settings>` | opens on that page (unknown → apps) |
+| `--page <apps|perf|startup|settings>` | opens on that page (unknown → apps; without it, the page of last time) |
+| `--user <SID>` | beside one of the others: the account whose startup entries are "your account" ([internals-startup.md](internals-startup.md)). It only chooses what is read |
 
-`--end` and `--page startup` are what "Restart as administrator" passes (verb `runas`). Ending still needs the user's confirmation.
+`--end` and `--page startup` are what "Restart as administrator" passes (verb `runas`), with `--user`. Ending still needs the user's confirmation.
 
 ## Programs started
 
@@ -41,4 +42,4 @@ Package `plume-task`, feature `test-hook` (= `plume-ui/test-hook`).
 
 ## Test socket (`src/test_hook.rs`)
 
-One JSON per line on 127.0.0.1:`PLUME_TASK_TEST_PORT`: `state` (pages, numbers, the list's first rows), `hits`, `click {id}`, `dclick {id}`, `rclick {id}` (ids = `Debug` of `Hit`, e.g. `Header(Mem)`, `Row(3)`), `type {text}` (search field, or the line of "Run new task" while it is open), `key {vk, ctrl}`, `go {page}`, `select_pid {pid}`, `set {key, value}`, `scroll {y}`, `repaint`, `pretend_blocked {pid, why: elevated|system|service|gone}`, `pretend_refuse {on}`.
+One JSON per line on 127.0.0.1:`PLUME_TASK_TEST_PORT`: `state` (pages, numbers, the list's first rows), `hits`, `click {id}`, `dclick {id}`, `rclick {id}` (ids = `Debug` of `Hit`, e.g. `Header(Mem)`, `Row(3)`), `type {text}` (search field, or the line of "Run new task" while it is open), `key {vk, ctrl}`, `go {page}`, `select_pid {pid}`, `set {key, value}`, `scroll {y}`, `repaint`, `pretend_blocked {pid, why: elevated|system|service|own|gone}`, `pretend_slow {ms}` (Run new task takes that long to look for each file), `pretend_refuse {on}`.

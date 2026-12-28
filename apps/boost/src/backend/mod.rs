@@ -221,8 +221,9 @@ pub trait Backend: Send + Sync {
     fn service_start(&self, name: &str) -> Option<u32>;
     fn set_service_start(&self, name: &str, start: u32) -> Res;
 
-    /// A System Restore point named `desc`.
-    fn restore_point(&self, desc: &str) -> Res;
+    /// A System Restore point named `desc`. False: Windows said yes but made none, because it has one of the last 24
+    /// hours.
+    fn restore_point(&self, desc: &str) -> Res<bool>;
 
     // ── snapshots ────────────────────────────────────────────────────────────────────────────────────────────────
 

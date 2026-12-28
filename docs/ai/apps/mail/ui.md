@@ -69,7 +69,7 @@ Account dialog: fields 3 and 4 are shown only when `AccountForm::shows_servers()
 | Ctrl+U, Ctrl+D | read/unread, flag |
 | In search: Esc / Enter, Down, Tab | clear and close / go to first row |
 | In dialogs: Tab, Shift+Tab | next / previous field (compose order To, Cc, Bcc, Subject, body: `COMPOSE_ORDER`); past the last or the first one, the dialog's buttons |
-| Enter | next field; validates on the last field, with Ctrl, or on the password when both servers are valid (`enter_is_enough`) |
+| Enter | next field (a new line in a message); in a message nothing is sent without Ctrl; validates on the last field, with Ctrl, or on the password when both servers are valid (`enter_is_enough`) |
 | Esc | close the dialog (compose: saves a draft first; account check in progress: stop the check) |
 | Suggestions open: Up/Down, Enter/Tab, Esc | move, accept, hide |
 

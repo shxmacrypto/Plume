@@ -41,7 +41,7 @@
  "39": "MB",
  "40": "GB",
  "41": "TB",
- "42": ".",
+ "42": " ",
  "43": "Otwórz",
  "44": "Otwórz w nowej karcie",
  "45": "Wklej",
@@ -253,5 +253,7 @@
  "251": "Zamknięcie okna ją przerwie.",
  "252": "Zatrzymaj i zamknij",
  "253": "Ten plik jest tylko w sieci. Otwarcie go pobierze.",
- "254": "Poprzednie wersje"
+ "254": "Poprzednie wersje",
+ "255": "To jest kopia na tym komputerze. Zmiany nie są wysyłane na serwer.",
+ "256": "Pominięto: {}"
 }

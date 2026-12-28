@@ -37,13 +37,15 @@ The `look` values are read once per process: set them before the program starts.
 | `WM_APP_EDIT_BLUR` | `WM_APP + 3` | EDIT → window: focus lost |
 | `COPY_TEXT` | `0x504C_464D` | `dwData` of `WM_COPYDATA` sent by `Window::send_text`; payload UTF-8, at most 1 MiB accepted |
 | `TaskbarCreated` | registered message | Explorer to every window: `Event::TaskbarCreated` |
-| window property | the app's mark string, e.g. `PlumeBoostWindow` | `Window::mark`, `find` |
+| window property | the app's mark string, e.g. `PlumeBoostWindow` | `Window::mark`, `find`, `launch::start` |
+| window property | `PlumeTook` | the number of the text the window took last: its sender's process and a counter (`Window::send_text` that got no answer in time) |
+| mutex | `Local\<mark>Starting-<16 hex digits>` | `launch::start`: one per app, folder of programs and account; held until the program ends |
 | EDIT property | `PlumeGlassEdit` | single-line field painted on shared glass |
 | EDIT subclass id | 1 | `SetWindowSubclass(edit_proc)` |
 
 Apps choose `WM_APP + n` values of their own for tray icons and the like: avoid 1 to 3.
 
-`Event::Opened` receives whatever another program of the same folder sends with `send_text`; each app parses it as its own command line (often joined with `\n`). Treat it as untrusted input like `std::env::args`.
+`Event::Opened` receives whatever another program of the same folder sends with `send_text`; each app parses it as its own command line (often joined with `\n`). Treat it as untrusted input like the command line (`launch::args`).
 
 ## Process-wide state
 

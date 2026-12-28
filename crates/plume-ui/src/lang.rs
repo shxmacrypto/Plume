@@ -132,16 +132,47 @@ pub fn more() -> Option<Lang> {
     Some(current()).filter(|l| !matches!(l, Lang::En | Lang::Fr))
 }
 
+/// Whether `l` writes "1,5" rather than "1.5": all but English, Japanese and Chinese.
+pub fn decimal_comma(l: Lang) -> bool {
+    !matches!(l, Lang::En | Lang::Ja | Lang::Zh)
+}
+
+/// What groups the thousands in `l`: "1,234,567", "1 234 567", "1.234.567".
+pub fn thousands(l: Lang) -> char {
+    match l {
+        Lang::En | Lang::Ja | Lang::Zh => ',',
+        Lang::Fr => '\u{202f}',
+        Lang::Pl => '\u{a0}',
+        _ => '.',
+    }
+}
+
+/// A whole number as `l` writes it: 1234567 is "1,234,567" in English, "1.234.567" in German.
+pub fn count(l: Lang, n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(thousands(l));
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// A number written with a point and no thousands ("1.5", "0.56 ms"), with the decimal mark of `l`. To be shown only:
+/// a file, a log or another program's argument keeps the point.
+pub fn decimal(l: Lang, english: &str) -> String {
+    if decimal_comma(l) { english.replace('.', ",") } else { english.to_string() }
+}
+
 /// A size written in English ("3.4 MB", "820 KB", "12 B") as `l` writes it: "3,4 Mo" in French, "3,4 MB" where the
 /// decimal mark is a comma.
 pub fn size(l: Lang, english: &str) -> String {
-    match l {
-        Lang::En | Lang::Ja | Lang::Zh => english.to_string(),
-        Lang::Fr => {
-            let s = english.replace('.', ",");
-            s.strip_suffix('B').map(|n| format!("{n}o")).unwrap_or(s)
-        }
-        _ => english.replace('.', ","),
+    let s = decimal(l, english);
+    match s.strip_suffix('B') {
+        Some(n) if l == Lang::Fr => format!("{n}o"),
+        _ => s,
     }
 }
 
@@ -156,6 +187,34 @@ mod tests {
         assert_eq!(size(Lang::Fr, "12 B"), "12 o");
         assert_eq!(size(Lang::De, "2.50 GB"), "2,50 GB");
         assert_eq!(size(Lang::Ja, "2.50 GB"), "2.50 GB");
+    }
+
+    /// In the order of `Lang`: a number, a size and a duration in every language.
+    #[test]
+    fn numbers_as_each_language_writes_them() {
+        let wanted = [
+            ("1,234,567", "7.5 GB", "0.56 ms"),
+            ("1\u{202f}234\u{202f}567", "7,5 Go", "0,56 ms"),
+            ("1.234.567", "7,5 GB", "0,56 ms"),
+            ("1.234.567", "7,5 GB", "0,56 ms"),
+            ("1.234.567", "7,5 GB", "0,56 ms"),
+            ("1.234.567", "7,5 GB", "0,56 ms"),
+            ("1.234.567", "7,5 GB", "0,56 ms"),
+            ("1\u{a0}234\u{a0}567", "7,5 GB", "0,56 ms"),
+            ("1.234.567", "7,5 GB", "0,56 ms"),
+            ("1,234,567", "7.5 GB", "0.56 ms"),
+            ("1,234,567", "7.5 GB", "0.56 ms"),
+        ];
+        for ((l, code, _), (n, s, d)) in ALL.into_iter().zip(wanted) {
+            assert_eq!(count(l, 1_234_567), n, "{code}");
+            assert_eq!(size(l, "7.5 GB"), s, "{code}");
+            assert_eq!(decimal(l, "0.56 ms"), d, "{code}");
+            // nothing to group, nothing to change
+            assert_eq!((count(l, 0), count(l, 999)), ("0".into(), "999".into()), "{code}");
+            assert_eq!(decimal(l, "1500"), "1500", "{code}");
+        }
+        assert_eq!(count(Lang::De, 1000), "1.000");
+        assert_eq!(count(Lang::En, u64::MAX), "18,446,744,073,709,551,615");
     }
 
     #[test]

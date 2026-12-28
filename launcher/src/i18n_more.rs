@@ -54,6 +54,9 @@ static ES: Strings = Strings {
     uninstall_open_title: "¿Cerrar estas aplicaciones para desinstalarlas?",
     uninstall_open: "Abiertas ahora: {apps}.\n\nUna aplicación con trabajo sin guardar te pregunta primero.",
     partly: "Plume Suite está instalada, pero estas aplicaciones conservan la versión que tenían: {apps}.\n\n{error}",
+    boost_title: "Algunos ajustes de Windows siguen modificados",
+    boost_text: "Plume Boost no pudo deshacer todos los cambios en Windows. Es posible que necesite permisos de administrador. Si Windows te pide confirmación, acepta la solicitud.\n\nSi desinstalas Plume Boost, estos ajustes quedarán como están. Para restaurarlos más adelante, vuelve a instalar Plume Boost.",
+    boost_anyway: "Desinstalar de todos modos",
 };
 
 #[rustfmt::skip]
@@ -90,6 +93,9 @@ static DE: Strings = Strings {
     uninstall_open_title: "Diese Apps schließen, um sie zu deinstallieren?",
     uninstall_open: "Jetzt geöffnet: {apps}.\n\nEine App mit nicht gespeicherter Arbeit fragt Sie zuerst.",
     partly: "Plume Suite ist installiert, aber diese Apps behalten ihre bisherige Version: {apps}.\n\n{error}",
+    boost_title: "Einige Windows-Einstellungen sind noch geändert",
+    boost_text: "Plume Boost konnte nicht alle Änderungen an Windows rückgängig machen. Möglicherweise sind Administratorrechte nötig. Bestätigen Sie in diesem Fall die Windows-Abfrage.\n\nBei der Deinstallation bleiben diese Einstellungen erhalten. Um sie später zurückzusetzen, installieren Sie Plume Boost erneut.",
+    boost_anyway: "Trotzdem deinstallieren",
 };
 
 #[rustfmt::skip]
@@ -126,6 +132,9 @@ static IT: Strings = Strings {
     uninstall_open_title: "Chiudere queste app per disinstallarle?",
     uninstall_open: "Aperte ora: {apps}.\n\nUn'app con lavoro non salvato te lo chiede prima.",
     partly: "Plume Suite è installata, ma queste app mantengono la versione che avevano: {apps}.\n\n{error}",
+    boost_title: "Alcune impostazioni di Windows sono ancora modificate",
+    boost_text: "Plume Boost non ha potuto annullare tutte le modifiche a Windows. Potrebbero servire i diritti di amministratore. In tal caso, accetta la richiesta di Windows.\n\nSe disinstalli Plume Boost, queste impostazioni resteranno come sono. Per ripristinarle in seguito, reinstalla Plume Boost.",
+    boost_anyway: "Disinstalla comunque",
 };
 
 #[rustfmt::skip]
@@ -162,6 +171,9 @@ static PT: Strings = Strings {
     uninstall_open_title: "Fechar estes apps para desinstalá-los?",
     uninstall_open: "Abertos agora: {apps}.\n\nUm app com trabalho não salvo pergunta antes.",
     partly: "O Plume Suite está instalado, mas estes apps continuam com a versão que tinham: {apps}.\n\n{error}",
+    boost_title: "Algumas configurações do Windows continuam alteradas",
+    boost_text: "O Plume Boost não conseguiu desfazer todas as alterações no Windows. Talvez seja necessária a permissão de administrador. Nesse caso, aceite a solicitação do Windows.\n\nSe desinstalar o Plume Boost, essas configurações ficarão como estão. Para restaurá-las depois, reinstale o Plume Boost.",
+    boost_anyway: "Desinstalar mesmo assim",
 };
 
 #[rustfmt::skip]
@@ -198,6 +210,9 @@ static NL: Strings = Strings {
     uninstall_open_title: "Deze apps sluiten om ze te verwijderen?",
     uninstall_open: "Nu open: {apps}.\n\nEen app met niet-opgeslagen werk vraagt het je eerst.",
     partly: "Plume Suite is geïnstalleerd, maar deze apps houden de versie die ze hadden: {apps}.\n\n{error}",
+    boost_title: "Sommige Windows-instellingen zijn nog gewijzigd",
+    boost_text: "Plume Boost kon niet alle wijzigingen in Windows ongedaan maken. Misschien zijn beheerdersrechten nodig. Bevestig in dat geval het verzoek van Windows.\n\nAls je Plume Boost verwijdert, blijven deze instellingen zoals ze zijn. Installeer Plume Boost opnieuw om ze later te herstellen.",
+    boost_anyway: "Toch verwijderen",
 };
 
 #[rustfmt::skip]
@@ -234,6 +249,9 @@ static PL: Strings = Strings {
     uninstall_open_title: "Zamknąć te aplikacje, aby je odinstalować?",
     uninstall_open: "Teraz otwarte: {apps}.\n\nAplikacja z niezapisaną pracą najpierw zapyta.",
     partly: "Plume Suite jest zainstalowana, ale te aplikacje zachowują dotychczasową wersję: {apps}.\n\n{error}",
+    boost_title: "Niektóre ustawienia systemu Windows nadal są zmienione",
+    boost_text: "Plume Boost nie mógł cofnąć wszystkich zmian w systemie Windows. Mogą być potrzebne uprawnienia administratora. Jeśli system poprosi o zgodę, potwierdź.\n\nPo odinstalowaniu programu ustawienia pozostaną bez zmian. Aby je później przywrócić, zainstaluj ponownie Plume Boost.",
+    boost_anyway: "Odinstaluj mimo to",
 };
 
 #[rustfmt::skip]
@@ -270,6 +288,9 @@ static TR: Strings = Strings {
     uninstall_open_title: "Bu uygulamalar kaldırılmak için kapatılsın mı?",
     uninstall_open: "Şu anda açık: {apps}.\n\nKaydedilmemiş çalışması olan uygulama önce size sorar.",
     partly: "Plume Suite yüklendi, ancak şu uygulamalar önceki sürümünde kaldı: {apps}.\n\n{error}",
+    boost_title: "Bazı Windows ayarları eski hâline dönmedi",
+    boost_text: "Plume Boost, Windows’ta yaptığı tüm değişiklikleri geri alamadı. Yönetici izni gerekebilir. Windows izin isterse onayla.\n\nPlume Boost’u kaldırırsan bu ayarlar olduğu gibi kalır. Daha sonra geri yüklemek için Plume Boost’u yeniden kur.",
+    boost_anyway: "Yine de kaldır",
 };
 
 #[rustfmt::skip]
@@ -306,6 +327,9 @@ static JA: Strings = Strings {
     uninstall_open_title: "アンインストールするために、これらのアプリを閉じますか？",
     uninstall_open: "開いているアプリ：{apps}。\n\n保存していない作業があるアプリは、先に確認します。",
     partly: "Plume Suite をインストールしましたが、次のアプリは以前のバージョンのままです：{apps}。\n\n{error}",
+    boost_title: "一部の Windows 設定が元に戻っていません",
+    boost_text: "Plume Boost が Windows に加えた変更の一部を元に戻せませんでした。管理者の許可が必要な場合があります。Windows の確認画面が表示されたら許可してください。\n\nこのまま削除すると、変更された設定はそのまま残ります。後から元に戻すには、Plume Boost を再インストールしてください。",
+    boost_anyway: "このまま削除",
 };
 
 #[rustfmt::skip]
@@ -342,4 +366,7 @@ static ZH: Strings = Strings {
     uninstall_open_title: "要关闭这些应用以卸载吗？",
     uninstall_open: "当前已打开：{apps}。\n\n有未保存内容的应用会先询问你。",
     partly: "Plume Suite 已安装，但以下应用保留原来的版本：{apps}。\n\n{error}",
+    boost_title: "部分 Windows 设置尚未还原",
+    boost_text: "Plume Boost 未能撤销对 Windows 所做的全部更改。可能需要管理员权限。如果 Windows 提示你授权，请确认。\n\n如果仍要卸载，这些设置将保持现状。若要稍后还原，请重新安装 Plume Boost。",
+    boost_anyway: "仍要卸载",
 };

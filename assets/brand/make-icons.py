@@ -7,6 +7,8 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 # name -> SVG source ; Plume Web keeps the original logo
+# (the apps that get no more updates: their icons are drawn, the picture of the family leaves them out)
+RETIRED = {"plume-pdf", "plume-media", "plume-calendar", "plume-notepad", "plume-task"}
 LOGOS = {
     "plume-web": os.path.join(HERE, "plume-web.svg"),
     "plume-suite": os.path.join(HERE, "plume-suite.svg"),
@@ -69,7 +71,8 @@ def main():
             img = Image.open(big).convert("RGBA")
             if img.getpixel((2, 2))[3] != 0:
                 sys.exit("the background of %s is not transparent" % name)
-            sheet.append((name, img))
+            if name not in RETIRED:
+                sheet.append((name, img))
             if name == "plume-web":
                 continue  # its files already exist: plume-web-256.png and plume-web.ico
             img.resize((256, 256), Image.LANCZOS).save(os.path.join(HERE, name + "-256.png"))

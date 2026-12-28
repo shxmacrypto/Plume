@@ -104,7 +104,7 @@ impl App {
                 self.open_seq(seq, pos, keys, cx);
             }
         }
-        self.decoded.retain(|(p, _)| !list.contains(p));
+        self.decoded.retain(|k| !list.contains(&k.path));
         let s = self.win.sender();
         std::thread::spawn(move || {
             let gone = files::recycle(&list);
@@ -115,6 +115,9 @@ impl App {
     }
 
     fn deleted(&mut self, gone: &[PathBuf], asked: usize, cx: &mut Cx) {
+        for scan in [&self.scanning, &self.pin_scanning].into_iter().flatten() {
+            scan.deleted.lock().unwrap_or_else(|e| e.into_inner()).extend(gone.iter().cloned());
+        }
         self.lib.retain(|i| !gone.contains(&i.path));
         self.extra.retain(|i| !gone.contains(&i.path));
         for items in self.pin_cache.values_mut() {
@@ -122,7 +125,7 @@ impl App {
         }
         self.words.clear();
         self.sel.retain(|p| !gone.contains(p));
-        crate::library::save_index(&self.lib);
+        crate::library::save_index(&self.lib, crate::library::save_number());
         self.refresh_list();
         if gone.len() == asked {
             self.say(tr("Moved to the Recycle Bin"), cx);

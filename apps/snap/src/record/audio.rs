@@ -12,11 +12,11 @@ use std::{
         mpsc,
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows::Win32::{
     Media::Audio::*,
-    System::Com::{CLSCTX_ALL, CoCreateInstance},
+    System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +46,13 @@ pub fn listen(what: Source, n: usize, clock: Arc<Mutex<Clock>>, mixer: Arc<Mutex
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel();
     let over = stop.clone();
+    // (nothing to lay: only a look at the clock)
     let lay = move |t: i64, piece: &[Frame]| {
-        let at = clock.lock().unwrap_or_else(|e| e.into_inner()).place(t);
+        let at = {
+            let mut c = clock.lock().unwrap_or_else(|e| e.into_inner());
+            c.look(super::clock::now(), super::clock::awake());
+            c.place(t).filter(|_| !piece.is_empty())
+        };
         if let Some(at) = at {
             mixer.lock().unwrap_or_else(|e| e.into_inner()).push(n, at, piece);
         }
@@ -85,11 +90,28 @@ pub fn listen(what: Source, n: usize, clock: Arc<Mutex<Clock>>, mixer: Arc<Mutex
     ok.then_some(l)
 }
 
-/// Follows the default device until it stops working or the recording ends.
+/// The number Windows gives to a device.
+fn number(d: &IMMDevice) -> Option<String> {
+    unsafe {
+        let p = d.GetId().ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        s
+    }
+}
+
+/// Another device became the default one. When Windows does not say which it is, the present one is kept.
+fn moved(open: Option<&str>, now: Option<&str>) -> bool {
+    matches!((open, now), (Some(a), Some(b)) if a != b)
+}
+
+/// Follows the default device until it stops working, another one takes its place, or the recording ends.
 fn follow(what: Source, over: &AtomicBool, lay: &impl Fn(i64, &[Frame]), mut ready: impl FnMut()) -> windows::core::Result<()> {
     unsafe {
         let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = all.GetDefaultAudioEndpoint(if what == Source::Pc { eRender } else { eCapture }, eConsole)?;
+        let usual = || all.GetDefaultAudioEndpoint(if what == Source::Pc { eRender } else { eCapture }, eConsole);
+        let device = usual()?;
+        let id = number(&device);
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let format = WAVEFORMATEX {
             wFormatTag: 1, // PCM
@@ -110,8 +132,17 @@ fn follow(what: Source, over: &AtomicBool, lay: &impl Fn(i64, &[Frame]), mut rea
         client.Start()?;
         ready();
         let r = (|| -> windows::core::Result<()> {
+            let mut looked = Instant::now();
             while !over.load(Relaxed) {
                 std::thread::sleep(Duration::from_millis(10));
+                lay(0, &[]);
+                // (Windows says nothing to a device that is no longer the default one: it only becomes silent)
+                if looked.elapsed() > Duration::from_secs(1) {
+                    looked = Instant::now();
+                    if moved(id.as_deref(), usual().ok().and_then(|d| number(&d)).as_deref()) {
+                        return Ok(());
+                    }
+                }
                 while capture.GetNextPacketSize()? > 0 {
                     let (mut p, mut n, mut flags, mut t) = (std::ptr::null_mut(), 0u32, 0u32, 0u64);
                     capture.GetBuffer(&mut p, &mut n, &mut flags, None, Some(&mut t))?;
@@ -152,5 +183,17 @@ fn made_up(what: Source, over: &AtomicBool, lay: &impl Fn(i64, &[Frame])) {
             lay(start + n * super::clock::SECOND / RATE as i64, &piece);
             n += 480;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_default_device_is_followed() {
+        assert!(moved(Some("speakers"), Some("headphones")));
+        assert!(!moved(Some("speakers"), Some("speakers")));
+        assert!(!moved(Some("speakers"), None) && !moved(None, Some("speakers")), "not known: the present one goes on");
     }
 }

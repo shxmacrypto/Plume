@@ -13,13 +13,15 @@
 //!   {"cmd":"event","what":"reset"}         the imaginary PC: "reset" (driver reset), "crash", "restart",
 //!                                        "slow", "brakes", "blind" (what could not be read), "update"
 //!   {"cmd":"guard"}                        the crash guard checks now
+//!   {"cmd":"shot","file":"C:/a.bmp"}       a picture of the window, taken where it is drawn (nothing on the screen is
+//!                                        needed); the file is there once it is whole
 
 use crate::{
     engine::Status,
     tweaks::TWEAKS,
     ui::{App, Page},
 };
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -27,6 +29,24 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+
+thread_local! { static SHOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
 
 pub fn start(win: Window) {
     let Some(port) = std::env::var("PLUME_BOOST_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
@@ -131,6 +151,11 @@ fn run(sender: &Sender, line: &str) -> String {
                     app.check_guard(cx);
                     json!({ "ok": true })
                 }
+                "shot" => {
+                    SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+                    cx.repaint();
+                    json!({ "ok": true })
+                }
                 _ => json!({ "error": "unknown command" }),
             },
             None => json!({ "error": "no app" }),
@@ -179,7 +204,7 @@ fn state(app: &mut App) -> Value {
         "busy": app.busy,
         "snaps": app.snaps.as_ref().map(|(a, b)| json!({ "before_plan": a.plan, "after_plan": b.plan, "before_timer": a.timer.map(|t| t.0), "after_timer": b.timer.map(|t| t.0), "before_wake": a.wake.map(|w| w.median_us), "after_wake": b.wake.map(|w| w.median_us) })),
         "wake": app.wake.map(|w| json!({ "median_us": w.median_us, "p99_us": w.p99_us, "n": w.n })),
-        "live": { "samples": l.samples, "plan": l.plan, "cpu": l.cpu_name, "cpu_mhz": l.cpu_mhz, "base_mhz": l.base_mhz, "timer": l.timer.map(|t| vec![t.0, t.1, t.2]), "mem_used": l.mem_used, "mem_total": l.mem_total, "gpus": l.gpus.iter().map(|g| json!({ "name": g.name, "clock": g.clock })).collect::<Vec<_>>() },
+        "live": { "samples": l.samples, "card_points": l.hist.gpu_mhz.len(), "cpu_points": l.hist.cpu_pct.len(), "plan": l.plan, "cpu": l.cpu_name, "cpu_mhz": l.cpu_mhz, "base_mhz": l.base_mhz, "timer": l.timer.map(|t| vec![t.0, t.1, t.2]), "mem_used": l.mem_used, "mem_total": l.mem_total, "gpus": l.gpus.iter().map(|g| json!({ "name": g.name, "clock": g.clock })).collect::<Vec<_>>() },
         "rates": l.rates,
         "checking": app.checking,
         "report": app.report.as_ref().map(|r| json!({ "found": r.found.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(), "know": r.know.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(), "fine": r.fine.len(), "unread": r.unread.len() })),
@@ -203,6 +228,7 @@ fn state(app: &mut App) -> Value {
             "signin_blocked": app.set.gpu_signin_blocked,
             "notice": app.set.gpu_notice,
             "guard": crate::gpu::Guard::load().is_some(),
+            "guard_looking": app.guard_looking,
             "tel": app.live.tel,
             "monitor": app.monitor.as_ref().map(|w| w.hwnd.0 as isize),
         },

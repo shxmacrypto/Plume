@@ -64,6 +64,7 @@ pub enum Target {
     Screen(isize),
     /// The tests' picture: drawn here, nothing of the person's screen.
     #[cfg(any(test, feature = "test-hook"))]
+    #[cfg_attr(not(feature = "test-hook"), allow(dead_code))]
     Fake { w: u32, h: u32, fps: u32 },
 }
 

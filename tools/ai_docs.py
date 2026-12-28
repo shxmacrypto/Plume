@@ -167,7 +167,7 @@ def maps():
             f"at the line given by `SYMBOLS.md`.\n\n| File | Lines | Tokens | Items | What it says about itself |\n|---|---:|---:|---:|---|\n" + "\n".join(rows) + "\n")
         out[f"{DOCS}/{area}/SYMBOLS.md"] = (
             head + "items, with their line\n\nSearch this file (`rg -n \"name\" SYMBOLS.md`), do not read it whole. `line: item — what its comment says`. Unit tests are left out.\n"
-            + "\n".join(syms) + "\n")
+            + "\n".join(line.rstrip() for line in syms) + "\n")
     out.update(lists(every))
     return out
 
