@@ -8,8 +8,8 @@ Read this when you need the start-up order, the two windows and their shared mod
 2. Single instance (skipped with `PLUME_CLIPBOARD_TEST_PORT`), `plume_ui::launch::start`: a copy that is open, or starting at the same moment, gets `panel` (`--panel`) or `open` (nothing with `--background`) and this process returns; one that is closing is waited for.
 3. DPI awareness per-monitor v2, `OleInitialize`, `Gfx::new`.
 4. `Model::load` (settings, history, prune), `i18n::set`.
-5. Main window: "Plume Clipboard", 1000×700, min 780×540, handler `ui::App`; marked; hidden with `--background`.
-6. Panel window: `PANEL_W` 400 × `PANEL_H` 480, never activated at creation, handler `ui::panel::Panel`; `make_popup` turns it into `WS_POPUP` + `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, rounded corners (`DWMWA_WINDOW_CORNER_PREFERENCE` = 2), DWM transitions off, hidden.
+5. Main window: "Plume Clipboard", 1000×700, min 800×540, handler `ui::App`; marked; hidden with `--background`.
+6. Panel window: `PANEL_W` 680 × `PANEL_H` 470, never activated at creation, handler `ui::panel::Panel`; `make_popup` turns it into `WS_POPUP` + `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, rounded corners (`DWMWA_WINDOW_CORNER_PREFERENCE` = 2), DWM transitions off, hidden.
 7. Both `Window`s stored in the `Model`; `Model::register_hotkey`; `Model::seal_pictures` (pictures left in the other form, [store](internals-store.md)).
 8. `AddClipboardFormatListener(main)` unless `PLUME_CLIPBOARD_LISTEN=0`.
 9. Timer `PRUNE` every 60 s on the main window; tray icon with `App::tray_tip`.
@@ -17,9 +17,9 @@ Read this when you need the start-up order, the two windows and their shared mod
 
 ## Shared model (`src/model.rs`)
 
-`Model` in `Rc<RefCell<…>>`, shared by both handlers: `dir`, `store`, `set`, `theme`, `dirty`, `saver` (history thread), `version` (bumped on each change; both windows rebuild their lists when it changes), `own_seq`, `autostart`, `hotkey`/`hotkey_ok`, `main`/`panel` windows, `log` (≤ 200 lines, test socket only).
+`Model` in `Rc<RefCell<…>>`, shared by both handlers: `dir`, `store`, `set`, `theme`, `dirty`, `saver` (history thread), `version` (bumped on each change; both windows rebuild their lists when it changes), `seen` (the clipboard's number when it was last read), `autostart`, `hotkey`/`hotkey_ok`, `main`/`panel` windows, `log` (≤ 200 lines, test socket only).
 
-Timers of the main window (`model.rs`): `SAVE` 1 (1200 ms after a change), `PRUNE` 2 (60 s), `RETRY` 3 (80 ms, clipboard busy), `TOAST` 4 (50 ms ticks while a toast is up, `TOAST_SECS` 4.5), `REVEAL` 5 (200 ms while an item is revealed), `CHECK` 6 (after a save: did it reach the disk?). Panel timers (`src/ui/panel.rs`): `BLINK` 10 (caret, 530 ms), `PASTE` 11 (60 ms), `REVEAL` 12.
+Timers of the main window (`model.rs`): `SAVE` 1 (1200 ms after a change), `PRUNE` 2 (60 s), `RETRY` 3 (80 ms, then longer: clipboard busy or data late), `TOAST` 4 (50 ms ticks while a toast is up, `TOAST_SECS` 4.5), `REVEAL` 5 (200 ms while an item is revealed), `CHECK` 6 (after a save: did it reach the disk?). Panel timers (`src/ui/panel.rs`): `BLINK` 10 (caret, 530 ms), `PASTE` 11 (60 ms), `REVEAL` 12.
 
 ## Threads
 

@@ -29,11 +29,13 @@ pub struct Settings {
     pub large_mb: u64,
     /// Duplicates are looked for among files from this size (MB).
     pub dup_mb: u64,
+    /// Files and folders the user asked never to be suggested.
+    pub never: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "system".into(), lang: "system".into(), recycle: true, old_days: 90, large_mb: 500, dup_mb: 10 }
+        Settings { theme: "system".into(), lang: "system".into(), recycle: true, old_days: 90, large_mb: 500, dup_mb: 10, never: vec![] }
     }
 }
 

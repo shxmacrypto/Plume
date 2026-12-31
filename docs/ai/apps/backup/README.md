@@ -18,6 +18,9 @@ Plume Backup: scheduled backups of folders to a drive, folder or network share, 
 | a plan field or setting | `src/engine.rs` (`Plan`), `src/settings.rs` | [data.md](data.md), [recipes.md](recipes.md) |
 | the state and facts of a plan | `src/ui/status.rs` | [ui.md](ui.md) |
 | the restore page | `src/ui/restore_view.rs` | [ui.md](ui.md), [internals-restore.md](internals-restore.md) |
+| the backups of another PC or a deleted plan | `src/engine.rs` (`plan_folders`), `src/ui/mod.rs` (`open_others`, `show_backups`) | [internals-restore.md](internals-restore.md) |
+| encrypted plans | `src/lock.rs`, `src/ui/locked.rs`, `src/engine.rs` (`of_lock`, `Way`) | [internals-encryption.md](internals-encryption.md) |
+| files that are only in the cloud | `src/engine.rs` (`CLOUD`, `Ctx::left`), `Plan::cloud` | [internals-engine.md](internals-engine.md) |
 | a view or control | `src/ui/paint.rs`, `src/ui/mod.rs` (`act`) | [ui.md](ui.md) |
 | the Today page line | `src/today.rs` | [internals-scheduling.md](internals-scheduling.md) |
 
@@ -30,6 +33,7 @@ Plume Backup: scheduled backups of folders to a drive, folder or network share, 
 - [interfaces.md](interfaces.md): command line, `--ensure-plan` and `--run-plan`, window messages, environment variables, test hook.
 - [internals-engine.md](internals-engine.md): destination layout, meta file, run algorithm for both modes, excludes, retention.
 - [internals-restore.md](internals-restore.md): snapshots, browsing, where files go back, restore rules.
+- [internals-encryption.md](internals-encryption.md): keys, password, recovery text, the encrypted files, their rules.
 - [internals-scheduling.md](internals-scheduling.md): schedule rules, queue, destination resolution, tray, notifications, Today page.
 - [recipes.md](recipes.md): add a plan option, setting, text, schedule, failure, CLI option; change the layout.
 - [tests.md](tests.md): every unit test, driving the window, gaps.
@@ -42,3 +46,4 @@ Plume Backup: scheduled backups of folders to a drive, folder or network share, 
 3. Write through `copy_file` (temporary name, then rename); only `temp` holds leftovers.
 4. `Plan::folder` is set once: renaming a plan must keep it.
 5. `plans.json` belongs to the running window: command-line requests must be handed to it.
+6. The list of a folder gives stale sizes and dates: compare with `Ctx::now`, never with what `scan` read.

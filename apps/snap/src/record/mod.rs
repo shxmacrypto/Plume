@@ -17,7 +17,7 @@ use mix::Mixer;
 use std::{
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
     },
     time::Duration,
@@ -58,13 +58,15 @@ pub enum Trouble {
     Write,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Done {
     /// The finished file (None: nothing could be saved, or it was thrown away).
     pub file: Option<PathBuf>,
     pub size: (u32, u32),
     pub secs: u32,
     pub trouble: Option<Trouble>,
+    /// The files before this one, when it was cut and went on by itself.
+    pub before: Vec<Done>,
 }
 
 /// What the window asks and reads while it goes.
@@ -73,10 +75,15 @@ pub struct Ctl {
     stop: AtomicBool,
     pause: AtomicBool,
     discard: AtomicBool,
-    /// Length so far (100 ns); -1 until the first picture.
+    /// Length so far (100 ns) of the file being written; -1 until the first picture.
     pub length: AtomicI64,
+    /// That of the files before it.
+    earlier: AtomicI64,
     /// The file is being finished.
     pub closing: AtomicBool,
+    /// It goes through the memory, not the graphics card.
+    #[cfg(feature = "test-hook")]
+    pub memory: AtomicBool,
 }
 
 impl Ctl {
@@ -94,7 +101,7 @@ impl Ctl {
         self.pause.load(Relaxed)
     }
     pub fn seconds(&self) -> u32 {
-        (self.length.load(Relaxed).max(0) / SECOND) as u32
+        ((self.earlier.load(Relaxed) + self.length.load(Relaxed).max(0)) / SECOND) as u32
     }
 }
 
@@ -114,11 +121,11 @@ pub fn bits(w: u32, h: u32, fps: u32, quality: &str) -> u32 {
     ((w as f64 * h as f64 * rate * per) as u32).clamp(800_000, 60_000_000)
 }
 
-/// Without the graphics card, the pictures that wait for the encoder are whole, up to 38 MB each: when too many do, the
+/// Without the graphics card, the pictures that wait for the encoder are whole, up to 14 MB each: when too many do, the
 /// `n`th is left out. Until the encoder has given its first one (`begun`), more are allowed, and one goes to it every
 /// second in any case: it waits for some before it starts.
 fn late((waiting, begun): (u64, bool), v: &mf::Video, n: i64) -> bool {
-    let most = (400 << 20).max(v.w as u64 * v.h as u64 * 4 * if begun { 12 } else { 32 });
+    let most = (150 << 20).max(video::nv12_len(v.w, v.h) as u64 * if begun { 12 } else { 32 });
     waiting >= most && (begun || n % v.fps as i64 != 0)
 }
 
@@ -138,7 +145,7 @@ pub fn start(w: Want, end: impl FnOnce(Done) + Send + 'static) -> Arc<Ctl> {
 }
 
 fn nothing(t: Trouble) -> Done {
-    Done { file: None, size: (0, 0), secs: 0, trouble: Some(t) }
+    Done { trouble: Some(t), ..Default::default() }
 }
 
 fn run(w: &Want, ctl: &Ctl) -> Done {
@@ -151,44 +158,154 @@ fn run(w: &Want, ctl: &Ctl) -> Done {
     if [&w.work, &w.folder].iter().any(|d| files::free_space(d).is_some_and(|f| f < NEED)) {
         return nothing(Trouble::DiskFull);
     }
-    let part = files::free_path(&w.work, &format!("rec-{}", w.name), "part.mp4");
     let mut ways = vec![Way::Card, Way::Memory];
-    if std::env::var("PLUME_SNAP_RECORD_PATH").as_deref() == Ok("memory") {
+    if memory_only() || !card_encodes(&w.work) {
         ways.remove(0);
     }
+    // (a recording that is cut goes on by the way that asks the least of the card, twice at most)
+    ways.push(Way::Memory);
     let mut last = Trouble::Write;
-    for way in ways {
+    let mut made: Vec<Piece> = vec![];
+    for (n, way) in ways.iter().copied().enumerate() {
+        if n + 1 == ways.len() && made.is_empty() {
+            break;
+        }
+        let part = files::free_path(&w.work, &format!("rec-{}", w.name), "part.mp4");
+        #[cfg(feature = "test-hook")]
+        ctl.memory.store(way == Way::Memory, Relaxed);
         match take(w, ctl, way, &part) {
-            Ok((size, trouble)) => {
-                ctl.closing.store(true, Relaxed);
-                if ctl.discard.load(Relaxed) {
-                    let _ = std::fs::remove_file(&part);
-                    return Done { file: None, size, secs: 0, trouble: None };
+            Ok((size, moments, trouble)) => {
+                let long = ctl.length.swap(0, Relaxed).max(0);
+                ctl.earlier.fetch_add(long, Relaxed);
+                made.push(Piece { part, size, long, moments });
+                // the encoder gave up, or the driver of the card started again: what comes now goes in another file
+                // (all are finished at the end only, for that takes a while)
+                last = Trouble::Write;
+                if trouble != Some(Trouble::Write) || ctl.stop.load(Relaxed) {
+                    return close(w, ctl, &made, trouble);
                 }
-                let secs = ctl.length.load(Relaxed).max(0) as f64 / SECOND as f64;
-                let file = finish(&part, &w.folder, &w.name);
-                let trouble = if file.is_none() { Some(Trouble::Write) } else { trouble };
-                return Done { file, size, secs: secs.round() as u32, trouble };
             }
             Err(t) => {
-                // nothing was recorded that way: the other one, from the start
+                // nothing was recorded that way: the other one
                 last = t;
+                ctl.length.store(-1, Relaxed);
                 let _ = std::fs::remove_file(&part);
-                if ctl.stop.load(Relaxed) || !matches!(t, Trouble::Write) {
+                if ctl.discard.load(Relaxed) || !matches!(t, Trouble::Write) {
                     break;
                 }
             }
         }
     }
-    if ctl.discard.load(Relaxed) {
-        return Done { file: None, size: (0, 0), secs: 0, trouble: None };
+    if made.is_empty() && !ctl.discard.load(Relaxed) {
+        return nothing(last);
     }
-    nothing(last)
+    // (asked to stop while it was starting again: nothing went wrong)
+    close(w, ctl, &made, (!ctl.stop.load(Relaxed)).then_some(last))
+}
+
+/// The size, the moments of the pictures, then the end ([`mf::tidy`]), and what ended it.
+type Taken = ((u32, u32), Vec<i64>, Option<Trouble>);
+
+/// One file written by [`take`].
+struct Piece {
+    part: PathBuf,
+    size: (u32, u32),
+    long: i64,
+    moments: Vec<i64>,
+}
+
+/// What was written becomes the files the person gets, or goes away.
+fn close(w: &Want, ctl: &Ctl, made: &[Piece], trouble: Option<Trouble>) -> Done {
+    ctl.closing.store(true, Relaxed);
+    if ctl.discard.load(Relaxed) {
+        for p in made {
+            let _ = std::fs::remove_file(&p.part);
+        }
+        return Done::default();
+    }
+    let mut all: Vec<Done> = made
+        .iter()
+        .map(|p| {
+            let file = finish(&p.part, &w.folder, &w.name, &p.moments);
+            let trouble = file.is_none().then_some(Trouble::Write);
+            Done { file, size: p.size, secs: (p.long as f64 / SECOND as f64).round() as u32, trouble, before: vec![] }
+        })
+        .collect();
+    let bad = all.iter().find_map(|d| d.trouble);
+    all.retain(|d| d.file.is_some());
+    match all.pop() {
+        Some(d) => Done { trouble: bad.or(trouble), before: all, ..d },
+        None => nothing(Trouble::Write),
+    }
+}
+
+/// The person who reads the options of a recording is about to ask for one: the card's encoder is tried meanwhile, so that
+/// the first recording starts as fast as the next ones.
+pub fn get_ready() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let work = files::dir().join("recording");
+        if !memory_only() && std::fs::create_dir_all(&work).is_ok() {
+            let _ = std::thread::Builder::new().name("ready".into()).spawn(move || card_encodes(&work));
+        }
+    });
+}
+
+/// (tests)
+fn memory_only() -> bool {
+    std::env::var("PLUME_SNAP_RECORD_PATH").as_deref() == Ok("memory")
+}
+
+/// The encoder of the graphics card gives pictures back. Tried once, before the first recording: on some PCs it takes all
+/// it is given and never gives anything, or does not answer at all, and the whole recording would be lost. It takes about
+/// a second, up to three on a busy PC.
+fn card_encodes(work: &Path) -> bool {
+    static YES: OnceLock<bool> = OnceLock::new();
+    *YES.get_or_init(|| {
+        let file = work.join("trial.mp4");
+        answers(Duration::from_secs(6), move || {
+            crate::pic::init_thread();
+            let r = mf::Session::start().and_then(|_mf| try_card(&file));
+            let _ = std::fs::remove_file(&file);
+            r.unwrap_or(false)
+        })
+    })
+}
+
+/// What `f` says, on a thread of its own. False: no answer in that time (the thread is left where it is stuck).
+fn answers(most: Duration, f: impl FnOnce() -> bool + Send + 'static) -> bool {
+    let (say, hear) = std::sync::mpsc::channel();
+    let made = std::thread::Builder::new().name("trial".into()).spawn(move || say.send(f()));
+    made.is_ok() && hear.recv_timeout(most).unwrap_or(false)
+}
+
+/// A few pictures through the card, up to a finished file.
+fn try_card(file: &Path) -> windows::core::Result<bool> {
+    let v = mf::Video { w: 1280, h: 720, fps: 30, bits: 2_000_000 };
+    let card = Card::new(Way::Card)?;
+    let manager = mf::manager(&card.unknown()?)?;
+    let mut convert = Convert::new(&card, &v, Some(&manager))?;
+    let sink = mf::Sink::new(file, &v, false, Some(&manager))?;
+    let shown = video::Shown { tex: card.texture(v.w, v.h, false)?, w: v.w, h: v.h };
+    let (step, begin) = (SECOND / 30, std::time::Instant::now());
+    let mut n = 0;
+    while !sink.waiting().1 {
+        if begin.elapsed() > Duration::from_secs(4) {
+            return Ok(false);
+        }
+        if let Some(s) = convert.sample(&card, &shown, &v)? {
+            sink.picture(&s, n * step, step)?;
+            n += 1;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    sink.finish()?;
+    Ok(true)
 }
 
 /// Records until asked to stop. An error means that there is nothing in the file; once some of it is written, what
 /// goes wrong only ends it.
-fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Option<Trouble>), Trouble> {
+fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<Taken, Trouble> {
     let write = |_| Trouble::Write;
     let card = Card::new(way).map_err(write)?;
     let manager = match way {
@@ -210,11 +327,13 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
     }
     let sink = mf::Sink::new(part, &v, !ears.is_empty(), manager.as_ref()).map_err(write)?;
 
+    // (it goes on after a cut: a file was written before this one)
+    let again = ctl.earlier.load(Relaxed) > 0;
     // the first picture: at once for a screen, when it draws something for a window
     let begin = std::time::Instant::now();
     while source.shown.is_none() {
         source.follow(&card).map_err(|_| Trouble::NoPicture)?;
-        if ctl.stop.load(Relaxed) || begin.elapsed() > Duration::from_secs(5) {
+        if ctl.discard.load(Relaxed) || again && ctl.stop.load(Relaxed) || begin.elapsed() > Duration::from_secs(5) {
             return Err(Trouble::NoPicture);
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -240,8 +359,10 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
     let mut next = 0i64;
     let mut trouble = None;
     let mut looked = begin;
-    let mut written = 0u32;
-    while !ctl.stop.load(Relaxed) {
+    let mut moments = vec![];
+    // (asked to stop while it was getting ready: what was on the screen is still recorded, in one picture)
+    let owed = |none: bool| none && !again && !ctl.discard.load(Relaxed) && !ctl.paused() && begin.elapsed() < Duration::from_secs(5);
+    while !ctl.stop.load(Relaxed) || owed(moments.is_empty()) {
         let now = clock::now();
         lock().look(now, clock::awake());
         if ctl.paused() {
@@ -263,12 +384,12 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
                 None => Ok(None),
             });
             let r = r.and_then(|s| match s {
-                Some(s) => sink.picture(&s, n * step, step).map(|()| written += 1),
+                Some(s) => sink.picture(&s, n * step, step).map(|()| moments.push(n * step)),
                 None => Ok(()),
             });
             // (the sound a little behind the pictures: a piece of it may still be on its way)
             if let Err(_e) = r.and_then(|()| sound(at - SECOND / 5)) {
-                if written < v.fps {
+                if moments.len() < v.fps as usize {
                     return Err(Trouble::Write);
                 }
                 trouble = Some(Trouble::Write);
@@ -297,10 +418,9 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
     let long = lock().length(end);
     lock().pause(end);
     ctl.length.store(long, Relaxed);
-    ctl.closing.store(true, Relaxed);
-    if written == 0 {
-        return Err(Trouble::Write);
-    }
+    let Some(last) = moments.last() else { return Err(Trouble::Write) };
+    moments.push(long.max(last + step));
+    ctl.closing.store(trouble != Some(Trouble::Write), Relaxed);
     // the last pieces of sound
     std::thread::sleep(Duration::from_millis(if ears.is_empty() { 0 } else { 60 }));
     let ok = sound(long).is_ok();
@@ -309,19 +429,19 @@ fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Optio
     if sink.finish().is_err() || !ok {
         trouble = trouble.or(Some(Trouble::Write));
     }
-    Ok(((v.w, v.h), trouble))
+    Ok(((v.w, v.h), moments, trouble))
 }
 
 /// The recorded pieces become an ordinary MP4 in `folder`. When that does not work (no room for a second copy), the
 /// file goes there as it was recorded: most players read it as well.
-fn finish(part: &Path, folder: &Path, name: &str) -> Option<PathBuf> {
+fn finish(part: &Path, folder: &Path, name: &str, moments: &[i64]) -> Option<PathBuf> {
     let size = std::fs::metadata(part).ok()?.len();
     let to = files::free_path(folder, name, "mp4");
     let mut tmp = to.clone().into_os_string();
     tmp.push(".tmp.mp4");
     let tmp = PathBuf::from(tmp);
     let room = files::free_space(folder).is_none_or(|f| f > size + (64 << 20));
-    if room && mf::tidy(part, &tmp).is_ok() && std::fs::rename(&tmp, &to).is_ok() {
+    if room && mf::tidy(part, &tmp, moments).is_ok() && std::fs::rename(&tmp, &to).is_ok() {
         let _ = std::fs::remove_file(part);
         return Some(to);
     }
@@ -388,8 +508,8 @@ pub fn rescue(work: &Path, folder: &Path) -> Vec<Done> {
             let _ = std::fs::remove_file(&part);
             continue;
         };
-        if let Some(f) = finish(&part, folder, &name) {
-            out.push(Done { file: Some(f), size, secs: (long / SECOND) as u32, trouble: None });
+        if let Some(f) = finish(&part, folder, &name, &[]) {
+            out.push(Done { file: Some(f), size, secs: (long as f64 / SECOND as f64).round() as u32, ..Default::default() });
         }
     }
     out
@@ -489,12 +609,8 @@ mod tests {
         let sink = mf::Sink::new(&part, &v, true, None).unwrap();
         let step = SECOND / 30;
         for n in 0..180i64 {
-            let s = mf::sample_of(320 * 240 * 4, |b| {
-                for (i, p) in b.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    *p = if (i as i64 % 320) < n { [0, 0, 255, 0] } else { [(i / 320) as u8, 80, 0, 0] };
-                }
-            })
-            .unwrap();
+            let px: Vec<u8> = (0..320 * 240).flat_map(|i| if (i % 320) < n { [0, 0, 255, 0] } else { [(i / 320) as u8, 80, 0, 0] }).collect();
+            let s = mf::sample_of(video::nv12_len(320, 240), |b| video::nv12(&px, 320, b)).unwrap();
             sink.picture(&s, n * step, step).unwrap();
             sink.sound(n * 1600, &[[500, -500]; 1600]).unwrap();
         }
@@ -526,10 +642,247 @@ mod tests {
         assert!(!d.join("out").join("E.mp4").exists());
         assert_eq!(done.len(), 3, "{done:?}");
         assert_eq!((done[0].size, done[0].secs), ((320, 240), 6));
-        assert!(done[1].secs >= 1 && done[1].secs < 6, "{:?}", done[1]);
+        let long = |n: usize| look(done[n].file.as_ref().unwrap()).unwrap().1;
+        assert!(done[1].secs >= 1 && long(1) < long(0), "{:?}", done[1]);
         let tidy = std::fs::read(d.join("out").join("A.mp4")).unwrap();
         assert!(!tidy.windows(4).any(|w| w == b"moof"), "an ordinary file");
         assert_eq!(std::fs::read_dir(d.join("work")).unwrap().count(), 0, "nothing is left behind");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A picture of four colours, recorded for real in several sizes and both ways, has them in the file, read the way the
+    /// file says it was written.
+    #[test]
+    fn colours_are_the_same_in_every_size() {
+        crate::pic::init_thread();
+        let Ok(_mf) = mf::Session::start() else {
+            eprintln!("no Media Foundation here: not tested");
+            return;
+        };
+        let d = std::env::temp_dir().join(format!("plume-snap-test-colours-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let want: [[u8; 3]; 4] = [[220, 40, 40], [60, 180, 60], [40, 80, 220], [250, 250, 250]];
+        let mut wrong = vec![];
+        for (way, name) in [(Way::Card, "card"), (Way::Memory, "memory")] {
+            let made = Card::new(way).and_then(|c| match way {
+                Way::Card => c.unknown().and_then(|u| mf::manager(&u)).map(|m| (c, Some(m))),
+                Way::Memory => Ok((c, None)),
+            });
+            let Ok((card, manager)) = made else {
+                eprintln!("no {name} here: not tested");
+                continue;
+            };
+            for (w, h) in [(322u32, 242u32), (642, 362), (1280, 720), (1920, 1080)] {
+                let v = mf::Video { w, h, fps: 30, bits: 4_000_000 };
+                let file = d.join(format!("{name}-{w}.mp4"));
+                let made = Convert::new(&card, &v, manager.as_ref()).and_then(|c| mf::Sink::new(&file, &v, false, manager.as_ref()).map(|s| (c, s)));
+                let Ok((mut convert, sink)) = made else {
+                    eprintln!("no encoder for {name} {w} x {h}: not tested");
+                    continue;
+                };
+                let shown = video::Shown { tex: card.texture(w, h, false).unwrap(), w, h };
+                let px: Vec<u8> = (0..w * h).flat_map(|i| want[((i % w) * 4 / w) as usize]).collect();
+                let px: Vec<u8> = px.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+                unsafe { card.ctx.UpdateSubresource(&shown.tex, 0, None, px.as_ptr() as _, w * 4, 0) };
+                let step = SECOND / 30;
+                for n in 0..40 {
+                    // (a refusal here is what sends every recording to the other way, without a word)
+                    if let Some(s) = convert.sample(&card, &shown, &v).unwrap() {
+                        sink.picture(&s, n * step, step).unwrap_or_else(|e| panic!("{name} {w} x {h}: {e:?}"));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                sink.finish().unwrap();
+                let seen = first_picture(&file, w, h);
+                for (i, c) in want.iter().enumerate() {
+                    let got = seen[i];
+                    if got.iter().zip(c).any(|(a, b)| a.abs_diff(*b) > 6) {
+                        wrong.push(format!("{name} {w} x {h}: {c:?} is read {got:?}"));
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Pictures of a bar that grows, recorded for real at these moments (in images, the last one is the end), and the
+    /// finished file. None: this PC has no encoder of that kind.
+    fn recorded(way: Way, d: &Path, moments: &[i64]) -> Option<PathBuf> {
+        std::fs::create_dir_all(d).unwrap();
+        let v = mf::Video { w: 640, h: 360, fps: 30, bits: 2_000_000 };
+        let step = SECOND / 30;
+        let card = Card::new(way).ok()?;
+        let manager = match way {
+            Way::Card => Some(mf::manager(&card.unknown().ok()?).ok()?),
+            Way::Memory => None,
+        };
+        let part = d.join("a.part.mp4");
+        let mut convert = Convert::new(&card, &v, manager.as_ref()).ok()?;
+        let sink = mf::Sink::new(&part, &v, false, manager.as_ref()).ok()?;
+        let shown = video::Shown { tex: card.texture(v.w, v.h, false).unwrap(), w: v.w, h: v.h };
+        for n in &moments[..moments.len() - 1] {
+            let px: Vec<u8> = (0..v.w * v.h).flat_map(|i| [if (i % v.w) as i64 / 5 < *n { 220 } else { 30 }; 4]).collect();
+            unsafe { card.ctx.UpdateSubresource(&shown.tex, 0, None, px.as_ptr() as _, v.w * 4, 0) };
+            let s = loop {
+                if let Some(s) = convert.sample(&card, &shown, &v).unwrap() {
+                    break s;
+                }
+                std::thread::sleep(Duration::from_millis(3));
+            };
+            sink.picture(&s, n * step, step).unwrap();
+        }
+        sink.finish().unwrap();
+        let known: Vec<i64> = moments.iter().map(|n| n * step).collect();
+        finish(&part, d, "a", &known)
+    }
+
+    /// When each picture of a file is shown, whether the file says that a player can begin there, and whether it can.
+    fn pictures(file: &Path) -> Vec<(i64, bool, bool)> {
+        use windows::Win32::Media::MediaFoundation::*;
+        let r = mf::reader(file).unwrap();
+        let mut all = vec![];
+        loop {
+            let (mut flags, mut time, mut sample) = (0u32, 0i64, None);
+            unsafe { r.ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0, None, Some(&mut flags), Some(&mut time), Some(&mut sample)).unwrap() };
+            if let Some(s) = sample {
+                let said = unsafe { s.GetUINT32(&MFSampleExtension_CleanPoint) }.is_ok_and(|y| y != 0);
+                all.push((time, said, mf::whole(&s).unwrap()));
+            }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                return all;
+            }
+        }
+    }
+
+    /// On a PC that has too much to do, pictures are left out: the others stay at their moment, up to the end of the file.
+    #[test]
+    fn pictures_left_out_move_no_other() {
+        crate::pic::init_thread();
+        let Ok(_mf) = mf::Session::start() else { return };
+        let d = std::env::temp_dir().join(format!("plume-snap-test-gaps-{}", std::process::id()));
+        let step = SECOND / 30;
+        let given: Vec<i64> = (0..20).chain([27, 28, 41, 42, 43, 60, 75, 76, 90, 119, 125]).collect();
+        for way in [Way::Card, Way::Memory] {
+            let Some(file) = recorded(way, &d, &given) else {
+                eprintln!("no encoder of one kind here: not tested");
+                continue;
+            };
+            let seen: Vec<i64> = pictures(&file).iter().map(|p| (p.0 + step / 2) / step).collect();
+            assert_eq!(seen, given[..given.len() - 1], "on the card: {}", way == Way::Card);
+            let long = unsafe { mf::duration(&mf::reader(&file).unwrap()) }.unwrap();
+            assert!((long - 125 * step).abs() < step, "up to the end: {long}");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// A player can begin every two seconds at least, and where the file says so.
+    #[test]
+    fn a_video_can_be_entered_in_its_middle() {
+        crate::pic::init_thread();
+        let Ok(_mf) = mf::Session::start() else { return };
+        let d = std::env::temp_dir().join(format!("plume-snap-test-enter-{}", std::process::id()));
+        for way in [Way::Card, Way::Memory] {
+            let Some(file) = recorded(way, &d, &(0..=200).collect::<Vec<i64>>()) else {
+                eprintln!("no encoder of one kind here: not tested");
+                continue;
+            };
+            let all = pictures(&file);
+            let begin: Vec<usize> = (0..all.len()).filter(|n| all[*n].2).collect();
+            eprintln!("on the card: {}, a player can begin at {begin:?}", way == Way::Card);
+            assert_eq!(all.iter().position(|p| p.1 && !p.2), None, "said, and not true");
+            assert!(begin[0] == 0 && begin.iter().chain(&[200]).collect::<Vec<_>>().windows(2).all(|w| w[1] - w[0] <= 61), "{begin:?}");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// Ten seconds of a screen where nothing moves take little room, by the card's encoder too.
+    #[test]
+    fn a_still_screen_makes_a_small_file() {
+        crate::pic::init_thread();
+        let Ok(_mf) = mf::Session::start() else { return };
+        let made = Card::new(Way::Card).and_then(|c| c.unknown().and_then(|u| mf::manager(&u)).map(|m| (c, m)));
+        let Ok((card, manager)) = made else {
+            eprintln!("no card here: not tested");
+            return;
+        };
+        let v = mf::Video { w: 1280, h: 720, fps: 30, bits: 4_000_000 };
+        let file = std::env::temp_dir().join(format!("plume-snap-test-still-{}.mp4", std::process::id()));
+        let made = Convert::new(&card, &v, Some(&manager)).and_then(|c| mf::Sink::new(&file, &v, false, Some(&manager)).map(|s| (c, s)));
+        let Ok((mut convert, sink)) = made else {
+            eprintln!("no encoder of the card here: not tested");
+            return;
+        };
+        let shown = video::Shown { tex: card.texture(v.w, v.h, false).unwrap(), w: v.w, h: v.h };
+        let px: Vec<u8> = (0..v.w * v.h).flat_map(|i| [(i / v.w / 3) as u8, (i % v.w / 5) as u8, 90, 255]).collect();
+        unsafe { card.ctx.UpdateSubresource(&shown.tex, 0, None, px.as_ptr() as _, v.w * 4, 0) };
+        let (step, mut n) = (SECOND / 30, 0);
+        while n < 300 {
+            if let Some(s) = convert.sample(&card, &shown, &v).unwrap() {
+                sink.picture(&s, n * step, step).unwrap();
+                n += 1;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        sink.finish().unwrap();
+        let size = std::fs::metadata(&file).unwrap().len();
+        let _ = std::fs::remove_file(&file);
+        eprintln!("ten still seconds: {size} bytes");
+        assert!(size < v.bits as u64 / 8 * 10 / 3, "{size} bytes");
+    }
+
+    /// The colour in the middle of each quarter of the width, by the numbers of BT.709.
+    fn first_picture(file: &Path, w: u32, h: u32) -> [[u8; 3]; 4] {
+        use windows::Win32::Media::MediaFoundation::*;
+        let r = mf::reader(file).unwrap();
+        let video = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        unsafe {
+            assert_eq!(r.GetNativeMediaType(video, 0).unwrap().GetUINT32(&MF_MT_YUV_MATRIX).unwrap(), MFVideoTransferMatrix_BT709.0 as u32);
+            let t = mf::media_type().unwrap();
+            t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).unwrap();
+            t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12).unwrap();
+            r.SetCurrentMediaType(video, None, &t).unwrap();
+            loop {
+                let (mut flags, mut sample) = (0u32, None);
+                r.ReadSample(video, 0, None, Some(&mut flags), None, Some(&mut sample)).unwrap();
+                assert!(flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 == 0, "no picture");
+                let Some(s) = sample else { continue };
+                // (the decoder's own size, known with its first picture: lines and columns are added at the end)
+                let size = r.GetCurrentMediaType(video).unwrap().GetUINT64(&MF_MT_FRAME_SIZE).unwrap();
+                let (pw, ph) = ((size >> 32) as usize, size as u32 as usize);
+                let b = s.ConvertToContiguousBuffer().unwrap();
+                let (mut at, mut long) = (std::ptr::null_mut(), 0);
+                b.Lock(&mut at, None, Some(&mut long)).unwrap();
+                let all = std::slice::from_raw_parts(at, long as usize).to_vec();
+                b.Unlock().unwrap();
+                assert!(all.len() >= pw * ph * 3 / 2);
+                return [1, 3, 5, 7].map(|k| {
+                    let (x, y) = ((w * k / 8) as usize & !1, (h / 2) as usize & !1);
+                    let light = 255.0 / 219.0 * (all[y * pw + x] as f32 - 16.0);
+                    let at = pw * ph + y / 2 * pw + x;
+                    let [u, v] = [0, 1].map(|i| 255.0 / 224.0 * (all[at + i] as f32 - 128.0));
+                    [light + 1.5748 * v, light - 0.1873 * u - 0.4681 * v, light + 1.8556 * u].map(|c| c.round().clamp(0.0, 255.0) as u8)
+                });
+            }
+        }
+    }
+
+    /// The card's encoder is only used when it gives something back; one that never answers is not waited for.
+    #[test]
+    fn a_silent_encoder_is_left_alone() {
+        let begin = std::time::Instant::now();
+        assert!(!answers(Duration::from_millis(50), || {
+            std::thread::sleep(Duration::from_secs(5));
+            true
+        }));
+        assert!(begin.elapsed() < Duration::from_secs(4) && answers(Duration::from_secs(5), || true) && !answers(Duration::from_secs(5), || false));
+        assert!(!answers(Duration::from_secs(5), || panic!("a trial that falls")));
+        let d = std::env::temp_dir().join(format!("plume-snap-test-trial-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let begin = std::time::Instant::now();
+        let yes = card_encodes(&d);
+        eprintln!("the card encodes: {yes}, known in {:?}", begin.elapsed());
+        assert_eq!((card_encodes(&d), std::fs::read_dir(&d).unwrap().count()), (yes, 0));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -545,7 +898,7 @@ mod tests {
     #[test]
     fn a_picture_is_left_out_when_too_many_wait() {
         let v = |w, h| mf::Video { w, h, fps: 60, bits: 0 };
-        let of = |w: u64, h: u64, n: u64| w * h * 4 * n;
+        let of = |w: u64, h: u64, n: u64| w * h * 3 / 2 * n;
         let is = |w: u32, h: u32, n: u64, begun: bool| late((of(w as u64, h as u64, n), begun), &v(w, h), 7);
         assert!(!is(4096, 2304, 0, true) && !is(4096, 2304, 11, true) && is(4096, 2304, 12, true));
         assert!(!is(1920, 1080, 45, true) && is(1920, 1080, 60, true));
@@ -566,7 +919,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("plume-snap-test-late-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let v = mf::Video { w: 1280, h: 720, fps: 30, bits: 8_000_000 };
-        let size = v.w as u64 * v.h as u64 * 4;
+        let size = video::nv12_len(v.w, v.h) as u64;
         let mut seed = 1u32;
         let noise: Vec<u8> = (0..size as usize / 4 + 64)
             .flat_map(|_| {
@@ -609,7 +962,7 @@ mod tests {
         let last = sink.waiting().0;
         sink.finish().unwrap();
         eprintln!("started after {first}, {given} given of 90, {} waiting at most, {last} bytes at the end", most / size);
-        assert!(given >= 4 && most <= size * 4 && last == 0);
+        assert!(given >= 4 && most < size * 5 && last == 0, "{given} {most} {last}");
         let (seen, long) = look(&d.join("a")).unwrap();
         assert!(seen == (v.w, v.h) && long > first * step, "{long}");
         let _ = std::fs::remove_dir_all(&d);
@@ -708,12 +1061,32 @@ mod tests {
         }
     }
 
+    /// The desktop of this thread is the one that is on the screen.
+    fn on_the_screen() -> bool {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetThreadDesktop(thread: u32) -> isize;
+            fn GetUserObjectInformationW(of: isize, what: i32, to: *mut i32, size: u32, needed: *mut u32) -> i32;
+        }
+        let mut yes = 0;
+        // SAFETY: the signatures Windows documents; 6 (UOI_IO) writes one BOOL
+        unsafe {
+            GetUserObjectInformationW(GetThreadDesktop(windows::Win32::System::Threading::GetCurrentThreadId()), 6, &mut yes, 4, std::ptr::null_mut()) != 0
+                && yes != 0
+        }
+    }
+
     /// Windows.Graphics.Capture for real, on a window made here. One that forbids captures gives nothing of itself.
     #[test]
     fn a_real_window_is_recorded_and_a_protected_one_is_not() {
         crate::pic::init_thread();
         if !mf::present() || !windows::Graphics::Capture::GraphicsCaptureSession::IsSupported().unwrap_or(false) {
             eprintln!("no encoder or no capture here: not tested");
+            return;
+        }
+        // (the desktop the tests hide on: Windows captures nothing there)
+        if !on_the_screen() {
+            eprintln!("this desktop is not the one on the screen: not tested");
             return;
         }
         let d = std::env::temp_dir().join(format!("plume-snap-test-win-{}", std::process::id()));

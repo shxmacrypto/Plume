@@ -83,6 +83,7 @@ def files_moved(root, media, a, b, ph):
     try:
         h = app.h
         h(cmd="open", path=file)
+        h.wait(lambda s: not s["waiting"][2], 60, "the project opened")
         time.sleep(0.5)
         ids = {os.path.basename(m["abs"]): m["id"] for m in h.state()["project"]["media"]}
         hits = [x["id"] for x in h(cmd="hits")]
@@ -112,6 +113,7 @@ def files_moved(root, media, a, b, ph):
         h(cmd="save")
         check(open(file, encoding="utf-8").read() == old, "the first project did not change")
         h(cmd="open", path=st["file"])
+        h.wait(lambda s: not s["waiting"][2], 60, "the project opened")
         check(len(clips(h, "text")) == 1 and all(os.path.exists(m["abs"]) for m in h.state()["project"]["media"]), "the second reloads whole, its files found")
 
         # Esc during a drag: nothing moved, nothing to undo
@@ -148,6 +150,7 @@ def files_moved(root, media, a, b, ph):
 
         # closing during an export asks; the answer is followed
         h(cmd="open", path=os.path.join(root, "elsewhere", "Second version.plumecut"))
+        h.wait(lambda s: not s["waiting"][2], 60, "the project opened")
         h(cmd="export", res=1080, aspect="16:9", codec="hevc", hw=False)
         h.wait(lambda s: s["export"]["state"] == "running", 20, "export running")
         check(h(cmd="close")["asks"], "closing during an export asks first")
@@ -184,6 +187,7 @@ def captions_and_voice(root, file):
     try:
         h = app.h
         h(cmd="open", path=file)
+        h.wait(lambda s: not s["waiting"][2], 60, "the project opened")
         n = len(tracks(h))
         h(cmd="tab", bin="text")
         press(h, "Project")
@@ -207,8 +211,9 @@ def captions_and_voice(root, file):
         h(cmd="seek", frame=45)
         time.sleep(0.4)
         check(press(h, 'Tool("voice")'), "the microphone button")
+        # (on a busy PC FFmpeg gives its first picture late: the film then catches up with the voice)
         time.sleep(2.0)
-        st = h.state()
+        st = h.wait(lambda s: s["playhead"] > 60, 20, "the film")
         check(st["voice"] is not None and st["voice"] > 1 and st["playhead"] > 60, "it records while the film plays: %s s, frame %d" % (st["voice"], st["playhead"]))
         shot(h, "27-recording")
         h(cmd="key", vk=0x20)
@@ -239,6 +244,7 @@ def captions_and_voice(root, file):
     try:
         h = app.h
         h(cmd="open", path=file)
+        h.wait(lambda s: not s["waiting"][2], 60, "the project opened")
         n = len(os.listdir(os.path.dirname(file)))
         press(h, 'Tool("voice")')
         st = h.state()

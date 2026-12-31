@@ -5,16 +5,20 @@
 //   plume-music.exe plume-music://jam/<code>     the same, and asks to join that Jam
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
+mod accounts;
 mod align;
 mod art;
 mod artist;
 mod audio;
+mod beat;
 mod cache;
 mod clip;
 mod community;
 mod devices;
 mod direct;
 mod eq;
+mod facts;
 mod files;
 mod header;
 mod history;
@@ -37,6 +41,7 @@ mod order;
 mod recap;
 mod romanize;
 mod settings;
+mod smart;
 mod smtc;
 mod tags;
 mod taskbar;
@@ -47,9 +52,11 @@ mod there;
 mod today;
 mod translate;
 mod ui;
+mod uploads;
 mod viz;
 mod wasapi;
 mod watch;
+mod wave;
 mod webpage;
 mod yt;
 mod zip;
@@ -66,7 +73,8 @@ use windows::{
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-            WindowsAndMessaging::{WM_DPICHANGED, WM_SETTINGCHANGE},
+            Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
+            WindowsAndMessaging::{WM_DPICHANGED, WM_DROPFILES, WM_SETTINGCHANGE},
         },
     },
     core::HSTRING,
@@ -97,6 +105,21 @@ fn alone() -> bool {
 /// Plume Web's, else Windows' (`plume_ui::look`).
 pub fn system_dark() -> bool {
     plume_ui::look::dark("system")
+}
+
+/// The paths of files dropped on the window.
+fn dropped(drop: HDROP) -> Vec<std::path::PathBuf> {
+    unsafe {
+        let list = (0..DragQueryFileW(drop, u32::MAX, None))
+            .map(|i| {
+                let mut name = vec![0u16; DragQueryFileW(drop, i, None) as usize + 1];
+                let len = DragQueryFileW(drop, i, Some(&mut name)) as usize;
+                String::from_utf16_lossy(&name[..len]).into()
+            })
+            .collect();
+        DragFinish(drop);
+        list
+    }
 }
 
 /// When this copy of the program was started (milliseconds, Windows' clock).
@@ -161,6 +184,7 @@ fn main() {
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| Box::new(ui::App::new(win, g, dark))).expect("window");
     win.mark(&mark);
+    unsafe { DragAcceptFiles(win.hwnd, true) };
     // the buttons under the window's preview in the taskbar: given when the taskbar says its button is there,
     // redrawn with Windows' colors, and their clicks
     let (created, sender) = (taskbar::created_msg(), win.sender());
@@ -177,6 +201,16 @@ fn main() {
                 }
             });
             return None;
+        }
+        // files dropped on the window: songs to play, a list, or what another service exported (ui/accounts.rs)
+        if msg == WM_DROPFILES {
+            let files = dropped(HDROP(wp.0 as _));
+            sender.send(move |h, cx| {
+                if let Some(app) = ui::with_app(h) {
+                    app.dropped(files, cx);
+                }
+            });
+            return Some(LRESULT(0));
         }
         let button = taskbar::clicked(msg, wp)?;
         sender.send(move |h, cx| {

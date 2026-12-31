@@ -20,6 +20,11 @@ pub fn hello_path() -> PathBuf {
     data_dir().join("hello.bin")
 }
 
+/// A form being filled when Windows closed the session (sealed as the vault is).
+pub fn form_path() -> PathBuf {
+    data_dir().join("form.bin")
+}
+
 /// Auto-lock choices, in minutes (0: never).
 pub const AUTOLOCK: [u32; 6] = [1, 5, 10, 30, 60, 0];
 /// Clipboard clearing choices, in seconds.

@@ -154,11 +154,13 @@ pub fn offset(song: &[f32], clip: &[f32]) -> Option<f64> {
     let hay = haystack(&mut planner, clip, piece);
     let slack = (SLACK * RATE) as i64;
     let longer = clip.len() as i64 - song.len() as i64;
+    // (a clip cut shorter: what follows the cut comes earlier in it)
+    let back = slack + (-longer).max(0);
     // pieces from a fifth to four fifths of the song
     let mut found: Vec<f64> = Vec::new();
     for i in 1..=5 {
         let start = ((song.len() - piece) as f64 * i as f64 / 6.0) as usize;
-        let from = (start as i64 - slack).max(0) as usize;
+        let from = (start as i64 - back).max(0) as usize;
         let to = (start as i64 + longer.max(0) + slack).max(0) as usize;
         if let Some((k, c)) = best_fit(&mut planner, &hay, &song[start..start + piece], from, to)
             && c >= ALIKE
@@ -215,6 +217,7 @@ pub fn offsets(song: &[f32], clip: &[f32]) -> Option<Vec<(f64, f64)>> {
     let main_lag = (main * RATE).round() as i64;
     let slack = (SLACK * RATE) as i64;
     let longer = clip.len() as i64 - song.len() as i64;
+    let back = slack + (-longer).max(0);
     let mut planner = RealFftPlanner::<f32>::new();
     let mut hay: Option<Haystack> = None;
     let mut searched = 0;
@@ -227,7 +230,7 @@ pub fn offsets(song: &[f32], clip: &[f32]) -> Option<Vec<(f64, f64)>> {
             _ if searched < 40 => {
                 searched += 1;
                 let h = hay.get_or_insert_with(|| haystack(&mut planner, clip, len));
-                let from = (at as i64 - slack).max(0) as usize;
+                let from = (at as i64 - back).max(0) as usize;
                 let to = (at as i64 + longer.max(0) + slack).max(0) as usize;
                 if let Some((k, c)) = best_fit(&mut planner, h, &song[at..at + len], from, to)
                     && c >= ALIKE

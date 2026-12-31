@@ -199,9 +199,13 @@ pub enum Act {
     StartHere,
     EndHere,
     Copy,
+    /// The picture that is seen, copied as it is in the clip.
+    Picture,
     Small,
-    /// As a new clip.
+    /// The part as a new clip.
     Keep,
+    /// The part in the place of the clip.
+    Trim,
     /// The tall frame for phones: shown, moved (hundredths), done, left.
     Phones,
     Slide(i32),
@@ -226,7 +230,12 @@ pub fn key(vk: u16, m: Mods, held: bool, phones: bool) -> Option<Act> {
         return None;
     }
     if m.ctrl {
-        return (vk == 0x43 && !m.shift && !held).then_some(Act::Copy);
+        return match vk {
+            _ if held => None,
+            0x43 => Some(if m.shift { Act::Picture } else { Act::Copy }),
+            0x53 if !m.shift && !phones => Some(Act::Trim),
+            _ => None,
+        };
     }
     // those that go on while the key stays pressed
     let act = match vk {
@@ -436,6 +445,13 @@ mod tests {
             assert!(key(vk, n, false, false).is_some());
         }
         assert_eq!((key(0x43, c, false, false), key(0x43, n, false, false), key(0x2E, c, false, false)), (Some(Act::Copy), None, None));
+        let cs = Mods { ctrl: true, shift: true, ..Mods::default() };
+        // (a part in the place of its clip: never by a key that stays pressed, nor while the frame for phones is chosen)
+        assert_eq!(
+            (key(0x53, c, false, false), key(0x53, c, true, false), key(0x53, c, false, true), key(0x53, n, false, false)),
+            (Some(Act::Trim), None, None, None)
+        );
+        assert_eq!((key(0x43, cs, false, false), key(0x43, cs, true, false), key(0x43, cs, false, true)), (Some(Act::Picture), None, Some(Act::Picture)));
         assert_eq!((key(0x73, a, false, false), key(0x20, a, false, false)), (None, None), "Alt belongs to Windows");
         // the frame for phones
         assert_eq!((key(0x25, n, true, true), key(0x27, s, false, true)), (Some(Act::Slide(-2)), Some(Act::Slide(10))));

@@ -1,6 +1,6 @@
 """Recording, seen running on made-up screens and with made-up sound: start, pause, stop, the file itself (read back with
 ffprobe when it is there), throwing away, both ways of writing, and a PC that stops in the middle."""
-import json, os, shutil, struct, subprocess, sys, time
+import json, os, re, shutil, struct, subprocess, sys, time
 from ctl import App, check, end, forget_registry
 
 
@@ -26,6 +26,13 @@ def probe(path):
     return json.loads(r.stdout or "{}"), r.stderr
 
 
+def button(a, i):
+    """Pause, stop, throw away: counted from the right, for the bar has the scale of the real screen that is the nearest."""
+    bar = a.windows("record")[1]
+    x, y, w, h = bar["rect"]
+    a("with", hwnd=bar["hwnd"], do="click", x=x + w - (106 - 38 * i) * bar["scale"], y=y + h / 2)
+
+
 def record(a, area, secs, sound=False, pause=0.0):
     a("set", key="sound", value=sound)
     a("set", key="mic", value=sound)
@@ -40,16 +47,15 @@ def record(a, area, secs, sound=False, pause=0.0):
     check("the frame is around the area", a.windows("record")[0]["rect"][0] < area[0][0] and a.windows("record")[0]["rect"][2] > area[1][0] - area[0][0], a.windows("record"))
     time.sleep(secs / 2)
     a.shot("record-bar", "record", 1)
+    # (the way is chosen once the card's encoder was tried: on a busy PC that is a little later)
+    a.until(lambda: (a("state")["recording"] or {}).get("secs", 1) > 0, 10)
+    check("by the way that was asked for", a("state")["recording"]["memory"] == (WAY == "memory"), a("state")["recording"])
     if pause:
-        def button(i):
-            bar = a.windows("record")[1]
-            x, y, w, h = bar["rect"]
-            a("with", hwnd=bar["hwnd"], do="click", x=x + (162 + 38 * i) * w / 268, y=y + h / 2)
-        button(0)
+        button(a, 0)
         time.sleep(0.2)
         check("paused", a("state")["recording"]["paused"], a("state")["recording"])
         time.sleep(pause)
-        button(0)
+        button(a, 0)
     time.sleep(secs / 2)
     n = len(a.saved())
     a("ask", args=["--stop"])
@@ -59,6 +65,7 @@ def record(a, area, secs, sound=False, pause=0.0):
 
 
 for way in ("card", "memory"):
+    WAY = way
     print("---- " + way)
     forget_registry()
     a = App(env={"PLUME_SNAP_RECORD_PATH": way})
@@ -81,6 +88,9 @@ for way in ("card", "memory"):
                 check("the pause is not in it", long < took - 1.8, (long, took))
                 check("enough images", int(v["nb_read_frames"]) > long * 18, v["nb_read_frames"])
                 check("nothing wrong in the file", not err.strip(), err[:300])
+                r = subprocess.run(["ffmpeg", "-v", "info", "-ss", "1.5", "-i", f, "-f", "null", "-"], capture_output=True, text=True).stderr
+                n = re.findall(r"frame= *(\d+)", r)
+                check("a player can begin in the middle", n and int(n[-1]) > (long - 1.5) * 18, n)
             c = a.until(lambda: a("card"))
             check("the end says so", c and "saved" in c["title"].lower(), c)
             a.shot("record-done", "card")
@@ -116,4 +126,58 @@ for way in ("card", "memory"):
         a.close()
         a.clean()
         forget_registry()
+
+print("---- a card whose encoder never gives anything back")
+WAY = "memory"
+a = App(env={"PLUME_SNAP_RECORD_PATH": "card", "PLUME_SNAP_FAKE_MUTE": "1"})
+try:
+    f = record(a, ((5200, 5200), (5842, 5562)), 3)
+    p = f and probe(f)
+    check("the video is whole, by the other way", bool(f) and (not p or int(p[0]["streams"][0]["nb_read_frames"]) > 36 and not p[1].strip()), (f, p))
+    check("nothing is left of the trial", not os.listdir(os.path.join(a.dir, "data", "recording")), os.listdir(os.path.join(a.dir, "data", "recording")))
+finally:
+    a.close()
+    a.clean()
+    forget_registry()
+
+print("---- a card that gives up in the middle")
+forget_registry()
+a = App(env={"PLUME_SNAP_RECORD_PATH": "card", "PLUME_SNAP_FAKE_BREAK": "60"})
+try:
+    for thrown in (False, True):
+        n = a.saved()
+        a("set", key="sound", value=True)
+        a.freeze("--record")
+        a.drag((5200, 5200), (5842, 5562))
+        a("press", id="Start")
+        check("it records", a.until(lambda: a("state")["recording"], 20), (a("stage"), a("card")))
+        ok = a.until(lambda: (a("state")["recording"] or {}).get("memory"), 20)
+        check("it goes on by itself, the other way", ok, (a("state")["recording"], a("card")))
+        ok = a.until(lambda: (a("state")["recording"] or {}).get("secs", 0) >= 5, 20)
+        check("and its time goes on too", ok, a("state")["recording"])
+        if thrown:
+            for _ in range(2):
+                button(a, 2)
+            a.until(lambda: not a("state")["recording"], 20)
+            check("thrown away: nothing is kept", a.saved() == n, a.saved())
+        else:
+            a("ask", args=["--stop"])
+            a.until(lambda: not a("state")["recording"], 20)
+            new = [x for x in a.saved() if x not in n]
+            check("two videos are saved", len(new) == 2, new)
+            p = [probe(x) for x in sorted(new, key=os.path.getmtime)]
+            if len(new) == 2 and p[0]:
+                long = [float(x[0]["format"]["duration"]) for x in p]
+                print("     %.2f s and %.2f s" % tuple(long))
+                check("both whole, and nothing is missing", 1.5 < long[0] < 2.6 and long[1] > 2 and sum(long) > 4.4 and not (p[0][1] + p[1][1]).strip(), (long, p[0][1], p[1][1]))
+            c = a.until(lambda: a("card"))
+            check("the end says so", c and "2 files" in c["words"], c)
+            a.shot("record-cut", "card")
+            check("both are in the history", [h["kind"] for h in a("state")["history"][:2]] == ["video"] * 2, a("state")["history"])
+        left = os.listdir(os.path.join(a.dir, "data", "recording"))
+        check("no piece is left behind", not left, left)
+finally:
+    a.close()
+    a.clean()
+    forget_registry()
 end()

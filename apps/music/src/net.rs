@@ -36,7 +36,7 @@ fn request_max(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, m
 /// As `request`, with a user agent of its own (Plume's relays want to know which app speaks).
 pub fn request_as(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String> {
     let mut out = Vec::new();
-    let status = request_with(method, url, agent, headers, body, false, TIMEOUT, &mut |_, b| {
+    let status = request_with(method, url, agent, headers, body, false, TIMEOUT, None, &mut |_, b| {
         out.extend_from_slice(b);
         if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
     })?;
@@ -46,7 +46,7 @@ pub fn request_as(method: &str, url: &str, agent: &str, headers: &[&str], body: 
 /// As `request_as`, for an answer not worth waiting for longer than `ms` (to connect, to send, between two reads).
 pub fn request_within(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, ms: u32) -> Result<(u16, Vec<u8>), String> {
     let mut out = Vec::new();
-    let status = request_with(method, url, agent, headers, body, false, ms, &mut |_, b| {
+    let status = request_with(method, url, agent, headers, body, false, ms, None, &mut |_, b| {
         out.extend_from_slice(b);
         if out.len() > MAX { Err("answer too large".into()) } else { Ok(()) }
     })?;
@@ -58,11 +58,21 @@ pub fn request_within(method: &str, url: &str, agent: &str, headers: &[&str], bo
 /// the server uses to see it once.
 pub fn post_once(url: &str, agent: &str, headers: &[&str], body: &[u8], max: usize) -> Result<(u16, Vec<u8>), String> {
     let mut out = Vec::new();
-    let status = request_with("POST", url, agent, headers, Some(body), true, TIMEOUT, &mut |_, b| {
+    let status = request_with("POST", url, agent, headers, Some(body), true, TIMEOUT, None, &mut |_, b| {
         out.extend_from_slice(b);
         if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
     })?;
     Ok((status, out))
+}
+
+/// An answer with its headers ("Name: value" lines), never redirected (a sign-in must not follow to another place).
+pub fn ask(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, String, Vec<u8>), String> {
+    let (mut heads, mut out) = (String::new(), Vec::new());
+    let status = request_with(method, url, agent, headers, body, true, TIMEOUT, Some(&mut heads), &mut |_, b| {
+        out.extend_from_slice(b);
+        if out.len() > max { Err("answer too large".into()) } else { Ok(()) }
+    })?;
+    Ok((status, heads, out))
 }
 
 /// Where a body goes as it arrives: (status, bytes); an error stops the transfer.
@@ -71,14 +81,24 @@ pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>;
 /// A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound. `sink` stops
 /// the transfer by returning an error.
 pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> {
-    request_with("GET", url, UA, headers, None, false, TIMEOUT, sink)
+    request_with("GET", url, UA, headers, None, false, TIMEOUT, None, sink)
 }
 
 /// Milliseconds to connect, to send, and between two reads.
 const TIMEOUT: u32 = 15_000;
 
 #[allow(clippy::too_many_arguments)]
-fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, once: bool, timeout: u32, sink: Sink) -> Result<u16, String> {
+fn request_with(
+    method: &str,
+    url: &str,
+    agent: &str,
+    headers: &[&str],
+    body: Option<&[u8]>,
+    once: bool,
+    timeout: u32,
+    heads: Option<&mut String>,
+    sink: Sink,
+) -> Result<u16, String> {
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -124,14 +144,21 @@ fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Op
         }
         let wh: Vec<u16> = all.encode_utf16().collect();
         // (no header: no pointer at all, WinINet would read behind it)
-        let heads = (!wh.is_empty()).then_some(&wh[..]);
+        let more = (!wh.is_empty()).then_some(&wh[..]);
         let sent = match body {
-            Some(b) => HttpSendRequestW(req.0, heads, Some(b.as_ptr() as *const _), b.len() as u32),
-            None => HttpSendRequestW(req.0, heads, None, 0),
+            Some(b) => HttpSendRequestW(req.0, more, Some(b.as_ptr() as *const _), b.len() as u32),
+            None => HttpSendRequestW(req.0, more, None, 0),
         };
         sent.map_err(|e| format!("request failed: {}", e.message()))?;
         let (mut status, mut len) = (0u32, 4u32);
         let _ = HttpQueryInfoW(req.0, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, Some(&mut status as *mut u32 as _), &mut len, None);
+        if let Some(h) = heads {
+            let mut w = vec![0u16; 16 * 1024];
+            let mut len = (w.len() * 2) as u32;
+            if HttpQueryInfoW(req.0, HTTP_QUERY_RAW_HEADERS_CRLF, Some(w.as_mut_ptr() as _), &mut len, None).is_ok() {
+                *h = String::from_utf16_lossy(&w[..(len as usize / 2).min(w.len())]);
+            }
+        }
         let mut buf = vec![0u8; 32 * 1024];
         loop {
             let mut n = 0u32;

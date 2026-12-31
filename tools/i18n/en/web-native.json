@@ -88,11 +88,6 @@
    "fr": "Il n'y a aucun favori dans ce fichier"
   },
   {
-   "id": 12,
-   "en": "Plume: fill in the password",
-   "fr": "Plume : remplir le mot de passe"
-  },
-  {
    "id": 40,
    "en": "Plume: fill in your password on {site}",
    "fr": "Plume : remplir votre mot de passe sur {site}"
@@ -111,6 +106,16 @@
    "id": 45,
    "en": "Search for “{q}”",
    "fr": "Rechercher « {q} »"
+  },
+  {
+   "id": 51,
+   "en": "Copy clean link",
+   "fr": "Copier le lien nettoyé"
+  },
+  {
+   "id": 52,
+   "en": "Paste and go",
+   "fr": "Coller et y aller"
   },
   {
    "id": 13,
@@ -221,6 +226,11 @@
    "id": 34,
    "en": "Not an extension file (is the extension still available?)",
    "fr": "Pas un fichier d'extension (l'extension est-elle encore disponible ?)"
+  },
+  {
+   "id": 53,
+   "en": "The engine refused this extension. {error}",
+   "fr": "Le moteur a refusé cette extension. {error}"
   },
   {
    "id": 35,

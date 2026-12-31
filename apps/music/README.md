@@ -6,7 +6,7 @@
 
 Plume Music plays the music files on your PC and any song of YouTube Music, imports your playlists from Spotify,
 Apple Music, SoundCloud and YouTube by pasting their link, and shows the lyrics line by line as the song goes. It is a
-native Windows app (Rust, Direct2D, WASAPI): about 8 MB, no account. Its own screens use no web view (a hidden one only
+native Windows app (Rust, Direct2D, WASAPI): about 8 MB, no account needed. Its own screens use no web view (a hidden one only
 reads the page of a long Spotify playlist during an import).
 
 - **Search** YouTube Music as you type (songs with their artist, album, length and cover), with suggestions, recent
@@ -20,12 +20,19 @@ reads the page of a long Spotify playlist during an import).
   and artists, your top 5 artists and songs (a click plays them), your top genres, the day and the hour you listen
   most and your longest streak of days. *Save as picture* makes a 1080 × 1920 card of it (PNG, in your Pictures
   folder by default) to share wherever you like; nothing is uploaded. It comes from your listening history, kept on
-  this PC only (Settings: switch it off, or erase it).
+  this PC only (Settings: switch it off, or erase it). Below, a *listening calendar*: a square for each day of the
+  year, brighter the more you listened; a click shows that day's songs and *Play this day* plays them again.
 - **Import a playlist** from a link: Spotify (playlist, album, song), Apple Music (playlist, album, song), Deezer
   (playlist, album, song), SoundCloud (set, song), YouTube and YouTube Music playlists. Spotify and Apple Music songs are found on YouTube Music by their title,
   artist and length (100 songs in about 25 seconds; when a song exists only as its music video, that is used). A
   Spotify playlist comes whole, whatever its length. If its page cannot be read, the import says how many songs it
   got: select the songs in Spotify (Ctrl+A, Ctrl+C) and click *Paste copied songs* (150 songs in about 35 seconds).
+- **Accounts** (in the sidebar): connect your own Spotify account and your liked songs, playlists, saved albums and
+  followed artists join your library in the background, in their order; *Refresh*, or once a day if you want, only adds
+  what is new. Spotify asks each person for their own Client ID (Premium needed; the page shows the steps) and to connect
+  again every 180 days. ListenBrainz works with a name. For Apple Music, YouTube Music, Deezer and the others, drop
+  the file the service gives you (or a CSV, an iTunes library, an M3U): you see what is in it and choose before
+  anything comes in. The songs are played from YouTube Music, like the rest; those not found are listed.
 - **Your songs on your phone** (*Settings > Phone*, off by default): the phone opens Plume Music in its browser
   after scanning a code (it works once, within 5 minutes, and the PC asks you to confirm), lists your songs and
   playlists and fetches the ones it wants from the PC, directly and encrypted, or sealed through the relay. It works,
@@ -77,7 +84,19 @@ reads the page of a long Spotify playlist during an import).
   stays, the new songs go to the end.
 - **Find and sort in a list**: every playlist, *Songs*, *Liked songs* and *Downloads* have a field that finds by title,
   artist or album (accents do not matter) and a sorting (or a press on a column's title), kept for each list; the
-  playlist's own order never changes. A song taken out of a playlist or of the queue comes back with *Undo*.
+  playlist's own order never changes. A song taken out of a playlist or of the queue comes back with *Undo*. *Tempo*
+  sorts from slow to fast and shows the beats per minute and the key of the songs already played.
+- **Smart playlists** (*New playlist*, then *Smart playlist…*): up to five rules (artist, genre, liked, times played,
+  last heard, year, length, tempo…), an order and a number of songs. The playlist fills itself from your library and
+  follows it. Its rules can be changed, or dropped to keep it as an ordinary playlist.
+- **The seek bar shows the song**: its quiet and loud parts, drawn on your PC from the file. Under the pointer, the time
+  and the line sung then. Can be switched off in the settings.
+- **Mini player** (Ctrl + M, the player bar, *Now playing*, the taskbar preview): a small window over the others, as a
+  strip, a card with the line being sung, or a big cover. Pull an edge or press M to change its shape; it comes back
+  where you left it.
+- **Song details** (a song's menu, or Alt + Enter): format, sample rate, bit rate and size of the sound, volume
+  correction and output, tempo and key (estimated on your PC), and your own numbers: plays, time listened, first and
+  last time heard.
 - **Now playing** in full window: the small cover of the player bar grows into it and goes back (a click on the cover,
   Esc). Lyrics or queue beside it when wanted. Behind it: the cover filling the window, with its colors drifting or not,
   an animated GIF (also possible behind the whole window), or a picture of the sound that plays (bars, circle, waves,
@@ -93,7 +112,8 @@ reads the page of a long Spotify playlist during an import).
   file's place; if anything goes wrong, the file stays as it was.
 - **Playlist files**: open an M3U8 (or M3U) list, or save any playlist as one, for another player.
 - **Jam**: listen with friends. Start one, send the link (Discord or anywhere): everyone hears the same songs at the
-  same moment, each from their own Plume Music. No sound goes from one PC to another. The host can keep the control,
+  same moment, each from their own Plume Music, or from its web page for those who have no Windows PC. No sound goes
+  from one device to another. The host can keep the control,
   lock the Jam, remove someone or end it; when a song exists only on one PC, the others wait for the next one rather
   than hear a wrong one. Leaving gives you back your own queue, where it was.
 - **Windows**: the song and its cover in Windows' media overlay, the keyboard's media keys, even in the background,
@@ -129,6 +149,8 @@ expected file, 4 disk, 10 missing (`--check`).
 | ↑ / ↓, Shift + ↑ / ↓, Ctrl + A | select songs |
 | Enter | play the selected song |
 | Alt + ↑ / ↓ | move the selected songs in their playlist |
+| Alt + Enter | details of the selected song, or of the one playing |
+| Ctrl + M | the mini player, and back |
 | Ctrl + Z | undo the last move, or put back the songs taken out |
 | Ctrl + L | lyrics |
 | Ctrl + S / Ctrl + R | shuffle / repeat |
@@ -155,12 +177,24 @@ expected file, 4 disk, 10 missing (`--check`).
 - The public page of a playlist you import (`open.spotify.com`: its embed page, its public page, and for a long
   playlist that page shown in a hidden page; `music.apple.com`; Deezer's public API `api.deezer.com`; SoundCloud and
   YouTube through yt-dlp).
+- Only if you connect Spotify: the sign-in page opens in your browser (`accounts.spotify.com`), and Plume Music reads
+  your liked songs, playlists, saved albums and followed artists from `api.spotify.com`, when you click *Refresh* or
+  once a day if you switched that on. It never writes there and never sees your password.
+- Only if you give a ListenBrainz name: your loved songs and playlists from `api.listenbrainz.org`. What you play is
+  sent there (title, artist, album, length, time) only if you add your token and switch *Send what I listen to* on.
+- The songs brought from an account or a file are looked for on YouTube Music, by title and artist. The files
+  themselves are read on the PC only. Buttons of the *Accounts* page open the services' own pages in your browser
+  (`developer.spotify.com`, `www.spotify.com`, `listenbrainz.org`, `privacy.apple.com`, `takeout.google.com`,
+  `www.deezer.com`).
 - Lyrics: `lrclib.net`, then YouTube Music, then the captions of the video on YouTube (no key, no account). Word times: YouTube's automatic captions of the song's video or of another upload of it, while lyrics are on screen. Covers: the address given by YouTube Music, Spotify, Apple, Deezer or SoundCloud, and `i.ytimg.com` for videos. A
   music video is checked on `www.youtube.com` (its title and channel, and whether YouTube verified the channel).
 - yt-dlp itself: `github.com/yt-dlp/yt-dlp` releases, right after the app is installed from Plume Suite (else at the
-  first launch), and when a new one is out.
+  first launch), and when a new one is out; looked for at once, at most every 6 hours, when YouTube refuses every way.
+- QuickJS-NG, a small JavaScript runtime (2 MB) that yt-dlp needs for its last way of asking YouTube: its GitHub release
+  (`github.com/quickjs-ng/quickjs`), pinned to one version and its SHA-256, once, after yt-dlp or at launch.
 - FFmpeg: gyan.dev's FFmpeg 9.1 build, pinned to its GitHub release address and SHA-256 (the same as Plume Convert),
-  right after the app is installed from Plume Suite, or when you turn on something that needs it.
+  right after the app is installed from Plume Suite, or when you turn on something that needs it. An older one
+  already in the tools folder is replaced by it at launch, never on a connection paid by the amount.
 - Discord (when on): the song's title, artist and cover address go to the Discord app on this PC, through its local pipe; Discord shows them on your profile and fetches the cover itself.
 - Animated covers (when on): the iTunes search API and the album's Apple Music page.
 - Translated lyrics, only when you click *Translate* and the translation is not kept yet: the lines of the song's
@@ -182,9 +216,9 @@ expected file, 4 disk, 10 missing (`--check`).
 
 Lyrics in Latin letters are worked out on the PC: nothing goes online for them.
 
-Nothing else: no account, no statistics. The library, settings, cache, lyrics and their translations stay in `%LOCALAPPDATA%\Plume\Music`.
+Nothing else: no Plume account, no statistics. The library, settings, cache, lyrics and their translations stay in `%LOCALAPPDATA%\Plume\Music`.
 The listening history (`history.tsv` there: when each song started, how many seconds were heard, its title and
-artist; the last 100,000 songs) never leaves the PC: it is read only for the Recap and for *For you*, and the
+artist; the last 100,000 songs) never leaves the PC (ListenBrainz, if you switched it on, gets each song as it is played): it is read only for the Recap and for *For you*, and the
 Recap's picture is made on the PC. Switch it off or erase it in the settings, under *Listening history*.
 
 ## Layout
@@ -196,6 +230,7 @@ src/yt.rs         YouTube Music search and radio, matching, fetching (yt-dlp), d
 src/direct.rs     YouTube asked directly: a song's address, loudness and captions
 src/loud.rs       how loud a song is (BS.1770), and the correction to the common level
 src/import.rs     playlist links: Spotify, Apple Music, SoundCloud, YouTube
+src/accounts/     Spotify and ListenBrainz accounts, the files the services give, the songs looked for in the background
 src/lyrics.rs     lyrics: what is kept per song, .lrc files, LRC parsing, when to look again
 src/lyrics/       names.rs (is it the same song?), lrclib.rs, youtube.rs (YouTube Music and captions), tags.rs (word times in a file), heard.rs and timing.rs (word times from automatic captions)
 src/translate.rs  translated lyrics: MyMemory (no key) or DeepL (your key), lines into requests and back, kept per lyrics

@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "version": "2.4.0",
+  "apps": [
+    "music",
+    "clipboard",
+    "backup",
+    "create",
+    "cut",
+    "fex",
+    "web",
+    "snap",
+    "convert",
+    "replay",
+    "clean",
+    "passwords",
+    "launcher",
+    "boost",
+    "drop",
+    "mail",
+    "viewer"
+  ],
+  "items": [
+    {
+      "app": "music",
+      "title": {
+        "en": "Bring your music with you",
+        "fr": "Apportez votre musique"
+      },
+      "text": {
+        "en": "Your liked songs, playlists and albums from Spotify, Apple Music, YouTube Music, Deezer and others join your library: connect Spotify, or bring the file or link each service gives.",
+        "fr": "Vos titres likés, playlists et albums de Spotify, Apple Music, YouTube Music, Deezer et d'autres rejoignent votre bibliothèque : connectez Spotify, ou apportez le fichier ou le lien que donne chaque service."
+      },
+      "picture": "accounts.jpg"
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "A richer player",
+        "fr": "Un lecteur plus riche"
+      },
+      "text": {
+        "en": "A mini player over your windows, the shape of the song in the seek bar, smart playlists, song details and a listening calendar. An artist's page also lists unreleased songs.",
+        "fr": "Un mini-lecteur par-dessus vos fenêtres, la forme du titre dans la barre de lecture, des playlists intelligentes, les détails d'un titre et un calendrier d'écoute. La page d'un artiste montre aussi ses titres inédits."
+      },
+      "picture": {
+        "dark": "music-dark.jpg",
+        "light": "music-light.jpg"
+      }
+    },
+    {
+      "app": "music",
+      "title": {
+        "en": "Lighter in memory",
+        "fr": "Plus légère en mémoire"
+      },
+      "text": {
+        "en": "With 5,000 songs, Plume Music goes from 221 to 102 MB once the page stops moving, and gives memory back when it is minimised.",
+        "fr": "Avec 5 000 titres, Plume Music passe de 221 à 102 Mo quand la page ne bouge plus, et rend de la mémoire une fois réduite."
+      }
+    },
+    {
+      "app": "clipboard",
+      "title": {
+        "en": "What Copy buttons copy is kept",
+        "fr": "Ce que copient les boutons Copier est gardé"
+      },
+      "text": {
+        "en": "The Copy buttons of websites now reach your history in every browser. You choose how many days and how many items to keep, or no limit at all.",
+        "fr": "Les boutons Copier des sites arrivent maintenant dans votre historique, dans tous les navigateurs. Vous choisissez combien de jours et combien d'éléments garder, ou sans aucune limite."
+      },
+      "picture": {
+        "dark": "clipboard-dark.jpg",
+        "light": "clipboard-light.jpg"
+      }
+    },
+    {
+      "app": "backup",
+      "title": {
+        "en": "Encrypted backups, if you want",
+        "fr": "Des sauvegardes chiffrées, si vous voulez"
+      },
+      "text": {
+        "en": "Give a new plan a password: only it, or the recovery text to print, opens the files on another PC. You can also open the backups of another PC and get its files back.",
+        "fr": "Donnez un mot de passe à un nouveau plan : lui seul, ou le texte de secours à imprimer, ouvre les fichiers sur un autre PC. Vous pouvez aussi ouvrir les sauvegardes d'un autre PC et reprendre ses fichiers."
+      }
+    },
+    {
+      "app": "create",
+      "title": {
+        "en": "Paint on a mask",
+        "fr": "Peindre sur un masque"
+      },
+      "text": {
+        "en": "The eraser hides, the brush shows again, and a red veil shows what is hidden. The whole picture also turns by a quarter turn, and photos stay perfectly sharp where you place them.",
+        "fr": "La gomme cache, le pinceau remet, et un voile rouge montre ce qui est caché. L'image entière se tourne aussi d'un quart de tour, et les photos restent bien nettes là où vous les posez."
+      }
+    },
+    {
+      "app": "cut",
+      "title": {
+        "en": "Cut out the silences",
+        "fr": "Retirer les silences"
+      },
+      "text": {
+        "en": "A right click on a clip takes its silences out in one step. A new button under the preview saves the frame you see as a picture.",
+        "fr": "Un clic droit sur un clip retire ses silences d'un coup. Un nouveau bouton sous l'aperçu enregistre l'image que vous voyez."
+      }
+    },
+    {
+      "app": "fex",
+      "title": {
+        "en": "Search inside documents",
+        "fr": "Chercher dans les documents"
+      },
+      "text": {
+        "en": "The search also reads Word, Excel, PowerPoint, OpenDocument and PDF files. A password-protected 7z archive is now much harder to guess.",
+        "fr": "La recherche lit aussi les fichiers Word, Excel, PowerPoint, OpenDocument et PDF. Une archive 7z protégée par mot de passe est maintenant bien plus difficile à deviner."
+      }
+    },
+    {
+      "app": "replay",
+      "title": {
+        "en": "Trim a clip in place",
+        "fr": "Raccourcir un clip sur place"
+      },
+      "text": {
+        "en": "Keep the best part without making a second clip: the whole one goes to the Recycle Bin. Ctrl+Shift+C also copies the picture you see.",
+        "fr": "Gardez le meilleur passage sans créer un deuxième clip : le clip entier va à la Corbeille. Ctrl+Maj+C copie aussi l'image que vous voyez."
+      }
+    },
+    {
+      "app": "clean",
+      "title": {
+        "en": "Never suggest it",
+        "fr": "Ne jamais le proposer"
+      },
+      "text": {
+        "en": "A right click leaves a file or a whole folder alone for good. A temporary folder that a program is using now stays whole.",
+        "fr": "Un clic droit laisse un fichier ou tout un dossier tranquille pour de bon. Un dossier temporaire qu'un programme utilise reste maintenant entier."
+      }
+    },
+    {
+      "app": "passwords",
+      "title": {
+        "en": "A 2FA bar that glides",
+        "fr": "Une barre 2FA qui glisse"
+      },
+      "text": {
+        "en": "The time left under a code moves smoothly and turns orange at the end. You can also export your vault to move to another password manager.",
+        "fr": "Le temps restant sous un code avance en douceur et devient orange à la fin. Vous pouvez aussi exporter votre coffre pour passer à un autre gestionnaire de mots de passe."
+      }
+    },
+    {
+      "app": "web",
+      "title": {
+        "en": "A whole page as a picture",
+        "fr": "Une page entière en image"
+      },
+      "text": {
+        "en": "Save a page from top to bottom as one picture, paste an address and go, and copy a link without its trackers.",
+        "fr": "Enregistrez une page de haut en bas en une seule image, collez une adresse et allez-y, et copiez un lien sans ses mouchards."
+      }
+    }
+  ]
+}

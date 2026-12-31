@@ -121,7 +121,7 @@ impl Tree {
         out.reverse();
         out
     }
-    #[cfg(test)]
+    /// The node of `path` (None: it is not in this scan).
     pub fn find(&self, path: &Path) -> Option<u32> {
         let rel = path.strip_prefix(&self.root).ok()?;
         let mut at = 0u32;

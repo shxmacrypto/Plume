@@ -24,7 +24,7 @@ Drawn with plume-ui's shared controls ([parts.md](../../crates/plume-ui/parts.md
 
 ## Settings view (`src/ui/settings_view.rs`)
 
-Back button, "Settings", cards of rows: Appearance (Theme, Language), Converting (Save results, Keep metadata, Graphics card encoding with the encoder found, Explorer menu), FFmpeg (state, "Download now"), an about line. It scrolls with `queue_scroll`.
+Back button, "Settings", cards of rows: Appearance (Theme, Language), Converting (Save results, Keep metadata, Keep the file's date, Graphics card encoding with the encoder found, Explorer menu), FFmpeg (state, "Download now"), an about line. It scrolls with `queue_scroll`.
 
 ## End of the queue
 
@@ -40,9 +40,20 @@ Back button, "Settings", cards of rows: Appearance (Theme, Language), Converting
 | Escape (settings) | back to main |
 | Enter, Escape in a trim field | leave the field (the text is kept); Tab goes to the next control |
 | Drop files or folders on the window | added to the queue (folders: their files) |
+| Drag on the pictures of "Trim" | moves the start or the end (`Hit::Cut`); with the keyboard, Tab reaches each handle's own way (`Hit::Slide(end)`, a slider for screen readers) and the arrows move it by 2 % of the film (Shift: 10 %) |
 | Wheel | the panel when the pointer is over it, else the files or the settings |
 
 Trim fields: the single native edit box is placed over the field (`place_edit`); each change updates `trim_text` and the options (`App::sync_trim`); a text that is not a time is said on the line below (`BAD_TIME`).
+
+## The film of "Trim" (`src/ui/preview.rs`)
+
+`paint_preview`, over the two time fields: the picture where the cut starts and the last one it keeps, then `CELLS` small pictures over the whole film, what is left out in the shade, two handles drawn outside the kept part. Which film: the first video that is Ready, else the one shown already while it is in the list (`App::film`); its name is written when several wait (the same times are for all).
+
+- Everything starts from painting: `begin_preview` (a thread reads the file with `probe`, then the line, one key picture at a time) and `read_sides` (one picture at a time; while one is read, only the last place asked for is read next, so a drag never piles up work). Results come back through `Sender` and are dropped when the film changed (`Preview.id`).
+- Nothing is read before "Trim" is chosen; another preset, another film, no film or closing call `end_preview`: both `Ctl` stop their FFmpeg and the pictures are forgotten (`App.stale`, emptied at the next paint).
+- With "fast", the start shows the key picture before the time, where the copy begins (`Seek::Before`).
+- No picture (a sound, a file that is no film, a file that is only online in OneDrive): the two times alone. FFmpeg not there yet: one sentence and "Download now".
+- The handles write the times in the fields (tenths of a second); the end at the right edge is an empty field, "The end". `moved` keeps at least 0.1 s, `taken` decides which handle a press takes.
 
 ## The close question (`paint_ask`)
 

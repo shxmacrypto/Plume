@@ -1,0 +1,13 @@
+{
+  "name": "plume-account",
+  "private": true,
+  "type": "module",
+  "description": "The Plume account: database, policies and function for Supabase, the client reference and the tests.",
+  "scripts": {
+    "vectors": "node test/vectors.mjs",
+    "test": "node --test test/library.test.mjs test/database.test.mjs test/server.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

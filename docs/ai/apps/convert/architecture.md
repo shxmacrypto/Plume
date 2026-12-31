@@ -29,7 +29,7 @@ A second launch's text arrives as `Event::Opened(text)`: window to front, files 
 
 ## State (`App`, `src/ui/mod.rs`)
 
-`set: Settings`, `view: View::{Main, Settings}`, `items: Vec<Item>`, `next_id`, `running: Option<(id, Arc<Ctl>)>`, `tools: Tools::{Ready, Missing, Installing(f32), Failed(msg)}`, hits/hover/pressed, `left_scroll`/`queue_scroll` and their content heights, `edit_for`/`edit_shown` (trim fields), `trim_text` (the two typed strings), `toast`, `hw_label`, `hw_checking`, `menu_on`, `log` (≤ ~300 lines, for tests), `menu` (the open list), `drag` (a scroll bar held), `panel_x`.
+`set: Settings`, `view: View::{Main, Settings}`, `items: Vec<Item>`, `next_id`, `running: Option<(id, Arc<Ctl>)>`, `tools: Tools::{Ready, Missing, Installing(f32), Failed(msg)}`, hits/hover/pressed, `left_scroll`/`queue_scroll` and their content heights, `edit_for`/`edit_shown` (trim fields), `trim_text` (the two typed strings), `toast`, `hw_label`, `hw_checking`, `menu_on`, `log` (≤ ~300 lines, for tests), `menu` (the open list), `drag` (a scroll bar held), `panel_x`, `preview` and `grip` (the film of "Trim" and the handle held, `src/ui/preview.rs`), `next_pic` and `stale` (names of the pictures given to the canvas, those to forget).
 
 ## Flow of a conversion
 

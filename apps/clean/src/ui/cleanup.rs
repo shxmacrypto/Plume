@@ -1,7 +1,7 @@
 //! The Cleanup page: what is ticked and what the drive gains from it at the top, one compact row per suggestion (what it
 //! is, its size, what blocks it), the files of a list to pick one by one, and the space before and after once done.
 
-use super::{App, Bar, Dups, Hit, blocked_text, paint::ic};
+use super::{App, Bar, Dups, Gain, Hit, blocked_text, paint::ic};
 use crate::{
     clean::{Blocked, Kind, human},
     i18n::{ago, count, fill, filled, named, tf, tr},
@@ -12,7 +12,7 @@ use plume_ui::{
     parts::{self, PAGE_PAD, TITLE_H},
     rect,
 };
-use std::sync::atomic::Ordering;
+use std::{path::Path, sync::atomic::Ordering};
 
 /// A row of the review list.
 pub const REVIEW_ROW: f32 = 46.0;
@@ -109,6 +109,12 @@ impl App {
             c.text_block(&line, rect(x, ry - 8.0, w, h), Font::Small, p.t3);
             ry += h + 16.0;
         }
+        if self.places.other {
+            let line = tr(super::OTHER_ACCOUNT);
+            let h = c.text_height(line, w, Font::Body);
+            c.text_block(line, rect(x, ry - 8.0, w, h), Font::Body, p.t2);
+            ry += h + 16.0;
+        }
         c.unclip();
         self.sight = None;
         let content = ry + self.clean_scroll - y;
@@ -145,7 +151,9 @@ impl App {
             c.progress(bar, ((done + 0.2) / of).min(1.0), &"cleaning");
             return card.bottom();
         }
-        let (total, free) = self.space;
+        // the drive that gains the most, named when it is not the usual one (`sel` counts for what is on it)
+        let (drive, sel) = crate::clean::main_drive(&self.sugg, &self.places);
+        let (total, free) = self.space_of(&drive);
         if total > 0 {
             let part = |v: u64| v as f32 / total as f32;
             self.space_bar(c, bar, 1.0 - part(free), part(sel), &"gain");
@@ -160,9 +168,27 @@ impl App {
             } else {
                 named("{free} {after}", tf("{free} free now, {after} after", "{free} libres maintenant, {after} après"), &[&human(free), &human(free + sel)])
             };
+            let line = self.drive_name(&drive) + &line;
             c.text(&line, rect(x + 18.0, y + 74.0, w - 36.0, 20.0), Font::Small, p.t2, Align::Left);
         }
         card.bottom()
+    }
+
+    /// The size and the free space of a drive: the profile's, or one of the others ((0, 0): not a drive of this PC).
+    fn space_of(&self, drive: &Path) -> (u64, u64) {
+        if drive == crate::clean::drive_of(&self.places.local) {
+            return self.space;
+        }
+        let same = |d: &&crate::drives::Drive| d.root.as_os_str().eq_ignore_ascii_case(drive);
+        self.drives.iter().find(same).map_or((0, 0), |d| (d.total, d.free))
+    }
+
+    /// "D:  ·  " before the space of a drive that is not the profile's.
+    fn drive_name(&self, drive: &Path) -> String {
+        if drive == crate::clean::drive_of(&self.places.local) {
+            return String::new();
+        }
+        format!("{}  ·  ", drive.to_string_lossy().trim_end_matches('\\'))
     }
 
     /// The last cleanup: what it gave, and the drive's free space before and after.
@@ -181,7 +207,7 @@ impl App {
         }
         let note = notes.join(" ");
         let nh = if note.is_empty() { 0.0 } else { c.text_height(&note, w - 36.0, Font::Body) + 8.0 };
-        let gain = self.gain.filter(|g| g.0 > 0);
+        let gain = self.gain.clone().filter(|g| g.total > 0);
         let card = rect(x, y, w, 66.0 + nh + if gain.is_some() { 58.0 } else { 0.0 });
         c.card(card);
         c.fill_round(card, parts::CARD_R, p.accent.fade(if p.dark { 0.1 } else { 0.08 }));
@@ -200,13 +226,14 @@ impl App {
             c.text_block(&note, rect(x + 18.0, ny, w - 36.0, nh), Font::Body, p.t2);
             ny += nh;
         }
-        if let Some((total, before, after)) = gain {
+        if let Some(Gain { drive, total, before, after }) = gain {
+            let name = self.drive_name(&drive);
             for (k, (label, free)) in [(tf("Before", "Avant"), before), (tf("After", "Après"), after)].into_iter().enumerate() {
                 let r = rect(x + 18.0, ny + k as f32 * 24.0, w - 36.0, 20.0);
                 c.text(label, rect(r.x, r.y, 70.0, r.h), Font::Small, p.t2, Align::Left);
-                let words = fill(tf("{free} free", "{free} libres"), &[&human(free)]);
-                c.text(&words, rect(r.right() - 130.0, r.y, 130.0, r.h), Font::SmallBold, p.t1, Align::Right);
-                self.space_bar(c, rect(r.x + 74.0, r.y + 7.0, r.w - 74.0 - 140.0, 6.0), 1.0 - free as f32 / total as f32, 0.0, &("gain", k));
+                let words = name.clone() + &fill(tf("{free} free", "{free} libres"), &[&human(free)]);
+                c.text(&words, rect(r.right() - 150.0, r.y, 150.0, r.h), Font::SmallBold, p.t1, Align::Right);
+                self.space_bar(c, rect(r.x + 74.0, r.y + 7.0, r.w - 74.0 - 160.0, 6.0), 1.0 - free as f32 / total as f32, 0.0, &("gain", k));
             }
         }
         card.bottom()
@@ -306,7 +333,7 @@ impl App {
         if admin {
             c.hline(x + 18.0, ry, w - 36.0, p.line);
             c.icon(&ic::SHIELD, rect(x + 54.0, ry + 17.0, 18.0, 18.0), p.warn);
-            let bx = self.button_left_of(c, x + w - 18.0, ry, 52.0, &Btn::new(tr("Restart as administrator")), false, Hit::Elevate);
+            let bx = self.button_left_of(c, x + w - 18.0, ry, 52.0, &Btn::new(tr("Restart as administrator")), self.cleaning, Hit::Elevate);
             c.text(tr("Some of Windows' own files need administrator rights."), rect(tx, ry, bx - tx - 12.0, 52.0), Font::Body, p.t2, Align::Left);
         }
         card.bottom()

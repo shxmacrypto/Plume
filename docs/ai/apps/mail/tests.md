@@ -13,6 +13,7 @@ cargo test -p mail-core           # the engine (see mail-core tests.md)
 |---|---|---|
 | `servers_and_sizes` | `src/app/forms.rs` | `server` parsing (`host:port`), `short_name`, `size_text` |
 | `a_message_that_comes_back_counts_as_written`, `a_file_that_cannot_be_read_is_told`, `files_are_read_for_a_message`, `another_mailbox_is_told_from_other_settings` | `src/app/forms.rs` | `count_as_written`, `files_of`, `read_files` and the files still arriving, `same_mailbox` |
+| `who_an_answer_goes_to` | `src/app/forms.rs` | `answer_to`: reply, reply all, mailing list, own message, note to oneself |
 | `templates` | `src/app/i18n.rs` | `Strings::fill`, `Strings::count`, `Lang::parse`, `strings` |
 | `every_language_is_kept` | `src/app/mod.rs` | `lang_code` keeps every `plume_ui::lang::ALL` code, anything else is `auto` |
 | `links_show_where_they_lead` | `src/app/mod.rs` | `real_address` (userinfo trick, backslash, port, punycode), `needs_a_look`, `links_in` (no `file:`, no `javascript:`) |
@@ -41,7 +42,7 @@ Output (profiles, certificates, screenshots) goes to `target/mail-ui/`; `MAIL_OU
 
 | Script | Scenario |
 |---|---|
-| `test_mail.py` | first launch, known provider servers, refused address and password (nothing written), no password in `accounts.json`, folders and sub-folders, list, reading plain and HTML, links, saving an attachment, search (accents, people, server text), reply / reply all / forward, new message with attachment, signature, suggestions, drafts, flags, delete, IDLE push, conversations, languages and themes, offline reading, removing the account, then everything again over TLS (needs `openssl`; refused first, then accepted with `PLUME_MAIL_TEST_TRUST`) |
+| `test_mail.py` | first launch, known provider servers, refused address and password (nothing written), no password in `accounts.json`, folders and sub-folders, list, reading plain and HTML, links, saving an attachment, search (accents, people, server text), reply / reply all / forward, answering one's own message from Sent, new message with attachment, signature, suggestions, drafts, flags, delete, IDLE push, conversations, languages and themes, offline reading, removing the account, then everything again over TLS (needs `openssl`; refused first, then accepted with `PLUME_MAIL_TEST_TRUST`) |
 | `test_first.py` | advice for every provider and Microsoft blocked, MX and autoconfig answers played by the test, wrong password, dead / slow / hanging / cutting / refusing servers, several accounts, STARTTLS, pinned local certificate, a server that turns out to be Microsoft 365, deceptive links and attachments, one window, `mailto:`, unsent message across restarts, real Credential Manager under `Plume Mail test ...` (`in_vault`, removed at the end) |
 | `test_bcc.py` | Bcc Tab order, a bad Bcc refused, hidden recipients receive but do not appear, Sent and Drafts copies keep Bcc |
 | `test_undo.py` | undo send (Undo, Ctrl+Z, two in a row, refusal, window closed or killed during the wait, the setting), archive, move, right-click menu, star of a row, first words without a download, folded quotes |

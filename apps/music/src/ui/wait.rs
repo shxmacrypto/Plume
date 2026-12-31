@@ -101,6 +101,14 @@ impl App {
                 return;
             }
         }
+        // YouTube refuses everything: the next songs would only be skipped. This one stays, at its place, for Play
+        if e == tr(yt::REFUSED) {
+            self.trouble.failures = 0;
+            self.say(e.to_string(), cx);
+            self.wait_for_play(key, pos);
+            cx.repaint();
+            return;
+        }
         self.trouble.failures += 1;
         let file = self.lib.tracks.get(&key).is_some_and(|t| t.local());
         let most = if file { FILES_IN_A_ROW } else { IN_A_ROW };
@@ -166,10 +174,11 @@ impl App {
         self.trouble.told = false;
     }
 
-    /// Something could not be fetched ahead: when to try again.
-    pub(super) fn ahead_failed(&mut self, what: &str) {
-        let n = self.trouble.ahead.as_ref().filter(|a| a.0 == what).map_or(0, |a| a.1) + 1;
-        self.trouble.ahead = Some((what.to_string(), n, (n <= AHEAD_TRIES).then(|| Instant::now() + AHEAD_AGAIN * n)));
+    /// Something could not be fetched ahead: when to try again. While the network is away (`online` false) no try is
+    /// counted: the next song is ready soon after it is back, however long that took.
+    pub(super) fn ahead_failed(&mut self, what: &str, online: bool) {
+        let n = self.trouble.ahead.as_ref().filter(|a| a.0 == what).map_or(0, |a| a.1) + u32::from(online);
+        self.trouble.ahead = Some((what.to_string(), n, (n <= AHEAD_TRIES).then(|| Instant::now() + AHEAD_AGAIN * n.max(1))));
     }
 
     /// Every tick: no output is left while a song plays (headphones unplugged on a PC that has nothing else). Said once,

@@ -7,7 +7,7 @@ Paths start at `apps/create/src/`. `App` is `ui/mod.rs`.
 
 | Feature | Code | Limits / defaults |
 |---|---|---|
-| Open a photo or project | `Act::Open` → `plume_ui::dialogs::pick_files` → `App::open_path` | first file picked only |
+| Open a photo or project | `Act::Open` → `plume_ui::dialogs::pick_files` → `App::open_path` | several picked: the first is the document, the others are placed in it (`App::place_files`) |
 | Presets (new blank design) | `templates::PRESETS` (7) → `App::new_design` → `templates::blank` | blank = one locked white `ShapeKind::Rect` layer named "Background" |
 | Custom size | `Hit::Act(Act::StartCustom)` on home opens `Dialog::Custom` with `Settings::custom_w`/`custom_h` (default 1600 × 1200) | fields clamp 1..16000; saved back to settings on Create |
 | Templates | `templates::TEMPLATES` (5) → `App::start_template` → `templates::template` | words in English or French (or another language through `i18n_more::tr`), previews rendered once at 180 DIP high (`ensure_template_previews`) |
@@ -30,7 +30,7 @@ Kinds: `Kind::Image`, `Kind::Text`, `Kind::Shape`, `Kind::Group`. Every layer ha
 |---|---|---|
 | Add text | `Act::AddText` (at 15 % / 40 % of the canvas) or Text tool click → `App::add_text_at` | size = min side / 12 (≥ 12), weight 700, box width 70 % of canvas (≥ 4 × size), height measured; name = first line, 24 chars |
 | Add shape | `Act::AddShape` (square 40 % of min side, centred; line/arrow become rect) or Shape tool drag → `App::add_shape` | fill = current colour; stroke width min side / 160 (lines: / 120), ≥ 2 |
-| Place photo(s) | `Act::Place`, drop, paste of files → `App::place_paths` → `App::place_images` | fitted to 80 % of canvas, never enlarged; several: each offset by min side / 40 |
+| Place photo(s) | `Act::Place`, drop, paste of files → `App::place_paths` → `App::place_images` | fitted to 80 % of canvas, never enlarged, one at its own size on whole pixels (`ops::sharp`); several (picked, dropped or pasted): one undo step, each offset by min side / 40 |
 | Duplicate | `Act::Duplicate` (Ctrl+J) → `ops::duplicate` | offset min side / 40, new ids (`ops::renumber`) |
 | Delete | `Act::Delete` (Del, Backspace) | locked layers skipped; with a selection on an image layer it clears the selection instead |
 | Group / ungroup | `ops::group`, `ops::ungroup` | group needs layers of one list; ungroup multiplies child opacity by the group's and ANDs visibility |
@@ -38,11 +38,12 @@ Kinds: `Kind::Image`, `Kind::Text`, `Kind::Shape`, `Kind::Group`. Every layer ha
 | Visibility, lock | `Hit::LayerEye`, `Hit::LayerLock` | each an undo step; lock icon shows on hover |
 | Rename | double-click a row → `Field::LayerName` | |
 | Flip | `Act::FlipH`, `Act::FlipV` → `ui::flip` | groups mirror children across the group's centre; rotation is negated; locked layers stay |
-| Place and size typed | Move tool's bar, `App::geo_set` | X, Y, W, H in pixels, one undo step each |
+| Place and size typed | Move tool's bar, `App::geo_set` | X, Y (the corner seen, of a turned layer too), W, H in pixels, one undo step each |
+| Turn the whole picture | `Act::Turn(right)` (R, Shift+R, the menu, the crop bar, the panel's Canvas section) → `ops::quarter_turn` | canvas sides swapped, every layer turned with it (locked and hidden ones too), no pixel drawn again: four turns give the same document; the selection goes, a crop frame turns along (`CropState::quarter_turn`) |
 | Align / distribute | `ops::align`, `ops::distribute` | one layer: to the canvas; several: to their union; distribute needs 3+; locked layers count but stay |
 | Blend mode | `Hit::BlendMenu` → `Popup::Blend` | applies to all selected |
 | Opacity, rotation | sliders `Sl::Opacity` (0-100 %), `Sl::Rotation` (-180..180) | rotation of a group turns children around its frame centre |
-| Masks | `Act::MaskAdd` (white, or from the selection), `Act::MaskInvert`, `Act::MaskDelete`, switch `Tg::MaskOn` | not on groups; mask size = picture pixels, else box size clamped 1..4096 (`mask_size`) |
+| Masks | `Act::MaskAdd` (white, or from the selection), `Act::SelToMask` (takes the place of the mask there is, one undo step), `Act::MaskInvert`, `Act::MaskDelete`, `Act::MaskPaint` ("Paint the mask": the eraser, on the mask), switches `Tg::MaskOn` and `Tg::SeeMask` (`mask_veil`: red where it hides, on the screen only) | not on groups; mask size = picture pixels, else box size clamped 1..4096 (`mask_size`) |
 
 ## Tools (`ui::Tool`, rail order, key)
 
@@ -50,10 +51,10 @@ Kinds: `Kind::Image`, `Kind::Text`, `Kind::Shape`, `Kind::Group`. Every layer ha
 |---|---|---|---|
 | Move and transform | V | pick (top-most visible unlocked; a group child selects the group, Ctrl: the child), Shift toggles; drag moves with snapping; 8 scale handles + turn handle; double-click a text edits it | `canvas_down`, `canvas_move`, `scale_drag` |
 | Select | M (L: lasso) | rectangle, ellipse, lasso; Shift: square/circle; then Deselect, Invert, Fill, Clear, To layer, To mask, Crop | `Drag::Marquee`, `Drag::Lasso`, `Selection::new` |
-| Crop and straighten | C | ratio Free / Original / 1:1 / 4:5 / 9:16 / 16:9; straighten ±45° (frame shrinks to avoid empty corners); Enter applies, Esc cancels | `CropState`, `crop_drag`, `App::apply_crop`, `ops::crop` |
-| Brush | B | paints on the selected image layer, else a new canvas-size "Painting" layer above the selection | `App::paint_layer`, `paint::Brush::Paint` |
-| Eraser | E | needs a selected unlocked image layer | `Brush::Erase` |
-| Fill | G | image: flood fill with tolerance (default 15 %); shape/text: recolour (fill, or stroke for line/arrow) | `App::bucket`, `paint::flood_fill` |
+| Crop and straighten | C | ratio Free / Original / 1:1 / 4:5 / 9:16 / 16:9; straighten ±45° (frame shrinks to avoid empty corners, the ratio kept; less of a turn or another ratio starts from the frame before it: `CropState::settle`); Enter applies, Esc cancels | `CropState`, `crop_drag`, `App::apply_crop`, `ops::crop` |
+| Brush | B | paints on the selected image layer, else a new canvas-size "Painting" layer above the selection | `App::paint_layer`, `paint::Brush::Paint`; on a mask (`App::on_mask`): `Brush::Show` |
+| Eraser | E | needs a selected unlocked image layer; on a mask, any unlocked layer that is not a group | `Brush::Erase`; on a mask (`App::on_mask`): `Brush::Hide` |
+| Fill | G | image: flood fill with tolerance (default 15 %); shape/text: recolour (fill, or stroke for line/arrow); where nothing free is under the pointer, a locked shape (the background of a new design) | `App::bucket`, `paint::flood_fill` |
 | Eyedropper | I | colour of the composited document; transparent ignored; stored opaque | `Renderer::pick` |
 | Text | T | click empty: new text; click a text: edit it | `canvas_down` |
 | Shapes | U | drag draws; click without drag makes a shape 25 % of min side; Shift keeps proportions (lines: 45° steps); tool returns to Move | `Drag::NewShape` |
@@ -84,7 +85,7 @@ Rect (corner radius 0..500), ellipse, line, arrow. Fill on/off, solid or linear 
 
 ## Save, export, close
 
-- Save (Ctrl+S) / Save as (Ctrl+Shift+S): `.plumecreate`, extension forced; title shows `name •` when dirty.
+- Save (Ctrl+S) / Save as (Ctrl+Shift+S): `.plumecreate`, extension forced; title shows `name •` when dirty. Written on a thread: one can go on working ("Saving…", then "Project saved"); what is changed meanwhile stays to be saved.
 - Export (Ctrl+E): `Dialog::Export` PNG / JPEG / WebP, width/height kept proportional (`project::export_size`, max 16000 a side), 50 / 100 / 200 %, quality 1..100 (default 90). Never overwrites ("name (2).png"). It is made on a thread (one can go on working, the PC stays awake).
 - Unsaved changes: closing, Home, Open, dropping a project ask Save / Don't save / Cancel (`Dialog::Unsaved`); a name or a number still being typed counts (`App::take_field`). "Don't save" then nothing opened: the document stays, still not saved.
 - After a crash, a power cut or a restart of Windows, the next start offers the copy kept of a design that was not saved (at most a minute old): see [data.md](data.md), "Recovery copies". "Later" leaves it on the start page, marked "Not saved".

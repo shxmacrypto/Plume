@@ -214,7 +214,8 @@ impl Hub {
         self.video.as_ref().is_some_and(|v| matches!(v.stage, Stage::Downloading(..) | Stage::Opening) || v.playing())
     }
 
-    /// Drawn at the screen's pace: a video playing or opening, or just after a seek or a pause (its frame comes).
+    /// Drawn at the screen's pace: a video playing or opening, or just after a seek or a pause (its frame comes; a late one
+    /// is looked for by [`Hub::video_tick`]).
     pub fn video_animating(&self) -> bool {
         self.screen.is_some() && self.video.as_ref().is_some_and(|v| v.playing() || v.stage == Stage::Opening || v.kick.elapsed() < Duration::from_millis(600))
     }
@@ -365,13 +366,15 @@ impl Hub {
         false
     }
 
-    /// Every quarter of a second while the video exists: it pauses when the window is minimized or hidden.
+    /// Every quarter of a second while the video exists: it pauses when the window is minimized or hidden, and the
+    /// picture of a seek that has not come is looked for.
     pub fn video_tick(&mut self, cx: &mut Cx) {
         if self.video.is_none() || self.screen.is_none() {
             cx.timer(VIDEO_TIMER, None);
             return;
         }
-        if self.video_poll() {
+        let owing = self.video.as_ref().and_then(|v| v.player.as_ref()).is_some_and(|p| p.owing());
+        if self.video_poll() || owing {
             cx.repaint();
         }
     }

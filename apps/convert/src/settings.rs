@@ -23,6 +23,8 @@ pub struct Settings {
     pub out_dir: Option<PathBuf>,
     /// Keep the title, date, GPS… of videos and sounds.
     pub keep_meta: bool,
+    /// The results have the dates of the originals, not today's.
+    pub keep_date: bool,
     /// Use the graphics card's encoder when there is one.
     pub hw: bool,
     /// "Convert with Plume" in Explorer's right-click menu.
@@ -38,6 +40,7 @@ impl Default for Settings {
             lang: "system".into(),
             out_dir: None,
             keep_meta: true,
+            keep_date: false,
             hw: true,
             context_menu: false,
             preset: Preset::Phone,
@@ -85,7 +88,7 @@ mod tests {
         assert_eq!([10, 20, 25, 50].map(|mb| size(mb).opts.discord_mb), [10, 20, 20, 50]);
         assert!(Settings::read(b"{").is_none());
         assert_eq!(s.opts.audio_fmt, "mp3");
-        assert!(s.keep_meta && s.hw);
+        assert!(s.keep_meta && s.hw && !s.keep_date);
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
     }

@@ -42,6 +42,10 @@ Folder `store::dir()`: `PLUME_VIEWER_DIR`, else `%LOCALAPPDATA%\Plume\Viewer` (t
 - Path comparison `same_path`: quotes trimmed, `/` → `\`, case-insensitive.
 - Test builds: `PLUME_VIEWER_FAKE_FIREWALL=<file>` stands for the firewall (content `allow` = open; absent = blocked).
 
+## Files received
+
+In Windows' Downloads folder (`files::downloads`): written as `<16 hex>.part`, given `:Zone.Identifier` (ZoneId=3), then their name by `MoveFileExW` without replacing (`files::settle`: "name (2).ext" when taken). A transfer that stops removes its `.part`; only a crash or a power cut in the middle can leave one.
+
 ## No other files
 
 No log file. Settings (theme, language) come from Plume Suite through `plume_ui::look` and `plume_ui::lang`; Plume Viewer has no settings file of its own beyond `viewer.json`.

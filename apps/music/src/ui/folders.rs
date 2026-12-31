@@ -295,8 +295,8 @@ impl App {
             o.forget_cover(src);
         }
         let k = art::key(src);
-        let low = |x: &u64| (x ^ k) << 16 == 0;
-        if !art::forget(src) && !self.drawn.iter().any(low) && !self.arts.contains_key(src) {
+        let old = self.covers.forget(k);
+        if !art::forget(src) && old.is_empty() && !self.arts.contains_key(src) {
             return;
         }
         self.palettes.remove(&k);
@@ -306,8 +306,6 @@ impl App {
         if let Some(a) = self.arts.remove(src) {
             self.stale_images.extend([a.big_key, a.blur_key]);
         }
-        let old: Vec<u64> = self.drawn.iter().copied().filter(low).collect();
-        self.drawn.retain(|x| !low(x));
         self.stale_images.extend(old);
     }
 

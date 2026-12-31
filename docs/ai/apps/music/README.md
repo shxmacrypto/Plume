@@ -23,9 +23,13 @@ Plume Music: local files and YouTube Music songs in one native player (Rust, Win
 | covers, animated covers, music videos | `src/art.rs`, `src/clip.rs`, `src/mp4.rs`, `src/ui/clips.rs` | [internals-art-and-clips.md](internals-art-and-clips.md) |
 | stage, lyrics over games, Liquid glass | `src/ui/stage.rs`, `src/ui/overlay.rs`, `src/ui/liquid.rs` | [internals-stage-overlay.md](internals-stage-overlay.md) |
 | imports (Spotify, Apple, Deezer, SoundCloud, YouTube) | `src/import.rs`, `src/webpage.rs` | [internals-import.md](internals-import.md) |
-| artist and album pages | `src/artist.rs`, `src/ui/artist.rs` | [internals-artist-pages.md](internals-artist-pages.md) |
+| page "Accounts": Spotify and ListenBrainz accounts, exported files, songs brought and not found yet | `src/accounts/`, `src/ui/accounts.rs` | [internals-accounts.md](internals-accounts.md) |
+| the Plume account: first page, Settings > Plume account, the library on several devices | `src/account/`, `src/ui/account.rs`, `crates/plume-account` | [internals-account.md](internals-account.md) |
+| artist and album pages, unreleased songs | `src/artist.rs`, `src/uploads.rs`, `src/ui/artist.rs` | [internals-artist-pages.md](internals-artist-pages.md) |
 | "For you", home mixes | `src/taste.rs`, `src/homemix.rs`, `src/ui/foryou.rs`, `src/ui/homemix.rs` | [internals-foryou-mixes.md](internals-foryou-mixes.md) |
 | listening history, Recap | `src/history.rs`, `src/recap.rs`, `src/ui/recap.rs` | [internals-recap-history.md](internals-recap-history.md) |
+| waveform of the seek bar, tempo and key, mini player, smart playlists, "Song details", calendar of the Recap | `src/wave.rs`, `src/beat.rs`, `src/smart.rs`, `src/facts.rs`, `src/ui/wave.rs`, `src/ui/mini.rs`, `src/ui/smart.rs`, `src/ui/song.rs`, `src/ui/calendar.rs` | [internals-visual.md](internals-visual.md) |
+| memory: pictures kept, what goes when nobody looks | `src/ui/covers.rs`, `src/ui/mod.rs` (`away_tick`) | [internals-memory.md](internals-memory.md) |
 | community playlists | `src/community.rs`, `src/ui/community.rs` | [internals-community.md](internals-community.md) |
 | Jam (client) | `src/jam/`, `src/ui/jam.rs` | [internals-jam.md](internals-jam.md) |
 | Jam server, relay rooms | `jam-server/src/` | [internals-jam-server.md](internals-jam-server.md) |

@@ -1,0 +1,13 @@
+[package]
+name = "plume-account"
+version.workspace = true
+edition = "2024"
+description = "The Plume account, client side: sign-in, batches of changes, merge, and the library of Plume Music in it. Never needed by any app."
+license = "MIT"
+
+[dependencies]
+miniz_oxide = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security_Cryptography"] }

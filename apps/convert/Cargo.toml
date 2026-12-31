@@ -1,6 +1,6 @@
 [package]
 name = "plume-convert"
-version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.1.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Convert: drop a file, get it in the format you need."
@@ -20,7 +20,6 @@ plume-update = { path = "../../crates/plume-update" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 miniz_oxide = "0.8"
-windows-numerics = "0.2"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",

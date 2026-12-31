@@ -37,7 +37,7 @@ In the interface: Escape closes the open panel and, when it was opened with the 
 - Drag the empty header, tab strip gap, bar, favorites bar, brand or info bar: `drag` (double click: maximize). Grips on top edges: `resize`.
 - Tabs: click activates; drag reorders (others slide), dragging 32 px (`TEAR`) out of the strip tears it off (`tab-window` with `tear`), over another window's strip shows an insertion marker (`tab-over`, `tabOver`), alone in its window the whole window moves; middle click closes; right click menu. Group chip click collapses.
 - Links or files dropped from outside: on the tab strip → new tab (`open` with `drop`), on a blank tab's start page → that tab (`go` with `drop`). Only `http(s)://` or `file:///` text is taken; Rust checks again.
-- Middle click on a bookmark/history row opens it in a new tab.
+- Favorites, history rows, suggestions: `howOf(e)` = Ctrl or middle click behind, Ctrl+Shift in front, Shift in a new window; Alt+Enter in the address bar opens a tab in front.
 
 ## Layering over pages
 

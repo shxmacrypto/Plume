@@ -5,6 +5,7 @@ Plume Cut (`apps/cut`, package and program `plume-cut`, `plume-cut.exe`): import
 
 | To change | Open (item) | Read |
 |---|---|---|
+| The silences of a clip | `quiet.rs` `silences`, `model.rs` `Project::cut_out` | [features.md](features.md) |
 | Clips, tracks, transitions, trim/split/move, undo | `model.rs` `Project`, `History` | [internals-model.md](internals-model.md) |
 | What FFmpeg renders (filters, texts, sounds, ducking, encoders) | `render.rs` `plan`, `venc`; `export.rs` `run` | [internals-render.md](internals-render.md) |
 | Paused/scrub preview, playback, sound, thumbnails | `preview.rs` `Grabber`, `Cache`, `Player`; `ui/panels.rs` `compose` | [internals-preview.md](internals-preview.md) |

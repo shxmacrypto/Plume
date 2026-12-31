@@ -260,6 +260,7 @@ impl App {
         self.hits.clear();
         self.fields.clear();
         self.sight = None;
+        self.code_bar = None;
         c.clear(t.bg);
         let (w, h) = (cx.w, cx.h);
         match self.screen {
@@ -282,8 +283,9 @@ impl App {
         self.paint_modal(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit();
+        self.set_glide();
         #[cfg(feature = "test-hook")]
-        crate::test_hook::shoot(c);
+        crate::test_hook::shoot(c, self.code_bar.map(|b| b.0));
     }
 
     /// The single native text field of the window goes over the field being edited.
@@ -771,17 +773,24 @@ impl App {
             if ry > y {
                 c.hline(ix, ry, w - 36.0, t.sep);
             }
-            let now = crate::vault::now();
+            // (one time for the code, the seconds and the bar: they change together)
+            let ms = crate::vault::now_ms();
+            let now = ms / 1000;
             let left = code.left(now);
             let label = tr("2FA code");
             let bx = self.copy_button(c, right, ry, 88.0, label, "code");
             c.text(label, rect(ix, ry + 10.0, bx - ix - 12.0, 18.0), Font::Small, t.t3, Align::Left);
             let s = Zeroizing(totp::grouped(&code.code_at(now)));
             c.secret(|c| draw::text(c, &s.0, rect(ix, ry + 28.0, bx - ix - 12.0, 34.0), 26.0, 700, t.t1, Align::Left, true));
-            let frac = left as f32 / code.period as f32;
             let bar = rect(ix, ry + 70.0, 160.0, 4.0);
+            let glides = crate::sys::motion();
+            let (share, late, next) = time_bar(code, ms, glides, bar.w * c.scale());
             c.fill_round(bar, 2.0, t.fill2);
-            c.fill_round(rect(bar.x, bar.y, bar.w * frac, 4.0), 2.0, if left <= 5 { t.orange } else { t.accent });
+            c.fill_round(rect(bar.x, bar.y, bar.w * share, 4.0), 2.0, t.accent.mix(t.orange, late));
+            // (scrolled away: nothing moves)
+            if bar.y < r.bottom() && bar.bottom() > r.y {
+                self.code_bar = Some((bar, next));
+            }
             c.text(&fill(tr("{n} s"), &[&left.to_string()]), rect(bar.right() + 8.0, ry + 63.0, 60.0, 18.0), Font::Small, t.t3, Align::Left);
             ry += 88.0;
         }
@@ -1062,6 +1071,17 @@ impl App {
                 false,
                 vec![(F::ModalA, tr("Current master password")), (F::ModalB, tr("New master password")), (F::ModalC, tr("Type it again"))],
             ),
+            Modal::ExportCsv => (
+                tf("Export to a CSV file", "Exporter dans un fichier CSV").into(),
+                tf(
+                    "The file is not encrypted: anyone who opens it reads all your passwords. Use it to move to another password manager, then delete it. The bin and earlier passwords are not in it.",
+                    "Le fichier n'est pas chiffré : quiconque l'ouvre lit tous vos mots de passe. Servez-vous-en pour passer à un autre gestionnaire, puis supprimez-le. La corbeille et les anciens mots de passe n'y sont pas.",
+                )
+                .into(),
+                tr("Export…"),
+                true,
+                vec![(F::ModalA, tr("Current master password"))],
+            ),
             Modal::Restore(path) => (
                 tr("Restore from a backup").into(),
                 fill(
@@ -1107,7 +1127,7 @@ impl App {
             c.text_block(&text, rect(x, y, fw, text_h), Font::Body, t.t2);
             y += text_h;
         }
-        let secret = matches!(modal, Modal::ChangePassword | Modal::Restore(_));
+        let secret = matches!(modal, Modal::ChangePassword | Modal::ExportCsv | Modal::Restore(_));
         for (k, (f, hint)) in fields.iter().enumerate() {
             let r = self.field(c, rect(x, y, fw, 36.0), *f, hint, hint, if secret && k == 0 { 34.0 } else { 0.0 });
             if secret && k == 0 {
@@ -1137,7 +1157,7 @@ impl App {
         let by = card.bottom() - 24.0 - BTN_H;
         // a backup being opened, a key being made: the button says so and waits
         let opening = self.restoring && matches!(modal, Modal::Restore(_));
-        let waits = opening || self.changing && strength || matches!(modal, Modal::Copies(_)) && self.copies.is_empty();
+        let waits = opening || self.changing && (strength || modal == Modal::ExportCsv) || matches!(modal, Modal::Copies(_)) && self.copies.is_empty();
         let ok = if opening { tr("Opening the backup…") } else { ok };
         let b = Btn::new(ok).tone(if danger { Tone::Danger } else { Tone::Accent });
         let bx = self.button_left_of(c, card.right() - 24.0, by, BTN_H, &b, waits, Hit::ModalOk);
@@ -1159,6 +1179,21 @@ impl App {
     }
 }
 
+/// The bar of the time a 2FA code has left, `width` pixels long when full: the part of it that is left, how orange it is
+/// (0 to 1: it turns during the sixth second before the end), and in how many milliseconds to draw it again. It glides,
+/// by steps of about a third of a pixel, or goes down once a second when Windows shows no animations.
+fn time_bar(code: &Totp, ms: u64, glides: bool, width: f32) -> (f32, f32, u32) {
+    if !glides {
+        let left = code.left(ms / 1000);
+        // (5: Windows may count a little short)
+        return (left as f32 / code.period as f32, if left <= 5 { 1.0 } else { 0.0 }, 1005 - (ms % 1000) as u32);
+    }
+    let left = code.left_ms(ms) as f32;
+    let (share, late) = (left / (code.period * 1000) as f32, ((6000.0 - left) / 1000.0).clamp(0.0, 1.0));
+    let third = 1000.0 * code.period as f32 / width.max(1.0) / 3.0;
+    (share, late, third.clamp(31.0, 62.0) as u32)
+}
+
 /// The kinds of the "New item" menu.
 pub const NEW_KINDS: [(Kind, Icon); 4] = [(Kind::Login, ic::KEY), (Kind::Totp, ic::CLOCK), (Kind::Note, ic::NOTE), (Kind::Card, ic::CARD)];
 
@@ -1168,6 +1203,50 @@ struct Zeroizing(String);
 impl Drop for Zeroizing {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.0);
+    }
+}
+
+#[cfg(test)]
+mod bar_tests {
+    use super::{Totp, time_bar};
+
+    /// From one image to the next the bar moves by less than a pixel, on every screen and for every usual period; it
+    /// is full when a code comes and empty when it goes; it is never drawn more than about 30 times a second.
+    #[test]
+    fn the_time_bar_glides() {
+        for (period, scale) in [(30, 1.0), (30, 1.5), (30, 3.0), (60, 1.0), (60, 2.0)] {
+            let code = Totp::parse(&format!("otpauth://totp/a?secret=GEZDGNBVGY3TQOJQ&period={period}")).unwrap();
+            let start = 1_796_644_800_000;
+            let width = 160.0 * scale;
+            let (first, plain, _) = time_bar(&code, start, true, width);
+            assert_eq!((first, plain), (1.0, 0.0));
+            let (mut ms, mut was, mut red) = (start, first, plain);
+            loop {
+                let next = time_bar(&code, ms, true, width).2;
+                assert!((31..=62).contains(&next));
+                // (Windows' timers go by steps of 16 ms)
+                ms += next as u64 + 16;
+                if ms >= start + period * 1000 {
+                    break;
+                }
+                let (share, late, _) = time_bar(&code, ms, true, width);
+                assert!(share < was && (was - share) * width < 1.0, "{period} s at {scale}: a step of {} px", (was - share) * width);
+                assert!(late >= red && late - red < 0.1);
+                assert_eq!(late == 1.0, ms >= start + (period - 5) * 1000);
+                (was, red) = (share, late);
+            }
+            assert!(was * width < 1.0 && red == 1.0);
+        }
+    }
+
+    #[test]
+    fn without_animations_it_goes_down_once_a_second() {
+        let code = Totp::parse("GEZDGNBVGY3TQOJQ").unwrap();
+        let start = 1_796_644_800_000;
+        assert_eq!(time_bar(&code, start, false, 160.0), (1.0, 0.0, 1005));
+        assert_eq!(time_bar(&code, start + 999, false, 160.0), (1.0, 0.0, 6));
+        assert_eq!(time_bar(&code, start + 15_400, false, 160.0), (0.5, 0.0, 605));
+        assert_eq!(time_bar(&code, start + 25_000, false, 160.0).1, 1.0);
     }
 }
 

@@ -16,16 +16,16 @@ no registry placebo: only numbers Windows and the drivers can measure.
   worst case over 400 tries). After each Apply, a **before / after** table.
 - **What slows this PC.** Read-only checks (about 3 seconds, on opening the page or on *Check again*): the picture that
   goes through the integrated graphics, one memory stick instead of two, memory below its announced speed or full,
-  Resizable BAR off, a power plan that caps the processor or its turbo, a processor held back by heat or power, a
+  Resizable BAR off, a power plan that caps the processor or its turbo, the energy saver or the saving power mode on a PC that is plugged in, a processor held back by heat or power, a
   charger too weak, the PC on battery, a screen recorder left open, a busy program in the background, two antiviruses,
   screens below their best rate, Windows on a hard disk or on a full disk, a network cable at 100 Mb/s. Each one says
   what it costs, **who measured it** (a link) and what to do. *Worth knowing* gives the cost of what should stay on
-  (memory integrity, disk encryption, antivirus) and names the laptop maker's app for its performance mode. What could
+  (memory integrity, disk encryption, antivirus), counts the programs that start with Windows, and names the laptop maker's app for its performance mode. What could
   not be read is said, and so is what Plume Boost cannot see (XMP/EXPO off, heat after ten minutes of play).
 - **Tweaks.** 14 settings Windows itself has (audited in 1.2, see below), three profiles that only set its switches. A click
   opens *What it does*, *What you gain*, *What it costs*, *Evidence*, *How to check it* and *What Plume Boost writes*.
   At the bottom, **No measurable effect: not offered**: popular "optimizer" switches and why they are left out.
-- **Processor.** The active plan's processor settings, plugged in and on battery: minimum and maximum processor state,
+- **Processor.** **Windows 11's power mode** (Best power efficiency, Balanced, Best performance; plugged in and on battery), and the active plan's processor settings, plugged in and on battery: minimum and maximum processor state,
   turbo boost mode, **energy performance preference** (EPP, PERFEPP) and **core parking minimum cores** (CPMINCORES),
   each with what it does and its source, written for **every kind of core** (on hybrid Intel processors Windows keeps
   separate values for the fast cores, which Plume Boost 2.0 left alone); **Show them** unhides turbo / EPP / parking in Windows' advanced power options
@@ -49,7 +49,7 @@ writes `%LOCALAPPDATA%\Plume\Boost\Snapshots\<yyyy-mm-dd hh-mm-ss>\`:
 |---|---|
 | `registry.reg` | every registry value Plume Boost can change (all tweaks, retired ones too, the DirectX string, the sign-in Run value), under its key, regedit format (UTF-16); `"Name"=-` when the value didn't exist |
 | `power-<GUID>.pow` | each power plan, `powercfg /export` |
-| `power.json` | the active plan; min / max state, boost mode, EPP, parking (plugged in, on battery) of every plan; whether turbo / EPP / parking are shown |
+| `power.json` | the active plan; min / max state, boost mode, EPP, parking (plugged in, on battery) of every plan; whether turbo / EPP / parking are shown; Windows 11's power mode |
 | `services.json` | SysMain and WSearch start types |
 | `gpu.json` | each tunable card's settings |
 | `undo.json` | a copy of the undo log |
@@ -147,10 +147,10 @@ Kept: only settings with a documented effect that can be checked on the PC (each
 | Turn off Xbox Game Bar captures | GameDVR_Enabled, AppCaptureEnabled, HistoricalCaptureEnabled = 0 | GPU encoder and a few % GPU back if background recording was on; no capture hook | Win+Alt+R / Win+Alt+G recording stop (ShadowPlay, ReLive, OBS still work) | Microsoft Support: background recording "may affect game performance" | no | game restart |
 | Visual effects for performance | UserPreferencesMask 90 12 03 80 10 00 00 00, VisualFXSetting 3, MinAnimate 0, TaskbarAnimations 0 (font smoothing and thumbnails kept) | Instant windows, less desktop GPU work (integrated graphics, old PCs) | Plainer look | The values Windows writes for "Adjust for best performance" | no | sign out |
 | No transparency effects | EnableTransparency = 0 | Less desktop GPU/power use on integrated graphics | Flat colours | Windows' own setting (Energy saver turns it off too) | no | now |
-| No wait for startup apps | Explorer\Serialize StartupDelayInMSec = 0 and WaitForIdleState = 0 | Startup apps ready several seconds sooner after sign-in | Busier first seconds, notably on hard disks | Read by Explorer; described in Microsoft WPT talks. WaitForIdleState (Windows 11 24H2 and later) is undocumented: users timed 90 s down to 47 s, others 3 to 6 s | no | sign out |
+| No wait for startup apps | Explorer\Serialize StartupDelayInMSec = 0 and WaitForIdleState = 0 | Startup apps ready several seconds sooner after sign-in | Busier first seconds, notably on hard disks | Read by Explorer; described in Microsoft WPT talks. WaitForIdleState (Windows 11 24H2 and later) is undocumented: users timed 90 s down to 47 s, others 3 to 6 s; the Explorer of 26H2 does not name it | no | sign out |
 | Fast Startup | HiberbootEnabled = 1 (only when hibernation is on) | Faster start from Shut down (on by default) | Drivers not fully restarted at shutdown; dual-boot sees an unclean disk | Microsoft Learn, Fast Startup vs hibernation | yes | now |
 | Turn off SysMain (fix: hard disk stuck at 100 %) | SysMain start = Disabled | Less background disk/CPU on busy hard disks | Apps open slower; Microsoft recommends leaving it on | Microsoft Learn; common fix for 100 % disk on HDDs | yes | restart |
-| Turn off MPO (fix) | HKLM\SOFTWARE\Microsoft\Windows\Dwm OverlayTestMode = 5 | Only if affected: flicker, black flashes, stutter with mixed refresh rates | Slightly more GPU/power for video and windowed games; undocumented by Microsoft | NVIDIA's MPO support article (same value, with undo); still reported working on 24H2 | yes | restart |
+| Turn off MPO (fix) | HKLM\SOFTWARE\Microsoft\Windows\Dwm OverlayTestMode = 5 | Only if affected: flicker, black flashes, stutter with mixed refresh rates | Slightly more GPU/power for video and windowed games; undocumented by Microsoft | NVIDIA's MPO support article (same value, with undo); the desktop compositor of 26H2 still contains it; reports differ since 24H2 | yes | restart |
 
 The 1.2 audit:
 - **Removed — Stop background apps**: Windows 11 already suspends Store apps that aren't in use (Process Lifetime
@@ -221,4 +221,4 @@ the crash guard's sensors.
   `PLUME_BOOST_FAKE_GPU`, `PLUME_BOOST_STRESS_SECS`, `PLUME_BOOST_DIR`, `PLUME_BOOST_BACKUP_EXE`,
   `PLUME_BOOST_SETUP_EXE`, `PLUME_BOOST_BACKUP_DEST`. A test build always gives Plume Backup its own data folder
   (`PLUME_BACKUP_DIR`) inside the imaginary PC's. Commands: state, hits, click, key, go, expand, set, scroll, knob,
-  event (reset / crash / restart / update / slow / brakes / blind), guard, ui_lang, repaint (see `src/test_hook.rs`).
+  event (reset / crash / restart / update / slow / brakes / blind / no_modes), guard, ui_lang, repaint (see `src/test_hook.rs`).

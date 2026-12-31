@@ -25,7 +25,7 @@ def check(name, ok, info=""):
 
 
 def app(env=None):
-    return ctl.App(EXE, port=47813, data=DATA, env=env)
+    return ctl.App(EXE, port=48211, data=DATA, env=env)
 
 
 def kill(a):
@@ -76,6 +76,7 @@ kill(a)
 a = app(env={"PLUME_TEST_SAVE": project})
 a("click", id="Act(CopyOpen)")
 a("key", vk=0x53, ctrl=True)
+a.saved()
 st = a("state")
 check("saved", os.path.isfile(project) and not st["dirty"], st["toast"])
 check("the copy is gone once saved", kept() == [], kept())

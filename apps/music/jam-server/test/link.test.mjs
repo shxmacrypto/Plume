@@ -182,7 +182,7 @@ async function timed(base) {
   ok(first >= 30 && codes.slice(0, first).every((c) => c === 101), "past 30 connections a minute from one address: 429", { first, n429: codes.filter((c) => c === 429).length });
 
   // ── the Jam's routes are as before
-  ok((await status(base, "/new", { Origin: SITE })) === 403, "Jam: /new still refuses web pages");
+  ok((await status(base, "/new", { Origin: "https://evil.example" })) === 403, "Jam: /new still refuses the pages of other sites");
   ok((await (await fetch(base + "/health")).text()) === "ok", "Jam: /health still ok");
 }
 

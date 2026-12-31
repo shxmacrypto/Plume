@@ -7,7 +7,9 @@
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{CloseHandle, E_ACCESSDENIED, HANDLE, HWND},
+    Security::{GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel},
+    System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
     UI::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook},
         Input::KeyboardAndMouse::{
@@ -15,8 +17,8 @@ use windows::Win32::{
             VK_CONTROL, VK_LWIN, VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB,
         },
         WindowsAndMessaging::{
-            EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowTextW, IsWindow, IsWindowVisible, OBJID_WINDOW,
-            SetForegroundWindow, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_EX_TOOLWINDOW,
+            EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+            IsWindowVisible, OBJID_WINDOW, SetForegroundWindow, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_EX_TOOLWINDOW,
         },
     },
 };
@@ -114,6 +116,51 @@ pub fn describe(steps: &[Step]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The rights level of a program (its mandatory label: 0x2000 for a usual one, 0x3000 run as administrator, 0x4000 Windows
+/// itself). None: Windows does not say.
+fn rights(pid: u32) -> Option<u32> {
+    unsafe {
+        let p = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
+        let mut token = HANDLE::default();
+        if let Err(e) = OpenProcessToken(p.0, TOKEN_QUERY, &mut token) {
+            // (a program with more rights than this one does not let it look)
+            return (e.code() == E_ACCESSDENIED).then_some(u32::MAX);
+        }
+        let token = Handle(token);
+        // (a label is a head and an identifier of one part: far smaller than this)
+        let mut buf = [0u64; 16];
+        let mut len = 0;
+        GetTokenInformation(token.0, TokenIntegrityLevel, Some(buf.as_mut_ptr().cast()), size_of_val(&buf) as u32, &mut len).ok()?;
+        let label = &*buf.as_ptr().cast::<TOKEN_MANDATORY_LABEL>();
+        let n = *GetSidSubAuthorityCount(label.Label.Sid);
+        (n > 0).then(|| *GetSidSubAuthority(label.Label.Sid, n as u32 - 1))
+    }
+}
+
+struct Handle(HANDLE);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+/// The window belongs to a program with more rights than this one (run as administrator, a question of Windows): the keys
+/// sent to it are dropped by Windows, which says nothing of it.
+pub fn out_of_reach(target: HWND) -> bool {
+    #[cfg(feature = "test-hook")]
+    if std::env::var_os("PLUME_PASSWORDS_FAKE_ADMIN").is_some() {
+        return true;
+    }
+    let mut pid = 0;
+    if unsafe { GetWindowThreadProcessId(target, Some(&mut pid)) } == 0 {
+        return false;
+    }
+    matches!((rights(pid), rights(std::process::id())), (Some(theirs), Some(ours)) if theirs > ours)
 }
 
 /// Types the steps into `target` (brought to the front first). Runs on its own thread: it waits for the keys of the
@@ -461,6 +508,23 @@ pub fn pick_list(found: &[(usize, u32)], entries: &[crate::vault::Entry]) -> (Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// This program is not out of its own reach, nor is a window that is gone; a level is read for it.
+    #[test]
+    fn rights_of_a_program() {
+        let ours = rights(std::process::id()).unwrap();
+        assert!((0x1000..=0x4000).contains(&ours), "{ours:#x}");
+        assert_eq!(rights(0), None);
+        assert!(!out_of_reach(HWND(std::ptr::null_mut())));
+        // SAFETY: a window of this thread, never shown, destroyed here
+        unsafe {
+            use windows::{Win32::UI::WindowsAndMessaging::*, core::w};
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
+            let reach = out_of_reach(h);
+            let _ = DestroyWindow(h);
+            assert!(!reach);
+        }
+    }
 
     #[test]
     fn matching_and_describing() {

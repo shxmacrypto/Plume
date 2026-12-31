@@ -15,6 +15,7 @@ use crate::{
     model::{self, History, Id, MediaKind, Project, TextStyle, TrackKind},
     preview::{Cache, Grabber, Key, Player},
     project::{self, Card},
+    quiet,
     render::Codec,
     settings::Settings,
     source, tools,
@@ -32,6 +33,10 @@ use std::{
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
 pub const TICK: usize = 1;
+/// Runs while the mouse holds something past an end of the timeline (`App::edge_step`).
+pub const EDGE: usize = 2;
+/// Moves on a film that plays while the window is minimised: nothing is painted then.
+pub const AWAY: usize = 3;
 /// The pictures of a video's filmstrip.
 pub const STRIP: usize = 24;
 pub const TOP_H: f32 = plume_ui::parts::TITLE_H;
@@ -128,6 +133,8 @@ pub enum Hit {
     MediaMusic(Id),
     /// Shows where a file that was not found is now.
     MediaFind(Id),
+    /// An entry of the menu of a file of the bin (right click).
+    MediaMenu(&'static str, Id),
     TextPreset(usize),
     TransPreset(usize),
     InstallTools,
@@ -187,6 +194,8 @@ pub enum Menu {
     Clip(Pt),
     /// The project: save it elsewhere, its captions.
     Project(Rect),
+    /// A file of the bin.
+    Media(Id, Pt),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -272,13 +281,47 @@ const READ_WAIT: Duration = Duration::from_millis(250);
 pub enum Drag {
     None,
     Scrub,
-    Move { ids: Vec<Id>, grab: i64, grab_track: usize, before: Box<Project>, moved: bool, start: Pt },
-    TrimL { id: Id, before: Box<Project> },
-    TrimR { id: Id, before: Box<Project> },
-    FromBin { media: Id, start: Pt, on: bool },
-    Slider { prop: Prop, track: Rect, before: Box<Project> },
-    Handle { handle: Handle, id: Id, start: Pt, orig: Box<model::Clip>, before: Box<Project> },
-    ZoomBar { track: Rect },
+    Move {
+        ids: Vec<Id>,
+        grab: i64,
+        grab_track: usize,
+        before: Box<Project>,
+        moved: bool,
+        start: Pt,
+    },
+    /// `off`: from the mouse to the edge when it was pressed, in frames.
+    TrimL {
+        id: Id,
+        off: i64,
+        start: Pt,
+        before: Box<Project>,
+    },
+    TrimR {
+        id: Id,
+        off: i64,
+        start: Pt,
+        before: Box<Project>,
+    },
+    FromBin {
+        media: Id,
+        start: Pt,
+        on: bool,
+    },
+    Slider {
+        prop: Prop,
+        track: Rect,
+        before: Box<Project>,
+    },
+    Handle {
+        handle: Handle,
+        id: Id,
+        start: Pt,
+        orig: Box<model::Clip>,
+        before: Box<Project>,
+    },
+    ZoomBar {
+        track: Rect,
+    },
 }
 
 impl Drag {
@@ -390,6 +433,13 @@ pub struct App {
     pub edit_for: Option<&'static str>,
     pub edit_shown: Option<&'static str>,
     pub toast: Option<(String, Instant)>,
+    /// The file the toast is about: it can be shown in its folder.
+    pub toast_file: Option<PathBuf>,
+    /// A frame is being saved as a picture: one at a time.
+    picturing: bool,
+    /// The keys held at the last move of the mouse, and whether `EDGE` runs.
+    pub held: Mods,
+    pub edge_on: bool,
     pub export: ExportState,
     pub export_ctl: Option<Arc<Ctl>>,
     pub hw_label: Option<String>,
@@ -415,6 +465,10 @@ pub struct App {
     opening: Option<u64>,
     /// Counts the edits.
     edits: u64,
+    /// Several edits under way that are one step of undo (`as_one`).
+    one_step: bool,
+    /// The playhead as last drawn, for the timeline to follow it.
+    pub head_drawn: i64,
     /// Files to import once FFmpeg is there: in which project (`generation`), and on its timeline or not.
     waiting: Vec<(Vec<PathBuf>, bool, u64)>,
     /// Media drawn again: the timeline's small pictures of before are to be forgotten at the next drawing.
@@ -549,6 +603,10 @@ impl App {
             edit_for: None,
             edit_shown: None,
             toast: None,
+            toast_file: None,
+            picturing: false,
+            held: Mods::default(),
+            edge_on: false,
             export: ExportState::Idle,
             export_ctl: None,
             hw_label: None,
@@ -565,6 +623,8 @@ impl App {
             asked: 0,
             opening: None,
             edits: 0,
+            one_step: false,
+            head_drawn: 0,
             waiting: Vec::new(),
             redrawn: Vec::new(),
             trim_left: false,
@@ -598,6 +658,7 @@ impl App {
 
     pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx) {
         self.toast = Some((text.into(), Instant::now()));
+        self.toast_file = None;
         cx.repaint();
     }
 
@@ -766,6 +827,7 @@ impl App {
         if let Some(msg) = autosave(project, &f, &mut self.dirty, &mut self.save_failed) {
             self.note(format!("autosave: {msg}"));
             self.toast = Some((msg, Instant::now()));
+            self.toast_file = None;
             self.win.repaint();
         }
         self.dirty.is_none()
@@ -934,8 +996,22 @@ impl App {
         let before = self.project.clone();
         let r = f(&mut self.project);
         if self.project != before {
-            self.history.push(&before);
+            if !self.one_step {
+                self.history.push(&before);
+            }
             self.changed();
+        }
+        r
+    }
+
+    /// Several edits that are undone together.
+    fn as_one<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R {
+        let before = self.project.clone();
+        self.one_step = true;
+        let r = f(self);
+        self.one_step = false;
+        if self.project != before {
+            self.history.push(&before);
         }
         r
     }
@@ -1020,11 +1096,45 @@ impl App {
         if self.clipboard.is_empty() {
             return;
         }
-        let (list, at) = (self.clipboard.clone(), self.playhead);
+        // (not those whose file was taken out of the project since)
+        let there = |c: &model::Clip| c.text.is_some() || self.project.media_of(c).is_some();
+        let list: Vec<_> = self.clipboard.iter().filter(|(_, _, c)| there(c)).cloned().collect();
+        let at = self.playhead;
         self.selected = self.edit(|p| p.paste(&list, at));
         if let Some(end) = self.selected.iter().filter_map(|id| self.project.clip(*id)).map(model::Clip::end).max() {
             self.seek(end, cx);
         }
+    }
+
+    /// The sound of a clip as the timeline knows it (None: it has none, or it is still being read).
+    fn wave_of(&self, id: Id) -> Option<(&model::Clip, &Vec<f32>)> {
+        let clip = self.project.clip(id)?;
+        let m = self.project.media_of(clip).filter(|m| m.has_audio)?;
+        self.waves.get(&m.id).filter(|w| !w.is_empty()).map(|w| (clip, w))
+    }
+
+    /// Can the silences of what is selected be looked for? None: nothing there has a sound.
+    pub fn has_silences(&self) -> Option<bool> {
+        let mut sounds =
+            self.selected.iter().filter(|id| self.project.clip(**id).and_then(|c| self.project.media_of(c)).is_some_and(|m| m.has_audio)).peekable();
+        sounds.peek()?;
+        Some(sounds.any(|id| self.wave_of(*id).is_some()))
+    }
+
+    /// Takes the silences out of the clips selected; what follows them on their tracks comes nearer. One step of undo.
+    pub fn cut_silences(&mut self, cx: &mut Cx) {
+        let fps = self.project.fps();
+        let found: Vec<_> = self.selected.iter().filter_map(|id| self.wave_of(*id).map(|(c, w)| (*id, quiet::silences(w, c, fps)))).collect();
+        let list = found.iter().flat_map(|(_, gaps)| gaps);
+        let (count, frames) = (list.clone().count(), list.map(|(a, b)| b - a).sum::<i64>());
+        if count == 0 {
+            return self.say(tr("No silence long enough to cut out"), cx);
+        }
+        self.selected = self.edit(|p| found.iter().flat_map(|(id, gaps)| p.cut_out(*id, gaps)).collect());
+        self.playhead = self.playhead.min(self.project.duration());
+        self.show_playhead();
+        let words = crate::i18n::fill(tr("Silences cut out: {} ({} shorter)"), &[&count.to_string(), &model::length(frames as f64 / fps)]);
+        self.say(words, cx);
     }
 
     pub fn duplicate_clips(&mut self) {
@@ -1189,6 +1299,13 @@ impl App {
             self.note(format!("import dropped: {}", results.len()));
             return cx.repaint();
         }
+        // (hundreds of files are one step of undo)
+        self.as_one(|app| app.join(results, append, cx));
+        cx.repaint();
+    }
+
+    /// Files just read join the project.
+    fn join(&mut self, results: Vec<Read>, append: bool, cx: &mut Cx) {
         let mut failed = Vec::new();
         let mut added = Vec::new();
         let mut back = false;
@@ -1211,14 +1328,11 @@ impl App {
                         added.push(id);
                         continue;
                     }
-                    let id = self.edit(|p| {
-                        m.id = p.new_id();
-                        p.media.push(m.clone());
-                        m.id
-                    });
-                    m.id = id;
+                    m.id = self.project.new_id();
                     self.assets.ask(&m, self.generation);
-                    added.push(id);
+                    added.push(m.id);
+                    self.project.media.push(m);
+                    self.changed();
                 }
                 Err(e) => {
                     failed.push(format!("{name}: {}", crate::i18n::tr_dyn(&e)));
@@ -1227,11 +1341,11 @@ impl App {
         }
         if append {
             for id in &added {
-                let r = self.edit(|p| p.append(*id));
-                if let Err(e) = r {
+                if let Err(e) = self.project.append(*id) {
                     self.note(format!("append: {e}"));
                 }
             }
+            self.changed();
             self.fit_zoom();
         }
         if let Some(e) = failed.first() {
@@ -1240,6 +1354,13 @@ impl App {
             self.say_missing(cx);
         }
         self.note(format!("imported {} failed {}", added.len(), failed.len()));
+    }
+
+    /// Takes a file out of the project, with its clips (one step of undo). The file itself is not touched.
+    pub fn remove_media(&mut self, id: Id, cx: &mut Cx) {
+        let clips = self.edit(|p| p.remove_media(id));
+        self.media_sel = self.media_sel.filter(|m| *m != id);
+        self.note(format!("removed media {id} and {clips} clips"));
         cx.repaint();
     }
 
@@ -1448,14 +1569,15 @@ impl App {
                 }
                 return;
             }
-            let read_otherwise = source::of(&m.path).is_some_and(|s| Some(&s) != job.known.as_ref() && (s.input != m.path || s.hdr.is_some()));
+            let read_otherwise =
+                source::of(&m.path).is_some_and(|s| Some(&s) != job.known.as_ref() && (s.input != m.path || s.light != source::Light::default()));
             let strip = if m.visual() {
                 let picture = m.kind == MediaKind::Image;
                 ffmpeg::filmstrip(&m.path, m.duration, picture, if picture { 1 } else { STRIP }, (96, 54), ctl)
             } else {
                 Vec::new()
             };
-            let wave = if m.has_audio { ffmpeg::waveform(&m.path, 20, ctl) } else { Vec::new() };
+            let wave = if m.has_audio { ffmpeg::waveform(&m.path, quiet::RATE, ctl) } else { Vec::new() };
             if ctl.cancelled() {
                 return;
             }
@@ -1625,10 +1747,30 @@ impl App {
         let was = self.player.is_some();
         self.stop_play();
         self.playhead = frame.clamp(0, self.project.duration().max(0));
+        self.show_playhead();
         if was {
             self.play(cx);
         }
         cx.repaint();
+    }
+
+    /// The width of the timeline's tracks on screen.
+    pub fn lanes_w(&self) -> f32 {
+        (self.tl_rect.right() - 12.0 - self.tl_x0).max(1.0)
+    }
+
+    /// The farthest the timeline scrolls: its end, with some empty place after it.
+    pub fn scroll_end(&self) -> f32 {
+        (self.project.duration() as f32 * self.zoom - self.lanes_w() * 0.7).max(0.0)
+    }
+
+    /// Scrolls the timeline for the playhead to be in sight: near the edge it comes from.
+    pub fn show_playhead(&mut self) {
+        let (w, x) = (self.lanes_w(), self.x_of(self.playhead) - self.tl_x0);
+        if x < 0.0 || x > w {
+            let at = if x > w { 0.08 } else { 0.92 } * w;
+            self.tl_scroll = (self.playhead as f32 * self.zoom - at).clamp(0.0, self.scroll_end());
+        }
     }
 
     /// Timeline zoom that shows the whole edit.
@@ -1719,6 +1861,40 @@ impl App {
             });
         });
         cx.repaint();
+    }
+
+    /// The frame shown, as a picture beside the videos exported, as large as the next one.
+    pub fn save_picture(&mut self, cx: &mut Cx) {
+        if self.project.duration() <= 0 {
+            return self.say(tr("The timeline is empty"), cx);
+        }
+        if self.tools != Tools::Ready {
+            return self.install_tools(cx);
+        }
+        if std::mem::replace(&mut self.picturing, true) {
+            return;
+        }
+        self.stop_play();
+        let (proj, sender) = (self.project.clone(), cx.sender());
+        // (the shape of the frame shown, whatever the last export was)
+        let spec = Spec { aspect: None, ..self.spec() };
+        let frame = self.playhead.min(proj.duration() - 1);
+        std::thread::spawn(move || {
+            let made = export::picture(&proj, &spec, frame);
+            sender.send(move |h, cx| {
+                let Some(app) = with_app(h) else { return };
+                app.picturing = false;
+                match made {
+                    Ok(file) => {
+                        app.note(format!("picture {}", file.display()));
+                        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        app.say(crate::i18n::fill(tr("Picture saved: {}"), &[&name]), cx);
+                        app.toast_file = Some(file);
+                    }
+                    Err(e) => app.say(crate::i18n::fill(tr("Could not save: {a}"), &[crate::i18n::tr_dyn(&e)]), cx),
+                }
+            });
+        });
     }
 
     pub fn cancel_export(&mut self) {
@@ -1847,6 +2023,8 @@ impl App {
 impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
@@ -1888,7 +2066,9 @@ impl App {
             Event::MouseMove { p, mods } => {
                 self.mouse = p;
                 if !matches!(self.drag, Drag::None) {
+                    self.held = mods;
                     self.drag_to(p, mods, cx);
+                    self.edge_watch();
                     return;
                 }
                 let h = self.hits.at(p).cloned();
@@ -1928,7 +2108,7 @@ impl App {
                 self.clip_menu(p);
                 cx.repaint();
             }
-            Event::MouseUp { p, button: Button::Left, mods } => {
+            Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
                 let dragged = self.end_drag(p, cx);
                 let up = self.hits.at(p).cloned();
@@ -1936,12 +2116,14 @@ impl App {
                     && let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
                 {
-                    self.act(a, mods, cx);
+                    self.act(a, cx);
                 }
                 self.pressed = None;
                 cx.repaint();
             }
             Event::Wheel { p, dx, dy, mods } => self.wheel(p, dx, dy, mods, cx),
+            // (held down, these would add texts, stop the voice just begun or save pictures by the dozen)
+            Event::Key { vk: 0x50 | 0x52 | 0x54, mods, repeat: true } if !mods.ctrl => {}
             Event::Key { vk, mods, .. } => self.key(vk, mods, cx),
             Event::EditChanged(text) => {
                 self.edit_text(text, cx);
@@ -1956,6 +2138,7 @@ impl App {
                 cx.repaint();
             }
             Event::Timer(TICK) => self.tick(cx),
+            Event::Timer(EDGE) => self.edge_step(cx),
             Event::Opened(text) => {
                 self.win.bring_to_front();
                 self.open_args(&text, cx);
@@ -1976,6 +2159,13 @@ impl App {
                     self.set_theme();
                 }
                 cx.repaint();
+            }
+            Event::Resized if self.win.is_minimized() => cx.timer(AWAY, Some(33)),
+            Event::Timer(AWAY) => {
+                if !(self.win.is_minimized() && self.advance_play()) {
+                    cx.timer(AWAY, None);
+                    cx.repaint();
+                }
             }
             Event::Resized | Event::Scale | Event::Active(_) => cx.repaint(),
             _ => {}
@@ -2090,6 +2280,7 @@ impl App {
             0x54 => {
                 self.add_text(TextStyle { text: tr("Your text").into(), ..TextStyle::default() }, cx);
             }
+            0x50 if !mods.ctrl => self.save_picture(cx),
             0x52 if !mods.ctrl => self.toggle_voice(cx),
             0x4E => {
                 self.set.snap = !self.set.snap;
@@ -2142,7 +2333,8 @@ impl App {
             if mods.ctrl {
                 self.zoom_by(if dy > 0.0 { 1.2 } else { 1.0 / 1.2 }, Some(p.x));
             } else if mods.shift || dx != 0.0 {
-                self.tl_scroll = (self.tl_scroll - (dy + dx) * 80.0).max(0.0);
+                // (sideways, on a touchpad: Windows counts to the right)
+                self.tl_scroll = (self.tl_scroll + (dx - dy) * 80.0).max(0.0);
             } else {
                 self.tl_vscroll = (self.tl_vscroll - dy * 40.0).max(0.0);
             }

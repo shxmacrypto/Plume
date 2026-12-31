@@ -126,6 +126,8 @@ function drop(said) {
   if (!s) return;
   for (const k of ['limit', 'linkTimer', 'lostTimer']) clearTimeout(s[k]);
   if (s.pc) s.pc.onconnectionstatechange = null;
+  if (job) endJob('f_stopped'); // (it does not go on over another link)
+  filesOn(false);
   try { s.ws.close(); } catch {}
   // (after a goodbye: a moment for it to leave)
   const close = () => { try { s.pc && s.pc.close(); } catch {} };
@@ -140,6 +142,8 @@ function fail(text, final, said) {
   clearTimeout(backTimer);
   awake(false);
   closeClip();
+  chosen = null;
+  if (!kept.length) closeFiles(); // (files that came and are not saved yet stay in sight)
   $('covered').hidden = true;
   $('session').hidden = true;
   $('connect').hidden = false;
@@ -277,6 +281,7 @@ function onSaid(data) {
   try { m = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data)); } catch { return; }
   if (m.t === 'can') {
     $('clipbtn').hidden = !m.clip;
+    if (m.files && !S.files) openFiles(S);
     if (typeof m.back === 'string' && m.secs > 0) again = { id: S.id, key: m.back, secs: m.secs, until: 0, tries: 0 };
   } else if (m.t === 'clip') onClip(m);
 }
@@ -447,7 +452,7 @@ function letGo() {
   dropTouch();
 }
 window.addEventListener('blur', letGo);
-const elsewhere = (e) => !S || !S.linked || !!(e.target && e.target.closest && e.target.closest('#clip'));
+const elsewhere = (e) => !S || !S.linked || !!(e.target && e.target.closest && e.target.closest('#clip, #files'));
 document.addEventListener('keydown', (e) => {
   if (elsewhere(e)) return;
   const m = keyMessage(e, MAC);
@@ -567,6 +572,167 @@ $('clip').addEventListener('click', async (e) => {
   }
 });
 
+/* ---------- files, both ways, on a channel of their own (src/files.rs on the PC says the same words) ----------
+ * One transfer at a time, and the PC decides which. What we send is asked about there; what the PC offers waits for a yes
+ * here, stays in this page's memory, and is saved by a tap on its name. */
+const FILES_MAX = 50, BYTES_MAX = 2 ** 31, PIECE = 16384, AHEAD = 1 << 20;
+let job = null; // { id, dir: 'out' | 'in', state: 'ask' | 'go', files, total, n (bytes done), … }
+let jobs = 0;
+let chosen = null; // files picked while the link was away: sent once it is back
+let kept = []; // files that came and were not saved yet: { name, size, url }
+const fileSay = (k, v) => { $('filesay').textContent = t(k, v); };
+const fileSize = (n) => {
+  let u = 0;
+  while (n >= 1000 && u < 3) { n /= 1024; u++; }
+  const unit = [['B', 'o'], ['KB', 'Ko'], ['MB', 'Mo'], ['GB', 'Go']][u][LANG === 'fr' ? 1 : 0];
+  return n.toLocaleString(LANG, { maximumFractionDigits: u && n < 10 ? 1 : 0 }) + ' ' + unit;
+};
+const fileWords = (l) => l.slice(0, 2).map((f) => f.name).join(', ') + (l.length > 2 ? ' +' + (l.length - 2) : '') + ' (' + fileSize(l.reduce((a, f) => a + f.size, 0)) + ')';
+const say2files = (m) => { const c = S && S.files; if (c && c.readyState === 'open') c.send(typeof m === 'string' || m.byteLength !== undefined ? m : JSON.stringify(m)); };
+
+function openFiles(s) {
+  const c = (s.files = s.pc.createDataChannel('files', { ordered: true }));
+  c.binaryType = 'arraybuffer';
+  c.bufferedAmountLowThreshold = 65536;
+  c.onopen = () => { if (S !== s) return; filesOn(true); if (chosen) putFiles(chosen); };
+  c.onbufferedamountlow = () => wakeJob();
+  c.onmessage = (e) => { if (S === s) onFiles(e.data); };
+}
+function filesOn(on) { $('filesbtn').hidden = !on; $('filesend').disabled = !on; }
+function showFiles() {
+  closeClip();
+  if (!$('keys').hidden) document.querySelector('[data-a=keys]').click();
+  if (!job && !kept.length) fileSay('f_hint');
+  drawFiles();
+  $('files').hidden = false;
+}
+// (a transfer goes on behind; what is only offered is declined)
+function closeFiles() {
+  $('files').hidden = true;
+  if (job && job.dir === 'in' && job.state === 'ask') { say2files({ t: 'no', id: job.id }); job = null; }
+}
+function drawFiles() {
+  const offer = !!job && job.dir === 'in' && job.state === 'ask', going = !!job && !offer;
+  $('filetake').hidden = $('fileno').hidden = !offer;
+  $('filestop').hidden = !going;
+  $('filesend').hidden = !!job;
+  $('filebar').hidden = !(job && job.state === 'go');
+  $('filelist').hidden = !kept.length || !!job;
+  $('filesbtn').classList.toggle('on', !!job);
+  if (!job || job.state !== 'go') return;
+  const n = job.total ? Math.floor((job.n / job.total) * 100) : 0;
+  $('filebar').value = n;
+  if (n !== job.said) { job.said = n; fileSay(job.dir === 'out' ? 'f_out' : 'f_in', { files: fileWords(job.files), n }); }
+}
+const wakeJob = () => { if (job && job.wake) { const w = job.wake; job.wake = null; w(); } };
+function endJob(k, v) {
+  const j = job;
+  job = null;
+  if (j && j.wake) j.wake();
+  fileSay(k, v);
+  drawFiles();
+}
+
+// to the PC
+function putFiles(list) {
+  chosen = null;
+  if (!list.length || job) return;
+  if (!S || !S.files || S.files.readyState !== 'open') { chosen = list; return; } // the link was cut meanwhile
+  const total = list.reduce((a, f) => a + f.size, 0);
+  if (list.length > FILES_MAX || total > BYTES_MAX) return fileSay('f_many');
+  job = { id: 'p' + ++jobs, dir: 'out', state: 'ask', files: list, total, n: 0, sent: 0 };
+  say2files({ t: 'put', id: job.id, files: list.map((f) => ({ n: f.name, s: f.size })) });
+  fileSay('f_wait');
+  drawFiles();
+}
+async function pour(j) {
+  const c = S.files;
+  for (const f of j.files) {
+    for (let at = 0; at < f.size; at += PIECE * 16) {
+      let part;
+      try { part = await f.slice(at, Math.min(at + PIECE * 16, f.size)).arrayBuffer(); } catch { part = null; }
+      if (job !== j) return;
+      // (the file changed, or this browser may not read it any more)
+      if (!part || part.byteLength !== Math.min(PIECE * 16, f.size - at)) { say2files({ t: 'stop', id: j.id }); return endJob('f_read'); }
+      for (let i = 0; i < part.byteLength; i += PIECE) {
+        // what is on its way stays small: the mouse and the keys pass
+        while (job === j && (c.bufferedAmount > 131072 || j.sent - j.n > AHEAD)) await new Promise((r) => { j.wake = r; });
+        if (job !== j || c.readyState !== 'open') return;
+        const piece = part.slice(i, i + PIECE);
+        c.send(piece);
+        j.sent += piece.byteLength;
+      }
+    }
+  }
+}
+
+// from the PC
+function takeBytes(buf) {
+  const j = job;
+  if (!j || j.dir !== 'in' || j.state !== 'go') return; // (stopped: what was still on its way)
+  for (let a = new Uint8Array(buf); a.length;) {
+    nextFile(j);
+    const f = j.files[j.at];
+    if (!f) { say2files({ t: 'stop', id: j.id }); return endJob('f_stopped'); }
+    const p = a.slice(0, f.size - f.n);
+    f.parts.push(p); f.n += p.length; j.n += p.length;
+    a = a.subarray(p.length);
+    // (many small pieces weigh more than one: a phone's browser may put a big one on its disk)
+    if (f.parts.length > 512) f.parts = [new Blob(f.parts)];
+  }
+  drawFiles();
+  allCame(j);
+}
+function nextFile(j) { while (j.at < j.files.length && j.files[j.at].n === j.files[j.at].size) j.at++; }
+function allCame(j) {
+  if (j.n < j.total) return;
+  for (const f of j.files) kept.push({ name: f.name, size: f.size, url: URL.createObjectURL(new Blob(f.parts, { type: 'application/octet-stream' })) });
+  say2files({ t: 'have', id: j.id });
+  drawKept();
+  endJob('f_got');
+}
+function drawKept() {
+  $('filelist').replaceChildren(...kept.map((f) => {
+    const li = document.createElement('li'), a = document.createElement('a'), name = document.createElement('span'), size = document.createElement('span');
+    name.textContent = f.name; size.textContent = fileSize(f.size);
+    a.href = f.url; a.download = f.name; a.append(name, size); li.append(a);
+    return li;
+  }));
+}
+
+function onFiles(data) {
+  if (typeof data !== 'string') return takeBytes(data);
+  let m;
+  try { m = JSON.parse(data); } catch { return; }
+  if (m.t === 'give' && Array.isArray(m.files)) {
+    // (the files of before leave this page's memory)
+    for (const f of kept) URL.revokeObjectURL(f.url);
+    kept = [];
+    if (job) endJob('f_stopped');
+    const files = m.files.map((f) => ({ name: String(f.n), size: Number(f.s) || 0, n: 0, parts: [] }));
+    job = { id: m.id, dir: 'in', state: 'ask', files, total: files.reduce((a, f) => a + f.size, 0), n: 0, at: 0 };
+    showFiles();
+    return fileSay('f_offer', { files: fileWords(files) });
+  }
+  if (!job || m.id !== job.id) return;
+  if (m.t === 'take' && job.dir === 'out' && job.state === 'ask') { job.state = 'go'; drawFiles(); pour(job); }
+  else if (m.t === 'got' && job.dir === 'out') { job.n = Math.min(Number(m.n) || 0, job.sent); wakeJob(); drawFiles(); }
+  else if (m.t === 'done' && job.dir === 'out') endJob('f_done', { files: fileWords(job.files) });
+  else if (m.t === 'no') endJob({ denied: 'f_denied', many: 'f_many', space: 'f_space', busy: 'f_busy', disk: 'f_disk' }[m.why] || 'f_stopped');
+  else if (m.t === 'stop') endJob('f_stopped');
+}
+$('files').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-f]');
+  if (!b) return;
+  const f = b.dataset.f;
+  if (f === 'close') { closeFiles(); view.focus(); }
+  if (f === 'pick') { $('filepick').value = ''; $('filepick').click(); }
+  if (f === 'no') { closeFiles(); view.focus(); }
+  if (f === 'stop' && job) { say2files({ t: 'stop', id: job.id }); endJob('f_stopped'); }
+  if (f === 'take' && job) { const j = job; j.state = 'go'; say2files({ t: 'ok', id: j.id }); drawFiles(); allCame(j); }
+});
+$('filepick').addEventListener('change', () => putFiles([...$('filepick').files]));
+
 /* ---------- touch (phone): tap = click, long press = right click, drag = drag, two fingers = zoom / scroll ---------- */
 const touch = { start: null, moved: false, long: null, down: false, pinch: null };
 // a touch that does not end as one (a second finger, a call, the notifications): what was dragged goes back where it was
@@ -658,10 +824,11 @@ $('bar').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (!b) return;
   const a = b.dataset.a;
-  if (a === 'kbd') { closeClip(); kbd.focus(); kbd.click(); }
-  if (a === 'keys') { const k = $('keys'); closeClip(); k.hidden = !k.hidden; b.classList.toggle('on', !k.hidden); if (k.hidden) [...armed].forEach((m) => arm(m, false)); }
+  if (a === 'kbd') { closeClip(); closeFiles(); kbd.focus(); kbd.click(); }
+  if (a === 'keys') { const k = $('keys'); closeClip(); closeFiles(); k.hidden = !k.hidden; b.classList.toggle('on', !k.hidden); if (k.hidden) [...armed].forEach((m) => arm(m, false)); }
   // (its sheet takes the place of the special keys)
-  if (a === 'clip') { if ($('clip').hidden) { if (!$('keys').hidden) document.querySelector('[data-a=keys]').click(); clipSay(''); $('clip').hidden = false; } else closeClip(); }
+  if (a === 'files') { if ($('files').hidden) showFiles(); else closeFiles(); }
+  if (a === 'clip') { if ($('clip').hidden) { closeFiles(); if (!$('keys').hidden) document.querySelector('[data-a=keys]').click(); clipSay(''); $('clip').hidden = false; } else closeClip(); }
   if (a === 'screen') send({ t: 'screen' });
   if (a === 'rclick') { rightNext = !rightNext; b.classList.toggle('on', rightNext); }
   if (a === 'fs') {

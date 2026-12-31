@@ -46,7 +46,7 @@ One JSON object (compact, `serde_json::to_string`), extension `project::EXT` = `
 - `TextL` fields: `text`, `font` ("Segoe UI"), `size` (64), `weight` (700), `italic`, `color` ([r,g,b,a]), `align` (`Left`/`Center`/`Right`), `spacing` (0), `line` (1.2), `outline` ([colour, width] or null), `shadow` ([colour, dx, dy, blur] or null).
 - `ShapeL`: `kind` (`Rect`/`Ellipse`/`Line`/`Arrow`), `fill` (`{"Solid":c}` / `{"Linear":[a,b,angle]}` / null), `stroke`, `stroke_w` (8), `radius` (0). Defaults apply to missing fields.
 - Pixels: `ImageL.px` and `Mask.px` are `#[serde(skip)]`; `key` indexes `images` / `masks`. `project::to_string` stores each `Arc` once (by pointer), so a picture shared by layers is stored once.
-- PNG inside: written by `png::encode_rgba` / `encode_gray` (8-bit RGBA colour type 6 or grey type 0, every row filter "up", zlib level 6), then `png::base64` (standard alphabet, `=` padding).
+- PNG inside: written by `png::encode_rgba` / `encode_gray` (8-bit RGBA colour type 6 or grey type 0, every row filter "up", zlib level 6, in strips of about 1 MiB shrunk by several threads: one IDAT chunk each, together one zlib stream; older versions read them), then `png::base64` (standard alphabet, `=` padding).
 
 Reading (`project::read`):
 1. Parse as `File`. On failure, parse as a JSON value and run `mend` on `doc`: every `null` where the default is a number takes the default (`Adjust`, `TextL`, `ShapeL` defaults; `xf` takes the canvas centre and canvas size; `opacity` 1; outline width `round(max(size/16,1))`; shadow offset x 0, y `max(round(size/14),2)`, blur `max(round(size/8),2)`; gradient angle 90). If nothing was mended the original error is returned. Reason (comment): projects saved before 1.9.0 could hold `null` from "nan" typed in a field.
@@ -58,7 +58,7 @@ Reading (`project::read`):
 
 PNG decoder limits (`png::decode`): 8-bit only, no interlace, colour types 0/2/4/6, side ≤ `png::MAX_SIDE` 16384, pixels ≤ 2²⁸, inflate capped at the declared size (`decompress_to_vec_zlib_with_limit`).
 
-Writing (`project::save`): to a new temporary file beside it, "~<file name>.<pid>-<n>.plume-tmp", made with `create_new` (a file already there is never written over) (`project::temp_beside`), flushed to the disk (`project::write_through`), then renamed over the target; on any failure the temp file is removed and the old project stays as it was.
+Writing (`project::save`, on a thread from `App::save`): to a new temporary file beside it, "~<file name>.<pid>-<n>.plume-tmp", made with `create_new` (a file already there is never written over) (`project::temp_beside`), flushed to the disk (`project::write_through`), then renamed over the target; on any failure the temp file is removed and the old project stays as it was.
 
 ## Exports (`wic.rs`)
 

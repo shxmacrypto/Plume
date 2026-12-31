@@ -5,6 +5,8 @@ Read this before changing Plume Drop's server, page or window: what must hold, w
 
 - **Secrets never ride in an address.** Code, device id and key go in headers (`X-Drop-Token`, `X-Drop-Device`, `X-Drop-Key`); the code reaches the page after `#`, which browsers never send, and the page removes it from the address bar. Only the one-use Save ticket is in a path, because a download link cannot carry headers (module comment of `hub.rs`; test `the_code_and_the_key_never_ride_in_an_address`).
 - **Only `hello` asks the person at the PC** (`Inner::seen` never asks; test `only_hello_asks`).
+- **Disconnect closes the connections that bring a file** (`Inner::revoke`): the loop that writes it looks at the key only when bytes arrive, and a phone that has stalled would hold its piece for the 60 s of the read limit (test `disconnect_stops_a_file_that_has_stalled`).
+- **Explorer is never asked to select a file that is gone** (`in_folder`): it would open the Documents folder. Its folder is shown if still there, and "Can't read" is said.
 - **Upload, text and file need `Allowed` and the key** (`Proof::Key`), not the id alone (test `a_replayed_device_id_is_not_enough`).
 - **The page holds nothing secret** and is served without the code.
 - **Received files never overwrite anything**: temporary file created `create_new`, final name claimed `create_new`.

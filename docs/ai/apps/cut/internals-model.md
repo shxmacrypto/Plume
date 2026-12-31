@@ -41,14 +41,16 @@ Default project tracks, top to bottom: Text, Overlay, Video, Audio, Music (ids 1
 | `add_voice(media, lead, at, len)` | adds the recording to the bin and a clip of it at `at`, `src_in` = `lead`: first Sound track with room, else a new one |
 | `split(at, among)` | every clip strictly containing `at` (only `among` if given); right half: new id, `src_in` advanced by cut/fps × speed, no transition, no fade in; left half: no fade out, transition clipped to its length |
 | `trim_start(id, f)` | limited by the previous clip, the media's start (`source_bounds`), 0, and end − 1; moves `src_in`; transition clipped |
-| `trim_end(id, f)` | limited by the next clip, the media's end, start + 1. Images have no source limit |
+| `trim_end(id, f)` | limited by the next clip, the media's end, start + 1. Frames worked out from seconds go through `whole` (99.9999999 is 100). Images have no source limit |
 | `move_clips(ids, delta, shift)` | all or nothing; delta never takes a clip below 0; target track must be of the same family and accept the media; no overlap with others or among the moved; then `check_transitions` |
+| `cut_out(id, gaps)` | takes pieces out of a clip (splits, then a ripple delete); returns what is left of it |
+| `remove_media(id)`, `clips_of(id)`, `holes()` | a file out of the project with its clips; the clips of a file; how many files used are missing |
 | `delete(ids)` / `ripple_delete(ids)` | ripple shifts later clips of the same track left by the deleted lengths |
 | `close_gap(track, at)` | the gap under `at` closes by moving every clip after it |
 | `set_speed(id, s)` | clamp 0.1..10; keeps the same media stretch, so `len` = round(src_len / s × fps), clamped 1..room to the next clip (UI range 0.25..4) |
 | `set_transition(id, t)` | needs `prev_adjacent` (the previous clip ending exactly at its start) else "A transition needs a clip right before this one"; `len` clamped 2..min(both lengths) |
 | `add_track(kind)` / `insert_track` / `remove_track` | see below |
-| `set_fps(new)` | every start/end converted and rounded; transitions ≥ 2; overlaps after rounding are cut back |
+| `set_fps(new)` | every start/end converted and rounded; clips shorter than a frame of the new rate last one and push what follows; transitions as below |
 | `sub_range(from, to)` | a copy starting at 0 for playing from the playhead: clips cut at `from` lose transition, fade in and their text's `anim_in`; cut at `to` lose fade out |
 
 Tracks by hand (`add_track`): one main track only (`ONE_MAIN` "There is only one main track"); Text goes on top; Overlay just above the first Overlay/Video track; Audio below the last Audio (else above the first Music); Music at the bottom. `remove_track` refuses the main track (`MAIN_STAYS` "The main track cannot be removed"). `is_main(t)` = first Video track.
@@ -61,7 +63,7 @@ Tracks by hand (`add_track`): one main track only (`ONE_MAIN` "There is only one
 
 `Project::layers(frame) -> Vec<Layer>` (bottom first; hidden tracks and sound tracks skipped): `alpha` = ramp of `alpha_in`, `black` = max(1 − ramp(black_in), ramp(black_out)), `src` clamped to [0, duration − 1/max(fps, media fps)] (0 for images). Ramp = clamp(((frame − a) + 0.5)/n, 0, 1). The export graph uses the same ramp (`fade` filters, `render::text_fades`).
 
-`check_transitions`: after a move, a delete, a trim or a change of speed, a clip that no longer touches its previous clip loses its transition, and one longer than the clips it joins is shortened.
+`check_transitions`: after a move, a delete, a trim, a change of speed or of frame rate, a clip that no longer touches its previous clip loses its transition, and one longer than the clips it joins is shortened.
 
 ## Snapping
 

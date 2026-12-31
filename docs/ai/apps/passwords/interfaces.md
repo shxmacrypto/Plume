@@ -25,6 +25,8 @@ Arguments are lowercased before matching.
 | lock notice | `WTSRegisterSessionNotification(NOTIFY_FOR_THIS_SESSION)` | `sys::watch_session` |
 | tray icon | `Shell_NotifyIconW`, uID 1, `WM_TRAY` = `WM_APP + 61`, icon resource 1 | `sys::tray_add` |
 | foreground tracking | `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` out of context | `autotype::watch_foreground` |
+| rights of the target's program | `OpenProcessToken`, `TokenIntegrityLevel` | `autotype::out_of_reach` |
+| what is over the bar of a 2FA code | `WindowFromPoint` | `sys::seen` |
 | typing | `SendInput` with `KEYEVENTF_UNICODE` | `autotype::send_step` |
 | clipboard | `OpenClipboard`, `SetClipboardData`, registered exclusion formats | `src/clip.rs` |
 | Hello | `UserConsentVerifier`, `IUserConsentVerifierInterop` | `src/hello.rs` |
@@ -54,6 +56,7 @@ Package and binary `plume-passwords`. Feature `test-hook` (enables `plume-ui/tes
 | `PLUME_PASSWORDS_TEST_PORT` | test-hook (read in all builds by the single-instance check) | test socket port; no global shortcut; a second instance may start |
 | `PLUME_PASSWORDS_NOACTIVATE` | all | never take the focus (`SW_SHOWNOACTIVATE`) |
 | `PLUME_PASSWORDS_FAKE_INPUT` | test-hook | auto-type writes lengths to this file instead of typing |
+| `PLUME_PASSWORDS_FAKE_ADMIN` | test-hook | every window counts as run as administrator (`autotype::out_of_reach`) |
 | `PLUME_PASSWORDS_FAKE_CLIPBOARD` | test-hook | copy and clear only logged; `held:N`: the first N clearings find it held by another program |
 | `PLUME_PASSWORDS_ALTGR` | test-hook | pairs key + letter (`Aą`): what Ctrl+Alt with a key writes |
 | `PLUME_PASSWORDS_FAKE_HELLO` | test-hook | `yes` verifies; any other value refuses; set means "available" |

@@ -2,7 +2,7 @@
 // (Win32 + Direct2D + DirectWrite), aux couleurs de Plume, recherche instantanée façon Everything.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // la prise d’essai décrit tout l’état de la fenêtre dans un seul objet JSON
-#![cfg_attr(feature = "test-hook", recursion_limit = "256")]
+#![cfg_attr(feature = "test-hook", recursion_limit = "512")]
 
 mod app;
 mod shell;

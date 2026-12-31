@@ -2,7 +2,7 @@
 // Mêmes cas que search.rs (Rust revérifie l'adresse à chaque recherche).   node --test tests/search.test.js
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { searchCheck, searchEncode, searchFill, searchName, searchFromSite, SEARCH_MAX } = require('../src/ui/search_pure.js');
+const { isAddress, searchCheck, searchEncode, searchFill, searchName, searchFromSite, SEARCH_MAX } = require('../src/ui/search_pure.js');
 
 test('custom address: accepted', () => {
   assert.equal(searchCheck('https://search.example/?q=%s'), '');
@@ -71,4 +71,16 @@ test("a site's OpenSearch template", () => {
   assert.equal(searchFromSite('https://u:p@www.wiki.example/s?q={searchTerms}', page), null);
   assert.equal(searchFromSite('https://www.wiki.example/s?q={searchTerms}', 'file:///C:/x.html'), null);
   assert.equal(searchFromSite(42, page), null);
+});
+
+// The interface says « search » or « open » before Enter; address.rs then does it. The cases are those of its own test.
+test('an address, a file or words: as address.rs decides', () => {
+  const rs = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/address.rs'), 'utf8');
+  const lines = rs.split('fn what_is_typed_is_an_address_or_words')[1].split('fn local_hosts_only')[0].split(/\r?\n/).map((l) => l.trim());
+  const text = (l) => { const m = /^\(?(?:r#"(.*?)"#|r"(.*?)"|("(?:[^"\\]|\\.)*"))(?:, |,$)/.exec(l); return m && (m[1] ?? m[2] ?? JSON.parse(m[3])); };
+  const of = (start) => lines.filter((l) => l.startsWith(start)).map(text).filter((x) => x !== null && x !== undefined);
+  const yes = [...of('("'), ...of('(r')], no = of('"');
+  assert.ok(yes.length >= 24 && no.length >= 20, `${yes.length} ${no.length}`);
+  for (const s of yes) assert.equal(isAddress(s), true, s);
+  for (const s of no) assert.equal(isAddress(s), false, s);
 });

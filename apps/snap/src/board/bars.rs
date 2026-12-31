@@ -9,7 +9,7 @@ use crate::{
 use plume_ui::{
     Align, Btn, Canvas, Color, Hits, Pt, Rect, Role, St, Theme,
     icons::{self, Icon},
-    pt, rect,
+    rect,
 };
 
 /// What can be pressed on a board.
@@ -329,15 +329,10 @@ pub fn thick_at(s: Rect, p: Pt) -> f32 {
     (THICK.0 + k * (THICK.1 - THICK.0)).round()
 }
 
-/// The point where a bar's button is, for a gesture that starts there.
-#[allow(dead_code)]
-pub fn middle(r: Rect) -> Pt {
-    pt(r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plume_ui::pt;
 
     /// Wherever the area is, on small and large screens: the bars are whole on the screen, one never under the other.
     #[test]

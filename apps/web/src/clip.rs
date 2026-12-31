@@ -34,6 +34,9 @@ pub fn qr_dib(n: usize, k: usize, dark: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// As much of a copied text as an address bar can use (UTF-16 units).
+const LONGEST: usize = 32 * 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clear {
     Done,
@@ -48,10 +51,13 @@ mod real {
     use super::Clear;
     use windows::{
         Win32::{
-            Foundation::{GlobalFree, HANDLE, HWND},
+            Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND},
             System::{
-                DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData},
-                Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+                DataExchange::{
+                    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+                    RegisterClipboardFormatW, SetClipboardData,
+                },
+                Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
             },
         },
         core::{PCWSTR, w},
@@ -110,6 +116,31 @@ mod real {
         }
     }
 
+    pub fn has_text() -> bool {
+        unsafe { IsClipboardFormatAvailable(super::TEXT) }.is_ok()
+    }
+
+    pub fn text(hwnd: Option<HWND>) -> Option<String> {
+        if !open(hwnd) {
+            return None;
+        }
+        unsafe {
+            let text = GetClipboardData(super::TEXT).ok().and_then(|h| {
+                let mem = HGLOBAL(h.0);
+                let p = GlobalLock(mem) as *const u16;
+                if p.is_null() {
+                    return None;
+                }
+                let all = std::slice::from_raw_parts(p, (GlobalSize(mem) / 2).min(super::LONGEST));
+                let text = String::from_utf16_lossy(all.split(|c| *c == 0).next().unwrap_or(&[]));
+                let _ = GlobalUnlock(mem);
+                Some(text)
+            });
+            let _ = CloseClipboard();
+            text
+        }
+    }
+
     pub fn clear_if_ours(hwnd: Option<HWND>, seq: u32) -> Clear {
         if unsafe { GetClipboardSequenceNumber() } != seq {
             return Clear::NotOurs;
@@ -134,9 +165,10 @@ mod real {
 }
 
 /// `copy(window, fmt, bytes, secret)`: copies `bytes` (`secret`: a password) → the number of this copy, to know later whether it is still
-/// there. `clear_if_ours(window, number)`: empties the clipboard if it still holds that copy.
+/// there. `clear_if_ours(window, number)`: empties the clipboard if it still holds that copy. `text(window)`: the text that was copied,
+/// read only when the person pastes; `has_text()` only asks whether there is one.
 #[cfg(not(feature = "test-hook"))]
-pub use real::{clear_if_ours, copy};
+pub use real::{clear_if_ours, copy, has_text, text};
 
 /// Test builds never touch the clipboard of the person: what would go there is written, a line each time, in `PLUME_TEST_CLIPBOARD`.
 #[cfg(feature = "test-hook")]
@@ -153,6 +185,18 @@ pub fn copy(_: Option<windows::Win32::Foundation::HWND>, fmt: u32, bytes: &[u8],
     let text: String = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c) as u8 as char).take_while(|c| *c != '\0').collect();
     note(serde_json::json!({"fmt": fmt, "len": bytes.len(), "text": if fmt == TEXT { text } else { String::new() }, "secret": secret}));
     Some(1)
+}
+
+/// (test builds: what the person "copied" is the content of the file `PLUME_TEST_PASTE`)
+#[cfg(feature = "test-hook")]
+pub fn text(_: Option<windows::Win32::Foundation::HWND>) -> Option<String> {
+    let t = std::fs::read_to_string(std::env::var_os("PLUME_TEST_PASTE")?).ok()?;
+    Some(t.chars().take(LONGEST).collect())
+}
+
+#[cfg(feature = "test-hook")]
+pub fn has_text() -> bool {
+    text(None).is_some()
 }
 
 #[cfg(feature = "test-hook")]
@@ -219,6 +263,8 @@ mod tests {
         }
         let seq = real::copy(None, TEXT, &wide("pass é 1"), true).unwrap();
         assert_eq!(held(TEXT).map(|v| v[..18].to_vec()), Some(wide("pass é 1")));
+        assert!(real::has_text());
+        assert_eq!(real::text(None).as_deref(), Some("pass é 1"));
         for m in real::MARKS {
             assert_eq!(held(unsafe { RegisterClipboardFormatW(m) }).map(|v| v[..4].to_vec()), Some(vec![0; 4]));
         }
@@ -229,6 +275,7 @@ mod tests {
         assert_eq!(held(unsafe { RegisterClipboardFormatW(real::MARKS[0]) }), None);
         assert_eq!(real::clear_if_ours(None, next), Clear::Done);
         assert_eq!(held(TEXT), None);
+        assert_eq!((real::has_text(), real::text(None)), (false, None));
         let dib = qr_dib(2, 3, "1001").unwrap();
         real::copy(None, DIB, &dib, false).unwrap();
         assert_eq!(held(DIB).map(|v| v[..dib.len()].to_vec()), Some(dib));

@@ -58,9 +58,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Copy link" => "Copier le lien",
         "Copied" => "Copié",
         "New code" => "Nouveau code",
-        "The first time, Windows Firewall may ask whether Plume Drop can use the network: allow it on private networks." => {
-            "La première fois, le Pare-feu Windows peut demander si Plume Drop peut utiliser le réseau : autorisez-le sur les réseaux privés."
-        }
         "Not on a network" => "Pas de réseau",
         "Connect this PC to Wi-Fi or Ethernet." => "Connectez ce PC au Wi-Fi ou à un câble réseau.",
         "Can't start" => "Démarrage impossible",
@@ -73,7 +70,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Send" => "Envoyer",
         "Cancel" => "Annuler",
         "Devices" => "Appareils",
-        "No device yet. Scan the code to connect one." => "Aucun appareil. Scannez le code pour en connecter un.",
         "Connected" => "Connecté",
         "Not connected" => "Non connecté",
         "Waiting for your OK" => "Attend votre accord",
@@ -81,9 +77,7 @@ pub fn tr(en: &'static str) -> &'static str {
         "Forget" => "Oublier",
         "History" => "Historique",
         "Clear" => "Effacer",
-        "Nothing sent or received yet." => "Rien d'envoyé ni de reçu pour l'instant.",
         "from {}" => "de {}",
-        "to phones" => "vers les téléphones",
         "Offered" => "Proposé",
         "saved by {}" => "enregistré par {}",
         "Received" => "Reçu",
@@ -133,11 +127,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "now" => "à l'instant",
         "{} min ago" => "il y a {} min",
         "Today" => "Aujourd'hui",
-        "No device yet" => "Aucun appareil",
-        "Scan the code with your phone's camera to connect it." => "Scannez le code avec l'appareil photo du téléphone pour le connecter.",
         "Nothing yet" => "Rien pour l'instant",
         "Files, text and links you send or receive show up here." => "Les fichiers, textes et liens envoyés ou reçus apparaissent ici.",
-        "Where files go, what happens to text and links, and the language." => "Où vont les fichiers, ce que deviennent les textes et les liens, et la langue.",
         "{} offered to your phones, as one ZIP file" => "{} proposé à vos téléphones, en un seul fichier ZIP",
         "{} is empty: nothing to send." => "{} est vide : rien à envoyer.",
         "{} is too big to send as one folder. Send the folders inside it instead." => {

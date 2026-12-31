@@ -22,6 +22,8 @@ Read this when you need to know whether Plume Music does something, which file a
 | A network cut is waited out: the same song goes on at its place | `ui/wait.rs` | asked again every 5 s; Play stops waiting |
 | Songs that cannot be played are skipped, 3 in a row at most (25 files) | `App::song_failed` | |
 | Several files opened at once: one window, one queue | `main.rs`, `App::open_args`, `open_more` | within 1.5 s |
+| The seek bar shows the shape of the song, the time and the line of the lyrics under the pointer | `wave.rs`, `ui/wave.rs` | `seek_wave` on; worked out on this PC the first time a song plays; plain line until then |
+| Mini player: small window over the others, three shapes | `ui/mini.rs` | Ctrl+M, a button, the taskbar picture; its place, shape and width are kept |
 | Media overlay and media keys, taskbar buttons, Today line | `smtc.rs`, `taskbar.rs`, `today.rs` | `notify` on |
 
 ## Library
@@ -33,6 +35,9 @@ Read this when you need to know whether Plume Music does something, which file a
 | Playlist files: open and save M3U8 | `m3u.rs`, `ui/folders.rs` | 10,000 songs |
 | Songs, Albums, Artists, Liked, Downloads, Recently played/added | `Library::songs`, `albums`, `artists`, `liked`, `downloaded` | |
 | Playlists: create, rename, delete, add from menus, reorder (drag, Alt+arrows, top/bottom), undo of moves and removals (30) | `library.rs`, `ui/order.rs`, `order.rs` | |
+| Smart playlists: fill themselves from rules (artist, title, album, genre, liked, on this PC, times played, last heard, added, year, duration, tempo) | `smart.rs`, `ui/smart.rs` | at most 5 rules; all or one of them; an order; 25 to 250 songs or all |
+| Tempo and key of songs, sort by tempo | `beat.rs`, `order::Sort::Tempo` | estimated, once the song has played |
+| Song details: what the file is, correction, output, tempo, key, first and last time heard | `facts.rs`, `ui/song.rs` | a song's menu, Alt+Enter |
 | Find in a list, sort it (kept per list), "Undo" on the message after a removal | `ui/order.rs`, `order::arrange`, `order::put_back` | Songs, Liked, Downloads, playlists; the playlist's own order never changes |
 | Likes, play counts, last played | `Library::played`, `toggle_like` | not for a song of a Jam only known by its name |
 | Missing files handled (drive unplugged = away, not gone) | `library::missing`, `Library::changed` | |
@@ -46,10 +51,13 @@ Read this when you need to know whether Plume Music does something, which file a
 |---|---|---|
 | YouTube Music search with suggestions and recent searches | `yt::search`, `yt::suggest`, `App::run_search` | 8 suggestions, 12 recent |
 | Artist pages, YouTube Music album pages, artist links on every song | `artist.rs`, `ui/artist.rs` | refreshed after 3 days |
+| Videos of an artist said for what they are (official video, lyric video, visualizer, live…), live performances apart | `artist::apart_lives`, `ui/artist.rs` `film` | |
+| Unreleased songs (leaks, snippets, demos uploaded by others): on the artist's page, in a search, recognised in the library; the uploader in "Song details" | `uploads.rs`, `artist::find_loose`, `App::run_search`, `Library::recognise` | 40 on a page, kept 7 days; 8 in a search; only YouTube's own search |
 | "For you": rows "Because you listen to…", genre mixes, Discoveries | `taste.rs`, `ui/foryou.rs` | `foryou` on; once a day; genre questions every 12 s |
 | Home mixes: Around <artist>, Played a lot lately, Not heard in a while, <Genre> you love, New to you | `homemix.rs`, `ui/homemix.rs` | needs 15 songs listened; daily |
 | Community playlists on Home; "Share on Plume Music" | `community.rs`, `ui/community.rs` | list every 6 h; 1 share a minute; 2–300 songs |
 | Recap (month / year / all time) and its 1080 × 1920 PNG | `recap.rs`, `ui/recap.rs`, `ui/recap_card.rs` | `history` on; needs 3 listens |
+| Listening calendar: a year of days, the songs of a day, "Play this day" | `recap::year_days`, `ui/calendar.rs` | in the Recap; needs `history` |
 | Listening history, erase | `history.rs` | last 100,000 songs |
 
 ## Import
@@ -59,6 +67,11 @@ Read this when you need to know whether Plume Music does something, which file a
 | Spotify playlist/album/song links | `import.rs` | embed 100 songs; longer playlists read in a hidden WebView2 page (≤ 15 min) |
 | Copied Spotify songs (Ctrl+A, Ctrl+C in Spotify) via "Paste copied songs" | `import::spotify_track_ids`, `App::import_clipboard` | every song |
 | Apple Music, Deezer, SoundCloud, YouTube / YouTube Music links | `import.rs`, `yt::list` | Apple 100; Deezer and yt-dlp all |
+| Page "Accounts": own Spotify account (liked songs, playlists, saved albums, followed artists), refresh on click or once a day | `accounts/spotify.rs`, `ui/accounts.rs` | the person's own Client ID, Premium; only reads |
+| ListenBrainz: loved songs, playlists; what is played sent there | `accounts/listenbrainz.rs` | sending off by default |
+| Files the services give (Spotify, Apple Music, Google Takeout, Deezer, iTunes, CSV, M3U), with a preview | `accounts/files.rs` | ZIP not unpacked; 100,000 songs |
+| Songs brought are found in the background, or when played; those not found are listed with "Search" | `accounts/find.rs` | 4 at a time |
+| Plume account (Google): the same library on every device, listening history if wanted, devices, deletion | `account/`, `ui/account.rs` | hidden while no server address is built in; never needed |
 | Matching to YouTube Music (title, artist, length; music video if only that exists) | `yt::find_match` | 4 threads, patient on 429 |
 | Re-import completes the same playlist in the person's order | `order::merge`, `import::same_source` | |
 
@@ -101,5 +114,5 @@ Read this when you need to know whether Plume Music does something, which file a
 | Feature | Where | Default |
 |---|---|---|
 | Cache of streamed songs with room limit, often-played kept, heard-once deletion, Clear | `cache.rs`, `ui/keep.rs` | 2 GB, keep from 3 plays, heard-once kept |
-| Tools: yt-dlp (verified, weekly update), FFmpeg (pinned SHA-256); install buttons; `--install-tools` | `yt.rs` | |
+| Tools: yt-dlp (verified, weekly update, sooner when YouTube refuses everything), QuickJS-NG and FFmpeg (pinned SHA-256, an older one replaced); install buttons; `--install-tools` | `yt.rs` | |
 | Default app for audio files and `plume-music:` links | `plume-defaults` | registered by the installer / hub |

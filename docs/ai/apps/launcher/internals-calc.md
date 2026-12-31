@@ -9,8 +9,9 @@ Code: `src/calc.rs`, pure logic, no window. Entry `eval(input, comma) -> Option<
 2. Trim; a leading `=` forces a calculation (`forced`) and is removed. Empty → none.
 3. `convert(s)` first: a unit conversion wins.
 4. `lex(s)`; any unknown character → none.
-5. Not forced: a lone number (only `Num` tokens) → none; a single token (a word like `pi`, `e`) → none.
-6. `Parser::expr`; must consume every token and be finite → `Answer { value: format_num(v), detail: "<s> =" }`.
+5. Not forced: `written_number` (a date like 2026-12-28 or 28/12/2026, a telephone number, groups that begin with 0) → none.
+6. Not forced: a lone number (only `Num` tokens) → none; a single token (a word like `pi`, `e`) → none.
+7. `Parser::expr`; must consume every token and be finite → `Answer { value: format_num(v), detail: "<s> =" }`.
 
 ## Lexer (`lex`)
 

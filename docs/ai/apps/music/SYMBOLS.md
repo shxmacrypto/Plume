@@ -29,25 +29,26 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 38: export function tunnelLimits(env)
 39: const n = (name, def) =>
 51: function plain(status, text)
-56: function closed(code, why)
+56: export function closed(code, why, headers)
 64: export function source(request, env)
-71: function origins(env)
-76: async function sha256hex(s)
-81: function same(a, b)
-88: export async function linkRoute(request, env, path)
-118: export class LinkRoom extends DurableObject
-336: export class LinkAddr extends DurableObject
+72: export function origins(list)
+77: async function sha256hex(s)
+82: function same(a, b)
+89: export async function linkRoute(request, env, path)
+119: export class LinkRoom extends DurableObject
+337: export class LinkAddr extends DurableObject
 
 ## apps/music/jam-server/src/page.js
-168: export function pick(header)
-194: export function esc(s)
-200: export function invite({ code, song, origin, lang })
+181: export function pick(header)
+207: export function esc(s)
+213: export function invite({ code, song, origin, lang })
 
 ## apps/music/jam-server/src/worker.js
-29: function plain(status, text)
-33: async function allowed(limit, request, env)
-43: const room = (env, code) => env.JAMS.get(env.JAMS.idFromName(code));
-45: async function socket(request, env, path)
+30: function plain(status, text)
+34: async function allowed(limit, request, env)
+38: const room = (env, code) => env.JAMS.get(env.JAMS.idFromName(code));
+43: async function socket(request, env, path)
+57: const refuse = (status, text) => (web ? closed(4000 + status, text, headers) : plain(status, text));
 
 ## apps/music/jam-server/test/dev.mjs
 11: function wrangler()
@@ -61,12 +62,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 17: const hex = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 19: const ip = () => `10.1.${ipn >> 8}.${ipn++ & 255}`;
 23: class P
-88: function status(url, headers)
-98: async function create(base, name = "Ana")
-103: async function join(base, code, name, headers)
-108: const song = (n, o = {}) => ({ title: "Song " + n, artist: "Band", album: "Disc", dur: 200, yt: "abcdefghi" + String(n).padStart(2
-149: async function tests()
-153: const safe = (r) => r.headers.get("x-content-type-options") === "nosniff" && r.headers.get("referrer-policy") === "no-referrer" &&
+89: function status(url, headers)
+99: async function create(base, name = "Ana")
+104: async function join(base, code, name, headers)
+111: const web = (code) => ({ Origin: SITE, protocols: code ? ["plume-jam-v1", "code." + code] : ["plume-jam-v1"] });
+112: const song = (n, o = {}) => ({ title: "Song " + n, artist: "Band", album: "Disc", dur: 200, yt: "abcdefghi" + String(n).padStart(2
+153: async function tests()
+157: const safe = (r) => r.headers.get("x-content-type-options") === "nosniff" && r.headers.get("referrer-policy") === "no-referrer" &&
 
 ## apps/music/jam-server/test/link.test.mjs
 10: const ok = (c, name, extra) =>
@@ -88,12 +90,305 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/music/jam-server/test/live.mjs
 4: const ok = (c, name) =>
-8: function open(path, headers)
+8: function open(path, headers, protocols)
 28: const dev = () => crypto.randomUUID().replaceAll("-", "");
 
 ## apps/music/jam-server/test/page.test.mjs
 8: const page = (lang, more = {}) => invite({ code: "abcdefgh2345", song: null, origin: "https://x.test", lang, ...more });
 9: const over = (lang) => invite({ code: null, song: null, origin: "https://x.test", lang });
+
+## apps/music/src/account/mod.rs
+21: const MAX: usize = 4 << 20; — The answers are small: a page of the library is about 1.4 MB.
+24: pub fn server() -> Option<(String, String)> — Where the account is, and its public key.
+38: pub struct Wire;
+41: Wire::fn ask(&self, method: &str, url: &str, headers: &[String], body: Option<&[u8]>) -> Result<(u16, Vec<u8>), String>
+48: fn dir() -> PathBuf
+55: pub struct Kept — What is kept of the account beside the library, and is no secret.
+73: Kept::fn path() -> PathBuf
+77: Kept::pub fn load() -> Kept
+81: Kept::pub fn save(&self)
+88: Kept::pub fn signed(&self) -> bool
+92: Kept::fn session(&self) -> Option<Session>
+97: Kept::pub fn set_session(&mut self, s: Option<&Session>) -> bool — Keeps a sign-in (None: forgets it).
+107: pub type Plume = Client<Wire>;
+111: pub struct Door — The account as the threads use it: one at a time (a refresh token serves once).
+116: fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T>
+121: Door::pub fn open() -> Option<Door>
+133: Door::pub fn client(&self) -> MutexGuard<'_, Plume>
+137: Door::pub fn kept(&self) -> MutexGuard<'_, Kept>
+142: Door::pub fn keep(&self, f: impl FnOnce(&mut Kept)) — Changes what is kept, and writes it.
+149: Door::pub fn forget(&self, ended: bool) — Forgets the sign-in, here only.
+164: Door::pub fn leave(&self) — Tells the server that this device is signed out, on a thread;
+172: pub const OTHER: &str = "another_account"; — Said by an exchange when the library here belongs to somebody else's account.
+174: fn state_path() -> PathBuf
+179: pub struct Done — What an exchange brought: to be done to the library on the window's thread, then `Done::keep`.
+194: Done::pub fn removes(&self) -> usize — How many songs and playlists it takes away here.
+205: Done::pub fn mark(&self) -> u64 — The number the library is saved with, before the state is.
+210: Done::pub fn since(&self) -> u64 — Up to where the account was read.
+215: Done::pub fn keep(mut self, now: &View) — The library is done and saved: `now` is what it became.
+224: pub fn another(user: &str) -> bool — The library on this PC belongs to somebody else's account (their exchanges left a state here).
+229: pub fn adopt() — The person agreed: the library here goes with the new account, joined as at a first sign-in.
+235: pub fn drop_state() — What was kept of the exchanges goes: the next sign-in is a first one.
+240: pub fn set_aside() — The library as it is on the disk, copied beside what is kept of the account before much of it changes.
+253: fn label() -> String — The device's name in the list: the PC's own.
+258: pub fn exchange_keep_plays(door: &Door, now: View, mark: u64) -> Result<(), Fail> — The last exchange before the music leaves this PC: what was listened to here stays in the account as it is.
+263: pub fn exchange(door: &Door, now: View, mark: u64, heard: Option<Vec<Heard>>) -> Result<Done, Fail> — One exchange, on a thread.
+267: fn exchange_with(door: &Door, now: View, mark: u64, heard: Option<Vec<Heard>>, as_is: bool) -> Result<Done, Fail>
+
+## apps/music/src/account/tie.rs
+20: fn name(t: &Track) -> Option<String> — The name of this song in the account (None: it has none, a guest of a Jam, an address that is not SoundCloud's).
+34: fn ready(t: &Track) -> bool — A song waiting for its real title is not named by it.
+38: fn info(t: &Track) -> Info
+50: fn smart_value(s: &Smart) -> Value
+54: fn smart_of(v: &Value) -> Option<Smart>
+62: pub fn view(lib: &mut Library) -> View — The library as the account sees it.
+116: pub fn stamp(v: &View, heard: Option<&[plume_account::music::Heard]>) -> u64 — A number for what the account would be sent: the same number, nothing to send.
+136: pub struct Left — What `apply` leaves to the app.
+146: fn track(lib: &Library, n: &str, s: &Song) -> Track — A song that came from another device, as a new one of this library.
+177: pub fn apply(lib: &mut Library, changes: &[Change]) -> Left — Does to the library what the other devices did.
+300: pub fn empty(lib: &mut Library) — "Remove the songs from this PC", when signing out: what is only in the account goes, the files and their songs stay.
+314: pub fn heard(lib: &Library, h: &crate::history::History, since: u64) -> Vec<plume_account::music::Heard> — The songs heard, as the account names them.
+341: pub fn lines(lib: &Library, v: &[plume_account::music::Heard]) -> Vec<(u64, u32, String, String, String)> — Songs heard on the other devices, as lines of the history of this one.
+
+## apps/music/src/accounts/archive.rs
+8: const MAX_ENTRIES: usize = 50_000; — The most entries looked at.
+10: const MAX_DIR: u64 = 32 << 20; — The list of the entries itself.
+12: pub const MAX_ENTRY: usize = 160 << 20; — The biggest entry read, once unpacked.
+14: pub const MAX_ALL: usize = 768 << 20; — All that is unpacked for one import.
+16: pub struct Entry
+24: pub struct Archive<R>
+29: fn u16le(d: &[u8], i: usize) -> u64
+32: fn u32le(d: &[u8], i: usize) -> u64
+35: fn u64le(d: &[u8], i: usize) -> u64
+39: pub fn is_zip(b: &[u8]) -> bool
+44: pub fn inside(b: Vec<u8>) -> Option<Archive<Cursor<Vec<u8>>>> — An archive held in memory (one inside another).
+49: Archive::fn bytes(from: &mut R, at: u64, len: u64) -> Option<Vec<u8>>
+56: Archive::pub fn open(mut from: R) -> Option<Archive<R>>
+118: Archive::pub fn read(&mut self, i: usize, left: &mut usize) -> Option<Vec<u8>> — What an entry holds.
+
+## apps/music/src/accounts/export.rs
+10: struct Any(String); — A text, a number, true or false, or nothing: as a text ("" for anything else).
+13: Any::fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Any, D::Error>
+52: Any::fn num(&self) -> f64
+58: fn or_none<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> — `null` where a list or an object is expected: an empty one.
+65: struct Whole — YourLibrary.json, Playlist1.json, Follow.json.
+78: struct Named
+87: struct Playlist
+96: struct Item
+106: struct Track
+114: struct Local
+121: struct Line — One line of a listening history (Spotify, short or long), a song or a playlist of Apple's library.
+163: fn local(uri: &str) -> Option<Song> — "spotify:local:Artist:Album:Title:201", its parts written for an address.
+170: fn yes(s: &str) -> bool
+176: pub fn read(b: &[u8], g: &mut Gather) -> bool — Reads one JSON file into `g`.
+184: fn whole(w: Whole, g: &mut Gather) -> bool
+227: fn lines(all: Vec<Line>, g: &mut Gather) -> bool
+
+## apps/music/src/accounts/files.rs
+18: pub struct Gather — What the files say, before the parts that need each other are put together.
+27: pub enum Why
+35: pub fn text(b: &[u8]) -> String — A file as text: UTF-8, UTF-16 (Excel's "Unicode text"), else the alphabet of this Windows.
+48: fn folder(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) — The files of a folder that may be a part of an export (a person often unpacks it first).
+67: fn wanted(name: &str) -> bool — The kinds of files looked at inside an archive or a folder.
+73: pub fn read(paths: &[PathBuf]) -> Result<Brought, Why> — Reads everything given.
+108: fn zipped<R: Read + Seek>(name: &str, z: &mut Archive<R>, depth: u32, left: &mut usize, g: &mut Gather) -> bool
+146: fn one(name: &str, b: &[u8], g: &mut Gather) -> bool
+174: fn join(out: &mut Brought, b: Brought)
+188: fn same(s: &Song) -> String — What tells two songs apart.
+192: fn finish(g: Gather) -> Brought
+
+## apps/music/src/accounts/find.rs
+24: pub const HANDS: usize = 4; — Questions at the same time.
+26: const FIRST: usize = 15; — The first songs of every list come before the rest of any.
+30: pub struct Task — One song to look for.
+37: pub fn order(lib: &Library, wants: &HashMap<String, Want>, soon: &[String], now: u64) -> VecDeque<Task> — The songs to look for now, in order: `soon` (what is about to be played), then the first of the liked songs and of each playlist,
+64: pub fn missing(lib: &Library, wants: &HashMap<String, Want>) -> Vec<String> — The songs looked for and not found, by their names.
+71: pub fn ask(t: &Task, explicit: Option<bool>) -> Result<Option<Track>, String> — Asks for one song.
+86: pub fn album(title: &str, artist: &str) -> Result<Option<String>, String> — The page of an album on YouTube Music, by its title and artist.
+91: fn album_in(v: &Value, title: &str, artist: &str) -> Option<String>
+119: fn name(t: &Track, id: &str) -> Result<Option<Track>, String> — The name of a video known only by its number (Google's export says nothing else).
+131: fn named(v: &Value) -> Option<(String, String, f64)>
+148: pub struct Work — The search at work: the songs left, those taken and not put in the library yet, and how to stop it.
+154: Work::fn lock(&self) -> std::sync::MutexGuard<'_, (VecDeque<Task>, HashSet<String>)>
+157: Work::fn next(&self) -> Option<Task>
+164: Work::pub fn set(&self, mut tasks: VecDeque<Task>) — Another list (more songs came, another one is about to be played), without those already taken.
+170: Work::pub fn over(&self, key: &str) — This one's answer is in the library.
+174: Work::pub fn left(&self) -> usize — How many are not answered yet.
+180: pub type Said = (String, Result<Option<Track>, String>); — An answer: the song's key, and what was found.
+184: pub fn start(tasks: VecDeque<Task>, explicit: Option<bool>, said: impl Fn(Option<Said>) + Send + Sync + 'static) -> Arc<Work> — Starts looking for `tasks`;
+
+## apps/music/src/accounts/listenbrainz.rs
+17: pub const SETTINGS: &str = "https://listenbrainz.org/settings/"; — Where the person finds their token.
+19: const PACE: Duration = Duration::from_millis(1050); — Between two questions.
+21: pub fn host() -> String
+26: pub fn name_ok(s: &str) -> bool — A name there: letters, digits and a few signs, never an address.
+31: pub fn token_ok(s: &str) -> bool — A token is written as 8-4-4-4-12 letters and digits.
+35: fn call(method: &str, base: &str, path: &str, token: &str, body: Option<&Value>, stop: &AtomicBool) -> Result<Value, Fail>
+70: pub fn whose(base: &str, token: &str, stop: &AtomicBool) -> Result<String, Fail> — Whose token this is.
+75: fn liked(v: &Value) -> Option<Song>
+88: fn listed(v: &Value) -> Option<Song> — A song of a playlist (the open JSPF shape).
+101: pub fn bring(base: &str, name: &str, token: &str, plan: &Plan, stop: &AtomicBool, give: &mut dyn FnMut(Got) -> bool) -> Result<(), Fail> — Reads the loved songs and the playlists of `name`;
+163: pub struct Listen — One song heard here, waiting to be sent.
+172: pub fn send(base: &str, token: &str, songs: &[Listen], stop: &AtomicBool) -> Result<(), Fail> — Sends what was played (up to a hundred at once).
+
+## apps/music/src/accounts/mod.rs
+19: pub const MAX_SONGS: usize = 100_000; — The most taken from one account or one file (a damaged or hostile file must not fill the memory).
+20: pub const MAX_LISTS: usize = 5_000;
+22: pub const MAX_LIST: usize = 20_000; — The most songs of one playlist.
+24: const MAX_TEXT: usize = 300; — Longest title, artist, album or name kept.
+28: pub struct Song — A song as the service names it.
+46: Song::pub fn good(&self) -> bool — Something to look for: a video, or a title and an artist.
+52: pub struct List
+64: pub struct Saved — A saved album (its title and artist) or a followed artist (its name, no artist).
+77: pub struct Heard — One song heard elsewhere.
+87: pub struct Brought — What an export holds.
+102: Brought::pub fn songs(&self) -> usize
+105: Brought::pub fn is_empty(&self) -> bool
+113: pub struct Job — Where a refresh was when it was cut (the app closed, the network lost): it goes on from there.
+122: pub struct Plan — What a refresh starts from.
+134: pub enum Got — What an account gives, piece by piece: each is put in the library at once.
+168: pub fn clean(s: &str) -> String — A text of a service or a file, as it is kept: one line, no control character, not longer than it can be.
+174: pub fn plain_html(s: &str) -> String — A description some services give as a piece of a web page: its words.
+179: pub fn picture(s: &str) -> Option<String> — A picture's address that can be asked for (https only, not endless).
+184: pub fn isrc(s: &str) -> String — An international recording code as it is written everywhere: twelve letters and digits.
+191: pub fn date(s: &str) -> u64 — A date as services write it: "2024-03-01T12:30:45Z", "2024-03-01 12:30", "2024-03-01", or seconds since 1970.
+
+## apps/music/src/accounts/oauth.rs
+21: pub const PORT: u16 = 8888; — The address the person registers;
+22: pub const REDIRECT: &str = "http://127.0.0.1:8888/callback";
+24: pub const LIMIT: Duration = Duration::from_secs(300); — How long the browser may take.
+26: pub struct Door
+34: Door::pub fn open() -> Result<Door, Fail>
+39: Door::pub fn open_any() -> Result<Door, Fail> — On any port, for a service that takes every port of this PC (the Plume account).
+43: Door::fn open_at(port: u16) -> Result<Door, Fail>
+52: Door::pub fn redirect(&self) -> String
+57: Door::pub fn redirect_kept(&self) -> String — The same with the secret number in it, for a service that sends back what follows the "?" and has no `state` of its own.
+62: Door::pub fn page(&self, authorize: &str, client: &str, scope: &str) -> String — The page to open in the browser.
+74: Door::pub fn wait(self, stop: &AtomicBool, limit: Duration) -> Result<(String, String, String), Fail> — Waits for the browser;
+117: fn request(c: &mut TcpStream, port: u16) -> Option<String> — What follows "/callback?" in the request (None: another request, or not for this address).
+141: fn page(c: &mut TcpStream, status: u16, title: &str, line: &str) — The page shown in the browser: plain, nothing loaded from anywhere.
+
+## apps/music/src/accounts/spotify.rs
+20: pub const SPOTIFY_CLIENT_ID: &str = ""; — Plume's own app at Spotify: none (Spotify gives an app to five people only, unless a registered company asks).
+21: pub const SCOPE: &str
+23: pub const DASHBOARD: &str = "https://developer.spotify.com/dashboard"; — Where the person makes their app.
+26: pub fn id_ok(s: &str) -> bool — The shape of an app's id: 32 letters a-f and digits.
+31: pub struct Hosts
+37: Hosts::pub fn here() -> Hosts
+46: pub type Keep = Box<dyn FnMut(&str) + Send>; — Keeps the sign-in given in exchange of the one before (it may change at each use).
+49: pub struct Session — One conversation with Spotify.
+59: Session::pub fn new(hosts: Hosts, client: &str, refresh: &str, keep: Keep) -> Session
+64: Session::pub fn page(hosts: &Hosts, client: &str, door: &Door) -> String — The page to open in the browser.
+69: Session::pub fn begin(hosts: Hosts, client: &str, code: &str, redirect: &str, verifier: &str, mut keep: Keep, stop: &AtomicBool) -> Result<Session, Fa — The end of the sign-in: the code of the browser against the sign-in itself.
+90: Session::fn renew(&mut self, stop: &AtomicBool) -> Result<(), Fail>
+101: Session::fn get(&mut self, path: &str, stop: &AtomicBool) -> Result<Value, Fail>
+128: Session::pub fn bring(&mut self, plan: &Plan, stop: &AtomicBool, give: &mut dyn FnMut(Got) -> bool) -> Result<(), Fail> — Reads what the account holds from where `plan` says;
+178: Session::fn liked(&mut self, mut at: usize, plan: &Plan, stop: &AtomicBool, give: &mut dyn FnMut(Got) -> Result<(), Fail>) -> Result<(), Fail>
+194: Session::fn lists(&mut self, plan: &Plan, stop: &AtomicBool, give: &mut dyn FnMut(Got) -> Result<(), Fail>) -> Result<(), Fail>
+233: Session::fn songs_of(&mut self, id: &str, stop: &AtomicBool) -> Result<Vec<Song>, Fail>
+247: fn token(hosts: &Hosts, form: &str, stop: &AtomicBool) -> Result<Value, Fail>
+266: fn access(v: &Value) -> Result<(String, Instant), Fail>
+276: fn items(v: &Value) -> &[Value]
+280: fn total(v: &Value, at: usize) -> usize
+285: fn cover(images: &Value) -> Option<String> — The picture to show: the smallest that is big enough.
+292: fn people(v: &Value) -> String
+296: fn album(v: &Value) -> Option<Saved>
+302: fn song(line: &Value) -> Option<Song> — A line of the liked songs (`track`) or of a playlist (`item`, `track` before 2026).
+
+## apps/music/src/accounts/store.rs
+16: pub struct KeptList — A playlist of a service that was brought.
+29: pub struct Counts
+39: pub struct Account — One connected account.
+64: Account::pub fn plan(&self) -> Plan
+77: pub struct Want — A song not found yet on YouTube Music.
+87: Want::pub fn due(&self, now: u64) -> bool — Time to look for it (again): at once, then after a day, three days, a week, two weeks, each month.
+95: pub struct Disk
+119: const TO_SEND: usize = 1000; — The most songs kept to be sent later.
+121: pub struct Store
+129: Store::pub fn load() -> Store
+133: Store::pub fn load_from(path: &Path) -> Store
+148: Store::pub fn save(&mut self)
+162: Store::fn unseal(s: &str) -> Option<String>
+166: Store::pub fn spotify_token(&self) -> Option<String>
+171: Store::pub fn set_spotify_token(&mut self, t: &str) — Kept at once: the one before may not work any more.
+178: Store::pub fn spotify_on(&self) -> bool — Connected once and not disconnected since (the sign-in may have ended: `again`).
+182: Store::pub fn brainz_token(&self) -> String
+186: Store::pub fn has_brainz_token(&self) -> bool
+190: Store::pub fn set_brainz_token(&mut self, t: &str)
+197: Store::pub fn queue(&mut self, l: Listen) — A song to be sent when it can be.
+205: Store::pub fn moved(&mut self, moved: &[(String, String)]) — Songs have another key.
+
+## apps/music/src/accounts/table.rs
+9: const MAX_ROWS: usize = 300_000;
+10: const MAX_COLS: usize = 200;
+13: pub fn csv(s: &str) -> Vec<Vec<String>> — The rows of a CSV file;
+69: enum Col
+91: fn named(h: &str) -> Option<Col> — A header, in the languages of the interface and as the known programs write it.
+150: enum About — What a table is, from the name of its file or of its sheet.
+158: fn about(name: &str) -> About
+205: fn video(s: &str) -> Option<String> — The YouTube video of a cell: its id, or a link to it.
+214: fn seconds(s: &str) -> f64
+228: fn day(s: &str) -> u64 — A date, also as a sheet keeps it (days since the end of 1899).
+236: fn people(cells: &[&str]) -> String — Exportify writes "A,B" or "A;B".
+256: fn columns(rows: &[Vec<String>]) -> Option<(Vec<Option<Col>>, usize)> — Which column is what, and the row after the headers.
+284: fn channels(rows: &[Vec<String>]) -> Option<Vec<Saved>> — The channels followed (Takeout): their ids, their addresses, their names.
+295: pub fn list_name(file: &str) -> String — A name of a file as the name of a playlist: "Road_trip-videos" is "Road trip".
+309: pub fn read(name: &str, rows: &[Vec<String>], out: &mut Brought) -> bool — Reads a table into `out`.
+
+## apps/music/src/accounts/take.rs
+18: pub const PASSING: &str = "in:"; — How a song not found yet begins its key.
+20: pub const UNNAMED: &str = "youtu.be/"; — What stands for the title of a video whose name is not known yet.
+23: pub fn ident(title: &str, artist: &str) -> u64 — The same song for two services: its title and its first artist, letters and digits only.
+34: pub fn waiting(t: &Track) -> bool — Still to be looked for: no sound yet, or a video without its name.
+39: pub struct Index(HashMap<u64, String>); — The songs of the library by what they are.
+42: Index::pub fn of(lib: &Library) -> Index
+55: Index::pub fn key_of(&self, title: &str, artist: &str) -> String — The key of this song: the library's, or the one it would enter with.
+62: pub fn song(lib: &mut Library, ix: &mut Index, wants: &mut HashMap<String, Want>, s: &Song, at: u64) -> String — One song in the library;
+101: fn like(lib: &mut Library, k: &str) -> bool
+110: pub fn liked(lib: &mut Library, ix: &mut Index, acc: &mut Account, wants: &mut HashMap<String, Want>, songs: &[Song], now: u64) -> usize — Liked songs of an account, the newest first (`from`: how many came before them).
+128: fn append(lib: &mut Library, id: &str, keys: Vec<String>) -> usize — The songs at the end of a playlist, those it does not have.
+138: pub fn list( — A playlist of an account.
+171: fn new_list(lib: &mut Library, l: &List, link: Option<String>) -> String
+180: pub fn saved(kept: &mut Vec<Saved>, new: Vec<Saved>, from: &str) -> usize — Saved albums or followed artists, those not kept yet.
+190: pub struct Picks — What the person left ticked of a file.
+202: pub fn file(lib: &mut Library, st: &mut Disk, b: &Brought, picks: &Picks, now: u64) -> (usize, usize) — What a file holds, in the library.
+232: pub fn forget(lib: &mut Library, st: &mut Store, from: &str) — The account is disconnected and its songs go with it: the hearts it put, the playlists it made, the albums and artists it gave.
+
+## apps/music/src/accounts/web.rs
+12: pub const AGENT: &str = concat!("PlumeMusic/", env!("CARGO_PKG_VERSION")); — How Plume Music names itself to them (ListenBrainz refuses programs without a name).
+14: const MAX: usize = 16 << 20; — The biggest answer accepted (a page of 100 songs is about 300 KB).
+16: const LONG: u64 = 90; — Longer than this, "wait" is a quota: said to the person, tried again later.
+19: pub enum Fail
+42: Fail::pub fn passes(&self) -> bool — Another try later may work without the person doing anything.
+47: pub struct Answer
+54: Answer::pub fn head(&self, name: &str) -> &str
+57: Answer::fn secs(&self, name: &str) -> Option<u64>
+61: Answer::pub fn json(&self) -> Result<Value, Fail> — The answer as JSON.
+70: pub fn rest(ms: u64, stop: &AtomicBool) -> Result<(), Fail> — Waits, unless the person stops it.
+85: pub fn ask(method: &str, url: &str, headers: &[&str], body: Option<&[u8]>, stop: &AtomicBool) -> Result<Answer, Fail> — One question;
+123: pub fn host(var: &str, real: &str) -> String — Where a service is.
+
+## apps/music/src/accounts/xml.rs
+12: pub enum Piece<'a>
+19: pub struct Xml<'a>
+23: fn local(name: &str) -> &str
+27: fn plain(s: &str) -> Cow<'_, str>
+64: Xml::pub fn new(s: &'a str) -> Xml<'a>
+72: Xml::fn next(&mut self) -> Option<Piece<'a>>
+119: pub fn attr(attrs: &str, name: &str) -> Option<String> — The value of an attribute (its name without prefix).
+136: enum Val
+145: Val::fn get(&self, k: &str) -> Option<&Val>
+149: Val::fn text(&self, k: &str) -> &str
+155: Val::fn yes(&self, k: &str) -> bool
+161: fn text_of(x: &mut Xml) -> String — The text up to the end of the element just opened.
+176: fn value(x: &mut Xml, name: &str, empty: bool, depth: u32) -> Val
+218: pub fn itunes(s: &str) -> Option<super::Brought> — The library file of iTunes or of the Music app of a Mac ("Export Library").
+308: const MAX_ROWS: usize = 200_000;
+309: const MAX_COLS: usize = 64;
+312: fn column(place: &str) -> Option<usize> — The column of a cell ("C12": 2).
+321: fn shared(s: &str) -> Vec<String> — The texts of the workbook's common list (each may be in several pieces).
+352: fn sheet(s: &str, shared: &[String]) -> Vec<Vec<String>>
+401: pub fn workbook<R: Read + Seek>(z: &mut Archive<R>, left: &mut usize) -> Option<Vec<(String, Vec<Vec<String>>)>> — Every sheet of a workbook, with its name.
 
 ## apps/music/src/align.rs
 14: pub const RATE: f64 = 2000.0; — Samples a second compared.
@@ -105,12 +400,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 85: fn haystack(planner: &mut RealFftPlanner<f32>, clip: &[f32], piece: usize) -> Haystack — The clip's sound made ready for pieces of `piece` samples.
 108: fn best_fit(planner: &mut RealFftPlanner<f32>, hay: &Haystack, piece: &[f32], from: usize, to: usize) -> Option<(usize, f32)> — Where `piece` fits best in the clip with its start between `from` and `to` (samples): the place and how alike.
 148: pub fn offset(song: &[f32], clip: &[f32]) -> Option<f64> — How far ahead of the song its clip must play (seconds): `song` and `clip` sounds as `mono` gives them.
-180: const STEP: f64 = 3.0; — Where the song is in its clip, piece by piece: a clip is sometimes cut differently along the way (a scene added in the middle, a p
-181: const SHORT: f64 = 6.0;
-184: fn alike_at(song: &[f32], clip: &[f32], at: usize, len: usize, lag: i64) -> Option<f32> — How alike the song and the clip are at `lag` samples (the song from `at`, `len` samples): -1 to 1.
-202: fn alike_near(song: &[f32], clip: &[f32], at: usize, len: usize, lag: i64) -> Option<(i64, f32)> — The best of the lags `lag` ± 3 samples there.
-208: pub fn offsets(song: &[f32], clip: &[f32]) -> Option<Vec<(f64, f64)>> — The offset all along the song: from each song time on (seconds), how far ahead of the song its clip plays.
-287: pub fn offset_at(map: &[(f64, f64)], t: f64) -> f64 — The offset at song time `t` in such a list.
+182: const STEP: f64 = 3.0; — Where the song is in its clip, piece by piece: a clip is sometimes cut differently along the way (a scene added in the middle, a p
+183: const SHORT: f64 = 6.0;
+186: fn alike_at(song: &[f32], clip: &[f32], at: usize, len: usize, lag: i64) -> Option<f32> — How alike the song and the clip are at `lag` samples (the song from `at`, `len` samples): -1 to 1.
+204: fn alike_near(song: &[f32], clip: &[f32], at: usize, len: usize, lag: i64) -> Option<(i64, f32)> — The best of the lags `lag` ± 3 samples there.
+210: pub fn offsets(song: &[f32], clip: &[f32]) -> Option<Vec<(f64, f64)>> — The offset all along the song: from each song time on (seconds), how far ahead of the song its clip plays.
+290: pub fn offset_at(map: &[(f64, f64)], t: f64) -> f64 — The offset at song time `t` in such a list.
 
 ## apps/music/src/art.rs
 33: fn home() -> PathBuf — Where the covers and the animated covers are kept.
@@ -143,100 +438,112 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 263: pub fn embedded(path: &Path) -> Option<Vec<u8>> — The front cover inside a music file.
 271: pub fn wic() -> Option<IWICImagingFactory>
 276: pub fn decode_file(wic: &IWICImagingFactory, path: &Path, px: u32) -> Option<IWICBitmapSource> — A picture file, scaled to fit `px` on its longer side (premultiplied BGRA, ready for Direct2D).
-286: pub fn decode_bytes(wic: &IWICImagingFactory, bytes: &[u8], px: u32) -> Option<IWICBitmapSource> — A picture in memory (`bytes` must live until Direct2D has copied it: the next draw).
-295: fn scaled(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32) -> Option<IWICBitmapSource>
-331: fn pixels(src: &IWICBitmapSource) -> Option<(u32, u32, Vec<u8>)> — Pixels of a decoded picture (BGRA).
-342: pub fn from_pixels(wic: &IWICImagingFactory, (w, h, px): &Pixels) -> Option<IWICBitmapSource> — A picture from its pixels (premultiplied BGRA).
-347: pub type Pixels = (u32, u32, Vec<u8>); — Width, height, premultiplied BGRA.
-350: pub struct Prepared — A cover made ready for "Now playing" on another thread: nothing is left to decode or to blur when it is shown.
-363: pub fn prepare(src: &str) -> Option<Prepared> — Prepares the cached cover of a source (blocking;
-375: fn soften((w, h, px): &mut Pixels) — A soft blur: three passes of a box make a bell.
-409: pub fn palette(wic: &IWICImagingFactory, path: &Path) -> (Vec<Color>, f32) — The main colors of a cover, the most colorful first (for gradients, the accent and the animated background).
-417: fn darkness(px: &[[f32; 3]]) -> f32 — The share of near-black pixels.
-425: pub fn dimming(dark: f32) -> f32 — How much a background drawn from a cover should go toward black: nothing under half dark, all of it from 90 %.
-429: fn colors(rgb: &[[f32; 3]]) -> Vec<Color>
-449: fn saturation(r: f32, g: f32, b: f32) -> f32
-455: fn hue(r: f32, g: f32, b: f32) -> f32 — Where a color sits on the color wheel (0..1, red at 0).
-473: fn hues(px: &[[f32; 3]]) -> Vec<Color> — Up to five colors from different parts of the color wheel, each covering a real part of the picture, the strongest first: a cover
-525: fn boxes(px: &[[f32; 3]]) -> Vec<Color> — The main colors of a picture without color (black and white, greys): by boxes of color.
-563: pub fn lively(c: Color) -> Color — A color bright enough to glow in the backgrounds, that keeps a pale cover pale: a nearly grey color stays silver, its tint a littl
-575: pub fn vivid(c: Color) -> Color — A color bright enough for buttons and text on a dark background.
-590: pub struct Motion — Frames of an animated cover (JPEG each) and their rate.
-595: fn motion_file(album_key: &str) -> PathBuf
-600: fn split_jpegs(d: &[u8]) -> Vec<Vec<u8>> — Splits FFmpeg's MJPEG stream into its JPEG frames.
-621: fn motion_key(t: &Track) -> String — The animated cover of an album, if Apple Music has one (blocking: a search, a page, FFmpeg;
-628: pub fn motion_stem(t: &Track) -> String — The name (without its extension) of a song's animated cover file, and of a cover source's file.
-631: pub fn cover_stem(src: &str) -> String
-635: pub fn motion(t: &Track) -> Option<Motion>
-681: const MOTION_LATER: Duration = Duration::from_secs(300); — An album whose animated cover could not be asked for is asked about again after this long.
-683: const MOTION_NONE: Duration = Duration::from_secs(30 * 86_400); — "This album has none" is believed this long: one may come out since.
-686: fn mark_none(marker: &Path) — Written down, with today's date.
-691: fn none_lately(marker: &Path) -> bool
-699: fn motion_video(artist: &str, album: &str, get: &dyn Fn(&str) -> Result<String, String>) -> Result<Option<String>, ()> — The video of an album's animated cover at Apple Music.
-739: pub struct Gif — An animated GIF, decoded frame after frame onto one canvas (GIF frames only redraw part of the picture).
-751: fn prop_u32(r: &IWICMetadataQueryReader, name: &str) -> Option<u32>
-771: Gif::pub fn open(wic: &IWICImagingFactory, path: &Path) -> Option<Gif>
-796: Gif::pub fn advance(&mut self, wic: &IWICImagingFactory) -> Option<IWICBitmapSource> — Draws the next frame onto the canvas;
-852: const _G: GUID = GUID::zeroed();
-856: fn motion_source_ok(u: &str) -> bool — An address of a motion cover that FFmpeg may open: a web address (http or https) with a host, nothing else (no file, no "concat:"
-864: fn motion_args(variant: &str) -> Vec<String> — FFmpeg's arguments for the first 8 s of a motion cover, as small pictures: only web protocols may be opened (the playlist's own en
-893: fn output_within(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> — Runs FFmpeg and gives what it wrote, or None when it takes longer than `limit` (it is stopped then).
+286: pub fn decode_wide(wic: &IWICImagingFactory, path: &Path, px: u32) -> Option<IWICBitmapSource> — The same in the shape of a video (16:9): its middle, without the black bars of an old thumbnail.
+296: pub fn decode_bytes(wic: &IWICImagingFactory, bytes: &[u8], px: u32) -> Option<IWICBitmapSource> — A picture in memory (`bytes` must live until Direct2D has copied it: the next draw).
+305: fn scaled(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32, wide: bool) -> Option<IWICBitmapSource>
+344: fn pixels(src: &IWICBitmapSource) -> Option<(u32, u32, Vec<u8>)> — Pixels of a decoded picture (BGRA).
+355: pub fn from_pixels(wic: &IWICImagingFactory, (w, h, px): &Pixels) -> Option<IWICBitmapSource> — A picture from its pixels (premultiplied BGRA).
+360: pub type Pixels = (u32, u32, Vec<u8>); — Width, height, premultiplied BGRA.
+363: pub struct Prepared — A cover made ready for "Now playing" on another thread: nothing is left to decode or to blur when it is shown.
+379: Prepared::pub fn big(&self, wic: &IWICImagingFactory) -> Option<IWICBitmapSource> — The big picture, for the graphics card: its pixels the first time, decoded again if the card lost it since.
+388: const BIG: u32 = 720; — The side of the cover of "Now playing" (pixels).
+391: pub fn prepare(src: &str) -> Option<Prepared> — Prepares the cached cover of a source (blocking;
+412: fn soften((w, h, px): &mut Pixels) — A soft blur: three passes of a box make a bell.
+446: pub fn palette(wic: &IWICImagingFactory, path: &Path) -> (Vec<Color>, f32) — The main colors of a cover, the most colorful first (for gradients, the accent and the animated background).
+454: fn darkness(px: &[[f32; 3]]) -> f32 — The share of near-black pixels.
+462: pub fn dimming(dark: f32) -> f32 — How much a background drawn from a cover should go toward black: nothing under half dark, all of it from 90 %.
+466: fn colors(rgb: &[[f32; 3]]) -> Vec<Color>
+486: fn saturation(r: f32, g: f32, b: f32) -> f32
+492: fn hue(r: f32, g: f32, b: f32) -> f32 — Where a color sits on the color wheel (0..1, red at 0).
+510: fn hues(px: &[[f32; 3]]) -> Vec<Color> — Up to five colors from different parts of the color wheel, each covering a real part of the picture, the strongest first: a cover
+562: fn boxes(px: &[[f32; 3]]) -> Vec<Color> — The main colors of a picture without color (black and white, greys): by boxes of color.
+600: pub fn lively(c: Color) -> Color — A color bright enough to glow in the backgrounds, that keeps a pale cover pale: a nearly grey color stays silver, its tint a littl
+612: pub fn vivid(c: Color) -> Color — A color bright enough for buttons and text on a dark background.
+627: pub struct Motion — Frames of an animated cover (JPEG each) and their rate.
+632: fn motion_file(album_key: &str) -> PathBuf
+637: fn split_jpegs(d: &[u8]) -> Vec<Vec<u8>> — Splits FFmpeg's MJPEG stream into its JPEG frames.
+658: fn motion_key(t: &Track) -> String — The animated cover of an album, if Apple Music has one (blocking: a search, a page, FFmpeg;
+665: pub fn motion_stem(t: &Track) -> String — The name (without its extension) of a song's animated cover file, and of a cover source's file.
+668: pub fn cover_stem(src: &str) -> String
+672: pub fn motion(t: &Track) -> Option<Motion>
+722: const MOTION_LATER: Duration = Duration::from_secs(300); — An album whose animated cover could not be asked for is asked about again after this long.
+724: const MOTION_NONE: Duration = Duration::from_secs(30 * 86_400); — "This album has none" is believed this long: one may come out since.
+727: fn mark_none(marker: &Path) — Written down, with today's date.
+732: fn none_lately(marker: &Path) -> bool
+740: fn motion_video(artist: &str, album: &str, get: &dyn Fn(&str) -> Result<String, String>) -> Result<Option<String>, ()> — The video of an album's animated cover at Apple Music.
+780: pub struct Gif — An animated GIF, decoded frame after frame onto one canvas (GIF frames only redraw part of the picture).
+792: fn prop_u32(r: &IWICMetadataQueryReader, name: &str) -> Option<u32>
+812: Gif::pub fn open(wic: &IWICImagingFactory, path: &Path) -> Option<Gif>
+837: Gif::pub fn advance(&mut self, wic: &IWICImagingFactory) -> Option<IWICBitmapSource> — Draws the next frame onto the canvas;
+893: const _G: GUID = GUID::zeroed();
+897: fn motion_source_ok(u: &str) -> bool — An address of a motion cover that FFmpeg may open: a web address (http or https) with a host, nothing else (no file, no "concat:"
+905: fn motion_args(variant: &str) -> Vec<String> — FFmpeg's arguments for the first 8 s of a motion cover, as small pictures: only web protocols may be opened (the playlist's own en
+934: fn output_within(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> — Runs FFmpeg and gives what it wrote, or None when it takes longer than `limit` (it is stopped then).
 
 ## apps/music/src/artist.rs
-19: const FRESH: u64 = 3 * 24 * 3600; — An artist's page is fetched again when it is older than this (it is shown at once meanwhile).
-21: const ARTISTS: &str = "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D"; — YouTube Music's search filter "artists".
-23: const MAX_LIST: usize = 400; — The most items of a long list fetched (a discography has rarely more).
-28: pub struct Release — An album, single or EP (an album page of YouTube Music).
-41: pub struct Someone — Another artist (similar, or a choice for a name).
-51: pub struct ArtistPage
-77: pub struct AlbumPage
-90: pub enum Found — What an artist's NAME leads to.
-99: struct Memo
-119: static MEMO: LazyLock<Mutex<Memo>> = LazyLock::new(Default::default);
-123: Memo::fn know(&mut self, name: String) — A name now known (lower case).
-131: fn head(s: &str) -> String — A text in lower case up to its first separator (", ", " & ", " feat.
-139: fn memo() -> MutexGuard<'static, Memo>
-167: pub fn dir() -> PathBuf
-171: fn now() -> u64
-176: pub fn save() — Writes what was learned (the bylines and the names chosen), when something changed.
-181: static LOCKED_WHILE_WRITING: std::sync::atomic::AtomicBool
-183: fn save_in(dir: &std::path::Path)
-224: pub fn norm(s: &str) -> String — A name for comparing: lower case, letters and digits only.
-229: pub fn learn(key: &str, who: Vec<(String, String)>) — A song's artists as YouTube Music links them (from a search, a radio, an album, an artist's page).
-244: pub fn id_of(key: &str, name: &str) -> Option<String> — The page id YouTube Music gave for this artist of this song (None: not known).
-251: pub fn chosen(name: &str) -> Option<String> — The page chosen once for this name.
-255: pub fn choose(name: &str, id: &str)
-261: const SEPS: [&str; 10]
-266: pub fn split(line: &str, key: &str) -> Vec<(usize, usize)> — The artists in a song's artist line, where each one is in it (byte ranges), in order.
-339: pub fn names(line: &str, key: &str) -> Vec<String> — The artists' names of a line.
-345: fn runs_text(v: &Value) -> String
-349: const PAGE_TYPE: &str
-351: fn page_type(v: &Value) -> &str
-355: fn browse_id(v: &Value) -> Option<String>
-360: fn picture(v: &Value) -> Option<String> — The biggest picture of a thumbnail list, square.
-367: pub fn square(url: &str) -> String — A Google picture as a square of 544 px (an artist's banner is wide: its middle).
-375: fn find_all<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) — Every object under `key`, anywhere in `v`, in order.
-396: fn byline(runs: &[Value]) -> (Vec<(String, String)>, String, f64) — The artists of a byline (name, page id), the album, and the length.
-417: fn list_song(r: &Value, album: Option<&AlbumPage>) -> Option<Track> — A song of a list (an artist's top songs, an album, a playlist).
-471: fn release(r: &Value) -> Option<Release>
-483: fn video(r: &Value) -> Option<Track> — A video of a carousel (a music video), as a song.
-507: fn someone(r: &Value) -> Option<Someone>
-518: pub fn parse_artist(id: &str, v: &Value) -> ArtistPage — Reads an artist's page (`browse` of its "UC…" id).
-575: pub fn parse_album(id: &str, v: &Value) -> AlbumPage — Reads an album's page (`browse` of its "MPREb_…" id).
-601: fn grid(v: &Value) -> (Vec<Release>, Option<String>) — The items of a grid (an artist's every album or single) and where the rest is.
-617: fn playlist(v: &Value) -> (Vec<Track>, Option<String>) — The songs of a playlist page (an artist's full "Top songs", its videos) and where the rest is.
-628: pub fn parse_search(v: &Value) -> Vec<Someone> — Artists of a search (filter "artists").
-644: fn visitor(v: &Value) -> Option<String> — The first answer's visitor (YouTube Music gives the rest of a long list only to the same visitor).
-648: fn more_grid(id: &str, params: &str) -> Vec<Release>
-668: fn more_songs(id: &str, max: usize) -> Vec<Track>
-688: fn page_file(id: &str) -> PathBuf
-693: pub fn cached(id: &str) -> Option<(ArtistPage, bool)> — An artist's page as it was last fetched (memory, then disk), and whether it is still fresh.
-707: fn keep(p: &ArtistPage)
-722: pub fn fetch(id: &str, first: impl FnOnce(ArtistPage)) -> Result<ArtistPage, String> — Fetches an artist's page: `first` gets it as soon as the page itself is read, then the full lists come (every album and single, th
-763: fn album_file(id: &str) -> PathBuf
-768: pub fn cached_album(id: &str) -> Option<AlbumPage> — An album's page as it was fetched (an album does not change: kept a month).
-781: pub fn fetch_album(id: &str) -> Result<AlbumPage, String>
-797: pub fn find(name: &str, titles: &[String]) -> Result<Found, String> — Which artist page a NAME is (a song from a file, an import).
+21: const FRESH: u64 = 3 * 24 * 3600; — An artist's page is fetched again when it is older than this (it is shown at once meanwhile).
+23: const ARTISTS: &str = "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D"; — YouTube Music's search filter "artists".
+25: const LOOSE_FRESH: u64 = 7 * 24 * 3600; — The songs that never came out are looked for again after this long (they are kept with the page).
+28: const FORM: u32 = 1; — What the pages kept on disk hold.
+30: const MAX_LIST: usize = 400; — The most items of a long list fetched (a discography has rarely more).
+35: pub struct Release — An album, single or EP (an album page of YouTube Music).
+48: pub struct Someone — Another artist (similar, or a choice for a name).
+58: pub struct ArtistPage
+93: ArtistPage::pub fn loose_old(&self) -> bool — The songs that never came out are to be looked for.
+100: pub struct AlbumPage
+113: pub enum Found — What an artist's NAME leads to.
+122: struct Memo
+142: static MEMO: LazyLock<Mutex<Memo>> = LazyLock::new(Default::default);
+146: Memo::fn know(&mut self, name: String) — A name now known (lower case).
+154: fn head(s: &str) -> String — A text in lower case up to its first separator (", ", " & ", " feat.
+162: fn memo() -> MutexGuard<'static, Memo>
+190: pub fn dir() -> PathBuf
+194: fn now() -> u64
+199: pub fn save() — Writes what was learned (the bylines and the names chosen), when something changed.
+204: static LOCKED_WHILE_WRITING: std::sync::atomic::AtomicBool
+206: fn save_in(dir: &std::path::Path)
+247: pub fn norm(s: &str) -> String — A name for comparing: lower case, letters and digits only.
+252: pub fn learn(key: &str, who: Vec<(String, String)>) — A song's artists as YouTube Music links them (from a search, a radio, an album, an artist's page).
+267: pub fn id_of(key: &str, name: &str) -> Option<String> — The page id YouTube Music gave for this artist of this song (None: not known).
+274: pub fn chosen(name: &str) -> Option<String> — The page chosen once for this name.
+278: pub fn choose(name: &str, id: &str)
+284: const SEPS: [&str; 10]
+289: pub fn split(line: &str, key: &str) -> Vec<(usize, usize)> — The artists in a song's artist line, where each one is in it (byte ranges), in order.
+362: pub fn names(line: &str, key: &str) -> Vec<String> — The artists' names of a line.
+368: fn runs_text(v: &Value) -> String
+372: const PAGE_TYPE: &str
+374: fn page_type(v: &Value) -> &str
+378: fn browse_id(v: &Value) -> Option<String>
+383: fn picture(v: &Value) -> Option<String> — The biggest picture of a thumbnail list, square.
+390: pub fn square(url: &str) -> String — A Google picture as a square of 544 px (an artist's banner is wide: its middle).
+398: fn find_all<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) — Every object under `key`, anywhere in `v`, in order.
+419: fn byline(runs: &[Value]) -> (Vec<(String, String)>, String, f64) — The artists of a byline (name, page id), the album, and the length.
+440: fn list_song(r: &Value, album: Option<&AlbumPage>) -> Option<Track> — A song of a list (an artist's top songs, an album, a playlist).
+494: fn release(r: &Value) -> Option<Release>
+506: fn video(r: &Value) -> Option<Track> — A video of a carousel (a music video), as a song.
+531: fn official<'a>(rows: impl Iterator<Item = &'a Value>, out: &mut HashSet<String>) — Keeps the keys of the videos of these rows that YouTube Music calls official clips.
+538: fn someone(r: &Value) -> Option<Someone>
+549: pub fn parse_artist(id: &str, v: &Value) -> ArtistPage — Reads an artist's page (`browse` of its "UC…" id).
+612: fn apart_lives(p: &mut ArtistPage) — A live performance is among those, not among the clips too.
+618: pub fn parse_album(id: &str, v: &Value) -> AlbumPage — Reads an album's page (`browse` of its "MPREb_…" id).
+644: fn grid(v: &Value) -> (Vec<Release>, Option<String>) — The items of a grid (an artist's every album or single) and where the rest is.
+660: fn playlist(v: &Value) -> (Vec<Track>, Option<String>) — The songs of a playlist page (an artist's full "Top songs", its videos) and where the rest is.
+671: pub fn parse_search(v: &Value) -> Vec<Someone> — Artists of a search (filter "artists").
+687: fn visitor(v: &Value) -> Option<String> — The first answer's visitor (YouTube Music gives the rest of a long list only to the same visitor).
+691: fn more_grid(id: &str, params: &str) -> Vec<Release>
+711: fn more_songs(id: &str, max: usize, clips: &mut HashSet<String>) -> Vec<Track>
+738: fn page_file(id: &str) -> PathBuf
+743: pub fn cached(id: &str) -> Option<(ArtistPage, bool)> — An artist's page as it was last fetched (memory, then disk), and whether it is still fresh.
+762: fn keep(p: &ArtistPage)
+777: pub fn fetch(id: &str, first: impl FnOnce(ArtistPage)) -> Result<ArtistPage, String> — Fetches an artist's page: `first` gets it as soon as the page itself is read, then the full lists come (every album and single, th
+826: fn upload_track(v: &Seen, r: &Read, ids: &[(String, String)]) -> Track — An upload as a song: the names read in its title, the uploader kept with it.
+844: pub fn find_loose(p: &ArtistPage) -> Result<ArtistPage, String> — The songs of this artist that never came out, among what YouTube Music lists of other people's uploads (three searches;
+865: pub fn named_in(typed: &str, songs: &[Track]) -> bool — One of the artists of these songs is named in the words typed.
+870: pub fn loose_in(typed: &str, found: &[Seen], songs: &[Track]) -> Vec<Track> — The same among the videos found by a search: by the artists of the `songs` it found, holding the words typed.
+885: fn album_file(id: &str) -> PathBuf
+890: pub fn cached_album(id: &str) -> Option<AlbumPage> — An album's page as it was fetched (an album does not change: kept a month).
+903: pub fn fetch_album(id: &str) -> Result<AlbumPage, String>
+919: pub fn find(name: &str, titles: &[String]) -> Result<Found, String> — Which artist page a NAME is (a song from a file, an import).
 
 ## apps/music/src/audio.rs
 38: const REST: Duration = Duration::from_secs(5); — Nothing heard and nothing asked for this long: the output rests until something plays (silence given to the sound card for ever wo
@@ -285,6 +592,28 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 727: fn muted() -> bool — Tests never make a sound, whatever the volume.
 731: fn run(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, tap: &Tap, notes: impl Fn(Note))
 
+## apps/music/src/beat.rs
+10: const WINDOW: usize = 2048; — The rises are listened to in pieces of this many samples, one every `HOP`.
+11: const HOP: usize = 512;
+13: const LONG: usize = 8192; — The notes want longer pieces (a low note next to another).
+15: const BANDS: usize = 24; — Bands of the rises, from low to high.
+17: const MOST: u64 = 600; — Nothing more is learned after this long (seconds).
+19: const TEMPO: (f64, f64) = (60.0, 200.0); — The tempos looked for (beats a minute).
+22: const MAJOR: [f64; 12] — How major and minor songs use the twelve notes, from the key's own (Krumhansl and Kessler, 1982).
+23: const MINOR: [f64; 12]
+25: const LIKE: f64 = 0.55; — Below this likeness the key is not said, nor when the second best is this close.
+26: const APART: f64 = 0.02;
+28: pub struct Finder
+47: fn hann(n: usize) -> Vec<f32>
+52: Finder::pub fn new(rate: u32) -> Finder
+91: Finder::pub fn sample(&mut self, x: f32) — One moment of the song (both channels together).
+109: Finder::fn rise(&mut self)
+132: Finder::fn chord(&mut self)
+160: Finder::pub fn end(&self) -> (f32, Option<u8>) — Beats a minute (0: no clear beat), and the key (0 to 11: C to B major;
+166: fn tempo(rises: &[f32], hz: f64) -> f32 — The tempo of rises measured `hz` times a second.
+219: fn key(notes: &[f64; 12]) -> Option<u8>
+237: pub fn key_name(k: u8) -> String — The key as musicians write it: "C", "F♯", "A♭";
+
 ## apps/music/src/cache.rs
 20: pub struct Info — What the library knows of a song in the cache.
 31: pub struct Snapshot — What the cache keeps, as the window last told it.
@@ -300,7 +629,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 193: fn delete_entry(e: &Entry) -> u64 — Deletes a song's files (the sound first: if it is in use, nothing goes).
 218: pub enum Job
 232: pub struct Keep — What the folders' trimming must leave: file names without extension, by folder.
-240: pub const FOLDERS: [(&str, u64); 5] = — The limit of each folder of the data folder that grows with use (bytes): generous, a library of thousands of songs stays far under
+240: pub const FOLDERS: [(&str, u64); 6] = — The limit of each folder of the data folder that grows with use (bytes): generous, a library of thousands of songs stays far under
 244: fn stem(p: &Path) -> String — The part of a file name before its first dot ("0123abcd.words.json" → "0123abcd").
 250: pub fn trim_dir(dir: &Path, max: u64, may_go: &dyn Fn(&Path) -> bool) -> u64 — Deletes the oldest files of `dir` (last written first) until it is under `max` bytes, only those `may_go` lets go and nobody has o
 278: pub fn trim_folders(data: &Path, keep: &Keep) -> u64 — Each folder of `FOLDERS` in the data folder `data` back under its limit.
@@ -416,48 +745,54 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 20: const KEEP: u64 = 5 * 3600; — A visitor id is not used longer than this (nobody is followed for long under one id either).
 22: const TRIES: usize = 6; — New visitors tried for one song before giving up.
 24: const REST: Duration = Duration::from_secs(10 * 60); — After that, the direct way rests (yt-dlp alone), so that no song pays for it again.
-26: const SILENCE: Duration = Duration::from_secs(2); — How long YouTube is not asked for a visitor id after it gave none.
-28: pub const BEHIND: u64 = 1_200_000; — YouTube refuses from the second megabyte on: a byte asked behind it tells whether a visitor is a good one.
-30: const PATIENCE: u32 = 6_000; — An answer that takes longer than this is not worth waiting for: yt-dlp instead.
-33: struct Client — How YouTube is asked: as a headset's player, which gets plain addresses (no script to run), like yt-dlp does.
-41: const VISION: Client = Client — Gives the addresses, says nothing of the loudness.
-48: const QUEST: Client = Client — Says the loudness;
-57: pub enum Want — What is wanted of a video.
-66: pub struct Sound — Where a file of YouTube is (a song's sound, a video's picture).
-77: Sound::pub fn same_file(&self, o: &Sound) -> bool — The same file as `o`, byte for byte (a download can go on from one to the other).
-83: pub enum Fail
-92: struct Visitor
-102: Visitor::fn fresh(&self, now: u64) -> bool
-108: struct State
-117: static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
-119: static ASKING: Mutex<()> = Mutex::new(()); — One visitor is asked for at a time (two songs at once would draw two).
-121: fn state() -> MutexGuard<'static, State>
-126: fn file() -> PathBuf — Where the visitor that works is kept between two launches.
-130: fn now() -> u64
-135: fn base() -> Option<String> — YouTube's address (a test gives its own server;
-149: pub fn open() -> bool — The direct way can be tried now.
-154: fn visitor_in(text: &str) -> Option<String> — The visitor id written in YouTube's own start-up data (`/sw.js_data`): "Cgt…" or "Cgs…", base64 with "%3D".
-171: fn visitor() -> Option<Visitor> — The current visitor, or a new one.
-205: fn read_from(file: &Path) -> Option<Visitor>
-213: pub fn refused(id: &str) — Songs are refused to this visitor: another one next time.
-223: pub fn served(id: &str) — A song was served to this visitor past its first megabyte: kept, for the next launch too.
-235: pub fn good_visitor() -> Option<String> — The visitor songs are served to, for yt-dlp (None: none is known, yt-dlp draws its own).
-240: fn rest(why: &str)
-245: fn ask(c: &Client, id: &str, visitor: &str) -> Result<Value, String>
-265: enum Answer — What YouTube says of a song: its sound, "another visitor", or no.
-272: fn answer(v: &Value, want: Want, visitor: &str) -> Answer — The file wanted in a player's answer.
-314: fn serves(s: &Sound) -> Option<bool> — Whether the bytes behind the first megabyte are served at this address (None: the network did not say).
-325: pub fn find(id: &str, want: Want) -> Result<Sound, Fail> — Where the sound (or the picture) of the YouTube video `id` is, at an address seen to be served whole.
-376: pub struct Caption — One of the captions of a video.
-387: Caption::pub fn text(&self, format: &str) -> Option<String> — Its text ("vtt", or "json3" with a time per word).
-396: fn captions_in(v: &Value) -> Vec<Caption>
-412: pub fn captions(id: &str) -> Result<Vec<Caption>, String> — The captions of a video (none is an answer too).
-424: pub fn search(q: &str) -> Result<Vec<(String, f64)>, String> — The first videos YouTube finds for `q`: (id, length in seconds, 0 when it is not said).
-440: fn videos_in(v: &Value, out: &mut Vec<(String, f64)>) — The videos of a search's answer, in order.
-461: static LOUD: LazyLock<Mutex<HashMap<String, Option<f32>>>> — Loudness already asked (dB above YouTube's level;
-463: fn loud_in(v: &Value) -> Option<f32>
-469: pub fn known_loudness(id: &str) -> Option<f32> — `loudness`, when it was asked already.
-475: pub fn loudness(id: &str) -> Option<f32> — How much louder (or, below 0, quieter) than its own level (-14 LUFS) YouTube finds this song.
+26: const DEAF: Duration = Duration::from_secs(10 * 60); — The visitor asked for the loudness was refused: not asked again before this.
+28: const SILENCE: Duration = Duration::from_secs(2); — How long YouTube is not asked for a visitor id after it gave none.
+30: pub const BEHIND: u64 = 1_200_000; — YouTube refuses from the second megabyte on: a byte asked behind it tells whether a visitor is a good one.
+32: const PATIENCE: u32 = 6_000; — An answer that takes longer than this is not worth waiting for: yt-dlp instead.
+35: struct Client — How YouTube is asked: as a headset's player, which gets plain addresses (no script to run), like yt-dlp does.
+43: const VISION: Client = Client — Gives the addresses, says nothing of the loudness.
+50: const QUEST: Client = Client — Says the loudness;
+59: pub enum Want — What is wanted of a video.
+68: pub struct Sound — Where a file of YouTube is (a song's sound, a video's picture).
+79: Sound::pub fn same_file(&self, o: &Sound) -> bool — The same file as `o`, byte for byte (a download can go on from one to the other).
+85: pub enum Fail
+94: struct Visitor
+104: Visitor::fn fresh(&self, now: u64) -> bool
+110: struct State
+122: static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
+124: static ASKING: Mutex<()> = Mutex::new(()); — One visitor is asked for at a time (two songs at once would draw two).
+125: static EAR: Mutex<()> = Mutex::new(());
+127: fn state() -> MutexGuard<'static, State>
+132: fn file() -> PathBuf — Where the visitor that works is kept between two launches.
+136: fn now() -> u64
+141: fn base() -> Option<String> — YouTube's address (a test gives its own server;
+155: pub fn open() -> bool — The direct way can be tried now.
+160: pub fn refuses_all() -> bool — YouTube refused every new visitor a moment ago: what it gives this way, it gives to nobody now.
+165: fn visitor_in(text: &str) -> Option<String> — The visitor id written in YouTube's own start-up data (`/sw.js_data`): "Cgt…" or "Cgs…", base64 with "%3D".
+182: fn visitor() -> Option<Visitor> — The current visitor, or a new one.
+213: fn draw() -> Option<String> — A new visitor id, as YouTube gives one to anybody.
+221: fn ear() -> Option<String> — The visitor that asks for the loudness (YouTube answers no question without one).
+241: fn read_from(file: &Path) -> Option<Visitor>
+249: pub fn refused(id: &str) — Songs are refused to this visitor: another one next time.
+259: pub fn served(id: &str) — A song was served to this visitor past its first megabyte: kept, for the next launch too.
+271: pub fn good_visitor() -> Option<String> — The visitor songs are served to, for yt-dlp (None: none is known, yt-dlp draws its own).
+276: fn rest(why: &str)
+281: fn ask(c: &Client, id: &str, visitor: &str) -> Result<Value, String>
+301: enum Answer — What YouTube says of a song: its sound, "another visitor", or no.
+308: fn not_believed(v: &Value) -> bool — This visitor is taken for a robot ("Sign in to confirm you're not a bot").
+314: fn answer(v: &Value, want: Want, visitor: &str) -> Answer — The file wanted in a player's answer.
+356: fn serves(s: &Sound) -> Option<bool> — Whether the bytes behind the first megabyte are served at this address (None: the network did not say).
+367: pub fn find(id: &str, want: Want) -> Result<Sound, Fail> — Where the sound (or the picture) of the YouTube video `id` is, at an address seen to be served whole.
+418: pub struct Caption — One of the captions of a video.
+429: Caption::pub fn text(&self, format: &str) -> Option<String> — Its text ("vtt", or "json3" with a time per word).
+438: fn captions_in(v: &Value) -> Vec<Caption>
+454: pub fn captions(id: &str) -> Result<Vec<Caption>, String> — The captions of a video (none is an answer too).
+466: pub fn search(q: &str) -> Result<Vec<(String, f64)>, String> — The first videos YouTube finds for `q`: (id, length in seconds, 0 when it is not said).
+482: fn videos_in(v: &Value, out: &mut Vec<(String, f64)>) — The videos of a search's answer, in order.
+503: static LOUD: LazyLock<Mutex<HashMap<String, Option<f32>>>> — Loudness already asked (dB above YouTube's level;
+505: fn loud_in(v: &Value) -> Option<f32>
+511: pub fn known_loudness(id: &str) -> Option<f32> — `loudness`, when it was asked already.
+517: pub fn loudness(id: &str) -> Option<f32> — How much louder (or, below 0, quieter) than its own level (-14 LUFS) YouTube finds this song.
 
 ## apps/music/src/eq.rs
 8: pub const FREQS: [f32; 10] — Center of each band (Hz).
@@ -484,6 +819,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 221: Limiter::pub fn new(rate: u32) -> Limiter
 226: Limiter::pub fn frame(&mut self, l: f32, r: f32) -> (f32, f32)
 243: pub const PRESETS: [(&str, [f32; 10]); 13] = [ — Presets: id (English name, translated when shown) and the 10 sliders.
+
+## apps/music/src/facts.rs
+14: pub struct Facts
+29: const PCM: [CodecType; 12] = [ — The sound written as it is (WAV, AIFF…).
+44: fn kind(t: CodecType) -> (&'static str, bool)
+61: pub fn read(path: &Path) -> Result<Facts, String> — Reads a file (its packets, without playing them;
 
 ## apps/music/src/files.rs
 14: pub const PART: &str = "plume-part"; — The end of the name of a file still being written.
@@ -544,30 +885,31 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 582: Corrected::fn byte_len(&self) -> Option<u64>
 
 ## apps/music/src/history.rs
-14: pub const KEEP: usize = 100_000; — Songs kept (about ten years of listening for most people, 8 to 12 MB).
-16: const MAX_BYTES: u64 = 16 * 1024 * 1024; — Past this size the file is cut back to the last `KEEP` songs before the next one is added.
-18: const FIELD: usize = 200; — A title or an artist longer than this is cut (one odd tag must not swell the file).
-22: pub struct Play — One song heard.
-32: pub struct Song
-39: pub struct History
-52: fn clean(s: &str, most: usize) -> String
-57: fn whole(key: &str) -> String — A song's key, whole: it holds the path of a file, and two long paths can begin alike.
-62: fn line(at: u64, heard: u32, key: &str, title: &str, artist: &str) -> String — One line of the file: "at \t heard \t key \t title \t artist".
-66: fn parse(l: &str) -> Option<(u64, u32, &str, &str, &str)>
-78: History::pub fn file() -> PathBuf
-82: History::pub fn load() -> History
-88: History::pub fn load_from(path: &Path, keep: usize, max_bytes: u64) -> History — Reads a history file (none: an empty history).
-122: History::fn push(&mut self, at: u64, heard: u32, key: &str, title: &str, artist: &str)
-146: History::fn trim(&mut self) — Only the last `keep` songs heard.
-154: History::fn rewrite(&self) — The file written again from what is in memory (through a temporary file: never half a history).
-170: History::pub fn add(&mut self, at: u64, heard: u32, key: &str, title: &str, artist: &str) — A song heard: in memory, and one line at the end of the file.
-186: History::pub fn erase(&mut self) -> bool — Everything forgotten, the file deleted.
-200: History::pub fn rekey(&mut self, moved: &HashMap<String, String>) — These songs have another key (old to new: their files were moved): what was heard of them follows.
-221: History::pub fn complete<'a>(&mut self, known: impl Iterator<Item = &'a String> + Clone) — Versions before 2.3.1 cut a file's key: whole again when one song only of the library (`known`) begins with it.
-233: History::pub fn song(&self, p: &Play) -> &Song
-240: fn emptied(p: &Path) -> bool — The file is not there any more, or is empty when it cannot be deleted.
-258: fn append(path: &Path, l: &str) -> std::io::Result<()> — Adds a line at the end of the file;
-280: pub fn local_offset(at: u64) -> i64 — Seconds to add to a UTC time to get the PC's local time at that moment (Windows' rules, summer time included).
+15: pub const KEEP: usize = 100_000; — Songs kept (about ten years of listening for most people, 8 to 12 MB).
+17: const MAX_BYTES: u64 = 16 * 1024 * 1024; — Past this size the file is cut back to the last `KEEP` songs before the next one is added.
+19: const FIELD: usize = 200; — A title or an artist longer than this is cut (one odd tag must not swell the file).
+23: pub struct Play — One song heard.
+33: pub struct Song
+40: pub struct History
+53: fn clean(s: &str, most: usize) -> String
+58: fn whole(key: &str) -> String — A song's key, whole: it holds the path of a file, and two long paths can begin alike.
+63: fn line(at: u64, heard: u32, key: &str, title: &str, artist: &str) -> String — One line of the file: "at \t heard \t key \t title \t artist".
+67: fn parse(l: &str) -> Option<(u64, u32, &str, &str, &str)>
+79: History::pub fn file() -> PathBuf
+83: History::pub fn load() -> History
+89: History::pub fn load_from(path: &Path, keep: usize, max_bytes: u64) -> History — Reads a history file (none: an empty history).
+123: History::fn push(&mut self, at: u64, heard: u32, key: &str, title: &str, artist: &str)
+147: History::fn trim(&mut self) — Only the last `keep` songs heard.
+155: History::fn rewrite(&self) — The file written again from what is in memory (through a temporary file: never half a history).
+171: History::pub fn add(&mut self, at: u64, heard: u32, key: &str, title: &str, artist: &str) — A song heard: in memory, and one line at the end of the file.
+188: History::pub fn bring(&mut self, heard: Vec<(u64, u32, String, String, String)>) -> usize — Songs heard elsewhere (when, how many seconds, key, title, artist;
+213: History::pub fn erase(&mut self) -> bool — Everything forgotten, the file deleted.
+227: History::pub fn rekey(&mut self, moved: &HashMap<String, String>) — These songs have another key (old to new: their files were moved): what was heard of them follows.
+248: History::pub fn complete<'a>(&mut self, known: impl Iterator<Item = &'a String> + Clone) — Versions before 2.3.1 cut a file's key: whole again when one song only of the library (`known`) begins with it.
+260: History::pub fn song(&self, p: &Play) -> &Song
+267: fn emptied(p: &Path) -> bool — The file is not there any more, or is empty when it cannot be deleted.
+285: fn append(path: &Path, l: &str) -> std::io::Result<()> — Adds a line at the end of the file;
+307: pub fn local_offset(at: u64) -> i64 — Seconds to add to a UTC time to get the PC's local time at that moment (Windows' rules, summer time included).
 
 ## apps/music/src/homemix.rs
 28: const LISTENED: u32 = crate::recap::LISTENED; — Seconds heard for a song to count as listened to (as the Recap counts).
@@ -738,24 +1080,23 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 35: pub fn server() -> String — The address used: in a test build, a server on this PC can take its place.
 45: pub struct Epoch(Instant); — Milliseconds since a fixed moment: never jumps when Windows' clock is set.
 48: Epoch::pub fn start() -> Epoch
-53: Epoch::pub fn at(i: Instant) -> Epoch — (For the tests: a PC whose clock started earlier.)
-56: Epoch::pub fn now(&self) -> f64
-60: Epoch::pub fn ms(&self, i: Instant) -> f64 — The time of a moment.
-64: Epoch::pub fn instant(&self, ms: f64) -> Instant — The moment of a time given by `now`.
-71: pub struct Code(String); — The secret of a Jam: whoever has it can come in.
-74: Code::fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result
-81: Code::pub fn new(s: &str) -> Option<Code> — 12 letters and digits that cannot be confused (no 0/o, 1/i/l).
-85: Code::pub fn text(&self) -> &str
-89: Code::pub fn link(&self, server: &str) -> String — The link to give to friends.
-96: pub fn parse_link(s: &str) -> Option<Code> — `plume-music://jam/<code>`, or the https link of our server.
-100: fn parse_link_of(s: &str, server: &str) -> Option<Code>
-111: struct Disk — jam.json: what this PC makes its names from.
-117: fn secret_in(dir: &Path) -> Vec<u8> — The secret kept in `dir`, made the first time.
-138: fn name_in(secret: &[u8], code: &Code) -> String — The name made from this secret for the Jam of this code: the same each time, and nothing in common with the name in another Jam.
-145: static STARTED: Mutex<Vec<(Code, String)>> = Mutex::new(Vec::new()); — The Jams started here since the app was opened, and the name this PC has in each.
-149: pub fn name_here(code: Option<&Code>) -> String — The name of this PC in this Jam.
-158: pub fn started(code: &Code, name: &str)
-163: pub fn random_hex() -> String — A random name for this PC in one Jam (never the same in another one).
+51: Epoch::pub fn now(&self) -> f64
+55: Epoch::pub fn ms(&self, i: Instant) -> f64 — The time of a moment.
+59: Epoch::pub fn instant(&self, ms: f64) -> Instant — The moment of a time given by `now`.
+66: pub struct Code(String); — The secret of a Jam: whoever has it can come in.
+69: Code::fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result
+76: Code::pub fn new(s: &str) -> Option<Code> — 12 letters and digits that cannot be confused (no 0/o, 1/i/l).
+80: Code::pub fn text(&self) -> &str
+84: Code::pub fn link(&self, server: &str) -> String — The link to give to friends.
+91: pub fn parse_link(s: &str) -> Option<Code> — `plume-music://jam/<code>`, or the https link of our server.
+95: fn parse_link_of(s: &str, server: &str) -> Option<Code>
+106: struct Disk — jam.json: what this PC makes its names from.
+112: fn secret_in(dir: &Path) -> Vec<u8> — The secret kept in `dir`, made the first time.
+133: fn name_in(secret: &[u8], code: &Code) -> String — The name made from this secret for the Jam of this code: the same each time, and nothing in common with the name in another Jam.
+140: static STARTED: Mutex<Vec<(Code, String)>> = Mutex::new(Vec::new()); — The Jams started here since the app was opened, and the name this PC has in each.
+144: pub fn name_here(code: Option<&Code>) -> String — The name of this PC in this Jam.
+153: pub fn started(code: &Code, name: &str)
+158: pub fn random_hex() -> String — A random name for this PC in one Jam (never the same in another one).
 
 ## apps/music/src/jam/proto.rs
 6: pub const VERSION: u64 = 1;
@@ -853,70 +1194,77 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 598: Sync::pub fn lags(&self) -> (f64, f64) — (How late this player starts, and seeks, in seconds;
 
 ## apps/music/src/library.rs
-14: pub const AUDIO_EXT: [&str; 13]
-16: pub fn now() -> u64
-20: pub fn data_dir() -> PathBuf
-29: pub struct Track
-63: Track::pub fn playable(&self) -> bool — Something to play (a file, or a source yt-dlp can fetch).
-67: Track::fn says(&self, f: &Track) -> bool — This file says nothing the song does not have already.
-74: Track::pub fn local(&self) -> bool — Its file is there (on a network share: as last known, see there.rs).
-78: Track::pub fn left(&self) -> bool — A file of a music folder that was removed from the list, kept only while it is in the queue.
-81: Track::pub fn album_key(&self) -> String
-89: pub struct Playlist
-103: pub struct Library
-123: fn queued(path: &Path) -> Vec<String> — The songs of the queue kept from last time (`App::save_queue`).
-132: pub fn read_state<T: serde::de::DeserializeOwned>(path: &Path) -> (Option<T>, bool) — How a state file of the app was read: what it holds (None: missing or unreadable), and whether the app may write it.
-158: pub struct Swap — A song replaced by its other version: what to put back.
-172: pub fn music_folder() -> PathBuf — The user's Music folder (Windows' known folder), the default place to scan and download to.
-190: fn first_folders() -> Vec<PathBuf> — The folders of a library that has no list of them yet.
-195: Library::fn file() -> PathBuf
-199: Library::pub fn load() -> Library
-203: Library::fn load_from(path: &Path) -> Library
-228: Library::pub fn save(&mut self)
-232: Library::fn save_to(&mut self, path: &Path)
-249: Library::pub fn upsert(&mut self, mut t: Track) -> String — Adds a song (or completes the one already known: new information wins, the user's own stays).
-308: Library::pub fn playlist(&self, id: &str) -> Option<&Playlist>
-312: Library::pub fn playlist_mut(&mut self, id: &str) -> Option<&mut Playlist>
-317: Library::pub fn new_playlist(&mut self, name: &str) -> String
-324: Library::pub fn played(&mut self, key: &str)
-339: Library::pub fn songs(&self) -> Vec<&Track> — Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
-356: Library::fn listed(&self) -> HashSet<&str> — The songs of every playlist.
-362: Library::pub fn albums(&self) -> Vec<(String, String, Vec<String>)> — Albums (artist, album, its songs in order), the most recently added first.
-384: Library::pub fn artists(&self) -> Vec<(String, usize)> — Artists and how many songs each has (a song counts for its first artist).
-398: Library::pub fn liked(&self) -> Vec<String>
-404: Library::pub fn downloaded(&self) -> Vec<String>
-411: Library::pub fn search(&self, q: &str) -> Vec<String> — Simple local search: every word must appear in the title, artist or album.
-432: Library::pub fn swap(&mut self, old_key: &str, new: Track) -> bool — Puts the other version of a song (explicit or clean) in its place in every playlist;
-479: Library::pub fn undo_swaps(&mut self) -> usize — Puts back every song replaced by its other version.
-523: Library::pub fn take_in(&mut self, tracks: Vec<Track>) -> Vec<String> — Songs read from files or links: added, or the ones already known by the same file (however its path is written) or the same link:
-546: Library::pub fn files(&self) -> Vec<PathBuf> — Where the songs' files are.
-555: Library::pub fn changed(&mut self, seen: Seen) -> Vec<(String, String)> — What a look at the music folders told (`Seen`, made on a thread).
-628: Library::fn twins(&self, missing: &HashSet<PathBuf>) -> Vec<(String, String)> — The songs that lost their file (`missing`, or before), each with the song that is the same recording at another place: the only on
-655: Library::fn join(&mut self, old: &str, new: &Track) -> bool — The song `old` is this one now: what the person did with it goes there (its playlists: `rename`).
-678: Library::fn rename(&mut self, moved: &[(String, String)]) — These songs have another key (old, new): in the playlists, the recent songs and the versions replaced.
-704: Library::pub fn drop_folder(&mut self, folder: &Path, used: &HashSet<String>) — "Remove" on a music folder: its songs leave the library with it, except those that another folder of the list holds, the liked one
-729: Library::pub fn retag(&mut self, t: Track, person: bool) -> String — The file of a song says something else now: exactly that is known of it (an emptied field too).
-752: fn low(p: &Path) -> String — A path in small letters: the disk does not tell "Song.mp3" from "song.mp3".
-757: pub fn under(p: &Path, folder: &Path) -> bool — `p` is this folder, or in it (whatever the capitals).
-763: pub fn spelled(p: &Path, folders: &[PathBuf]) -> PathBuf — `p` as the disk writes it below its music folder.
-773: fn name_on_disk(p: &Path) -> Option<std::ffi::OsString> — The last part of a path, as its folder writes it.
-787: pub struct Seen — What a look at the disk told.
-802: Seen::pub fn file(&mut self, p: &Path) — Looks at one file.
-807: Seen::pub fn only_in(&mut self, folders: &[PathBuf]) — Forgets what is under none of these folders (one was removed from the list during the look).
-817: pub fn missing(files: Vec<PathBuf>, folders: &[PathBuf]) -> HashSet<PathBuf> — Which of these files are not there any more (blocking).
-841: pub fn online(m: &Metadata) -> bool — Reading this file would download it first (OneDrive and the like).
-846: fn only_online(p: &Path) -> bool
-850: fn is_audio(path: &Path) -> bool
-855: fn by_name(path: &Path) -> Option<Track> — A music file by its name alone.
-865: fn title_from_name(t: &mut Track, path: &Path) — A file without a title: "Artist - Title.mp3".
-880: pub fn peek_file(path: &Path) -> Option<Track> — A song a list names: its tags, or its name alone when its file is only online.
-885: pub fn read_file(path: &Path) -> Option<Track> — Reads a music file's tags (lofty).
-913: pub fn yt_from_comment(c: &str) -> Option<String> — The YouTube video a downloaded file came from, as Plume Music writes it in the file's comment ("plume:yt:<id>").
-919: pub fn scan(folders: &[PathBuf], kept: Option<&art::Kept>, seen: &mut Seen) — Every music file under these folders (not following links, at most 20 levels deep).
-957: pub fn inside_another(folders: &[PathBuf], i: usize) -> bool — The folder number `i` is in another one of the list (or is there twice).
-962: pub fn clock(secs: f64) -> String — "3:07", "1:02:03".
-969: pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> — Writes a whole file through a temporary one beside it, renamed over it: a reader (or a crash) never sees half of it.
-985: pub fn safe_name(s: &str) -> String — A file name that Windows accepts.
+19: pub const AUDIO_EXT: [&str; 13]
+21: pub fn now() -> u64
+25: pub fn data_dir() -> PathBuf
+34: pub struct Track
+81: fn no_tempo(b: &f32) -> bool
+87: Track::pub fn playable(&self) -> bool — Something to play (a file, or a source yt-dlp can fetch).
+91: Track::fn says(&self, f: &Track) -> bool — This file says nothing the song does not have already.
+98: Track::pub fn local(&self) -> bool — Its file is there (on a network share: as last known, see there.rs).
+102: Track::pub fn left(&self) -> bool — A file of a music folder that was removed from the list, kept only while it is in the queue.
+105: Track::pub fn album_key(&self) -> String
+113: pub struct Playlist
+131: fn none(n: &u64) -> bool
+137: pub struct Library
+160: fn queued(path: &Path) -> Vec<String> — The songs of the queue kept from last time (`App::save_queue`).
+169: pub fn read_state<T: serde::de::DeserializeOwned>(path: &Path) -> (Option<T>, bool) — How a state file of the app was read: what it holds (None: missing or unreadable), and whether the app may write it.
+195: pub struct Swap — A song replaced by its other version: what to put back.
+209: pub fn music_folder() -> PathBuf — The user's Music folder (Windows' known folder), the default place to scan and download to.
+227: fn first_folders() -> Vec<PathBuf> — The folders of a library that has no list of them yet.
+232: Library::fn file() -> PathBuf
+236: Library::pub fn load() -> Library
+240: Library::fn load_from(path: &Path) -> Library
+269: Library::pub fn recognise(&mut self) — The songs that are other people's uploads of something that never came out: their artist and their title are read in what the uplo
+300: Library::pub fn settle(&mut self, t: Track) -> String — An upload whose names were read (a search, an artist's page): known by them from now on, a song the person has under its uploader'
+316: Library::pub fn save(&mut self)
+320: Library::fn save_to(&mut self, path: &Path)
+337: Library::pub fn upsert(&mut self, mut t: Track) -> String — Adds a song (or completes the one already known: new information wins, the user's own stays).
+402: Library::pub fn playlist(&self, id: &str) -> Option<&Playlist>
+406: Library::pub fn playlist_mut(&mut self, id: &str) -> Option<&mut Playlist>
+411: Library::pub fn new_playlist(&mut self, name: &str) -> String
+418: Library::pub fn played(&mut self, key: &str)
+434: Library::pub fn fill_smart<'g>(&mut self, genre: &impl Fn(&Track) -> Option<&'g str>, now: u64) -> bool — The smart playlists filled again from the library (`genre`: a song's broad genre, when known).
+454: Library::pub fn mine(&self) -> Vec<&Track> — What a smart playlist chooses from: the songs of the library view, and those listened to without being kept.
+465: Library::pub fn songs(&self) -> Vec<&Track> — Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
+482: Library::fn listed(&self) -> HashSet<&str> — The songs of every playlist.
+488: Library::pub fn albums(&self) -> Vec<(String, String, Vec<String>)> — Albums (artist, album, its songs in order), the most recently added first.
+510: Library::pub fn artists(&self) -> Vec<(String, usize)> — Artists and how many songs each has (a song counts for its first artist).
+524: Library::pub fn liked(&self) -> Vec<String>
+530: Library::pub fn downloaded(&self) -> Vec<String>
+537: Library::pub fn search(&self, q: &str) -> Vec<String> — Simple local search: every word must appear in the title, artist or album.
+558: Library::pub fn swap(&mut self, old_key: &str, new: Track) -> bool — Puts the other version of a song (explicit or clean) in its place in every playlist;
+605: Library::pub fn undo_swaps(&mut self) -> usize — Puts back every song replaced by its other version.
+649: Library::pub fn take_in(&mut self, tracks: Vec<Track>) -> Vec<String> — Songs read from files or links: added, or the ones already known by the same file (however its path is written) or the same link:
+672: Library::pub fn files(&self) -> Vec<PathBuf> — Where the songs' files are.
+681: Library::pub fn changed(&mut self, seen: Seen) -> Vec<(String, String)> — What a look at the music folders told (`Seen`, made on a thread).
+754: Library::fn twins(&self, missing: &HashSet<PathBuf>) -> Vec<(String, String)> — The songs that lost their file (`missing`, or before), each with the song that is the same recording at another place: the only on
+781: Library::fn join(&mut self, old: &str, new: &Track) -> bool — The song `old` is this one now: what the person did with it goes there (its playlists: `rename`).
+810: Library::pub fn found(&mut self, done: Vec<(String, Track)>) -> Vec<(String, String)> — Songs brought from elsewhere were found on YouTube Music (their passing key, what was found): each gets its real key and its sound
+839: Library::fn rename(&mut self, moved: &[(String, String)]) — These songs have another key (old, new): in the playlists, the recent songs and the versions replaced.
+865: Library::pub fn drop_folder(&mut self, folder: &Path, used: &HashSet<String>) — "Remove" on a music folder: its songs leave the library with it, except those that another folder of the list holds, the liked one
+890: Library::pub fn retag(&mut self, t: Track, person: bool) -> String — The file of a song says something else now: exactly that is known of it (an emptied field too).
+914: fn low(p: &Path) -> String — A path in small letters: the disk does not tell "Song.mp3" from "song.mp3".
+919: pub fn under(p: &Path, folder: &Path) -> bool — `p` is this folder, or in it (whatever the capitals).
+925: pub fn spelled(p: &Path, folders: &[PathBuf]) -> PathBuf — `p` as the disk writes it below its music folder.
+935: fn name_on_disk(p: &Path) -> Option<std::ffi::OsString> — The last part of a path, as its folder writes it.
+949: pub struct Seen — What a look at the disk told.
+964: Seen::pub fn file(&mut self, p: &Path) — Looks at one file.
+969: Seen::pub fn only_in(&mut self, folders: &[PathBuf]) — Forgets what is under none of these folders (one was removed from the list during the look).
+979: pub fn missing(files: Vec<PathBuf>, folders: &[PathBuf]) -> HashSet<PathBuf> — Which of these files are not there any more (blocking).
+1003: pub fn online(m: &Metadata) -> bool — Reading this file would download it first (OneDrive and the like).
+1008: fn only_online(p: &Path) -> bool
+1012: fn is_audio(path: &Path) -> bool
+1017: fn by_name(path: &Path) -> Option<Track> — A music file by its name alone.
+1027: fn title_from_name(t: &mut Track, path: &Path) — A file without a title: "Artist - Title.mp3".
+1042: pub fn peek_file(path: &Path) -> Option<Track> — A song a list names: its tags, or its name alone when its file is only online.
+1047: pub fn read_file(path: &Path) -> Option<Track> — Reads a music file's tags (lofty).
+1075: pub fn yt_from_comment(c: &str) -> Option<String> — The YouTube video a downloaded file came from, as Plume Music writes it in the file's comment ("plume:yt:<id>").
+1081: pub fn scan(folders: &[PathBuf], kept: Option<&art::Kept>, seen: &mut Seen) — Every music file under these folders (not following links, at most 20 levels deep).
+1119: pub fn inside_another(folders: &[PathBuf], i: usize) -> bool — The folder number `i` is in another one of the list (or is there twice).
+1124: pub fn clock(secs: f64) -> String — "3:07", "1:02:03".
+1131: pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> — Writes a whole file through a temporary one beside it, renamed over it: a reader (or a crash) never sees half of it.
+1147: pub fn safe_name(s: &str) -> String — A file name that Windows accepts.
 
 ## apps/music/src/link/gate.rs
 13: pub const MAX_WRONG: u32 = 5;
@@ -1135,7 +1483,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 97: Meter::pub fn new(rate: u32) -> Meter
 102: Meter::pub fn frame(&mut self, l: f32, r: f32)
 117: Meter::pub fn end(&self) -> Option<Loud> — None: too short, or silent.
-131: pub fn measure(path: &Path) -> Result<Loud, String> — Measures a whole file (under a second for a song, in a release build).
+131: pub const GIVEN_UP: &str = "given up"; — The answer of a reading stopped because nobody waits for it any more.
+135: pub fn walk(path: &Path, going: impl Fn() -> bool, mut each: impl FnMut(u32, f32, f32)) -> Result<(), String> — Reads a whole file: `each` is given every moment of it (the rate, left, right), as the player plays them.
 
 ## apps/music/src/lyrics.rs
 25: pub struct Lyrics
@@ -1180,16 +1529,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 534: fn store(mut rec: Record) -> Record — Keeps what a search found, unless the person chose meanwhile (a search takes seconds: lyrics imported or chosen, "No lyrics", duri
 546: struct Search
 554: fn best_online(t: &Track) -> Search — The first sure lyrics: timed ones of this recording from LRCLIB, then from YouTube Music, then untimed ones, then the captions of
-587: pub fn others(t: &Track, mut each: impl FnMut(Vec<Found>)) — Everything that could be the lyrics of this song, given source by source (blocking).
-595: pub fn choose(t: &Track, f: &Found) — The person chose these lyrics: never replaced by a search.
-606: pub fn hide(t: &Track) — The person wants no lyrics for this song.
-613: pub fn automatic(t: &Track) — Forgets the person's choice: the app searches by itself again.
-619: pub fn picked(t: &Track) -> bool — True: the person chose these lyrics (or chose to have none).
-624: pub fn set_shift(t: &Track, shift: f64) — The timing of a song's lyrics, kept.
-631: pub fn import(t: &Track, file: &Path) -> Result<(), ()> — A .lrc (or .txt) file the person gives for this song.
-646: fn decode(b: &[u8]) -> String — UTF-8, UTF-16 (with its mark), or Windows' western letters.
-655: fn beside(p: &Path) -> Option<Lyrics>
-663: fn embedded(p: &Path) -> Option<String>
+563: fn best_at_least(t: &Track, least: Match) -> Search
+596: pub fn others(t: &Track, mut each: impl FnMut(Vec<Found>)) — Everything that could be the lyrics of this song, given source by source (blocking).
+604: pub fn choose(t: &Track, f: &Found) — The person chose these lyrics: never replaced by a search.
+615: pub fn hide(t: &Track) — The person wants no lyrics for this song.
+622: pub fn automatic(t: &Track) — Forgets the person's choice: the app searches by itself again.
+628: pub fn picked(t: &Track) -> bool — True: the person chose these lyrics (or chose to have none).
+633: pub fn set_shift(t: &Track, shift: f64) — The timing of a song's lyrics, kept.
+640: pub fn import(t: &Track, file: &Path) -> Result<(), ()> — A .lrc (or .txt) file the person gives for this song.
+655: fn decode(b: &[u8]) -> String — UTF-8, UTF-16 (with its mark), or Windows' western letters.
+664: fn beside(p: &Path) -> Option<Lyrics>
+672: fn embedded(p: &Path) -> Option<String>
 
 ## apps/music/src/lyrics/eval.rs
 5: fn stats(e: &mut [f64]) -> (f64, f64, usize)
@@ -1300,10 +1650,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 25: pub struct Entry
 34: Entry::pub fn label(&self) -> String — How a song that could not be taken is told.
 44: pub fn is_list(p: &Path) -> bool
-49: fn text(b: &[u8]) -> String — The text of a list: UTF-8, else the alphabet of this Windows (what old players write in .m3u).
+49: pub fn text(b: &[u8]) -> String — The text of a list: UTF-8, else the alphabet of this Windows (what old players write in .m3u).
 67: fn video(url: &str) -> Option<String> — The YouTube video of a link.
 83: fn soundcloud(url: &str) -> bool
-88: fn percent(s: &str) -> String
+88: pub fn percent(s: &str) -> String
 101: fn share(p: &Path) -> Option<String> — The computer and share of a network place.
 113: fn place(line: &str, dir: &Path, known: &[PathBuf]) -> Place — Where a line leads.
 145: pub fn parse(bytes: &[u8], dir: &Path, known: &[PathBuf]) -> (Option<String>, Vec<Entry>) — The name the list gives itself, and its songs.
@@ -1313,13 +1663,14 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 210: pub fn write(name: &str, keys: &[String], lib: &Library, dir: &Path) -> (String, usize) — The list of these songs, for a file put in `dir`;
 
 ## apps/music/src/main.rs
-75: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-music-256.png");
-76: const MARK: &str = "PlumeMusicWindow";
-79: fn mark() -> String — The mark of the window, by which the next start finds it.
-88: fn alone() -> bool — One window for everything that is opened (tests open as many as they want).
-98: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-103: fn started() -> u64 — When this copy of the program was started (milliseconds, Windows' clock).
-109: fn main()
+83: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-music-256.png");
+84: const MARK: &str = "PlumeMusicWindow";
+87: fn mark() -> String — The mark of the window, by which the next start finds it.
+96: fn alone() -> bool — One window for everything that is opened (tests open as many as they want).
+106: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+111: fn dropped(drop: HDROP) -> Vec<std::path::PathBuf> — The paths of files dropped on the window.
+126: fn started() -> u64 — When this copy of the program was started (milliseconds, Windows' clock).
+132: fn main()
 
 ## apps/music/src/mp4.rs
 13: struct Bx<'a> — One box of a buffer: its type, the whole box and what is inside it.
@@ -1353,18 +1704,19 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 37: pub fn request_as(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, Vec<u8>), String> — As `request`, with a user agent of its own (Plume's relays want to know which app speaks).
 47: pub fn request_within(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, ms: u32) -> Result<(u16, Vec<u8>), String> — As `request_as`, for an answer not worth waiting for longer than `ms` (to connect, to send, between two reads).
 59: pub fn post_once(url: &str, agent: &str, headers: &[&str], body: &[u8], max: usize) -> Result<(u16, Vec<u8>), String> — A POST sent once by this code: never again by itself, never redirected (the server may have acted on it).
-69: pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>; — Where a body goes as it arrives: (status, bytes);
-73: pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> — A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound.
-78: const TIMEOUT: u32 = 15_000; — Milliseconds to connect, to send, and between two reads.
-81: fn request_with(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, once: bool, timeout: u32, sink: Sink) -> Result<u16, Stri
-149: pub fn get_tool(url: &str) -> Result<Vec<u8>, String> — A large download (yt-dlp, FFmpeg), kept in memory until it is written.
-158: pub fn get_tool_progress(url: &str, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> — `get_tool` that reports its progress (0..1, when the server gives the size) and refuses a download cut short (fewer bytes than ann
-202: pub fn get(url: &str) -> Result<Vec<u8>, String>
-210: pub fn no_such_page(e: &str) -> bool — This error of `get` is an answer: there is no such page (anything else may work another time).
-214: pub fn get_text(url: &str) -> Result<String, String>
-220: pub fn get_text_as(url: &str, ua: &str) -> Result<(u16, String), String> — A page asked for under another name than a browser's (some sites draw the whole page on their side for a program, and only an empt
-225: pub fn get_json(url: &str) -> Result<serde_json::Value, String>
-230: pub fn enc(q: &str) -> String — `q` with %-escapes for a URL.
+69: pub fn ask(method: &str, url: &str, agent: &str, headers: &[&str], body: Option<&[u8]>, max: usize) -> Result<(u16, String, Vec<u8>), String> — An answer with its headers ("Name: value" lines), never redirected (a sign-in must not follow to another place).
+79: pub type Sink<'a> = &'a mut dyn FnMut(u16, &[u8]) -> Result<(), String>; — Where a body goes as it arrives: (status, bytes);
+83: pub fn get_stream(url: &str, headers: &[&str], sink: Sink) -> Result<u16, String> — A GET whose body goes to `sink` as it arrives (status, bytes), never all in memory: a song's sound.
+88: const TIMEOUT: u32 = 15_000; — Milliseconds to connect, to send, and between two reads.
+91: fn request_with(
+176: pub fn get_tool(url: &str) -> Result<Vec<u8>, String> — A large download (yt-dlp, FFmpeg), kept in memory until it is written.
+185: pub fn get_tool_progress(url: &str, progress: &mut dyn FnMut(f32)) -> Result<Vec<u8>, String> — `get_tool` that reports its progress (0..1, when the server gives the size) and refuses a download cut short (fewer bytes than ann
+229: pub fn get(url: &str) -> Result<Vec<u8>, String>
+237: pub fn no_such_page(e: &str) -> bool — This error of `get` is an answer: there is no such page (anything else may work another time).
+241: pub fn get_text(url: &str) -> Result<String, String>
+247: pub fn get_text_as(url: &str, ua: &str) -> Result<(u16, String), String> — A page asked for under another name than a browser's (some sites draw the whole page on their side for a program, and only an empt
+252: pub fn get_json(url: &str) -> Result<serde_json::Value, String>
+257: pub fn enc(q: &str) -> String — `q` with %-escapes for a URL.
 
 ## apps/music/src/nocase.rs
 9: pub fn starts_with(text: &str, key: &str) -> Option<usize> — When `text` begins with `key` (`key` already in lower case), compared in lower case: the length in bytes of that beginning in `tex
@@ -1400,10 +1752,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 78: pub fn merge(mine: &[String], theirs: &[String], same: impl Fn(&str, &str) -> bool) -> (Vec<String>, usize) — A playlist imported again: the person's order and the songs they have stay;
 91: pub fn put_back(now: &[String], before: &[String], after: &[String], from: usize, cur: usize) -> (Vec<String>, usize) — `now` with the songs that a removal took out (`before` was the list, `after` what it left) back beside the songs they followed, ne
 117: pub enum Sort — How a list of songs is shown: in its own order, or by one of its columns.
-128: pub const SORTS: [Sort; 6]
-132: Sort::pub fn code(self) -> &'static str — Its name in settings.json.
-142: Sort::pub fn parse(s: &str) -> Sort
-149: pub fn arrange<'a>(list: &[String], find: &str, sort: Sort, song: impl Fn(&str) -> Option<&'a Track>) -> Vec<usize> — The places in `list` of the songs that hold every word of `find` (title, artist or album, whatever the case and the accents), in t
+130: pub const SORTS: [Sort; 7]
+134: Sort::pub fn code(self) -> &'static str — Its name in settings.json.
+145: Sort::pub fn parse(s: &str) -> Sort
+152: pub fn arrange<'a>(list: &[String], find: &str, sort: Sort, song: impl Fn(&str) -> Option<&'a Track>) -> Vec<usize> — The places in `list` of the songs that hold every word of `find` (title, artist or album, whatever the case and the accents), in t
 
 ## apps/music/src/recap.rs
 9: pub const LISTENED: u32 = 30; — From this many seconds heard, a song counts as listened to (less is a skip;
@@ -1422,6 +1774,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 116: Recap::pub fn enough(&self) -> bool
 123: pub fn main_artist(artist: &str, key: &str) -> (String, String) — The first artist of an "A, B & C" credit of the song `key`, as written, and the same lowered (what counts as one artist).
 130: pub fn compute(h: &History, from: u64, to: u64, off: &dyn Fn(u64) -> i64, genre: &dyn Fn(&Song) -> Option<String>) -> Recap — The Recap of the songs started in [from, to).
+209: pub struct YearDays — The days of a year (local days) for the listening calendar.
+222: pub fn year_days(h: &History, year: i64, off: &dyn Fn(u64) -> i64) -> YearDays
+265: pub fn day_songs(h: &History, day: i64, off: &dyn Fn(u64) -> i64) -> Vec<Song> — The songs listened to on a local day, each once, in the order they were first heard.
 
 ## apps/music/src/romanize.rs
 16: pub fn readings(lines: &[String]) -> Option<Vec<String>> — The reading of each line ("" where there is nothing to read: a line already in Latin letters, kanji only…), or None when the song
@@ -1467,24 +1822,48 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/music/src/settings.rs
 8: pub const VISUALIZERS: [&str; 9] — Backgrounds of "Now playing" that follow the music.
 12: pub struct Settings
-131: Settings::fn default() -> Self
-197: Settings::fn file() -> PathBuf
-200: Settings::pub fn load() -> Settings
-208: Settings::fn load_from(path: &std::path::Path) -> Settings — The settings of a file (a damaged one is set aside, one held by another program is never written over: see `library::read_state`).
-224: Settings::pub fn settle_glass(&mut self, suite: bool) — Sets `glass`, the Liquid glass in effect, from the person's choice and Plume Suite's Glass switch (`suite`).
-229: Settings::pub fn choose_glass(&mut self, on: bool) — The person sets Music's own switch: their choice, from now on.
-234: Settings::pub fn save(&self)
-238: Settings::fn save_to(&self, path: &std::path::Path)
-255: Settings::pub fn eq_cmd(&self) -> crate::eq::Params
-260: Settings::pub fn move_volume(&mut self, to: f32) — The volume, moved by the person.
-267: Settings::pub fn keep_volume(&mut self) — Before the volume is moved (a slider dragged: when the drag begins, it goes through every value): the speaker button gives this on
-274: Settings::pub fn toggle_mute(&mut self) — The speaker button: silence, or the sound as it was before (also when the silence is from last time).
-281: Settings::pub fn want_explicit(&self) -> Option<bool> — The version to prefer: Some(true) explicit, Some(false) clean (also when explicit songs are not allowed).
-293: Settings::pub fn allows(&self, t: &Track) -> bool — The song may be proposed ("Allow explicit songs").
-298: Settings::pub fn versions(&self, list: Vec<Track>) -> Vec<Track> — Songs found (a search, a radio): the wanted version of each when both are there, none that is not allowed.
-305: Settings::pub fn clip_height(&self, window_h: f32) -> u32 — The height of the music videos (auto: by the window's height).
-314: const HEARD: f32 = 0.005; — Under this volume nothing is heard: the same as 0.
-319: pub fn glass_in_effect(own: bool, chosen: bool, suite: bool) -> bool — Liquid glass in effect: the person's own choice once they set Music's switch (`chosen`);
+139: Settings::fn default() -> Self
+210: Settings::fn file() -> PathBuf
+213: Settings::pub fn load() -> Settings
+221: Settings::fn load_from(path: &std::path::Path) -> Settings — The settings of a file (a damaged one is set aside, one held by another program is never written over: see `library::read_state`).
+237: Settings::pub fn settle_glass(&mut self, suite: bool) — Sets `glass`, the Liquid glass in effect, from the person's choice and Plume Suite's Glass switch (`suite`).
+242: Settings::pub fn choose_glass(&mut self, on: bool) — The person sets Music's own switch: their choice, from now on.
+247: Settings::pub fn save(&self)
+251: Settings::fn save_to(&self, path: &std::path::Path)
+268: Settings::pub fn eq_cmd(&self) -> crate::eq::Params
+273: Settings::pub fn move_volume(&mut self, to: f32) — The volume, moved by the person.
+280: Settings::pub fn keep_volume(&mut self) — Before the volume is moved (a slider dragged: when the drag begins, it goes through every value): the speaker button gives this on
+287: Settings::pub fn toggle_mute(&mut self) — The speaker button: silence, or the sound as it was before (also when the silence is from last time).
+294: Settings::pub fn want_explicit(&self) -> Option<bool> — The version to prefer: Some(true) explicit, Some(false) clean (also when explicit songs are not allowed).
+306: Settings::pub fn allows(&self, t: &Track) -> bool — The song may be proposed ("Allow explicit songs").
+311: Settings::pub fn versions(&self, list: Vec<Track>) -> Vec<Track> — Songs found (a search, a radio): the wanted version of each when both are there, none that is not allowed.
+318: Settings::pub fn clip_height(&self, window_h: f32) -> u32 — The height of the music videos (auto: by the window's height).
+327: const HEARD: f32 = 0.005; — Under this volume nothing is heard: the same as 0.
+332: pub fn glass_in_effect(own: bool, chosen: bool, suite: bool) -> bool — Liquid glass in effect: the person's own choice once they set Music's switch (`chosen`);
+
+## apps/music/src/smart.rs
+9: pub const MOST: usize = 5; — The most rules of a playlist.
+10: const DAY: u64 = 86_400;
+14: pub enum Field — What a rule looks at.
+31: pub enum Kind — What is given with a rule.
+41: pub const FIELDS: [Field; 12] = [
+57: Field::pub fn code(self) -> &'static str
+74: Field::fn parse(s: &str) -> Option<Field>
+78: Field::pub fn kind(self) -> Kind
+88: Field::pub fn first(self) -> &'static str — The number a new rule starts with.
+104: pub struct Rule — One rule.
+111: Rule::pub fn new(f: Field, other: bool, value: &str) -> Rule
+115: Rule::pub fn field(&self) -> Option<Field>
+119: Rule::fn number(&self) -> Option<u64>
+124: Rule::pub fn whole(&self) -> bool — The rule can be followed (its words or its number are there).
+136: pub enum First — What comes first in the playlist (and stays, when it holds a number of songs).
+145: pub const FIRSTS: [First; 6]
+148: First::pub fn code(self) -> &'static str
+158: First::pub fn parse(s: &str) -> First
+164: pub const HOLDS: [u32; 5] = [0, 25, 50, 100, 250]; — The numbers of songs a smart playlist can be held to (0: all of them).
+168: pub struct Smart
+179: fn folded(s: &str) -> String — The words of a rule and of a song, as they are compared.
+186: Smart::pub fn pick<'a, 'g>(&self, tracks: impl Iterator<Item = &'a Track>, genre: impl Fn(&Track) -> Option<&'g str>, now: u64) -> Vec<String> — The songs of `tracks` that the rules ask for, in order.
 
 ## apps/music/src/smtc.rs
 21: pub struct Smtc
@@ -1521,25 +1900,27 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 25: pub const PREV: u32 = 0x5001;
 26: pub const PLAY: u32 = 0x5002;
 27: pub const NEXT: u32 = 0x5003;
-31: pub fn created_msg() -> u32 — The message Windows sends when the taskbar made (or made again, after Explorer restarted) the window's button: only then can butto
-36: pub fn clicked(msg: u32, wp: WPARAM) -> Option<u32> — A click on one of the buttons, from a window message.
-42: enum Shape
-50: fn pieces(s: Shape) -> Vec<Vec<(f32, f32)>> — The shape, as convex pieces in a 16 by 16 box.
-61: fn inside(poly: &[(f32, f32)], x: f32, y: f32) -> bool
-77: fn coverage(s: Shape, size: usize) -> Vec<u8> — The shape at `size` pixels: how much of each pixel it covers (0 to 255), 16 samples a pixel.
-96: struct Icon(HICON);
-98: Icon::fn drop(&mut self)
-105: fn icon(s: Shape, size: usize, ink: [u8; 3]) -> Option<Icon>
-145: fn light_taskbar() -> bool — The taskbar is light (Windows' own setting, apart from the apps' one).
-161: pub struct Thumb
-173: Thumb::pub fn new(win: &Window) -> Option<Thumb>
-182: Thumb::fn draw(&mut self) -> bool — The pictures for this screen and this taskbar.
-200: Thumb::pub fn created(&mut self) — The taskbar made the window's button again: it has none of ours anymore.
-207: Thumb::pub fn look_changed(&mut self) — Windows' colors or the screen changed: the pictures follow.
-213: Thumb::fn buttons(&self, playing: bool, any: bool) -> [THUMBBUTTON; 3]
-235: Thumb::pub fn update(&mut self, playing: bool, any: bool) — Every tick: the buttons say what a click would do now.
-254: Thumb::pub fn picture(&self) -> Option<(usize, usize, Vec<u8>)> — For the tests: the four pictures side by side as Windows draws them, on the taskbar's color (width, height, then blue, green, red,
-293: Thumb::pub fn state(&self) -> serde_json::Value
+28: pub const MINI: u32 = 0x5004;
+32: pub fn created_msg() -> u32 — The message Windows sends when the taskbar made (or made again, after Explorer restarted) the window's button: only then can butto
+37: pub fn clicked(msg: u32, wp: WPARAM) -> Option<u32> — A click on one of the buttons, from a window message.
+43: enum Shape
+51: const ICONS: [Shape; 5]
+54: fn pieces(s: Shape) -> Vec<Vec<(f32, f32)>> — The shape, as convex pieces in a 16 by 16 box.
+69: fn inside(poly: &[(f32, f32)], x: f32, y: f32) -> bool
+85: fn coverage(s: Shape, size: usize) -> Vec<u8> — The shape at `size` pixels: how much of each pixel it covers (0 to 255), 16 samples a pixel.
+104: struct Icon(HICON);
+106: Icon::fn drop(&mut self)
+113: fn icon(s: Shape, size: usize, ink: [u8; 3]) -> Option<Icon>
+153: fn light_taskbar() -> bool — The taskbar is light (Windows' own setting, apart from the apps' one).
+169: pub struct Thumb
+181: Thumb::pub fn new(win: &Window) -> Option<Thumb>
+190: Thumb::fn draw(&mut self) -> bool — The pictures for this screen and this taskbar.
+208: Thumb::pub fn created(&mut self) — The taskbar made the window's button again: it has none of ours anymore.
+215: Thumb::pub fn look_changed(&mut self) — Windows' colors or the screen changed: the pictures follow.
+221: Thumb::fn buttons(&self, playing: bool, any: bool) -> [THUMBBUTTON; 4]
+244: Thumb::pub fn update(&mut self, playing: bool, any: bool) — Every tick: the buttons say what a click would do now.
+263: Thumb::pub fn picture(&self) -> Option<(usize, usize, Vec<u8>)> — For the tests: the five pictures side by side as Windows draws them, on the taskbar's color (width, height, then blue, green, red,
+302: Thumb::pub fn state(&self) -> serde_json::Value
 
 ## apps/music/src/taste.rs
 15: const GENRES: [(&str, &str, &str, &str, &str); 18] = [ — The broad genres: id, then English and French as a title ("Rap & hip-hop mix") and inside a sentence ("Because you listen to rap a
@@ -1593,11 +1974,12 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 69: fn mods(cmd: &Value) -> Mods
 75: fn frames(app: &mut App) -> Value — The images of the last movement: how long between two of them, and to draw one, in milliseconds.
 86: fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value
-103: fn run(sender: &Sender, line: &str) -> String
-481: fn state(app: &mut App) -> Value
-497: fn outputs(app: &mut App, cmd: &Value) -> Value — "Play on": pretended outputs changed (only when the test started with them), and where the sound goes.
-528: fn state_main(app: &mut App, cur: Option<crate::library::Track>, modal: Option<String>) -> Value
-581: fn more(app: &App) -> Value — The cache, the music video and the explicit/clean replacement.
+104: fn mini(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value — The mini player, driven with the events its window would get.
+162: fn run(sender: &Sender, line: &str) -> String
+559: fn state(app: &mut App) -> Value
+577: fn outputs(app: &mut App, cmd: &Value) -> Value — "Play on": pretended outputs changed (only when the test started with them), and where the sound goes.
+608: fn state_main(app: &mut App, cur: Option<crate::library::Track>, modal: Option<String>) -> Value
+661: fn more(app: &App) -> Value — The cache, the music video and the explicit/clean replacement.
 
 ## apps/music/src/there.rs
 14: const AWAY: Duration = Duration::from_secs(5); — A share that is away is looked for again after this long.
@@ -1662,6 +2044,162 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 437: pub fn looks_like_key(k: &str) -> bool — Looks like a DeepL key: letters, digits and dashes, maybe ending in ":fx".
 443: fn deepl(lines: &[String], lang: &str, key: &str) -> Outcome
 
+## apps/music/src/ui/account.rs
+35: const REST: Duration = Duration::from_secs(4); — The first exchange after the start;
+36: const QUIET: Duration = Duration::from_secs(3);
+37: const LATEST: Duration = Duration::from_secs(15);
+39: const LOOK: Duration = Duration::from_secs(300); — Is there something new? Asked this often while the window is seen or music plays, and when the window comes back in front.
+41: const MANY: usize = 25; — An exchange that takes this many songs or playlists away keeps a copy of the library first.
+43: const OFFERS: u64 = 86_400; — What the server offers is asked again after this long, when the page is open.
+45: fn look_every() -> Duration
+52: pub enum On — What can be pressed.
+74: enum Doing
+82: enum Ask — A question asked in the page.
+90: enum How — How the last exchange went.
+102: pub struct Me
+131: const G_RED: Icon = Icon
+136: const G_BLUE: Icon = Icon
+141: const G_YELLOW: Icon = Icon
+146: const G_GREEN: Icon = Icon
+151: const PHONE: Icon
+153: fn btn(label: &'static str, on: On) -> SetBtn
+157: fn danger(label: &'static str, on: On) -> SetBtn
+161: fn main_btn(label: &'static str, on: On) -> SetBtn
+166: fn day(s: &str) -> String — "2026-12-29" as it is written in this language.
+175: fn sign_text(e: &web::Fail) -> String — Why a sign-in did not work, for the person.
+185: fn said(e: Fail) -> web::Fail
+194: App::pub fn me_open(&mut self) — What is kept of the account is read;
+212: App::fn me_free(&self) -> bool — Nothing is being done: a page may come.
+223: App::pub fn me_event(&mut self, ev: &Event) — A press, a key, a file opened: from now on the page of the first start waits for the next start.
+233: App::pub fn me_skip(&mut self) — A song or a Jam was asked when the app was started.
+237: App::fn me_kept<T>(&self, f: impl FnOnce(&account::Kept) -> T) -> Option<T>
+242: App::pub fn me_shares(&self) -> bool — The listening history goes in the account too.
+247: App::pub fn me_erased(&mut self) — The history of this PC was erased: it is not shared any more, and what this PC had sent goes.
+256: App::fn me_signed(&self) -> bool
+261: App::fn me_offers(&mut self) — Which sign-ins the project offers.
+282: App::pub fn me_changed(&mut self) — The library was written: the account hears of it a little later.
+289: App::pub fn me_tick(&mut self, cx: &mut Cx)
+309: App::fn me_look(&mut self) — Asks whether another device wrote something.
+328: App::fn me_fine(&mut self, cx: &mut Cx)
+337: App::fn me_heard(&self) -> Vec<plume_account::music::Heard> — What was listened to here for a year, as the account names it.
+341: App::fn me_sync(&mut self, cx: &mut Cx)
+379: App::fn me_done(&mut self, d: Done, cx: &mut Cx) — The library takes what the exchange brought.
+439: App::fn me_failed(&mut self, e: Fail, cx: &mut Cx)
+468: App::fn me_forget(&mut self) — Nothing of the person who was signed in stays in memory.
+477: App::fn me_begin(&mut self, what: Doing) -> (Arc<AtomicBool>, u64)
+488: App::fn me_url(&mut self, url: &str)
+499: App::fn me_sign(&mut self, cx: &mut Cx) — The person's own browser is opened on the page of Google;
+529: App::fn me_in(&mut self, turn: u64, r: Result<bool, web::Fail>, cx: &mut Cx)
+569: App::pub fn me_page(&mut self) — The page opens: the devices, or what the server offers.
+596: App::fn me_do<T: Send + 'static>( — Something asked of the server while the page waits, then what follows it.
+621: App::pub fn me_act(&mut self, on: On, cx: &mut Cx)
+699: App::fn me_left(&mut self, cx: &mut Cx) — The sign-in is forgotten here.
+708: App::fn me_empty(&mut self)
+715: App::fn me_out(&mut self, remove: bool, cx: &mut Cx) — Signing out: the music stays here, or leaves once its last changes are in the account.
+756: App::fn me_state(&self) -> String — How it goes, in a few words.
+770: App::pub fn me_sign_of(&mut self, c: &mut Canvas, row: Rect) — The sign beside "Settings" in the sidebar, when somebody is signed in.
+794: App::pub fn me_row(&self) -> Option<SetRow> — The row of Settings > Accounts (None: no account in this copy).
+807: App::fn sign_btn(&mut self, c: &mut Canvas, r: Rect, on: On) — A button of a sign-in, as its brand asks for it, or "Go on without an account": all the same size.
+836: App::fn sign_btns(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, without: bool) -> f32 — The buttons of a sign-in one under the other, or what is waited for.
+870: App::fn me_covers(&self) -> Vec<Option<String>> — The covers of the library shown on the devices of the picture, the latest first.
+885: App::fn me_picture(&mut self, c: &mut Canvas, r: Rect) — The same six covers on a PC and on a phone.
+939: App::fn me_points(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, draw: bool) -> f32 — What an account gives, in three points.
+969: App::pub fn paint_first(&mut self, c: &mut Canvas, w: f32, h: f32) — The page of the first start, alone in the window.
+1025: App::pub fn paint_account(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — Settings > Plume account.
+1167: App::fn sign_btns_state(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — Under the first card: what is waited for, or what went wrong.
+1178: pub fn hook(app: &mut App, cmd: &serde_json::Value, cx: &mut Cx) -> serde_json::Value — For the tests: what is known, never a token.
+
+## apps/music/src/ui/accounts.rs
+40: pub const FIELDS: [&str; 3] = ["acc_id", "acc_name", "acc_token"]; — The fields of the page.
+42: const REST: Duration = Duration::from_secs(4); — Nothing of the accounts is read or asked before this long after the start.
+44: const WIDE: f32 = 820.0; — The widest the page is.
+45: const PAD: f32 = 22.0;
+47: const FEW: usize = 8; — Playlists of a file shown before "Show all".
+49: const MOST: usize = 200; — Songs not found shown at most.
+53: pub enum On — What can be pressed on the page.
+69: struct Busy
+81: struct Preview
+89: struct Pick
+96: type Extra = ((usize, usize), Vec<Card>); — The cards added to a page, and the numbers of songs and of saved things they were made for.
+100: pub struct Accounts — The state of the page and of the work behind it.
+149: struct Service — A service without a connection of its own: what is true today, and the way that works.
+158: const SPOTIFY_FILE: Service = Service
+171: const SERVICES: [Service; 7] = [
+238: const TRANSFER: [&str; 3] = [
+245: enum Part — A piece of a card.
+267: pub fn count(n: usize) -> String — 12345 as "12 345" (French) or "12,345".
+280: fn some(n: usize, one: &'static str, many: &'static str) -> String
+285: pub fn when(at: u64) -> String — "today at 14:05", or the day.
+297: fn wait_text(secs: u64) -> String — How long to wait, in words.
+301: fn btn(label: &'static str, on: On) -> SetBtn
+305: fn main_btn(label: &'static str, on: On) -> SetBtn
+309: fn acc_of<'a>(d: &'a mut Disk, who: &str) -> &'a mut Account
+313: fn name_of(who: &str) -> &'static str
+319: App::pub fn acc(&mut self) -> &mut Store — What is kept of the accounts (read at the first need).
+323: App::fn acc_url(&mut self, url: &str)
+336: App::fn acc_client(&mut self) -> String — The id used to sign in: Plume Music's own when it has one, else the person's.
+340: App::fn acc_begin(&mut self, who: &'static str, signing: bool) -> (Arc<AtomicBool>, u64)
+355: App::fn acc_connect(&mut self, cx: &mut Cx) — Opens Spotify's page in the browser, waits for its answer, then reads the account.
+413: App::fn acc_brainz(&mut self, cx: &mut Cx) — ListenBrainz: the name (public), and the token for what is private.
+457: App::fn acc_refresh(&mut self, who: &'static str, cx: &mut Cx) — Reads the account from where it was left.
+487: App::fn acc_got(&mut self, who: &'static str, g: Got) — A piece of an account, into the library.
+546: App::fn acc_end(&mut self, who: &'static str, r: Result<(), Fail>, cx: &mut Cx)
+598: App::fn acc_stop(&mut self)
+605: App::fn acc_leave(&mut self, who: &'static str, keep: bool, cx: &mut Cx) — Disconnected at once: the sign-in is forgotten;
+634: App::pub fn acc_tick(&mut self, cx: &mut Cx)
+689: App::pub fn acc_saved(&mut self) — The library is on the disk: what is known of the accounts too.
+695: App::pub fn acc_close(&mut self)
+706: App::fn acc_look(&mut self) — Looks for the songs without sound, those about to be played first.
+763: App::fn acc_flush(&mut self) — The songs found take their real key everywhere.
+777: App::fn acc_put(&mut self, said: Vec<Said>)
+806: App::pub fn startable(&self, key: &str) -> bool — This song can be asked to play: it has a sound, or one can be looked for now.
+813: App::pub fn acc_play(&mut self, i: usize, at: f64, cx: &mut Cx) -> bool — A song without sound yet is asked to play: it is looked for now, then it plays.
+850: App::pub fn acc_ahead(&mut self, key: &str) -> bool — The next song has no sound yet: looked for before its turn.
+865: App::fn acc_one(&mut self, t: Track, then: impl FnOnce(&mut App, Track, Result<bool, (String, bool)>, &mut Cx) + Send + 'static) — Looks for one song now;
+884: App::fn acc_missing(&mut self) -> Vec<String>
+899: App::fn acc_near(&mut self, key: String, cx: &mut Cx) — "Search" beside a song not found: what YouTube Music has that looks like it, for the person to choose.
+921: App::pub fn acc_albums(&mut self, have: &[Card]) -> Vec<Card> — The albums saved in the accounts, but those already on the page.
+938: App::pub fn acc_artists(&mut self, have: &[Card]) -> Vec<Card> — The artists followed in the accounts, but those already on the page.
+953: App::fn acc_extra(
+978: App::pub fn acc_open_album(&mut self, title: String, artist: String, play: bool, cx: &mut Cx) — The page of a saved album, once YouTube Music said which one it is;
+1013: App::pub fn acc_files(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Files dropped on the window or chosen: read on another thread, then shown before anything is done.
+1039: App::pub fn dropped(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Dropped on the window: a playlist file and songs as when they are opened, anything else as an export.
+1057: App::fn acc_import(&mut self, cx: &mut Cx)
+1087: App::pub fn acc_sends(&self) -> bool
+1092: App::pub fn acc_heard(&mut self, at: u64, heard: f64, key: &str, title: &str, artist: &str) — A song was heard: sent when it was at least half of it, or four minutes (ListenBrainz's rule).
+1102: App::fn acc_send(&mut self)
+1142: App::pub fn acc_typed(&mut self, text: String, cx: &mut Cx)
+1152: App::pub fn acc_text(&self, field: &str) -> String
+1161: App::pub fn acc_enter(&mut self, cx: &mut Cx) — Enter in a field.
+1168: App::pub fn acc_tab(&mut self, cx: &mut Cx) — Tab in a field: the other field of the card, or out of it.
+1173: App::pub fn acc_act(&mut self, on: On, cx: &mut Cx)
+1299: App::fn acc_copy(&mut self, text: &str, cx: &mut Cx)
+1313: App::pub fn paint_accounts(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, _page: Rect) -> f32
+1352: App::fn acc_top(&mut self, id: &str, y: f32) — A card that was just used is folded, or says something at its top: the page goes there when it is out of sight.
+1359: App::fn finder_parts(&mut self) -> Option<Vec<Part>> — The songs being looked for, those found, those not found.
+1414: App::fn file_parts(&mut self) -> Vec<Part>
+1467: App::fn busy_parts(&self, who: &str) -> Option<Vec<Part>> — The reading of an account under way.
+1485: App::fn state_text(&mut self, who: &str) -> String
+1501: App::fn counts_text(&mut self, who: &str) -> String
+1513: App::fn leaving_parts(who: &str) -> Vec<Part> — "Disconnect" was pressed.
+1524: App::fn spotify_parts(&mut self) -> (String, Vec<Part>)
+1603: App::fn brainz_parts(&mut self) -> (String, Vec<Part>)
+1663: App::fn steps(&self, s: &Service, v: &mut Vec<Part>)
+1675: App::fn service_parts(&self, s: &Service) -> Vec<Part>
+1694: App::fn acc_card(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str, state: &str, parts: Vec<Part>) -> f32 — A card: its name, its state at the right, its parts.
+1723: App::fn acc_part(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, part: &Part, draw: bool) -> f32 — One part: its height with the room under it;
+1876: App::pub fn acc_field_hidden(&self, r: Rect) -> bool — The text field of Windows is not drawn here: under the bar at the top of the page, or out of the window.
+1881: App::pub fn accounts_rows(&mut self) -> Vec<SetRow> — The rows of the settings page.
+1901: fn made(b: &SetBtn) -> Btn<'_> — The button as it is drawn.
+1911: Preview::fn new(b: Brought) -> Preview
+1928: Accounts::fn turn_file(&mut self) — Another file: the one before is not waited for any more.
+1935: Accounts::fn tick(&mut self, k: &str)
+1954: type Sender = plume_ui::Sender;
+1957: fn keep(sender: &Sender, turn: u64) -> spotify::Keep — Keeps the sign-in that replaces the one before.
+1970: fn give(sender: &Sender, turn: u64, who: &'static str) -> impl FnMut(Got) -> bool + use<>
+1984: fn end(sender: &Sender, turn: u64, who: &'static str, r: Result<(), Fail>)
+1994: pub fn hook(app: &mut App, cmd: &serde_json::Value, cx: &mut Cx) -> serde_json::Value — For the tests: what the page knows (no sign-in, no token), files brought as if dropped.
+
 ## apps/music/src/ui/anim.rs
 8: pub struct Spring — A critically damped spring (it arrives without overshooting), solved exactly: the same at any frame rate.
 20: Spring::pub fn new(x: f32, time: f32) -> Spring
@@ -1683,59 +2221,77 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/music/src/ui/artist.rs
 16: const TOP_SHOWN: usize = 5; — The rows shown of a list before "Show all".
 17: const VIDEOS_SHOWN: usize = 4;
-21: pub enum Look — What an artist's NAME led to.
-30: pub struct Artists
-50: type Rows = (Vec<String>, Vec<String>, Vec<String>);
-53: pub fn target(s: &str) -> (String, Option<String>) — An artist view's name and page id ("name" or "name \u{1} UC…").
-61: pub fn view_of(name: &str, id: Option<&str>) -> View
-69: fn kept(t: &Track) -> bool — A song kept by the person (not a search result only seen).
-79: App::pub fn artist_links(&mut self, c: &mut Canvas, line: &str, key: &str, r: Rect, font: Font, ink: Color, hot: Color, align: Align) — A song's artists, each one a link (`key`: the song, whose YouTube Music byline says who is who).
-114: App::pub fn artist_links_tab(&mut self, c: &mut Canvas, line: &str, key: &str, r: Rect, font: Font, ink: Color, hot: Color, align: Align) — The same where Tab stops too (the player, "Now playing": the rows of lists have it in their menu).
-126: App::pub fn link_hovered(&self, key: &str) -> bool — The pointer is on one of this song's artists.
-131: App::pub fn open_artist(&mut self, name: &str, hint: &str, cx: &mut Cx) — A click on an artist's name (or "Go to artist"): its page, by the id the song's byline gave when there is one.
-144: App::fn artist_id(&mut self, name: &str, id: Option<String>) -> Option<String> — The page id of the artist shown (None: still looked for, or not on YouTube Music).
-191: App::fn artist_page(&mut self, id: &str) -> Option<ArtistPage> — The page of an artist: from memory, from the disk (at once), or fetched (and fetched again when it is old).
-234: App::fn page_arrived(&mut self, p: ArtistPage) — An artist's page is here: its songs become known (to be drawn and played), the page is redrawn.
-250: App::pub fn album_page(&mut self, id: &str) -> Option<AlbumPage> — An album of YouTube Music (from memory, the disk, or fetched).
-282: App::fn album_arrived(&mut self, a: AlbumPage)
-294: App::pub fn release_keys(&mut self, id: &str) -> Vec<String> — The songs of the album page shown.
-299: App::pub fn artist_library(&self, name: &str) -> Vec<String> — The person's own songs by this artist (files too), the most played first.
-315: App::pub fn artist_rows(&mut self, view: &str) -> Rows — The rows of an artist's page, as drawn: its most played songs, its videos, the person's songs.
-330: App::fn artist_rows_now(&mut self, view: &str) -> Rows
-349: App::pub fn artist_play_keys(&mut self, view: &str) -> Vec<String> — What Play plays on an artist's page: all its most played songs, then the person's own.
-366: App::pub fn artist_section_of(&mut self, view: &str, i: usize) -> (Vec<String>, usize) — The songs of the section a row of an artist's page belongs to (what plays from it).
-381: App::pub fn release_title(&self, id: &str) -> String — The title of an album page of YouTube Music.
-388: App::fn more_pill(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, what: &'static str, n: usize) — "Show all (n)" / "Show less" on the right of a section's title.
-395: App::pub fn paint_artist(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
-551: App::pub fn paint_release_line(&mut self, c: &mut Canvas, id: &str, r: Rect) — The line under an album's title on its page: its artists (links), what it is, its songs.
-574: App::pub fn artist_act(&mut self, h: Hit, cx: &mut Cx) — A click on "Show all" / "Show less", "Try again".
-601: App::pub fn artist_chosen(&mut self, card: &str) -> bool — A choice among artists of the same name: remembered for that name, and its page shown here.
-617: fn release_card(r: &artist::Release) -> Card
-624: App::pub fn ma_state(&mut self) -> serde_json::Value — For the tests: artists' pages, the queue's list, the radio of a search.
+18: const LOOSE_SHOWN: usize = 5;
+22: pub enum Look — What an artist's NAME led to.
+31: pub struct Artists
+56: pub struct Rows — The songs drawn on an artist's page, section by section, in the order of the page.
+66: Rows::pub fn all(self) -> Vec<String>
+72: fn film(title: &str, official: bool, live: bool) -> &'static str — What a video is, by what its title says and what YouTube Music says of it.
+91: pub fn target(s: &str) -> (String, Option<String>) — An artist view's name and page id ("name" or "name \u{1} UC…").
+99: pub fn view_of(name: &str, id: Option<&str>) -> View
+107: fn kept(t: &Track) -> bool — A song kept by the person (not a search result only seen).
+117: App::pub fn artist_links(&mut self, c: &mut Canvas, line: &str, key: &str, r: Rect, font: Font, ink: Color, hot: Color, align: Align) — A song's artists, each one a link (`key`: the song, whose YouTube Music byline says who is who).
+152: App::pub fn artist_links_tab(&mut self, c: &mut Canvas, line: &str, key: &str, r: Rect, font: Font, ink: Color, hot: Color, align: Align) — The same where Tab stops too (the player, "Now playing": the rows of lists have it in their menu).
+164: App::pub fn link_hovered(&self, key: &str) -> bool — The pointer is on one of this song's artists.
+169: App::pub fn open_artist(&mut self, name: &str, hint: &str, cx: &mut Cx) — A click on an artist's name (or "Go to artist"): its page, by the id the song's byline gave when there is one.
+182: App::fn artist_id(&mut self, name: &str, id: Option<String>) -> Option<String> — The page id of the artist shown (None: still looked for, or not on YouTube Music).
+229: App::fn artist_page(&mut self, id: &str) -> Option<ArtistPage> — The page of an artist: from memory, from the disk (at once), or fetched (and fetched again when it is old).
+273: App::fn loose_start(&mut self, p: &ArtistPage) — The songs of an artist that never came out, looked for once its page is there (nobody waits for them;
+297: App::fn page_arrived(&mut self, p: ArtistPage) — An artist's page is here: its songs become known (to be drawn and played), the page is redrawn.
+323: App::pub fn album_page(&mut self, id: &str) -> Option<AlbumPage> — An album of YouTube Music (from memory, the disk, or fetched).
+355: App::fn album_arrived(&mut self, a: AlbumPage)
+367: App::pub fn release_keys(&mut self, id: &str) -> Vec<String> — The songs of the album page shown.
+372: App::pub fn artist_library(&self, name: &str) -> Vec<String> — The person's own songs by this artist (files too), the most played first.
+388: App::pub fn artist_rows(&mut self, view: &str) -> Rows — The rows of an artist's page, as drawn: its most played songs, its videos, the person's songs.
+403: App::fn artist_rows_now(&mut self, view: &str) -> Rows
+427: App::pub fn artist_play_keys(&mut self, view: &str) -> Vec<String> — What Play plays on an artist's page: all its most played songs, then the person's own.
+444: App::pub fn artist_section_of(&mut self, view: &str, i: usize) -> (Vec<String>, usize) — The songs of the section a row of an artist's page belongs to (what plays from it).
+462: App::pub fn release_title(&self, id: &str) -> String — The title of an album page of YouTube Music.
+469: App::fn more_pill(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, what: &'static str, n: usize) — "Show all (n)" / "Show less" on the right of a section's title.
+476: App::pub fn paint_artist(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
+643: App::pub fn paint_release_line(&mut self, c: &mut Canvas, id: &str, r: Rect) — The line under an album's title on its page: its artists (links), what it is, its songs.
+666: App::pub fn artist_act(&mut self, h: Hit, cx: &mut Cx) — A click on "Show all" / "Show less", "Try again".
+693: App::pub fn artist_chosen(&mut self, card: &str) -> bool — A choice among artists of the same name: remembered for that name, and its page shown here.
+709: fn release_card(r: &artist::Release) -> Card
+716: App::pub fn ma_state(&mut self) -> serde_json::Value — For the tests: artists' pages, the queue's list, the radio of a search.
+
+## apps/music/src/ui/calendar.rs
+22: pub struct Shown — The days of a year as the page shows them.
+29: pub struct Calendar
+39: fn step(secs: u32, most: u32) -> usize — How strong a day is, 0 (nothing) to 4, beside the fullest of its year.
+44: App::fn calendar_now(&mut self) -> Rc<Shown>
+66: App::pub fn calendar_keys(&mut self) -> Vec<String> — The songs of the day chosen, in the order they were heard.
+76: App::pub fn recap_playing(&mut self, i: usize) -> (Vec<String>, usize) — What plays from a row of the Recap: the top songs, or the songs of the day, never one after the other.
+82: App::pub fn calendar_day(&mut self, day: i64, cx: &mut Cx)
+89: App::pub fn calendar_act(&mut self, a: &str, cx: &mut Cx)
+114: App::pub fn paint_calendar(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, tint: Color, base: usize) -> f32 — The calendar, then the day chosen.
+241: App::pub fn paint_calendar_tip(&mut self, c: &mut Canvas, w: f32) — The day under the pointer: its date, the time heard, the song heard most.
+273: pub fn hook(app: &mut App, cmd: &serde_json::Value, cx: &mut Cx) -> serde_json::Value — For the tests: the calendar as it is.
 
 ## apps/music/src/ui/clips.rs
 9: pub enum ClipState
 18: static AHEAD: std::sync::Mutex<(Option<(String, u32)>, bool)> — The clip fetched ahead (song, height) and whether that fetch is still running: at most one at a time.
 20: pub struct ClipBg
-32: ClipBg::fn new(key: String, height: u32, state: ClipState) -> ClipBg
-37: ClipBg::pub fn alpha(&self, reduced: bool) -> f32 — How much of it is shown now (a late one fades in from its first picture), fewer animations: quickly.
-46: ClipBg::pub fn draw(&mut self, c: &mut Canvas, r: Rect, k: f32) -> bool — Draws its newest picture covering `r` (false: nothing to show yet).
-57: App::fn clip_note(&mut self, s: String)
-62: App::fn clip_visible(&self) -> bool
-67: App::fn song_now(&self) -> f64 — Where the song is now (seconds), between two reports of the engine.
-76: App::fn clip_clock(&self, key: &str) -> (f64, bool) — Where the song `key` is and whether it plays: still on its way (its sound being fetched), at its start, waiting.
-89: App::pub fn clip_update(&mut self) — Every tick and at each new song: the right clip, playing or paused like the song (and the next song's, ready before it is heard, t
-99: App::fn clip_main(&mut self)
-171: App::fn clip_beside(&mut self) — The other song's clip: the next song's, opened a few seconds before its sound (paused at its start, its first picture ready), then
-247: App::fn clip_loaded(&mut self, key: &str, height: u32, r: Result<Option<(std::path::PathBuf, yt::ClipMap)>, String>)
-295: App::fn clip_ahead(&mut self, height: u32) — The next song's clip fetched while this one plays, so that it shows at once when that song starts: only while the video can be see
-331: App::fn clip_showing(&self) -> bool — A music video is on screen (its first picture drawn): the big cover steps aside for it.
-336: App::pub fn clip_cover_hide(&mut self) -> f32 — How far the big cover has faded away for the video (0: shown, 1: gone), moving toward where it should be.
-358: App::pub fn side_clip(&self, main: bool) -> Option<f32> — The current song's clip, or the other one of a crossfade (`main`: the current one's), and how much of it shows (a late one fading
-364: App::pub fn paint_side_clip(&mut self, c: &mut Canvas, r: Rect, k: f32, main: bool) -> bool — Draws that clip (false: no picture of it yet).
-370: App::pub fn warm_clip_other(&mut self, c: &mut Canvas) — The next song's clip, opened ahead: its first picture taken now (drawn unseen), so that it is there at once.
-381: App::pub fn clip_state(&self) -> serde_json::Value — For the tests: the clip's state.
-404: App::pub fn clip_other_state(&self) -> serde_json::Value — For the tests: the other song's clip (the next one's, or the one going away).
+37: const CLOSE_AFTER: std::time::Duration = std::time::Duration::from_secs(20); — A video nobody sees is closed after this long (Windows keeps 200 MB of pictures for one, even paused);
+40: ClipBg::fn new(key: String, height: u32, state: ClipState) -> ClipBg
+46: ClipBg::pub fn alpha(&self, reduced: bool) -> f32 — How much of it is shown now (a late one fades in from its first picture, one that is over fades out), fewer animations: quickly.
+58: ClipBg::pub fn draw(&mut self, c: &mut Canvas, r: Rect, k: f32) -> bool — Draws its newest picture covering `r` (false: nothing to show yet).
+69: App::fn clip_note(&mut self, s: String)
+74: App::fn clip_visible(&self) -> bool
+79: App::fn song_now(&self) -> f64 — Where the song is now (seconds), between two reports of the engine.
+88: App::fn clip_clock(&self, key: &str) -> (f64, bool) — Where the song `key` is and whether it plays: still on its way (its sound being fetched), at its start, waiting.
+101: App::pub fn clip_update(&mut self) — Every tick and at each new song: the right clip, playing or paused like the song (and the next song's, ready before it is heard, t
+111: App::fn clip_main(&mut self)
+195: App::fn clip_beside(&mut self) — The other song's clip: the next song's, opened a few seconds before its sound (paused at its start, its first picture ready), then
+271: App::fn clip_loaded(&mut self, key: &str, height: u32, r: Result<Option<(std::path::PathBuf, yt::ClipMap)>, String>)
+319: App::fn clip_ahead(&mut self, height: u32) — The next song's clip fetched while this one plays, so that it shows at once when that song starts: only while the video can be see
+355: App::fn clip_showing(&self) -> bool — A music video is on screen (its first picture drawn): the big cover steps aside for it.
+360: App::pub fn clip_cover_hide(&mut self) -> f32 — How far the big cover has faded away for the video (0: shown, 1: gone), moving toward where it should be.
+382: App::pub fn side_clip(&self, main: bool) -> Option<f32> — The current song's clip, or the other one of a crossfade (`main`: the current one's), and how much of it shows (a late one fading
+388: App::pub fn paint_side_clip(&mut self, c: &mut Canvas, r: Rect, k: f32, main: bool) -> bool — Draws that clip (false: no picture of it yet).
+394: App::pub fn warm_clip_other(&mut self, c: &mut Canvas) — The next song's clip, opened ahead: its first picture taken now (drawn unseen), so that it is there at once.
+405: App::pub fn clip_state(&self) -> serde_json::Value — For the tests: the clip's state.
+428: App::pub fn clip_other_state(&self) -> serde_json::Value — For the tests: the other song's clip (the next one's, or the one going away).
 
 ## apps/music/src/ui/community.rs
 22: type Found = (String, Option<Track>); — A song looked for (its `ident`) and the song found.
@@ -1767,6 +2323,23 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 456: App::pub fn share_wheel(&mut self, p: Pt, dy: f32) -> bool — The wheel over the share dialog's list of songs.
 466: App::pub fn paint_share(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> — The share dialog;
 590: pub fn hook(app: &mut App, cmd: &serde_json::Value) -> serde_json::Value — For the tests: the published list, the matching, the share dialog ({"refresh": true} reads the list now).
+
+## apps/music/src/ui/covers.rs
+10: pub const KEPT: usize = 104 << 20; — The covers kept (bytes, and how many): pages of cards to scroll back to without decoding…
+11: const COUNT: usize = 300;
+13: const KEPT_STILL: usize = 12 << 20; — …and once no other cover was shown for `STILL`.
+14: const STILL: Duration = Duration::from_secs(5);
+17: pub const WIDE: u64 = 1 << 47; — In the key of a source: its picture in its own shape (a video's), not cut square.
+19: struct Held
+28: pub struct Covers — Which covers the graphics card holds, by the key of their picture.
+35: fn bytes(px: u32) -> usize
+41: Covers::pub fn show(&mut self, src: u64, px: u32) -> u64 — The cover `src` (`art::key`), `px` pixels wide, is shown by this image: the key of its picture.
+50: Covers::pub fn done(&mut self, most: usize) -> Vec<u64> — An image is done: the covers to drop so that at most `most` bytes are kept, those shown longest ago first.
+57: Covers::pub fn still(&mut self) -> Vec<u64> — Every tick: the covers to drop once the page is still.
+66: Covers::pub fn rest(&mut self) -> Vec<u64> — Nobody sees the window: all but what its last image showed.
+71: Covers::fn trim(&mut self, now: u64, most: usize) -> Vec<u64> — Drops the oldest until `most` bytes are left, never those of the image `now`.
+95: Covers::pub fn forget(&mut self, src: u64) -> Vec<u64> — The picture of `src` changed: every size and shape of it, to be dropped.
+105: Covers::pub fn size(&self) -> (usize, usize) — How many are kept, and their size (tests).
 
 ## apps/music/src/ui/cross.rs
 15: const WORDS_IN: f32 = 0.4; — How long the words of the coming song take to fade in when they arrive after the crossfade began.
@@ -1819,7 +2392,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 216: pub fn text_width(c: &mut Canvas, s: &str, size: f32, weight: u32) -> f32
 227: pub fn glow(c: &mut Canvas, cx: f32, cy: f32, r: f32, color: Color) — A soft round glow: `color` at the center, fading to nothing at radius `r`.
 249: pub fn fade_v(c: &mut Canvas, q: Rect, top: Color, bottom: Color) — A vertical gradient with transparency (headers that fade into the page).
-299: pub fn text_alpha(c: &mut Canvas, s: &str, size: f32, weight: u32, pad: f32) -> Option<(u32, u32, Vec<u8>)> — One line of text as a picture of how much ink there is at each pixel (0 to 255), with `pad` DIP of nothing around it: (pixels acro
+303: pub fn text_alpha(c: &mut Canvas, s: &str, size: f32, weight: u32, pad: f32) -> Option<(u32, u32, Vec<u8>)> — One line of text as a picture of how much ink there is at each pixel (0 to 255), with `pad` DIP of nothing around it: (pixels acro
 
 ## apps/music/src/ui/eq_view.rs
 20: const BH: f32 = 168.0; — Height of the sliders in the panel.
@@ -1843,10 +2416,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 206: App::pub fn keys_moved(&mut self, moved: &[(String, String)]) — Songs whose files were moved have another key (old, new): the player, the pages and what is kept of them follow.
 280: App::pub fn folder_dropped(&mut self, i: usize) — "Remove" on a music folder: its songs go with it (`Library::drop_folder`), the queue goes on.
 292: App::pub fn forget_cover(&mut self, src: &str) — The picture of this source changed: read again when it is next drawn.
-317: App::pub fn pick_list(&mut self, cx: &mut Cx) — "Open a playlist file…", in the import dialog.
-325: App::pub fn import_list(&mut self, path: &Path, cx: &mut Cx) — A playlist file becomes a playlist here (its songs are read on a thread).
-347: App::fn list_read(&mut self, r: Result<m3u::Read, String>, cx: &mut Cx)
-374: App::pub fn export_list(&mut self, id: &str, cx: &mut Cx) — "Save as a playlist file…" in a playlist's menu.
+315: App::pub fn pick_list(&mut self, cx: &mut Cx) — "Open a playlist file…", in the import dialog.
+323: App::pub fn import_list(&mut self, path: &Path, cx: &mut Cx) — A playlist file becomes a playlist here (its songs are read on a thread).
+345: App::fn list_read(&mut self, r: Result<m3u::Read, String>, cx: &mut Cx)
+372: App::pub fn export_list(&mut self, id: &str, cx: &mut Cx) — "Save as a playlist file…" in a playlist's menu.
 
 ## apps/music/src/ui/foryou.rs
 30: fn gap() -> Duration — Time between two questions to Apple (its limit is about 20 a minute;
@@ -1856,24 +2429,24 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 98: ForYou::fn looked(&mut self, now: Instant, (look, check): (bool, bool), more: bool) — The library was gone through.
 110: struct Taste — What the library says about the person's taste right now.
 123: App::fn kept(&self) -> (HashSet<&str>, Vec<(&Track, bool)>) — The songs the person keeps (not those only seen in a search or a radio).
-135: App::fn taste(&self) -> Taste
-178: App::fn foryou_show(&mut self) — The songs of the rows and mixes become known to the window (for display;
-189: App::pub fn foryou_tick(&mut self, cx: &mut Cx) — Every tick: one genre to learn now and then, the rows and mixes once a day.
-247: App::fn foryou_shown(&self) -> bool — The page shows "For you" or a mix (other pages are not repainted for it).
-251: App::fn foryou_learn(&mut self, t: Track)
-284: App::fn foryou_build(&mut self, taste: Taste) — Makes the rows and mixes on another thread: the radios of a few of the person's songs of each top genre.
-368: App::fn foryou_rows(&self) -> Vec<taste::Row> — The rows as they are shown: a plan made before "Allow explicit songs" was switched off follows it too.
-378: App::pub fn foryou_keys(&self) -> Vec<String> — The songs of the rows, in the order shown (what a click on a row plays).
-385: App::fn mix(&self, id: &str) -> Option<&taste::Mix>
-389: App::pub fn made_title(&self, id: &str) -> String
-393: App::pub fn made_keys(&self, id: &str) -> Vec<String>
-398: App::pub fn foryou_view(&self, id: &str) -> Option<super::homemix::MadeView> — A mix of "For you" as a page.
-410: App::pub fn open_made(&mut self, id: &str, play: bool, cx: &mut Cx)
-420: App::pub fn foryou_act(&mut self, a: &str, cx: &mut Cx)
-441: App::pub fn paint_foryou(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 — The "For you" part of the Search page;
-507: App::pub fn paint_made(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 — A made playlist's own page (a mix, a community playlist): like a playlist's, with "Save to my playlists".
-559: App::pub fn foryou_setting(&self) -> SetRow — The switch in the settings, with what it sends out.
-569: pub fn state(app: &App) -> serde_json::Value — For the tests: what was learned and made.
+136: App::fn taste(&self) -> Taste
+179: App::fn foryou_show(&mut self) — The songs of the rows and mixes become known to the window (for display;
+190: App::pub fn foryou_tick(&mut self, cx: &mut Cx) — Every tick: one genre to learn now and then, the rows and mixes once a day.
+248: App::fn foryou_shown(&self) -> bool — The page shows "For you" or a mix (other pages are not repainted for it).
+252: App::fn foryou_learn(&mut self, t: Track)
+285: App::fn foryou_build(&mut self, taste: Taste) — Makes the rows and mixes on another thread: the radios of a few of the person's songs of each top genre.
+369: App::fn foryou_rows(&self) -> Vec<taste::Row> — The rows as they are shown: a plan made before "Allow explicit songs" was switched off follows it too.
+379: App::pub fn foryou_keys(&self) -> Vec<String> — The songs of the rows, in the order shown (what a click on a row plays).
+386: App::fn mix(&self, id: &str) -> Option<&taste::Mix>
+390: App::pub fn made_title(&self, id: &str) -> String
+394: App::pub fn made_keys(&self, id: &str) -> Vec<String>
+399: App::pub fn foryou_view(&self, id: &str) -> Option<super::homemix::MadeView> — A mix of "For you" as a page.
+411: App::pub fn open_made(&mut self, id: &str, play: bool, cx: &mut Cx)
+421: App::pub fn foryou_act(&mut self, a: &str, cx: &mut Cx)
+442: App::pub fn paint_foryou(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 — The "For you" part of the Search page;
+508: App::pub fn paint_made(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 — A made playlist's own page (a mix, a community playlist): like a playlist's, with "Save to my playlists".
+560: App::pub fn foryou_setting(&self) -> SetRow — The switch in the settings, with what it sends out.
+570: pub fn state(app: &App) -> serde_json::Value — For the tests: what was learned and made.
 
 ## apps/music/src/ui/homemix.rs
 24: pub struct HomeMixes
@@ -1886,15 +2459,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 117: App::fn homemix_show(&mut self) — The songs of the mixes become known to the window (for display;
 127: App::pub fn homemix_tick(&mut self) — Every tick: new mixes when they are due (never while a song is being fetched).
 142: App::fn homemix_build(&mut self, now: u64)
-240: App::fn home_mix(&self, id: &str) -> Option<&HomeMix>
-244: App::pub fn home_mix_title(m: &HomeMix) -> String
-254: App::fn home_mix_line(m: &HomeMix) -> String
-269: App::pub fn made_covers(&self, id: &str) -> Vec<String> — The covers of a made playlist's card: up to four different ones (a mosaic), else one.
-297: App::pub fn made_cover(&mut self, c: &mut Canvas, id: &str, r: Rect, radius: f32, px: u32) — A made playlist's cover: four of its songs' covers, or one.
-313: App::pub fn paint_home_mixes(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, first_run: bool) -> f32 — The home's row of mixes;
-347: App::pub fn made_view(&self, id: &str) -> Option<MadeView> — The page of a made playlist (a home mix, a community playlist, a mix of "For you").
-366: App::pub fn save_made(&mut self, id: &str, cx: &mut Cx) — "Save to my playlists" on a made playlist's page (again: opens the copy).
-395: pub fn hook(app: &mut App, cmd: &serde_json::Value) -> serde_json::Value — For the tests: the mixes, and moving the clock ({"shift": seconds}) or asking for new ones ({"check": true}).
+241: App::fn home_mix(&self, id: &str) -> Option<&HomeMix>
+245: App::pub fn home_mix_title(m: &HomeMix) -> String
+255: App::fn home_mix_line(m: &HomeMix) -> String
+270: App::pub fn made_covers(&self, id: &str) -> Vec<String> — The covers of a made playlist's card: up to four different ones (a mosaic), else one.
+298: App::pub fn made_cover(&mut self, c: &mut Canvas, id: &str, r: Rect, radius: f32, px: u32) — A made playlist's cover: four of its songs' covers, or one.
+314: App::pub fn paint_home_mixes(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, first_run: bool) -> f32 — The home's row of mixes;
+348: App::pub fn made_view(&self, id: &str) -> Option<MadeView> — The page of a made playlist (a home mix, a community playlist, a mix of "For you").
+367: App::pub fn save_made(&mut self, id: &str, cx: &mut Cx) — "Save to my playlists" on a made playlist's page (again: opens the copy).
+396: pub fn hook(app: &mut App, cmd: &serde_json::Value) -> serde_json::Value — For the tests: the mixes, and moving the clock ({"shift": seconds}) or asking for new ones ({"check": true}).
 
 ## apps/music/src/ui/jam.rs
 35: pub const EVERY: u32 = 50; — The window's timer while a Jam lasts, in milliseconds.
@@ -1959,10 +2532,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 106: App::pub fn folders_trim(&mut self) — The other folders that grow with use, back under their limits (once a launch): the covers, animated covers and lyrics of the libra
 120: App::pub fn cache_clear(&mut self, cx: &mut Cx)
 129: App::pub fn versions_start(&mut self, cx: &mut Cx) — Replaces, in the background, the songs of the playlists and the liked songs by the version the person prefers.
-190: App::fn versions_step(&mut self, key: &str, r: Result<yt::Version, String>, want: bool, cx: &mut Cx)
-217: App::pub fn versions_stop(&mut self)
-223: App::pub fn versions_undo(&mut self, cx: &mut Cx)
-232: App::pub fn versions_in(&mut self, list: Vec<Track>) -> Vec<Track> — Search results and radios: the wanted version of each song when both are there (and the badge learnt).
+191: App::fn versions_step(&mut self, key: &str, r: Result<yt::Version, String>, want: bool, cx: &mut Cx)
+218: App::pub fn versions_stop(&mut self)
+224: App::pub fn versions_undo(&mut self, cx: &mut Cx)
+233: App::pub fn versions_in(&mut self, list: Vec<Track>) -> Vec<Track> — Search results and radios: the wanted version of each song when both are there (and the badge learnt).
 
 ## apps/music/src/ui/liquid.rs
 23: pub enum Pane — What a pane is for: how frosted, how deep its shadow.
@@ -2043,104 +2616,170 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 1019: App::pub fn scroll_others(&mut self, dy: f32)
 1027: fn song_tag(key: &str) -> u64 — A number for a song (its line laid out is kept apart from the other song's).
 
+## apps/music/src/ui/mini.rs
+33: const EDGE: f32 = 6.0; — The edge that is pulled to resize (DIP), and the timer that takes a short message away.
+34: const SAID: usize = 1;
+36: const FADE: f32 = 0.3; — The time a cover takes to give way to the next (seconds).
+40: pub enum Form — The three shapes: the width each starts with, and how high it is for a width.
+47: Form::pub const ALL: [Form; 3] = [Form::Strip, Form::Card, Form::Cover];
+49: Form::pub fn of(i: u8) -> Form
+53: Form::fn next(self) -> Form
+62: Form::fn widths(self) -> (f32, f32, f32) — The least, usual and greatest widths (DIP).
+70: Form::fn height(self, w: f32) -> f32
+79: Form::fn pulled(w: f32, h: f32) -> Form — The shape meant by a window pulled to this size.
+89: Form::fn fit(self, w: f32) -> f32
+97: pub struct Shown — What the mini player shows of the main window.
+122: Shown::fn same(&self, o: &Shown) -> bool — Nothing to draw again between the two, the place in the song aside.
+132: Shown::fn part(&self) -> f32
+138: pub enum Do
+151: enum Ask — What the main window is asked.
+162: pub struct Mini
+187: fn name_of(d: Do, s: &Shown) -> &'static str
+200: fn window_rect(hwnd: HWND) -> RECT
+209: fn fit(hwnd: HWND, form: Form, w: f32, show: bool) — Gives the window the size of its shape, its corner nearest to the edge of the screen held still, inside the screen.
+228: fn edge(hwnd: HWND, lp: LPARAM) -> Option<u32> — The edge of the window under a point of the screen, for Windows to pull it.
+248: Mini::fn ask(&self, a: Ask)
+256: Mini::fn placed(&self, hwnd: HWND)
+262: Mini::fn set(&mut self, s: Shown, cx: &mut Cx) — News from the main window: drawn again only when something on screen changes.
+275: Mini::fn form_to(&mut self, form: Form, w: f32, cx: &mut Cx)
+290: Mini::fn act(&mut self, d: Do, cx: &mut Cx)
+301: Mini::fn st(&self, d: Do) -> St
+305: Mini::fn round(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, d: Do)
+310: Mini::fn full(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, d: Do, ink: Color)
+320: Mini::fn play(&mut self, c: &mut Canvas, r: Rect, ink: Color, sign: Color)
+333: Mini::fn heart(&mut self, c: &mut Canvas, r: Rect)
+349: Mini::fn cover(&mut self, c: &mut Canvas, r: Rect, radius: f32, px: u32) -> bool — The cover (the one before under it while it gives way).
+376: Mini::fn seek(&mut self, c: &mut Canvas, r: Rect, high: bool) — The place in the song: its shape (`high`), or a line.
+401: Mini::fn told(&self, r: Rect) -> f64 — The time to tell: the place held or under the pointer, else the song's.
+409: Mini::fn words(&self) -> (String, String)
+415: Mini::fn backdrop(&self, c: &mut Canvas, w: f32, h: f32) — The colours of the cover behind everything, still.
+428: Mini::fn pane(&self, c: &mut Canvas, r: Rect, radius: f32) — Liquid glass on: a clear pane behind the controls, bending the colours (and the cover) under it.
+435: Mini::fn strip(&mut self, c: &mut Canvas, w: f32, h: f32) -> bool
+465: Mini::fn card(&mut self, c: &mut Canvas, w: f32, h: f32) -> bool
+491: Mini::fn times(&mut self, c: &mut Canvas, r: Rect) — The place in the song between its two times.
+500: Mini::fn big(&mut self, c: &mut Canvas, w: f32, h: f32) -> bool
+544: Mini::fn menu(&self, cx: &mut Cx)
+579: Mini::fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx)
+599: Mini::pub fn state(&self, hwnd: HWND) -> serde_json::Value
+613: Mini::pub fn target(&self, name: &str) -> Option<Rect>
+619: fn menu(hwnd: HWND, form: Form, lines: bool) -> Option<u32> — The menu of the right button, drawn by Windows.
+648: Mini::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+672: Mini::fn event(&mut self, ev: Event, cx: &mut Cx)
+737: Mini::fn drag_lost(&mut self, cx: &mut Cx)
+743: Mini::fn area(&self, p: Pt) -> Area — Everywhere but on the controls, the window is moved.
+747: Mini::fn cursor(&self, p: Pt) -> Cursor
+751: Mini::fn as_any(&mut self) -> &mut dyn Any
+757: fn hook(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> — The window's messages the kit leaves: the edges to pull, the shape they give, the end of a move, a double click.
+818: App::pub fn mini_on(&self) -> bool — The mini player is open.
+823: App::pub fn mini_toggle(&mut self, cx: &mut Cx) — The button, Ctrl+M: opened (Plume Music goes down to the taskbar), or closed.
+830: App::pub fn mini_open(&mut self, cx: &mut Cx)
+894: App::pub fn mini_close(&mut self, cx: &mut Cx)
+903: App::fn mini_place(&self, form: Form, w: f32) -> ((i32, i32, i32, i32), bool) — Where it goes, in pixels: where it was left, when a screen still shows it there;
+922: App::pub fn mini_btn(&mut self, c: &mut Canvas, r: Rect) — Its button in the player bar and in "Now playing".
+928: App::fn mini_shown(&mut self) -> Shown — What the mini player shows now.
+967: App::pub fn mini_tick(&mut self) — The main window's clock: the mini player is told what changed.
+981: App::fn mini_asked(&mut self, a: Ask, cx: &mut Cx)
+
 ## apps/music/src/ui/mod.rs
-61: pub const TICK: usize = 1;
-62: pub const ANIM: usize = 2;
-63: pub const TYPED: usize = 3;
-64: pub const JAM: usize = 4;
-66: pub const SIDEBAR_W: f32 = plume_ui::parts::SIDEBAR_W; — The sidebar, as in every Plume app.
-67: pub const SIDEBAR_SMALL: f32 = 76.0;
-68: pub const PLAYER_H: f32 = 92.0;
-69: pub const TOP_H: f32 = 64.0;
-71: pub const PANEL_W: f32 = 340.0; — The side panel (lyrics, queue, Jam) is this wide at the least, and takes this much of a wide window at most.
-72: pub const PANEL_MAX: f32 = 440.0;
-73: pub const ROW_H: f32 = 58.0;
-76: pub enum View
-99: pub enum Panel
-106: pub enum CardKind
-121: pub struct Card
-129: pub enum Hit
-235: pub enum Drag — What a drag holds.
-249: pub enum MenuAct
-305: pub struct Menu
-312: pub enum Modal
-333: pub enum ImportStage
-363: pub enum Dl
-373: pub struct Pal — Colors of Plume Music (dark like a stage, or light).
-395: Pal::pub fn new(dark: bool, accent: Color) -> Pal
-418: Pal::fn set_accent(&mut self, a: Color) — Another accent: the palette's and the controls'.
-425: Pal::pub fn over() -> Theme — The controls over the picture of "Now playing": white, whatever the theme.
-439: pub fn accent_named(name: &str, dark: bool) -> Color
-458: type Job = Box<dyn FnOnce() + Send>; — A few background jobs at a time (covers, lyrics, searches), so a page full of covers does not open 200 threads.
-460: pub struct Pool
-466: Pool::fn new() -> Pool
-469: Pool::pub fn run(&self, f: impl FnOnce() + Send + 'static)
-493: pub struct Snap — The main window at the start of a movement, as a picture, and what answers clicks in it.
-500: pub type LibStamp = (usize, usize, u64, usize); — `App::lib_stamp`: songs, playlists, what the playlists hold (in order), liked songs.
-502: pub struct App
-791: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-796: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
-1081: App::pub fn thumb_click(&mut self, button: u32, cx: &mut Cx) — A click on a button under the window's preview in the taskbar.
-1093: App::pub fn note(&mut self, s: String)
-1100: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-1109: App::pub fn say_undo(&mut self, text: impl Into<String>, cx: &mut Cx) — The same, with "Undo" at its end (what Ctrl+Z does);
-1115: App::pub fn toast_time(&self) -> Duration — How long the message stays.
-1119: App::pub fn current(&self) -> Option<&Track>
-1127: App::pub fn refresh_accent(&mut self) — The accent: the cover's color when chosen, else the fixed one.
-1140: App::pub fn set_theme(&mut self)
-1152: App::pub fn palette_of(&self, src: &str) -> Option<Vec<Color>> — The colors of a cover (computed once it is in the cache).
-1157: App::pub fn ensure_palette(&mut self, src: &str) — The colors of a cover, found on another thread (the window is repainted when they are known).
-1184: App::pub fn prepare_art(&mut self, src: &str) — Makes a cover ready for "Now playing" on another thread: decoded, blurred for the background, its colors.
-1214: App::fn upload_art(&mut self, c: &mut Canvas) — Gives the prepared covers to the graphics card before they are needed (one per image), and drops the old ones.
-1231: App::pub fn reduced(&self) -> bool — Fewer animations: Plume Music's setting, or Windows'.
-1236: App::pub fn request_cover(&mut self, src: &str) — Asks for a cover (downloaded or taken from the file);
-1267: App::pub fn go(&mut self, v: View, cx: &mut Cx)
-1280: App::fn enter(&mut self, cx: &mut Cx)
-1301: App::pub fn nav_back(&mut self, cx: &mut Cx)
-1313: App::pub fn nav_forward(&mut self, cx: &mut Cx)
-1326: App::pub fn lib_stamp(&self) -> LibStamp — A cheap sign that the library's lists changed (nothing read from the disk): its songs, playlists, the songs in them and the likes.
-1340: App::pub fn refresh_rows(&mut self) — The songs of the current page (kept until the library changes).
-1382: App::pub fn focus_search(&mut self)
-1386: App::pub fn search_typed(&mut self, text: String, cx: &mut Cx)
-1397: App::pub fn run_search(&mut self, cx: &mut Cx)
-1459: App::pub fn remember_search(&mut self)
-1471: App::pub fn open_import(&mut self, link: Option<String>, cx: &mut Cx)
-1482: App::pub fn import_clipboard(&mut self, cx: &mut Cx) — The songs copied in Spotify (Ctrl+A, Ctrl+C in a playlist), taken from the clipboard.
-1495: App::pub fn start_import(&mut self, cx: &mut Cx)
-1762: App::pub fn install_tools(&mut self, ffmpeg: bool, cx: &mut Cx)
-1769: App::fn fetch_tools(&mut self, ffmpeg: bool, quiet: bool) — Downloads yt-dlp (and FFmpeg if asked) in the background.
-1807: App::fn tools_tick(&mut self) — Every tick: yt-dlp, when it is missing, is fetched without being asked (again every two minutes while the network is away).
-1819: App::pub fn rescan(&mut self)
-1854: App::pub fn toggle_like(&mut self, key: &str, cx: &mut Cx)
-1870: App::pub fn delete_playlist(&mut self, id: &str, cx: &mut Cx) — Deletes a playlist (once the person said yes).
-1880: App::pub fn add_to_playlist(&mut self, key: &str, id: &str, cx: &mut Cx)
-1903: App::pub fn download(&mut self, key: &str, cx: &mut Cx) — Saves a song to the download folder (in the background, two at a time).
-1927: App::pub fn pump_downloads(&mut self)
-1971: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-1985: App::pub fn forget_old_bitmaps(&mut self, c: &mut Canvas) — Bitmaps not drawn for a while are dropped (a long list of covers would fill the graphics memory).
-2008: App::pub fn animating(&self) -> bool — Something moves by itself.
-2030: App::fn now_living(&self) -> bool — The background of "Now playing" moves now.
-2040: App::pub fn kick(&mut self, cx: &mut Cx) — Starts or stops the timer of the animations and the analysis of the sound.
-2064: App::fn after_paint(&mut self) — After an image: the next one at once while something travels (Direct2D waits for the screen by itself).
-2072: App::fn check_hidden(&mut self) — Minimised, on another desktop, or wholly behind another window (a game, a film): nothing to animate for.
-2078: fn windows_reduces_motion() -> bool — Windows' "show animations" is off.
-2088: fn covered(hwnd: windows::Win32::Foundation::HWND) -> bool — The window is not on screen at all: cloaked (another desktop), or behind the window in front.
-2126: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-2157: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-2162: App::fn area(&self, p: Pt) -> Area
-2174: App::fn cursor(&self, p: Pt) -> Cursor
-2182: App::fn as_any(&mut self) -> &mut dyn Any
-2188: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-2387: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx) — Files given on the command line (or dropped on the icon): played.
-2427: App::fn tick(&mut self, cx: &mut Cx)
-2491: App::pub fn close_modal(&mut self, cx: &mut Cx)
-2507: App::fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx)
-2635: App::fn wheel(&mut self, p: Pt, dy: f32, ctrl: bool, cx: &mut Cx)
-2691: pub fn clipboard_text(hwnd: windows::Win32::Foundation::HWND) -> Option<String> — The text in the clipboard.
-2723: struct Opened — Files opened from outside: when their copies of the program were started, and the queue they made.
-2731: const BURST: u64 = 1500; — Files opened one after the other within this are one selection (milliseconds, `STARTED`).
-2734: pub const STARTED: &str = "started:"; — Written before the moment a copy of the program was started, in what it hands over: on a slow PC the files of one selection arrive
-2737: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes kept together).
+69: pub const TICK: usize = 1;
+70: pub const ANIM: usize = 2;
+71: pub const TYPED: usize = 3;
+72: pub const JAM: usize = 4;
+74: pub const SIDEBAR_W: f32 = plume_ui::parts::SIDEBAR_W; — The sidebar, as in every Plume app.
+75: pub const SIDEBAR_SMALL: f32 = 76.0;
+76: pub const PLAYER_H: f32 = 92.0;
+77: pub const TOP_H: f32 = 64.0;
+79: pub const PANEL_W: f32 = 340.0; — The side panel (lyrics, queue, Jam) is this wide at the least, and takes this much of a wide window at most.
+80: pub const PANEL_MAX: f32 = 440.0;
+81: pub const ROW_H: f32 = 58.0;
+84: pub enum View
+111: pub enum Panel
+118: pub enum CardKind
+135: pub struct Card
+143: pub enum Hit
+259: pub enum Drag — What a drag holds.
+273: pub enum MenuAct
+335: pub struct Menu
+342: pub enum Modal
+367: pub enum ImportStage
+397: pub enum Dl
+407: pub struct Pal — Colors of Plume Music (dark like a stage, or light).
+429: Pal::pub fn new(dark: bool, accent: Color) -> Pal
+452: Pal::fn set_accent(&mut self, a: Color) — Another accent: the palette's and the controls'.
+459: Pal::pub fn over() -> Theme — The controls over the picture of "Now playing": white, whatever the theme.
+473: pub fn accent_named(name: &str, dark: bool) -> Color
+492: type Job = Box<dyn FnOnce() + Send>; — A few background jobs at a time (covers, lyrics, searches), so a page full of covers does not open 200 threads.
+494: pub struct Pool
+500: Pool::fn new() -> Pool
+503: Pool::pub fn run(&self, f: impl FnOnce() + Send + 'static)
+527: pub struct Snap — The main window at the start of a movement, as a picture, and what answers clicks in it.
+534: pub type LibStamp = (usize, usize, u64, usize); — `App::lib_stamp`: songs, playlists, what the playlists hold (in order), liked songs.
+536: pub struct App
+849: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+854: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
+1153: App::pub fn thumb_click(&mut self, button: u32, cx: &mut Cx) — A click on a button under the window's preview in the taskbar.
+1166: App::pub fn note(&mut self, s: String)
+1173: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+1182: App::pub fn say_undo(&mut self, text: impl Into<String>, cx: &mut Cx) — The same, with "Undo" at its end (what Ctrl+Z does);
+1188: App::pub fn toast_time(&self) -> Duration — How long the message stays.
+1192: App::pub fn current(&self) -> Option<&Track>
+1200: App::pub fn refresh_accent(&mut self) — The accent: the cover's color when chosen, else the fixed one.
+1213: App::pub fn set_theme(&mut self)
+1225: App::pub fn palette_of(&self, src: &str) -> Option<Vec<Color>> — The colors of a cover (computed once it is in the cache).
+1230: App::pub fn ensure_palette(&mut self, src: &str) — The colors of a cover, found on another thread (the window is repainted when they are known).
+1257: App::pub fn prepare_art(&mut self, src: &str) — Makes a cover ready for "Now playing" on another thread: decoded, blurred for the background, its colors.
+1287: App::fn upload_art(&mut self, c: &mut Canvas) — Gives the prepared covers to the graphics card before they are needed (one per image), and drops the old ones.
+1301: App::fn arts_keep(&mut self, most: usize) — Drops the oldest prepared covers past `most`, never those on screen.
+1313: App::pub fn reduced(&self) -> bool — Fewer animations: Plume Music's setting, or Windows'.
+1318: App::pub fn request_cover(&mut self, src: &str) — Asks for a cover (downloaded or taken from the file);
+1349: App::pub fn go(&mut self, v: View, cx: &mut Cx)
+1362: App::fn enter(&mut self, cx: &mut Cx)
+1386: App::pub fn nav_back(&mut self, cx: &mut Cx)
+1398: App::pub fn nav_forward(&mut self, cx: &mut Cx)
+1411: App::pub fn lib_stamp(&self) -> LibStamp — A cheap sign that the library's lists changed (nothing read from the disk): its songs, playlists, the songs in them and the likes.
+1425: App::pub fn refresh_rows(&mut self) — The songs of the current page (kept until the library changes).
+1469: App::pub fn focus_search(&mut self)
+1473: App::pub fn search_typed(&mut self, text: String, cx: &mut Cx)
+1484: App::pub fn run_search(&mut self, cx: &mut Cx)
+1585: App::pub fn remember_search(&mut self)
+1597: App::pub fn open_import(&mut self, link: Option<String>, cx: &mut Cx)
+1608: App::pub fn import_clipboard(&mut self, cx: &mut Cx) — The songs copied in Spotify (Ctrl+A, Ctrl+C in a playlist), taken from the clipboard.
+1621: App::pub fn start_import(&mut self, cx: &mut Cx)
+1889: App::pub fn install_tools(&mut self, ffmpeg: bool, cx: &mut Cx)
+1896: App::fn fetch_tools(&mut self, ffmpeg: bool, quiet: bool) — Downloads yt-dlp (and FFmpeg if asked) in the background.
+1934: App::fn tools_tick(&mut self) — Every tick: yt-dlp, when it is missing, is fetched without being asked (again every two minutes while the network is away).
+1946: App::pub fn rescan(&mut self)
+1981: App::pub fn toggle_like(&mut self, key: &str, cx: &mut Cx)
+1997: App::pub fn delete_playlist(&mut self, id: &str, cx: &mut Cx) — Deletes a playlist (once the person said yes).
+2007: App::pub fn add_to_playlist(&mut self, key: &str, id: &str, cx: &mut Cx)
+2030: App::pub fn download(&mut self, key: &str, cx: &mut Cx) — Saves a song to the download folder (in the background, two at a time).
+2058: App::pub fn pump_downloads(&mut self)
+2102: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+2116: App::pub fn forget_old_bitmaps(&mut self, c: &mut Canvas) — Bitmaps not drawn for a while are dropped (a long list of covers would fill the graphics memory).
+2128: App::fn away_tick(&mut self) — Nobody has seen the window for a while: what it kept to go faster is given back to Windows.
+2155: App::pub fn animating(&self) -> bool — Something moves by itself.
+2177: App::fn now_living(&self) -> bool — The background of "Now playing" moves now.
+2187: App::pub fn kick(&mut self, cx: &mut Cx) — Starts or stops the timer of the animations and the analysis of the sound.
+2211: App::fn after_paint(&mut self) — After an image: the next one at once while something travels (Direct2D waits for the screen by itself).
+2221: App::fn check_hidden(&mut self) — Minimised, in the tray, on another desktop, or wholly behind another window (a game, a film): nothing to animate for.
+2227: fn windows_reduces_motion() -> bool — Windows' "show animations" is off.
+2237: fn covered(hwnd: windows::Win32::Foundation::HWND) -> bool — The window is not on screen at all: cloaked (another desktop), or behind the window in front.
+2275: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+2318: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+2323: App::fn area(&self, p: Pt) -> Area
+2335: App::fn cursor(&self, p: Pt) -> Cursor
+2343: App::fn as_any(&mut self) -> &mut dyn Any
+2349: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+2564: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx) — Files given on the command line (or dropped on the icon): played.
+2607: App::fn tick(&mut self, cx: &mut Cx)
+2686: App::pub fn close_modal(&mut self, cx: &mut Cx)
+2702: App::fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx)
+2842: App::fn wheel(&mut self, p: Pt, dy: f32, ctrl: bool, cx: &mut Cx)
+2898: pub fn clipboard_text(hwnd: windows::Win32::Foundation::HWND) -> Option<String> — The text in the clipboard.
+2930: struct Opened — Files opened from outside: when their copies of the program were started, and the queue they made.
+2938: const BURST: u64 = 1500; — Files opened one after the other within this are one selection (milliseconds, `STARTED`).
+2941: pub const STARTED: &str = "started:"; — Written before the moment a copy of the program was started, in what it hands over: on a slow PC the files of one selection arrive
+2944: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes kept together).
 
 ## apps/music/src/ui/now.rs
 18: pub const OPEN: f32 = 0.43; — Opening and closing, in seconds.
@@ -2157,63 +2796,63 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 77: struct Place — Where things are.
 89: pub struct Full — The window as it was before full screen.
 96: App::pub fn set_fullscreen(&mut self, on: bool) — Full screen: the window covers its whole screen (the taskbar too), without its frame;
-136: App::pub fn show_now(&mut self, open: bool) — Opens or closes "Now playing" (it can turn around at any time).
-158: App::pub fn toggle_now_panel(&mut self, t: Panel) — The lyrics or the queue of "Now playing", on and off.
-180: App::pub fn now_moving(&self) -> bool — Something of "Now playing" is on its way: every image of the screen is wanted.
-185: App::pub fn now_shown(&self) -> bool — "Now playing" is at least partly on screen.
-189: App::fn place(&self, w: f32, h: f32) -> Place
-208: App::pub fn bar_cover(h: f32) -> Rect — The cover in the player bar.
-213: App::fn follow_song(&mut self) — The song or its cover changed: the new one fades in over the old one, once it is ready.
-247: App::fn paint_picture(&mut self, c: &mut Canvas, r: Rect, k_all: f32) -> bool — The cover filling the window like a 16:9 picture: scaled to cover it, cropped, in the middle, softly blurred.
-260: App::fn paint_cover_bg(&mut self, c: &mut Canvas, r: Rect, src: &str, opacity: f32) -> bool — One cover filling the window (blurred), at `opacity`.
-272: App::fn paint_scene(&mut self, c: &mut Canvas, r: Rect, k: f32, main: bool, cover: Option<Option<String>>) -> (f32, bool) — One song's background: its music video when there is one, else the chosen background with its cover (`cover`: None for the covers
-310: App::fn paint_backdrop(&mut self, c: &mut Canvas, r: Rect, at: &Place, k: f32) — The background of "Now playing", more or less there (`k`).
-374: App::fn paint_big_cover(&mut self, c: &mut Canvas, r: Rect, radius: f32, p: f32) — The cover on its way (or at its place): its shadow, then the pictures.
-434: App::pub fn paint_now(&mut self, c: &mut Canvas, w: f32, h: f32) — "Now playing", at the point of its opening where the spring is.
-619: App::pub fn paint_queue(&mut self, c: &mut Canvas, r: Rect, big: bool)
-681: App::fn queue_row(&mut self, c: &mut Canvas, r: Rect, y: f32, i: usize, k: &str, big: bool, ink: Color, dim: Color) — A row of the queue: its cover, title, artists (links), and its remove button under the pointer.
+137: App::pub fn show_now(&mut self, open: bool) — Opens or closes "Now playing" (it can turn around at any time).
+159: App::pub fn toggle_now_panel(&mut self, t: Panel) — The lyrics or the queue of "Now playing", on and off.
+181: App::pub fn now_moving(&self) -> bool — Something of "Now playing" is on its way: every image of the screen is wanted.
+186: App::pub fn now_shown(&self) -> bool — "Now playing" is at least partly on screen.
+190: App::fn place(&self, w: f32, h: f32) -> Place
+209: App::pub fn bar_cover(h: f32) -> Rect — The cover in the player bar.
+214: App::fn follow_song(&mut self) — The song or its cover changed: the new one fades in over the old one, once it is ready.
+248: App::fn paint_picture(&mut self, c: &mut Canvas, r: Rect, k_all: f32) -> bool — The cover filling the window like a 16:9 picture: scaled to cover it, cropped, in the middle, softly blurred.
+261: App::fn paint_cover_bg(&mut self, c: &mut Canvas, r: Rect, src: &str, opacity: f32) -> bool — One cover filling the window (blurred), at `opacity`.
+273: App::fn paint_scene(&mut self, c: &mut Canvas, r: Rect, k: f32, main: bool, cover: Option<Option<String>>) -> (f32, bool) — One song's background: its music video when there is one, else the chosen background with its cover (`cover`: None for the covers
+311: App::fn paint_backdrop(&mut self, c: &mut Canvas, r: Rect, at: &Place, k: f32) — The background of "Now playing", more or less there (`k`).
+375: App::fn paint_big_cover(&mut self, c: &mut Canvas, r: Rect, radius: f32, p: f32) — The cover on its way (or at its place): its shadow, then the pictures.
+435: App::pub fn paint_now(&mut self, c: &mut Canvas, w: f32, h: f32) — "Now playing", at the point of its opening where the spring is.
+623: App::pub fn paint_queue(&mut self, c: &mut Canvas, r: Rect, big: bool)
+685: App::fn queue_row(&mut self, c: &mut Canvas, r: Rect, y: f32, i: usize, k: &str, big: bool, ink: Color, dim: Color) — A row of the queue: its cover, title, artists (links), and its remove button under the pointer.
 
 ## apps/music/src/ui/order.rs
 13: pub enum Undo — What Ctrl+Z (or a message's "Undo") puts back.
 20: const UNDOS: usize = 30;
 22: const EDGE: f32 = 70.0; — How close to an edge of the list a drag makes it scroll.
 26: App::pub fn order_block(&self) -> Option<&'static str> — Why the songs of this page cannot be put in order (None: they can).
-38: App::pub fn list_name(&self) -> Option<&str> — The name of the list on screen in the settings (`Settings::sorts`);
-48: App::pub fn sorting(&self) -> Sort
-53: App::pub fn arranged(&self) -> bool — The rows are not the whole list in its own order.
-58: App::pub fn arrange_rows(&mut self) — Makes the rows shown from all the songs of the page (again only when what is looked for or the sorting changed).
-69: App::fn place_of(&self, row: usize) -> usize — Where a row is in the list itself.
-74: App::pub fn rows_playing(&self, i: usize) -> (Vec<String>, usize) — The songs that play from row `i`: every song of the list, sorted as shown, even those the field hides.
-84: App::pub fn find_typed(&mut self, text: String, cx: &mut Cx)
-91: App::pub fn find_clear(&mut self, cx: &mut Cx) — The cross, or Esc in the field: the whole list again (Esc in an empty field leaves it).
-104: App::pub fn sort_by(&mut self, s: Sort, cx: &mut Cx)
-117: App::pub fn sort_label(&self, s: Sort) -> &'static str — What a way of sorting is called (the list's own order says what it is).
-129: App::pub fn sort_menu(&mut self, cx: &mut Cx)
-144: App::pub fn ring_list(&mut self) — The keyboard came with Tab on a row (of the page, of the queue): that row is picked, and the keys are for its list (`Window::ring`
-165: App::pub fn click_row(&mut self, i: usize) — A click on a row: alone, or with Ctrl (one more, one less) or Shift (up to there).
-179: App::pub fn pick_one(&mut self, i: usize)
-185: App::pub fn pick_none(&mut self)
-191: App::pub fn pick_step(&mut self, down: bool, extend: bool, cx: &mut Cx) — Up and down arrows (`extend`: with Shift).
-219: App::pub fn pick_all(&mut self, cx: &mut Cx)
-227: App::fn page_rows(&self) -> usize — How many rows the page has (0: a page without rows).
-232: App::fn show_row(&mut self, i: usize) — Scrolls so that a row is in view.
-249: App::pub fn move_songs(&mut self, id: &str, rows: &[usize], to: usize, cx: &mut Cx) -> bool — Moves songs of a playlist before position `to`;
-267: App::pub fn can_undo(&mut self, u: Undo)
-274: App::fn set_order(&mut self, id: &str, list: Vec<String>)
-283: App::pub fn nudge(&mut self, down: bool, cx: &mut Cx) — Alt+Up and Alt+Down: the selected songs, one place up or down.
-305: App::pub fn move_to_end(&mut self, id: &str, rows: &[usize], top: bool, cx: &mut Cx)
-312: App::fn moved(&mut self, cx: &mut Cx)
-318: App::pub fn undo_last(&mut self, cx: &mut Cx) — Ctrl+Z, or "Undo" on a message.
-353: App::fn queue_follows(&mut self, id: &str, list: &[String]) — The queue that plays this playlist takes its new order;
-372: App::pub fn many_menu(&mut self, p: Pt, cx: &mut Cx)
-393: App::pub fn remove_rows(&mut self, id: &str, places: &[usize], cx: &mut Cx) — Takes songs out of a playlist (`places`: where they are in the playlist itself).
-416: App::pub fn maybe_drag_rows(&mut self, p: Pt, cx: &mut Cx) — The mouse moved with the button down on a row: the drag starts after a few pixels.
-439: App::pub fn drop_at(&self, p: Pt) -> Option<usize> — Where the dragged songs would go (the position before which they land).
-446: App::pub fn drag_scroll(&mut self, cx: &mut Cx) — Near the top or the bottom of the list, it scrolls by itself (faster closer to the edge).
-465: App::pub fn cancel_row_drag(&mut self, cx: &mut Cx) -> bool
-477: App::pub fn drop_rows(&mut self, rows: &[usize], p: Pt, cx: &mut Cx)
-491: App::pub fn paint_drop_line(&mut self, c: &mut Canvas, x: f32, w: f32, page: Rect) — The line where the songs would land, over the list.
-506: App::pub fn paint_drag_chip(&mut self, c: &mut Canvas, w: f32, h: f32) — What is dragged, by the pointer.
+40: App::pub fn list_name(&self) -> Option<&str> — The name of the list on screen in the settings (`Settings::sorts`);
+50: App::pub fn sorting(&self) -> Sort
+55: App::pub fn arranged(&self) -> bool — The rows are not the whole list in its own order.
+60: App::pub fn arrange_rows(&mut self) — Makes the rows shown from all the songs of the page (again only when what is looked for or the sorting changed).
+71: App::fn place_of(&self, row: usize) -> usize — Where a row is in the list itself.
+76: App::pub fn rows_playing(&self, i: usize) -> (Vec<String>, usize) — The songs that play from row `i`: every song of the list, sorted as shown, even those the field hides.
+86: App::pub fn find_typed(&mut self, text: String, cx: &mut Cx)
+93: App::pub fn find_clear(&mut self, cx: &mut Cx) — The cross, or Esc in the field: the whole list again (Esc in an empty field leaves it).
+106: App::pub fn sort_by(&mut self, s: Sort, cx: &mut Cx)
+119: App::pub fn sort_label(&self, s: Sort) -> &'static str — What a way of sorting is called (the list's own order says what it is).
+132: App::pub fn sort_menu(&mut self, cx: &mut Cx)
+147: App::pub fn ring_list(&mut self) — The keyboard came with Tab on a row (of the page, of the queue): that row is picked, and the keys are for its list (`Window::ring`
+168: App::pub fn click_row(&mut self, i: usize) — A click on a row: alone, or with Ctrl (one more, one less) or Shift (up to there).
+182: App::pub fn pick_one(&mut self, i: usize)
+188: App::pub fn pick_none(&mut self)
+194: App::pub fn pick_step(&mut self, down: bool, extend: bool, cx: &mut Cx) — Up and down arrows (`extend`: with Shift).
+222: App::pub fn pick_all(&mut self, cx: &mut Cx)
+230: App::fn page_rows(&self) -> usize — How many rows the page has (0: a page without rows).
+235: App::fn show_row(&mut self, i: usize) — Scrolls so that a row is in view.
+252: App::pub fn move_songs(&mut self, id: &str, rows: &[usize], to: usize, cx: &mut Cx) -> bool — Moves songs of a playlist before position `to`;
+270: App::pub fn can_undo(&mut self, u: Undo)
+277: App::fn set_order(&mut self, id: &str, list: Vec<String>)
+286: App::pub fn nudge(&mut self, down: bool, cx: &mut Cx) — Alt+Up and Alt+Down: the selected songs, one place up or down.
+308: App::pub fn move_to_end(&mut self, id: &str, rows: &[usize], top: bool, cx: &mut Cx)
+315: App::fn moved(&mut self, cx: &mut Cx)
+321: App::pub fn undo_last(&mut self, cx: &mut Cx) — Ctrl+Z, or "Undo" on a message.
+356: App::fn queue_follows(&mut self, id: &str, list: &[String]) — The queue that plays this playlist takes its new order;
+375: App::pub fn many_menu(&mut self, p: Pt, cx: &mut Cx)
+398: App::pub fn remove_rows(&mut self, id: &str, places: &[usize], cx: &mut Cx) — Takes songs out of a playlist (`places`: where they are in the playlist itself).
+424: App::pub fn maybe_drag_rows(&mut self, p: Pt, cx: &mut Cx) — The mouse moved with the button down on a row: the drag starts after a few pixels.
+447: App::pub fn drop_at(&self, p: Pt) -> Option<usize> — Where the dragged songs would go (the position before which they land).
+454: App::pub fn drag_scroll(&mut self, cx: &mut Cx) — Near the top or the bottom of the list, it scrolls by itself (faster closer to the edge).
+473: App::pub fn cancel_row_drag(&mut self, cx: &mut Cx) -> bool
+485: App::pub fn drop_rows(&mut self, rows: &[usize], p: Pt, cx: &mut Cx)
+499: App::pub fn paint_drop_line(&mut self, c: &mut Canvas, x: f32, w: f32, page: Rect) — The line where the songs would land, over the list.
+514: App::pub fn paint_drag_chip(&mut self, c: &mut Canvas, w: f32, h: f32) — What is dragged, by the pointer.
 
 ## apps/music/src/ui/overlay.rs
 56: pub const TIMER: usize = 5; — The window timer of the main window that draws the overlay.
@@ -2232,7 +2871,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 172: pub fn keys_line(keys: Option<bool>) -> &'static str — What the settings say of the shortcut.
 181: fn work_area(m: HMONITOR) -> Option<RECT> — The work area of a screen.
 187: fn in_sight([x, y, w, h]: [i32; 4], work: &RECT) -> bool — Enough of the window (left, top, width, height) is on this screen to be seen and caught.
-192: fn on_a_screen(r: [i32; 4]) -> bool — The window would be seen there now (the screen it was left on may be gone).
+192: pub fn on_a_screen(r: [i32; 4]) -> bool — The window would be seen there now (the screen it was left on may be gone).
 197: fn wide(s: &str) -> Vec<u16>
 201: fn col(c: Color) -> D2D1_COLOR_F
 205: fn rf(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F
@@ -2289,46 +2928,47 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 23: App::pub fn hovered(&self, h: &Hit) -> bool
 28: App::pub fn st(&self, h: &Hit) -> St — How a control is now, for the shared controls.
 33: App::pub fn name_of(&self, h: &Hit) -> &'static str — What a control without a word does: its tooltip, and what a screen reader says.
-71: App::pub fn sidebar_w(&self) -> f32
-76: App::pub fn cover(&mut self, c: &mut Canvas, src: Option<&str>, r: Rect, radius: f32, px: u32) — A cover (or its placeholder while it arrives).
-94: App::pub fn cover_plain(&mut self, c: &mut Canvas, src: &str, r: Rect, px: u32, opacity: f32) — A cover without round corners, already in the cache (nothing is asked).
-111: App::pub fn icon_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, on: bool) — A round button with only an icon (`on`: what it shows or does is on).
-119: App::pub fn icon_fill_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, color: Color) — The same with a filled icon (previous, next).
-131: App::pub fn like_btn(&mut self, c: &mut Canvas, r: Rect, hit: Hit, liked: bool) — The heart: filled when the song is liked.
-147: App::pub fn pill(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, hit: Hit) — A button with words: the main one (accent), or a quiet one.
-152: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit)
-158: App::pub fn slider(&mut self, c: &mut Canvas, r: Rect, v: f32, hit: Hit, on: Color, value: &str) — The song's bar and the volume: a thin line, its knob under the pointer.
-178: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-271: App::fn cover_controls(c: &mut Canvas) — What was drawn so far is out of the keyboard's reach (something is over it): a veil of no size.
-276: App::fn panel_w(w: f32) -> f32 — How wide the side panel is: more in a wide window (a line of lyrics is then cut less often).
-281: App::fn paint_main(&mut self, c: &mut Canvas, cx: &mut PaintCx, w: f32, h: f32) — The window without "Now playing" over it.
-311: App::fn place_edit(&mut self, modal_field: Option<Rect>) — The single text field of the window: in the search box, or in the open dialog.
-358: App::fn edit_now(&self) — Draws the text field at once when it has something to draw.
-367: App::fn paint_caption(&mut self, c: &mut Canvas, w: f32, cx: &PaintCx)
-376: App::fn nav_row(&mut self, c: &mut Canvas, row: Rect, icon: &Icon, label: &str, v: View) — An entry of the sidebar;
-390: App::fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect)
-521: App::fn search_fill(p: &super::Pal, focused: bool) -> Color — The search pill's fill, opaque.
-526: App::fn paint_top(&mut self, c: &mut Canvas, page: Rect) — Back, forward and the search box, over the top of the page.
-583: App::fn way_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, can: bool) — Back, forward: nothing to press when there is nowhere to go.
-588: App::fn paint_bar(&mut self, c: &mut Canvas, r: Rect)
-698: App::pub fn play_pause(&mut self, c: &mut Canvas, r: Rect, ink: Color, sign: Color, busy: bool) — Play and pause: a full round of `ink`, its sign in `sign`;
-720: App::pub fn repeat_btn(&mut self, c: &mut Canvas, r: Rect, ink: Color) — Repeat: off, all, or one (a small 1 on it).
-728: App::pub fn bar_pane(r: Rect) -> Rect — The glass of the player bar (`r`: the bar).
-733: App::pub fn shown_position(&self) -> (f64, f64) — Position shown: the dragged one while seeking.
-749: App::pub fn paint_jam_badge(&mut self, c: &mut Canvas, r: Rect, fill: Color, ink: Color) — How many people are in the Jam, on its button.
-758: App::fn paint_panel(&mut self, c: &mut Canvas, r: Rect)
-787: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32)
-821: App::fn menu_items(&mut self, c: &mut Canvas, items: &[Line], b: Rect, rh: f32, signs: bool)
-851: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> — Dialogs.
-1050: App::pub fn dialog(&mut self, c: &mut Canvas, w: f32, h: f32, mw: f32, mh: f32, veil: f32) -> Rect — The sheet of a dialog, over the veil (`veil`: what `Canvas::veil` returned);
-1061: App::pub fn dialog_field(&mut self, c: &mut Canvas, f: Rect, name: &str, lit: bool, hit: Hit) — The frame of a text field in a dialog (opaque: the field of Windows in it has this very colour).
-1068: App::pub fn lay(&mut self, _what: &'static str, _text: &str, _b: Rect, _measured: f32) — Tests: a text laid out, its box and its measured width (or height) (`laid`);
-1074: App::fn said(&mut self, _text: &str) — Tests: a text the open dialog drew (`modal_texts`);
-1083: App::fn paint_howto(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — In the import dialog: each service, and what its link gives (every song, Spotify's included: a long Spotify list is read from its
-1111: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
-1144: App::pub fn paint_gif(&mut self, c: &mut Canvas, r: Rect, opacity: f32) -> bool — The GIF background (when chosen): its next frame when its delay is over.
-1170: struct Line — A line of a menu, as it is drawn: some labels carry a sign of their own in front (kept: the tests read them).
-1182: Line::fn of(label: &str, act: &super::MenuAct) -> Line
+76: App::pub fn sidebar_w(&self) -> f32
+81: App::pub fn cover(&mut self, c: &mut Canvas, src: Option<&str>, r: Rect, radius: f32, px: u32) — A cover (or its placeholder while it arrives).
+98: App::pub fn cover_wide(&mut self, c: &mut Canvas, src: Option<&str>, r: Rect, radius: f32, px: u32) — The picture of a video, in its own shape.
+107: App::pub fn cover_plain(&mut self, c: &mut Canvas, src: &str, r: Rect, px: u32, opacity: f32) — A cover without round corners, already in the cache (nothing is asked).
+123: App::pub fn icon_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, on: bool) — A round button with only an icon (`on`: what it shows or does is on).
+131: App::pub fn icon_fill_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, color: Color) — The same with a filled icon (previous, next).
+143: App::pub fn like_btn(&mut self, c: &mut Canvas, r: Rect, hit: Hit, liked: bool) — The heart: filled when the song is liked.
+159: App::pub fn pill(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, hit: Hit) — A button with words: the main one (accent), or a quiet one.
+164: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit)
+170: App::pub fn slider(&mut self, c: &mut Canvas, r: Rect, v: f32, hit: Hit, on: Color, value: &str) — The song's bar and the volume: a thin line, its knob under the pointer.
+190: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+305: App::fn cover_controls(c: &mut Canvas) — What was drawn so far is out of the keyboard's reach (something is over it): a veil of no size.
+310: App::fn panel_w(w: f32) -> f32 — How wide the side panel is: more in a wide window (a line of lyrics is then cut less often).
+315: App::fn paint_main(&mut self, c: &mut Canvas, cx: &mut PaintCx, w: f32, h: f32) — The window without "Now playing" over it.
+345: App::fn place_edit(&mut self, modal_field: Option<Rect>) — The single text field of the window: in the search box, or in the open dialog.
+404: App::fn edit_now(&self) — Draws the text field at once when it has something to draw.
+413: App::fn paint_caption(&mut self, c: &mut Canvas, w: f32, cx: &PaintCx)
+422: App::fn nav_row(&mut self, c: &mut Canvas, row: Rect, icon: &Icon, label: &str, v: View) — An entry of the sidebar;
+436: App::fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect)
+573: App::fn search_fill(p: &super::Pal, focused: bool) -> Color — The search pill's fill, opaque.
+578: App::fn paint_top(&mut self, c: &mut Canvas, page: Rect) — Back, forward and the search box, over the top of the page.
+635: App::fn way_btn(&mut self, c: &mut Canvas, icon: &Icon, r: Rect, hit: Hit, can: bool) — Back, forward: nothing to press when there is nowhere to go.
+640: App::fn paint_bar(&mut self, c: &mut Canvas, r: Rect)
+756: App::pub fn play_pause(&mut self, c: &mut Canvas, r: Rect, ink: Color, sign: Color, busy: bool) — Play and pause: a full round of `ink`, its sign in `sign`;
+778: App::pub fn repeat_btn(&mut self, c: &mut Canvas, r: Rect, ink: Color) — Repeat: off, all, or one (a small 1 on it).
+786: App::pub fn bar_pane(r: Rect) -> Rect — The glass of the player bar (`r`: the bar).
+791: App::pub fn shown_position(&self) -> (f64, f64) — Position shown: the dragged one while seeking.
+807: App::pub fn paint_jam_badge(&mut self, c: &mut Canvas, r: Rect, fill: Color, ink: Color) — How many people are in the Jam, on its button.
+816: App::fn paint_panel(&mut self, c: &mut Canvas, r: Rect)
+845: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32)
+879: App::fn menu_items(&mut self, c: &mut Canvas, items: &[Line], b: Rect, rh: f32, signs: bool)
+909: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> — Dialogs.
+1121: App::pub fn dialog(&mut self, c: &mut Canvas, w: f32, h: f32, mw: f32, mh: f32, veil: f32) -> Rect — The sheet of a dialog, over the veil (`veil`: what `Canvas::veil` returned);
+1132: App::pub fn dialog_field(&mut self, c: &mut Canvas, f: Rect, name: &str, lit: bool, hit: Hit) — The frame of a text field in a dialog (opaque: the field of Windows in it has this very colour).
+1139: App::pub fn lay(&mut self, _what: &'static str, _text: &str, _b: Rect, _measured: f32) — Tests: a text laid out, its box and its measured width (or height) (`laid`);
+1145: App::fn said(&mut self, _text: &str) — Tests: a text the open dialog drew (`modal_texts`);
+1154: App::fn paint_howto(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — In the import dialog: each service, and what its link gives (every song, Spotify's included: a long Spotify list is read from its
+1182: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
+1215: App::pub fn paint_gif(&mut self, c: &mut Canvas, r: Rect, opacity: f32) -> bool — The GIF background (when chosen): its next frame when its delay is over.
+1241: struct Line — A line of a menu, as it is drawn: some labels carry a sign of their own in front (kept: the tests read them).
+1253: Line::fn of(label: &str, act: &super::MenuAct) -> Line
 
 ## apps/music/src/ui/phone.rs
 21: pub struct PhoneUi
@@ -2351,69 +2991,75 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 24: pub const MENU_OPEN: u32 = 1;
 25: pub const MENU_STOP: u32 = 2;
 26: pub const MENU_QUIT: u32 = 3;
-29: pub static KEEP: AtomicBool = AtomicBool::new(false); — The option is on and the phone link runs: the close button hides instead of quitting.
-31: pub static QUITTING: AtomicBool = AtomicBool::new(false); — "Quit" was chosen: the next close really quits.
-33: pub static IN_TRAY: AtomicBool = AtomicBool::new(false); — The window is hidden, the icon is near the clock.
-35: fn data(hwnd: HWND) -> NOTIFYICONDATAW
-55: fn tray_add(hwnd: HWND)
-65: fn tray_remove(hwnd: HWND)
-72: fn menu(hwnd: HWND) -> u32
-91: fn show(hwnd: HWND, sender: &Sender)
-107: fn quit(hwnd: HWND)
-116: pub fn act(hwnd: HWND, cmd: u32, sender: &Sender) — A choice of the icon's menu (the test hook takes the same way).
-134: pub fn hook(hwnd: HWND, msg: u32, lp: LPARAM, sender: &Sender) -> Option<LRESULT> — The window's messages this needs (called first by the hook in main.rs).
-172: pub fn sleep_minutes() -> Option<u32> — Minutes before Windows puts this PC to sleep by itself, on the power source in use now (None: never).
-209: App::pub fn phone_to_tray(&mut self, cx: &mut Cx) — The window was closed with the option on: quiet and saved, the link goes on.
-229: App::pub fn phone_from_tray(&mut self, cx: &mut Cx) — Back from the icon: the window's own pace again.
-237: App::pub fn phone_stop_serving(&mut self, cx: &mut Cx) — "Stop serving my phone" in the icon's menu.
+27: pub const MENU_MINI: u32 = 4;
+30: pub static KEEP: AtomicBool = AtomicBool::new(false); — The option is on and the phone link runs: the close button hides instead of quitting.
+32: pub static QUITTING: AtomicBool = AtomicBool::new(false); — "Quit" was chosen: the next close really quits.
+34: pub static IN_TRAY: AtomicBool = AtomicBool::new(false); — The window is hidden, the icon is near the clock.
+36: static MISSING: AtomicU32 = AtomicU32::new(0); — Tries left to put the icon near the clock (0: it is there, or Explorer will say when it can be).
+37: const TRIES: u32 = 30;
+39: fn data(hwnd: HWND) -> NOTIFYICONDATAW
+59: fn tray_add(hwnd: HWND)
+65: fn put(hwnd: HWND, tries: u32) — The icon put near the clock;
+73: pub fn again(hwnd: HWND) — Explorer started again (it crashed, Windows was updated) and forgot every icon: without this one, a hidden Plume Music could not b
+80: pub fn tick(hwnd: HWND) — Every tick of the window (every 2 s while it is hidden).
+87: fn tray_remove(hwnd: HWND)
+94: fn menu(hwnd: HWND) -> u32
+114: fn show(hwnd: HWND, sender: &Sender)
+130: fn quit(hwnd: HWND)
+139: pub fn act(hwnd: HWND, cmd: u32, sender: &Sender) — A choice of the icon's menu (the test hook takes the same way).
+166: pub fn hook(hwnd: HWND, msg: u32, lp: LPARAM, sender: &Sender) -> Option<LRESULT> — The window's messages this needs (called first by the hook in main.rs).
+204: pub fn sleep_minutes() -> Option<u32> — Minutes before Windows puts this PC to sleep by itself, on the power source in use now (None: never).
+241: App::pub fn phone_to_tray(&mut self, cx: &mut Cx) — The window was closed with the option on: quiet and saved, the link goes on.
+262: App::pub fn phone_from_tray(&mut self, cx: &mut Cx) — Back from the icon: the window's own pace again.
+270: App::pub fn phone_stop_serving(&mut self, cx: &mut Cx) — "Stop serving my phone" in the icon's menu.
 
 ## apps/music/src/ui/player.rs
 17: pub const PAUSE: f32 = 2.0; — Gapless playback switched off: the silence between two songs (seconds), as between the tracks of a CD.
-20: fn whole_file(t: &Track) -> Option<std::path::PathBuf> — The file of a song once it is whole: a song of the web is still coming in when it starts to play.
-35: App::pub fn play_list(&mut self, keys: Vec<String>, start: usize, context: String, cx: &mut Cx) — Plays `keys` from `start` (the page's songs, an album, a playlist…).
-62: App::pub fn open_more(&mut self, keys: Vec<String>, cx: &mut Cx) — More files of the selection that was just opened: they join the queue in the order of their names, the one that came first goes on
-80: App::pub fn play_rows(&mut self, i: usize, cx: &mut Cx) — Double-click (or play button) on a row of the current page.
-105: App::pub fn queue_is_page(&mut self) — The queue just started is the playlist of the page: it follows its order.
-114: App::fn shuffle_rest(&mut self, all: bool) — Mixes what comes after the current song (Fisher–Yates on the indexes, with Windows' random numbers).
-135: App::pub fn toggle_shuffle(&mut self, cx: &mut Cx)
-163: App::pub fn cycle_repeat(&mut self, cx: &mut Cx)
-175: App::pub fn play_at(&mut self, i: usize, cx: &mut Cx) — Starts the song at `i` of the queue (fetching its sound first if it comes from YouTube or SoundCloud).
-180: App::pub fn play_from(&mut self, i: usize, at: f64, cx: &mut Cx) — The same, from this place of the song (seconds).
-279: App::pub fn new_id(&mut self) -> u64
-284: App::pub fn gain(&self, t: &Track) -> f32
-293: App::pub fn level_early(&self, t: &Track) — Asks YouTube how loud this song is, when nothing says it yet.
-302: App::pub fn level_find(&self, t: &Track) — Finds how loud a song that plays (or is prepared to play next) is, when nothing says it yet: YouTube's own figure, else measured o
-349: App::pub fn level_changed(&self) — "Normalize volume" was turned on or off: heard on the song that plays.
-360: App::pub fn send_gap(&self) — Gapless playback (Settings), as the engine must play it: no silence between two songs, or `PAUSE` seconds of it.
-365: App::pub fn after_start(&mut self, cx: &mut Cx)
-383: App::pub fn next_index(&self) -> Option<usize> — The song after this one, by the queue and repeat (None: the end).
-397: App::pub fn prepare_next(&mut self) — Prepares the next song in the engine (its sound fetched ahead when it comes from the network).
-469: App::pub fn ahead_tick(&mut self) — Every tick: the audio addresses of the songs likely to be played next are asked for ahead, so that Play only has to download (see
-516: App::pub fn play_search(&mut self, i: usize, cx: &mut Cx) — A song of a search played: it alone at first, then its radio (the same artist and similar ones) instead of the other results.
-548: App::fn search_radio(&mut self, g: u64, key: &str, r: Result<Vec<Track>, String>, cx: &mut Cx) — The radio of a song asked for in a search is here: it follows the song (after what was queued by hand meanwhile).
-604: App::fn autoplay_more(&mut self) — The queue is ending: similar songs from YouTube Music's radio of the last one.
-660: App::pub fn on_note(&mut self, n: Note, cx: &mut Cx) — News from the engine.
-759: App::pub fn on_track_change(&mut self, t: &Track, cx: &mut Cx) — A new song is heard: its lyrics, its colors, its animated cover.
-778: App::fn load_motion(&mut self, t: &Track)
-807: App::pub fn toggle_play(&mut self, cx: &mut Cx)
-841: App::pub fn set_playing(&mut self, on: bool, cx: &mut Cx) — Plays or pauses the song that is loaded.
-861: App::pub fn seek_to(&mut self, t: f64) — Goes to `t` seconds of the song.
-883: App::pub fn skip(&mut self, dir: i32, cx: &mut Cx) — Next (1) or previous (-1).
-910: App::pub fn seek_by(&mut self, d: f64)
-918: App::pub fn change_volume(&mut self, d: f32)
-924: App::pub fn toggle_panel(&mut self, p: Panel, cx: &mut Cx)
-931: App::pub fn play_next(&mut self, key: &str)
-945: App::pub fn add_queue(&mut self, key: &str)
-954: App::pub fn start_radio(&mut self, key: &str, cx: &mut Cx)
-983: App::pub fn save_queue(&self)
-995: App::pub fn restore_queue(&mut self)
-1019: App::pub fn update_smtc(&mut self)
-1032: fn still_known(queue: Vec<String>, pos: usize, known: impl Fn(&String) -> bool) -> (Vec<String>, usize, bool) — The songs of a queue that are still `known`, where its song is among them, and whether it is that song (gone: the next one, or the
-1042: struct Named(std::path::PathBuf); — A file, in the order Explorer shows names.
-1044: Named::fn cmp(&self, o: &Named) -> std::cmp::Ordering
-1049: Named::fn partial_cmp(&self, o: &Named) -> Option<std::cmp::Ordering>
-1056: fn again(a: &Track, b: &Track) -> bool — The same song (another version, the music video, a live one of the same title): same title, same main artist, whatever its length.
-1062: fn getrandom_fill(b: &mut [u8]) -> bool
+20: pub fn whole_file(t: &Track) -> Option<std::path::PathBuf> — The file of a song once it is whole: a song of the web is still coming in when it starts to play.
+39: App::pub fn play_list(&mut self, keys: Vec<String>, start: usize, context: String, cx: &mut Cx) — Plays `keys` from `start` (the page's songs, an album, a playlist…).
+66: App::pub fn open_more(&mut self, keys: Vec<String>, cx: &mut Cx) — More files of the selection that was just opened: they join the queue in the order of their names, the one that came first goes on
+84: App::pub fn play_rows(&mut self, i: usize, cx: &mut Cx) — Double-click (or play button) on a row of the current page.
+110: App::pub fn queue_is_page(&mut self) — The queue just started is the playlist of the page: it follows its order.
+119: App::fn shuffle_rest(&mut self, all: bool) — Mixes what comes after the current song (Fisher–Yates on the indexes, with Windows' random numbers).
+140: App::pub fn toggle_shuffle(&mut self, cx: &mut Cx)
+168: App::pub fn cycle_repeat(&mut self, cx: &mut Cx)
+180: App::pub fn play_at(&mut self, i: usize, cx: &mut Cx) — Starts the song at `i` of the queue (fetching its sound first if it comes from YouTube or SoundCloud).
+185: App::pub fn play_from(&mut self, i: usize, at: f64, cx: &mut Cx) — The same, from this place of the song (seconds).
+288: App::pub fn new_id(&mut self) -> u64
+293: App::pub fn gain(&self, t: &Track) -> f32
+302: App::pub fn level_early(&self, t: &Track) — Asks YouTube how loud this song is, when nothing says it yet.
+311: App::pub fn level_find(&self, t: &Track) — Finds how loud a song that plays (or is prepared to play next) is, when nothing says it yet: YouTube's own figure, else measured o
+361: App::pub fn level_changed(&self) — "Normalize volume" was turned on or off: heard on the song that plays.
+372: App::pub fn send_gap(&self) — Gapless playback (Settings), as the engine must play it: no silence between two songs, or `PAUSE` seconds of it.
+377: App::pub fn after_start(&mut self, cx: &mut Cx)
+395: App::pub fn next_index(&self) -> Option<usize> — The song after this one, by the queue and repeat (None: the end).
+409: App::pub fn prepare_next(&mut self) — Prepares the next song in the engine (its sound fetched ahead when it comes from the network).
+482: App::pub fn ahead_tick(&mut self) — Every tick: the audio addresses of the songs likely to be played next are asked for ahead, so that Play only has to download (see
+529: App::pub fn play_search(&mut self, i: usize, cx: &mut Cx) — A song of a search played: it alone at first, then its radio (the same artist and similar ones) instead of the other results.
+561: App::fn search_radio(&mut self, g: u64, key: &str, r: Result<Vec<Track>, String>, cx: &mut Cx) — The radio of a song asked for in a search is here: it follows the song (after what was queued by hand meanwhile).
+617: App::fn autoplay_more(&mut self) — The queue is ending: similar songs from YouTube Music's radio of the last one.
+674: App::pub fn on_note(&mut self, n: Note, cx: &mut Cx) — News from the engine.
+773: App::pub fn on_track_change(&mut self, t: &Track, cx: &mut Cx) — A new song is heard: its lyrics, its colors, its animated cover.
+792: App::fn load_motion(&mut self, t: &Track)
+821: App::pub fn toggle_play(&mut self, cx: &mut Cx)
+855: App::pub fn set_playing(&mut self, on: bool, cx: &mut Cx) — Plays or pauses the song that is loaded.
+875: App::pub fn seek_to(&mut self, t: f64) — Goes to `t` seconds of the song.
+897: App::pub fn skip(&mut self, dir: i32, cx: &mut Cx) — Next (1) or previous (-1).
+924: App::pub fn seek_by(&mut self, d: f64)
+932: App::pub fn change_volume(&mut self, d: f32)
+938: App::pub fn toggle_panel(&mut self, p: Panel, cx: &mut Cx)
+945: App::pub fn play_next(&mut self, key: &str)
+959: App::pub fn add_queue(&mut self, key: &str)
+968: App::pub fn start_radio(&mut self, key: &str, cx: &mut Cx)
+997: App::pub fn save_queue(&self)
+1009: App::pub fn restore_queue(&mut self)
+1033: App::pub fn update_smtc(&mut self)
+1046: fn still_known(queue: Vec<String>, pos: usize, known: impl Fn(&String) -> bool) -> (Vec<String>, usize, bool) — The songs of a queue that are still `known`, where its song is among them, and whether it is that song (gone: the next one, or the
+1056: struct Named(std::path::PathBuf); — A file, in the order Explorer shows names.
+1058: Named::fn cmp(&self, o: &Named) -> std::cmp::Ordering
+1063: Named::fn partial_cmp(&self, o: &Named) -> Option<std::cmp::Ordering>
+1070: fn again(a: &Track, b: &Track) -> bool — The same song (another version, the music video, a live one of the same title): same title, same main artist, whatever its length.
+1076: fn getrandom_fill(b: &mut [u8]) -> bool
 
 ## apps/music/src/ui/queue.rs
 14: pub const QROW: f32 = 58.0; — From one row of the queue to the next.
@@ -2448,31 +3094,32 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 58: RecapState::pub fn new() -> RecapState
 63: RecapState::pub fn heard(&self) -> Option<&Heard> — What "For you" learns from the history (None: nothing, as before the history existed).
 69: fn locale() -> &'static str — The name of a locale Windows knows, for dates in the interface's language.
-86: fn date_text(days: i64, picture: &str) -> String — A local date written by Windows with a picture like "MMMM yyyy" or "dddd", first letter up.
+86: pub fn date_text(days: i64, picture: &str) -> String — A local date written by Windows with a picture like "MMMM yyyy" or "dddd", first letter up.
 101: pub fn day_name(d: u8) -> String — "Monday"… in the interface's language (0 Monday).
 107: pub fn hour_name(h: u8) -> String — "9 pm" in English, "21 h" in French, "21:00" in the other languages.
 116: pub fn duration_text(secs: u64) -> String — "12 h 34 min", "25 min".
-121: fn plays_text(n: usize) -> String
-126: fn local_today() -> i64 — Today, as local days since 1970.
+121: pub fn plays_text(n: usize) -> String
+126: pub fn local_today() -> i64 — Today, as local days since 1970.
 132: fn pictures() -> PathBuf — The Pictures folder (Windows' known folder).
-150: App::fn history(&mut self) -> &mut History
+150: App::pub fn history(&mut self) -> &mut History
 161: App::pub fn recap_tick(&mut self) — Every tick: the seconds of the song playing are counted (not while paused or waiting for the network);
 194: App::pub fn recap_finish(&mut self) — The song heard so far goes into the history (from a second heard;
-207: App::pub fn recap_moved(&mut self, to: &HashMap<String, String>) — Songs whose files were moved have another key (old to new).
-218: App::pub fn recap_heard_update(&mut self) — Keeps what "For you" learns from the history up to date (once a day, or when the history grows).
-241: App::pub fn recap_now(&mut self) -> Recap — The Recap of the period chosen (made again when the history grows, and every hour).
-270: App::pub fn recap_keys(&mut self) -> Vec<String> — The top songs of the Recap (what its rows play).
-286: App::fn cover_of(&self, key: &str) -> Option<String>
-291: App::fn recap_tint(&mut self, r: &Recap) -> Color — The color of the Recap: the cover of the song listened to most, else the accent.
-304: App::fn period_label(&self) -> String — "December 2026", "2026", "All time".
-313: App::pub fn recap_act(&mut self, a: &str, cx: &mut Cx)
-356: App::fn recap_save(&mut self, cx: &mut Cx) — "Save as picture": where, through Windows' Save dialog (the Pictures folder first), then the picture.
-372: App::pub fn recap_card_to(&mut self, path: &Path) -> bool — The card (1080 × 1920) written as a PNG file.
-417: App::fn recap_tile(&mut self, c: &mut Canvas, r: Rect) — A tile of the page: glass with the glass, else a card.
-421: App::pub fn paint_recap(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
-556: App::pub fn history_settings(&mut self) -> [SetRow; 2] — The settings, under "Suggestions for you": the switch, the sentence saying where it stays, and Erase.
-572: fn streak_text(days: u32) -> String
-578: pub fn hook(app: &mut App, cmd: &serde_json::Value, cx: &mut Cx) -> serde_json::Value — For the tests: the history and the Recap of a period, or the card saved where the test says.
+208: App::pub fn recap_moved(&mut self, to: &HashMap<String, String>) — Songs whose files were moved have another key (old to new).
+219: App::pub fn recap_heard_update(&mut self) — Keeps what "For you" learns from the history up to date (once a day, or when the history grows).
+242: App::pub fn recap_now(&mut self) -> Recap — The Recap of the period chosen (made again when the history grows, and every hour).
+271: App::pub fn recap_keys(&mut self) -> Vec<String> — The top songs of the Recap (what its rows play).
+284: App::pub fn recap_known(&mut self, key: &str, title: &str, artist: &str) — A song of the history that the library forgot comes back for display.
+291: App::fn cover_of(&self, key: &str) -> Option<String>
+296: App::fn recap_tint(&mut self, r: &Recap) -> Color — The color of the Recap: the cover of the song listened to most, else the accent.
+309: App::fn period_label(&self) -> String — "December 2026", "2026", "All time".
+318: App::pub fn recap_act(&mut self, a: &str, cx: &mut Cx)
+365: App::fn recap_save(&mut self, cx: &mut Cx) — "Save as picture": where, through Windows' Save dialog (the Pictures folder first), then the picture.
+381: App::pub fn recap_card_to(&mut self, path: &Path) -> bool — The card (1080 × 1920) written as a PNG file.
+426: App::fn recap_tile(&mut self, c: &mut Canvas, r: Rect) — A tile of the page: glass with the glass, else a card.
+430: App::pub fn paint_recap(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
+568: App::pub fn history_settings(&mut self) -> [SetRow; 2] — The settings, under "Suggestions for you": the switch, the sentence saying where it stays, and Erase.
+594: fn streak_text(days: u32) -> String
+600: pub fn hook(app: &mut App, cmd: &serde_json::Value, cx: &mut Cx) -> serde_json::Value — For the tests: the history and the Recap of a period, or the card saved where the test says.
 
 ## apps/music/src/ui/recap_card.rs
 35: pub const W: u32 = 1080;
@@ -2500,29 +3147,76 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 25: pub fn backgrounds() -> [(&'static str, &'static str); 14] — The backgrounds of "Now playing": the first five stand still, drift or play the clip, the others follow the music.
 45: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The language setting's choices: "system" (Plume's or Windows' language), then every language of Plume.
 50: fn lang_name(setting: &str) -> &'static str — How the language setting reads: "System", or the language by its own name.
-56: const GROUPS: [&str; 12] = [ — The groups of the page, in its order (a button for each at its top).
-71: const ACCENTS: [&str; 7]
-74: const DOT: f32 = 34.0; — From one dot of colour to the next.
-76: fn color_name(c: &str) -> &'static str
-90: pub struct SetRow — A row of a card of settings: what it is, a line that explains it, and its control.
-97: SetRow::pub fn new(label: impl Into<String>, sub: impl Into<String>, ctl: Ctl) -> SetRow
-103: pub enum Ctl — The control of a row.
-119: pub struct Choices — A line of choices: `Hit::Choice(name, i)`;
-126: Choices::fn new(labels: &[&str], cur: usize, name: &'static str) -> Choices
-131: pub struct SetBtn
-139: SetBtn::pub fn new(label: impl Into<String>, hit: Hit) -> SetBtn
-142: SetBtn::fn btn(&self) -> Btn<'_>
-153: Ctl::fn one(labels: &[&str], cur: usize, name: &'static str) -> Ctl
-158: Ctl::fn width(&self, c: &mut Canvas) -> f32 — The width it wants.
-177: App::pub fn lang_menu(&mut self, p: plume_ui::Pt, cx: &mut Cx) — The menu of the languages, under the button of the settings.
-190: App::pub fn group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &'static str) -> f32 — The title of a group, remembered for the buttons at the top of the page.
-196: App::pub fn go_group(&mut self, i: usize) — The page goes to its group `i`.
-207: App::pub fn set_card(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, rows: Vec<SetRow>) -> f32 — A card of settings, each as high as its words need in this language.
-260: App::fn set_ctl(&mut self, c: &mut Canvas, row: Rect, at: Rect, under: bool, set: SetRow) — The control of a row: at the right of `at` (at its left when it is under the words).
-344: App::pub fn paint_settings(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, _page: Rect) -> f32
-678: App::pub fn set_slider(&mut self, name: &'static str, v: f32)
-698: App::pub fn settings_act(&mut self, hit: Hit, cx: &mut Cx)
-891: App::pub fn pick_gif(&mut self)
+56: const GROUPS: [&str; 13] = [ — The groups of the page, in its order (a button for each at its top).
+72: const ACCENTS: [&str; 7]
+75: const DOT: f32 = 34.0; — From one dot of colour to the next.
+77: fn color_name(c: &str) -> &'static str
+91: pub struct SetRow — A row of a card of settings: what it is, a line that explains it, and its control.
+98: SetRow::pub fn new(label: impl Into<String>, sub: impl Into<String>, ctl: Ctl) -> SetRow
+104: pub enum Ctl — The control of a row.
+120: pub struct Choices — A line of choices: `Hit::Choice(name, i)`;
+127: Choices::fn new(labels: &[&str], cur: usize, name: &'static str) -> Choices
+132: pub struct SetBtn
+140: SetBtn::pub fn new(label: impl Into<String>, hit: Hit) -> SetBtn
+143: SetBtn::fn btn(&self) -> Btn<'_>
+154: Ctl::fn one(labels: &[&str], cur: usize, name: &'static str) -> Ctl
+159: Ctl::fn width(&self, c: &mut Canvas) -> f32 — The width it wants.
+178: App::pub fn lang_menu(&mut self, p: plume_ui::Pt, cx: &mut Cx) — The menu of the languages, under the button of the settings.
+191: App::pub fn group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &'static str) -> f32 — The title of a group, remembered for the buttons at the top of the page.
+197: App::pub fn go_group(&mut self, i: usize) — The page goes to its group `i`.
+208: App::pub fn set_card(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, rows: Vec<SetRow>) -> f32 — A card of settings, each as high as its words need in this language.
+261: App::fn set_ctl(&mut self, c: &mut Canvas, row: Rect, at: Rect, under: bool, set: SetRow) — The control of a row: at the right of `at` (at its left when it is under the words).
+345: App::pub fn paint_settings(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, _page: Rect) -> f32
+688: App::pub fn set_slider(&mut self, name: &'static str, v: f32)
+708: App::pub fn settings_act(&mut self, hit: Hit, cx: &mut Cx)
+903: App::pub fn pick_gif(&mut self)
+
+## apps/music/src/ui/smart.rs
+19: pub const FIELDS: [&str; MOST + 1] — The fields, as the text box names them: the name, then the value of each rule.
+23: pub struct Ask — What is asked in the dialog.
+35: pub enum On — A click in the dialog.
+53: pub enum Pick — A choice in one of its lists.
+61: fn what_name(f: Field) -> &'static str
+78: fn way_name(f: Field, other: bool) -> &'static str
+93: fn unit(f: Field) -> &'static str
+102: fn first_name(f: First) -> &'static str
+113: fn hold_name(n: u32) -> String
+118: fn start(i: u8) -> (&'static str, Smart) — Playlists to start from: a name and its rules.
+129: pub fn said(s: &Smart) -> String — The rules in one line ("Liked: Yes · Tempo at least 120 BPM").
+153: App::pub fn smart_of(&self, id: &str) -> Option<&Smart> — The rules of a playlist (None: an ordinary one).
+158: App::pub fn smart_refuses(&mut self, id: &str, cx: &mut Cx) -> bool — A smart playlist is not changed by hand: said, and true.
+167: App::fn smart_genres(&mut self) — The genres learned, read from their file when "For you" has not read them.
+174: App::pub fn smart_fill(&mut self) — The smart playlists follow the library: when it is written, when one is opened, and at the start.
+186: App::fn smart_ask(&mut self) -> Option<&mut Ask>
+194: App::fn smart_try(&mut self) — The songs the rules of the dialog give.
+207: App::pub fn smart_open(&mut self, id: Option<String>, cx: &mut Cx) — The dialog, for a new playlist or the rules of one (`id`).
+221: App::pub fn smart_text(&self, field: &str) -> String
+229: App::pub fn smart_typed(&mut self, text: &str, cx: &mut Cx)
+245: App::fn smart_known_genres(&mut self) -> Vec<String> — The genres of the person's songs, the most frequent first.
+260: App::fn smart_list(&mut self, on: On, items: Vec<(String, Pick)>, chosen: impl Fn(&Pick) -> bool) — Opens a list under the control `on`.
+267: App::pub fn smart_hit(&mut self, on: On, cx: &mut Cx)
+342: App::pub fn smart_pick(&mut self, p: Pick, cx: &mut Cx)
+376: App::pub fn smart_save(&mut self, cx: &mut Cx) — "Create", "Save".
+398: App::pub fn smart_keep(&mut self, id: &str, cx: &mut Cx) — "Keep as an ordinary playlist": its songs stay as they are now, and it is the person's to change.
+410: App::fn smart_drop(&mut self, c: &mut Canvas, r: Rect, name: &str, label: &str, on: On) — A list to choose from: its frame, its words, and the click.
+417: App::pub fn paint_smart(&mut self, c: &mut Canvas, w: f32, h: f32) -> Option<Rect> — The dialog;
+583: App::pub fn paint_smart_empty(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The page of a smart playlist no song follows.
+599: App::pub fn smart_menu(&self, id: &str) -> Vec<(String, MenuAct)> — The menu of a smart playlist: its own lines first.
+609: pub fn hook(app: &App) -> serde_json::Value — For the tests: the dialog as it is.
+
+## apps/music/src/ui/song.rs
+28: pub struct Card — The card open.
+41: pub fn tempo_text(bpm: f32, tone: Option<u8>) -> String — "96 BPM · Am", "96 BPM", or nothing.
+53: pub fn upload_label(t: &Track) -> Option<&'static str> — The quiet word next to a song that never came out ("Unreleased", "Snippet", "Demo").
+64: fn number(x: f64, digits: usize) -> String — "34.2 MB" with the interface's decimal sign.
+69: fn quality(f: &Facts) -> String
+89: App::pub fn song_open_picked(&mut self, cx: &mut Cx) — The song "Song details" is about when nothing is picked: the one playing.
+96: App::pub fn song_open(&mut self, key: &str, cx: &mut Cx)
+144: App::pub fn tempo_learned(&mut self, key: &str, bpm: f32, tone: Option<u8>) — The tempo and the key estimated from a song's sound are kept with it (to sort by them, for the smart playlists).
+154: App::fn song_source(&self, t: &Track) -> String — Where the sound of a song comes from.
+164: App::fn song_lines(&self, card: &Card, t: &Track) -> [Vec<(&'static str, String)>; 2]
+236: App::pub fn paint_song(&mut self, c: &mut Canvas, w: f32, h: f32)
+329: pub fn hook(app: &App) -> serde_json::Value — For the tests: the card open, in words.
 
 ## apps/music/src/ui/stage.rs
 14: const STIRRED: Duration = Duration::from_millis(2600); — How long the way out stays after the pointer moved.
@@ -2532,28 +3226,30 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 24: struct Placed — A word of the line shown: its glass, and where it rests (the rectangle of its shape, margins included;
 37: struct Plan — How a line will be shown: the size of its letters, and for each word its text, its times, its width, its row and where it starts i
 46: pub struct Stage
-83: Stage::pub fn new() -> Stage
-111: Stage::pub fn stirring(&self) -> bool — The way out is on screen (the pointer moved a moment ago).
-117: fn land(a: f32) -> f32 — A word arriving: from 0 (not there) to 1 (in place), a little too far first, like a drop landing.
-125: fn stage_at(p: &Placed, size: (f32, f32), row_h: f32) -> Rect — Where a word's glass of `size` (DIP) rests: the picture is its text and `pad` around it, placed by its text, in the middle of its
-134: pub fn letters(w: usize, h: usize, alpha: &[u8]) -> Vec<(usize, usize)> — Where the letters of a word are in its picture (`alpha`: how much ink at each of its `w` × `h` pixels): for each letter, the colum
-166: fn dice(n: u32) -> f32 — A number from 0 to 1 that looks drawn at random, the same for the same `n`.
-178: pub fn shake_level(level: u8) -> Option<(f32, f32, f32)> — The setting "Letters shake on the bass" (0 off, 1 soft, 2 normal, 3 strong): from which bass the shake starts, at which it is full
-189: pub fn shake_of(bass: f32, beat: f32, level: u8) -> f32 — How hard the letters shake (0 to 1) for this much bass (0 to 1) and this beat (1 on a beat, then fading), at this level of the set
-198: pub fn rows(widths: &[f32], space: f32, max: f32) -> (Vec<(usize, f32)>, Vec<f32>) — The words of a line cut into rows no wider than `max`: for each word, its row and where it starts in it;
-216: App::pub fn wants_clip(&self) -> bool — The music video is wanted: it is the chosen background, or the stage is on (which is made for it).
-221: App::pub fn staged(&self) -> bool — The stage shows now: "Now playing" is open and it is switched on.
-225: App::pub fn toggle_stage(&mut self)
-239: App::fn stage_clock(&self) -> f64 — Where the song is now (seconds), between two reports of the engine.
-251: App::fn stage_shape(&mut self, c: &mut Canvas, text: &str, size: f32, pad: f32, bevel: f32) -> bool — The glass of a word, made once (None: this text gives no picture).
-269: App::fn stage_plan(&mut self, c: &mut Canvas, w: f32, h: f32, i: usize) -> Option<Plan> — How line `i` will be shown in a window of this size (None: no such line, or an empty one).
-299: App::fn stage_lay(&mut self, c: &mut Canvas, w: f32, h: f32, i: usize) — Lays out line `i`: where each word goes.
-327: App::fn stage_make(&mut self, c: &mut Canvas) -> bool — The glass the line shown still lacks (the first line, or after a seek: nothing was made ahead), in the order the words come, one n
-355: App::fn stage_ahead(&mut self, c: &mut Canvas, w: f32, h: f32, i: usize) — Once the line is on screen: the glass of the next one, a word at each image, so that nothing waits when it comes.
-368: App::pub fn paint_stage(&mut self, c: &mut Canvas, w: f32, h: f32) — The stage, over the background already drawn.
-401: App::fn stage_side(&self) -> Option<(bool, f32, String, f64)> — During a crossfade: whose line the stage shows (true: the other song's, with its key and clock) and how much.
-415: App::fn paint_stage_all(&mut self, c: &mut Canvas, w: f32, h: f32)
-490: App::fn paint_stage_words(&mut self, c: &mut Canvas, now: f64, fade: f32, still: bool)
+86: Stage::pub fn new() -> Stage
+116: Stage::pub fn rest(&mut self) — What it made for its words is dropped (made again by the next image that shows it).
+122: Stage::pub fn stirring(&self) -> bool — The way out is on screen (the pointer moved a moment ago).
+128: fn land(a: f32) -> f32 — A word arriving: from 0 (not there) to 1 (in place), a little too far first, like a drop landing.
+136: fn stage_at(p: &Placed, size: (f32, f32), row_h: f32) -> Rect — Where a word's glass of `size` (DIP) rests: the picture is its text and `pad` around it, placed by its text, in the middle of its
+145: pub fn letters(w: usize, h: usize, alpha: &[u8]) -> Vec<(usize, usize)> — Where the letters of a word are in its picture (`alpha`: how much ink at each of its `w` × `h` pixels): for each letter, the colum
+177: fn dice(n: u32) -> f32 — A number from 0 to 1 that looks drawn at random, the same for the same `n`.
+189: pub fn shake_level(level: u8) -> Option<(f32, f32, f32)> — The setting "Letters shake on the bass" (0 off, 1 soft, 2 normal, 3 strong): from which bass the shake starts, at which it is full
+200: pub fn shake_of(bass: f32, beat: f32, level: u8) -> f32 — How hard the letters shake (0 to 1) for this much bass (0 to 1) and this beat (1 on a beat, then fading), at this level of the set
+209: pub fn rows(widths: &[f32], space: f32, max: f32) -> (Vec<(usize, f32)>, Vec<f32>) — The words of a line cut into rows no wider than `max`: for each word, its row and where it starts in it;
+227: App::pub fn wants_clip(&self) -> bool — The music video is wanted: it is the chosen background, or the stage is on (which is made for it).
+232: App::pub fn staged(&self) -> bool — The stage shows now: "Now playing" is open and it is switched on.
+237: App::pub fn stage_tick(&mut self) — Every tick: a few seconds after the stage was left, its words and the glass's own pictures are given back.
+250: App::pub fn toggle_stage(&mut self)
+263: App::fn stage_clock(&self) -> f64 — Where the song is now (seconds), between two reports of the engine.
+275: App::fn stage_shape(&mut self, c: &mut Canvas, text: &str, size: f32, pad: f32, bevel: f32) -> bool — The glass of a word, made once (None: this text gives no picture).
+293: App::fn stage_plan(&mut self, c: &mut Canvas, w: f32, h: f32, i: usize) -> Option<Plan> — How line `i` will be shown in a window of this size (None: no such line, or an empty one).
+323: App::fn stage_lay(&mut self, c: &mut Canvas, w: f32, h: f32, i: usize) — Lays out line `i`: where each word goes.
+351: App::fn stage_make(&mut self, c: &mut Canvas) -> bool — The glass the line shown still lacks (the first line, or after a seek: nothing was made ahead), in the order the words come, one n
+379: App::fn stage_ahead(&mut self, c: &mut Canvas, w: f32, h: f32, i: usize) — Once the line is on screen: the glass of the next one, a word at each image, so that nothing waits when it comes.
+392: App::pub fn paint_stage(&mut self, c: &mut Canvas, w: f32, h: f32) — The stage, over the background already drawn.
+425: App::fn stage_side(&self) -> Option<(bool, f32, String, f64)> — During a crossfade: whose line the stage shows (true: the other song's, with its key and clock) and how much.
+439: App::fn paint_stage_all(&mut self, c: &mut Canvas, w: f32, h: f32)
+514: App::fn paint_stage_words(&mut self, c: &mut Canvas, now: f64, fade: f32, still: bool)
 
 ## apps/music/src/ui/tags.rs
 14: pub const FIELDS: [&str; 5] — The fields, as the text box names them;
@@ -2583,43 +3279,43 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 22: fn greeting() -> &'static str
 38: pub struct Shelf — The library's albums and artists as Home, Albums and Artists show them, kept until the library changes.
 49: App::pub fn page_keys(&mut self) -> Vec<String> — The songs of the page, in order (what Play plays).
-71: App::pub fn page_title(&self) -> String
-91: App::pub fn paint_page(&mut self, c: &mut Canvas, page: Rect)
-149: App::fn paint_top_veil(&self, c: &mut Canvas, page: Rect, tint: Color, glow: f32) — A veil of the page's own background under the back, forward and search buttons: what scrolls up melts into it instead of being cut
-164: App::fn page_tint(&mut self) -> Option<Color> — The color of the page's picture (a playlist's cover), for the glow at the top.
-180: App::pub fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32
-189: App::pub fn big_title(&mut self, c: &mut Canvas, r: Rect, title: &str) — The name of a page, big, at its top.
-196: App::pub fn per_row(w: f32, n: usize) -> usize — How many cards go side by side in `w`, for `n` of them: about 176 wide;
-210: App::pub fn cards_grid(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, cards: Vec<Card>, wrap: bool, round: bool) -> f32 — Cards in a row (or a grid when `wrap`), each a cover, a title and a line.
-280: App::fn playlist_card(&self, id: &str) -> Option<Card>
-293: App::fn shelf(&mut self) — The albums and artists of the library, made again only when the page is opened or the library changed.
-330: App::fn album_card((ar, al, _, cover): &(String, String, Vec<String>, Option<String>)) -> Card
-339: App::fn paint_home(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
-450: App::fn paint_search(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
-511: App::fn paint_albums(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
-522: App::fn paint_artists(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
-544: App::fn start_box(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str, search: bool) -> f32 — An empty library: what to do, and the two ways to do it.
-569: App::pub fn panel_card(&mut self, c: &mut Canvas, r: Rect) — A card of the page: glass with the glass, else the shared card.
-578: App::pub fn play_btn(&mut self, c: &mut Canvas, r: Rect) — The round Play button at the top of a list.
-592: App::fn list_tools(&mut self, c: &mut Canvas, x0: f32, line: Rect) -> f32 — At the right of a list's buttons: how it is sorted, and the field that finds in it;
-626: App::fn paint_list(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 — A page of songs with its header (playlist, album, artist, liked songs, downloads, all songs).
-740: App::pub fn name_size(c: &mut Canvas, title: &str, w: f32) -> f32 — The biggest size a name fits in, in the header of a list.
-746: App::pub fn track_rows(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, keys: &[String], base: usize, numbered: bool) -> f32 — Rows of songs (only those in view are drawn).
-894: App::pub fn act(&mut self, hit: Hit, p: Pt, cx: &mut Cx)
-1122: App::fn open_card(&mut self, i: usize, play: bool, cx: &mut Cx)
-1175: App::fn modal_ok(&mut self, cx: &mut Cx)
-1225: App::pub fn drag_start(&self, h: &Hit, _p: Pt) -> Option<Drag>
-1236: App::fn rect_of(&self, h: &Hit) -> Option<Rect>
-1240: App::pub fn drag_to(&mut self, d: Drag, p: Pt, cx: &mut Cx)
-1277: App::pub fn drag_end(&mut self, d: Drag, p: Pt, cx: &mut Cx)
-1294: App::pub fn row_menu(&mut self, i: usize, p: Pt, cx: &mut Cx)
-1309: App::pub fn track_menu(&mut self, key: &str, in_playlist: Option<(String, usize)>, p: Pt, cx: &mut Cx)
-1364: App::pub fn sleep_items(&self) -> Vec<(String, MenuAct)> — The sleep timer's lines: its own button's menu, and the end of "Play on" when the bar has no room for the button.
-1377: App::fn menu_room(h: f32) -> usize — How many lines a menu can have in a window this high (paint_menu: lines of 22 px at the least).
-1383: App::fn more_playlists(&self, items: &mut Vec<(String, MenuAct)>, k: &str, from: usize, fit: usize, p: Pt) — The playlists from `from` on that fit in `fit` lines, as "add to" lines;
-1395: App::pub fn playlist_menu(&mut self, id: &str, p: Pt, cx: &mut Cx)
-1408: App::fn background_menu(&mut self, p: Pt, cx: &mut Cx) — The backgrounds of "Now playing", from its own button.
-1424: App::pub fn menu_act(&mut self, a: MenuAct, cx: &mut Cx)
+72: App::pub fn page_title(&self) -> String
+94: App::pub fn paint_page(&mut self, c: &mut Canvas, page: Rect)
+156: App::fn paint_top_veil(&self, c: &mut Canvas, page: Rect, tint: Color, glow: f32) — A veil of the page's own background under the back, forward and search buttons: what scrolls up melts into it instead of being cut
+171: App::fn page_tint(&mut self) -> Option<Color> — The color of the page's picture (a playlist's cover), for the glow at the top.
+187: App::pub fn section(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32
+196: App::pub fn big_title(&mut self, c: &mut Canvas, r: Rect, title: &str) — The name of a page, big, at its top.
+203: App::pub fn per_row(w: f32, n: usize) -> usize — How many cards go side by side in `w`, for `n` of them: about 176 wide;
+217: App::pub fn cards_grid(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, cards: Vec<Card>, wrap: bool, round: bool) -> f32 — Cards in a row (or a grid when `wrap`), each a cover, a title and a line.
+287: App::fn playlist_card(&self, id: &str) -> Option<Card>
+300: App::fn shelf(&mut self) — The albums and artists of the library, made again only when the page is opened or the library changed.
+337: App::fn album_card((ar, al, _, cover): &(String, String, Vec<String>, Option<String>)) -> Card
+346: App::fn paint_home(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
+457: App::fn paint_search(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
+530: App::fn paint_albums(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
+542: App::fn paint_artists(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32
+565: App::fn start_box(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, title: &str, search: bool) -> f32 — An empty library: what to do, and the two ways to do it.
+590: App::pub fn panel_card(&mut self, c: &mut Canvas, r: Rect) — A card of the page: glass with the glass, else the shared card.
+599: App::pub fn play_btn(&mut self, c: &mut Canvas, r: Rect) — The round Play button at the top of a list.
+613: App::fn list_tools(&mut self, c: &mut Canvas, x0: f32, line: Rect) -> f32 — At the right of a list's buttons: how it is sorted, and the field that finds in it;
+647: App::fn paint_list(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect) -> f32 — A page of songs with its header (playlist, album, artist, liked songs, downloads, all songs).
+779: App::pub fn name_size(c: &mut Canvas, title: &str, w: f32) -> f32 — The biggest size a name fits in, in the header of a list.
+785: App::pub fn track_rows(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, page: Rect, keys: &[String], base: usize, numbered: bool) -> f32 — Rows of songs (only those in view are drawn).
+955: App::pub fn act(&mut self, hit: Hit, p: Pt, cx: &mut Cx)
+1185: App::fn open_card(&mut self, i: usize, play: bool, cx: &mut Cx)
+1239: App::fn modal_ok(&mut self, cx: &mut Cx)
+1291: App::pub fn drag_start(&self, h: &Hit, _p: Pt) -> Option<Drag>
+1302: App::fn rect_of(&self, h: &Hit) -> Option<Rect>
+1306: App::pub fn drag_to(&mut self, d: Drag, p: Pt, cx: &mut Cx)
+1343: App::pub fn drag_end(&mut self, d: Drag, p: Pt, cx: &mut Cx)
+1360: App::pub fn row_menu(&mut self, i: usize, p: Pt, cx: &mut Cx)
+1375: App::pub fn track_menu(&mut self, key: &str, in_playlist: Option<(String, usize)>, p: Pt, cx: &mut Cx)
+1433: App::pub fn sleep_items(&self) -> Vec<(String, MenuAct)> — The sleep timer's lines: its own button's menu, and the end of "Play on" when the bar has no room for the button.
+1446: App::fn menu_room(h: f32) -> usize — How many lines a menu can have in a window this high (paint_menu: lines of 22 px at the least).
+1452: App::fn more_playlists(&self, items: &mut Vec<(String, MenuAct)>, k: &str, from: usize, fit: usize, p: Pt) — The playlists from `from` on that fit in `fit` lines, as "add to" lines;
+1466: App::pub fn playlist_menu(&mut self, id: &str, p: Pt, cx: &mut Cx)
+1480: App::fn background_menu(&mut self, p: Pt, cx: &mut Cx) — The backgrounds of "Now playing", from its own button.
+1496: App::pub fn menu_act(&mut self, a: MenuAct, cx: &mut Cx)
 
 ## apps/music/src/ui/viz.rs
 31: const DOT: usize = 128;
@@ -2671,16 +3367,106 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 64: pub fn place_to_resume(at: f64, dur: f64) -> f64 — Where a song kept from last time starts: its place, or its beginning when it was hardly begun or nearly over.
 69: fn worth_a_retry(last: Option<&(String, f64)>, key: &str, pos: f64) -> bool — Another try at the song that broke off at `pos`: not when it broke off there already.
 76: App::pub fn song_failed(&mut self, key: String, pos: f64, e: &str, online: bool, broke: bool, cx: &mut Cx) — The song asked (or the one playing) could not be had: what now.
-125: App::fn wait_for_play(&mut self, key: String, pos: f64) — A song that failed, with nothing after it: Play tries it again, where it was (its file was in use, or away: it can be there by the
-137: App::pub fn song_broke(&mut self, key: String, e: String, cx: &mut Cx) — The song playing broke off (its download stopped, its file is damaged).
-164: App::pub fn song_sounds(&mut self) — A song is heard: whatever was wrong is over.
-170: App::pub fn ahead_failed(&mut self, what: &str) — Something could not be fetched ahead: when to try again.
-178: App::pub fn output_tick(&mut self, cx: &mut Cx) — Every tick: no output is left while a song plays (headphones unplugged on a PC that has nothing else).
-197: App::pub fn wait_tick(&mut self, cx: &mut Cx) — Every tick.
-244: App::pub fn stop_waiting(&mut self, cx: &mut Cx) -> bool — The person does not want to wait: the song stays there, at its place, for the next Play.
-249: App::pub fn leave_loading(&mut self, cx: &mut Cx) -> bool — The song on its way is not started any more;
-265: App::pub fn resuming(&self) -> Option<&(String, f64)> — The song ready to go on (from last time, or after a stop), if it is still the queue's.
-270: App::pub fn song_place(&self) -> f64 — The place in the song of the queue, as kept for next time.
+133: App::fn wait_for_play(&mut self, key: String, pos: f64) — A song that failed, with nothing after it: Play tries it again, where it was (its file was in use, or away: it can be there by the
+145: App::pub fn song_broke(&mut self, key: String, e: String, cx: &mut Cx) — The song playing broke off (its download stopped, its file is damaged).
+172: App::pub fn song_sounds(&mut self) — A song is heard: whatever was wrong is over.
+179: App::pub fn ahead_failed(&mut self, what: &str, online: bool) — Something could not be fetched ahead: when to try again.
+187: App::pub fn output_tick(&mut self, cx: &mut Cx) — Every tick: no output is left while a song plays (headphones unplugged on a PC that has nothing else).
+206: App::pub fn wait_tick(&mut self, cx: &mut Cx) — Every tick.
+253: App::pub fn stop_waiting(&mut self, cx: &mut Cx) -> bool — The person does not want to wait: the song stays there, at its place, for the next Play.
+258: App::pub fn leave_loading(&mut self, cx: &mut Cx) -> bool — The song on its way is not started any more;
+274: App::pub fn resuming(&self) -> Option<&(String, f64)> — The song ready to go on (from last time, or after a stop), if it is still the queue's.
+279: App::pub fn song_place(&self) -> f64 — The place in the song of the queue, as kept for next time.
+
+## apps/music/src/ui/wave.rs
+23: pub const HIGH: f32 = 26.0; — How high the bars are, and how long they take to rise from the line (seconds).
+24: const RISE: f32 = 0.4;
+26: const BAR: f32 = 2.0; — A bar and the space after it.
+27: const STEP: f32 = 3.0;
+30: struct Mask — The bars of one song at one size, as the graphics card keeps them.
+39: pub struct Masks(Vec<Mask>); — The masks of one window (a mask belongs to its drawing surface).
+42: pub struct Waves
+55: pub struct Inks — The colours of the bar: not heard yet, heard, and between the two and the pointer.
+62: fn picture(shape: &Shape, w: u32, h: u32, scale: f32) -> Vec<u8> — The bars as an alpha picture of `w` by `h` pixels, `scale` pixels a unit: round ends, whole pixels across.
+88: Masks::fn get(&mut self, c: &mut Canvas, key: u64, shape: &Shape, w: f32, h: f32) -> Option<&Mask>
+122: Masks::pub fn draw(&mut self, c: &mut Canvas, key: u64, shape: &Shape, r: Rect, v: f32, ahead: Option<f32>, rise: f32, inks: &Inks) -> bool — Draws the bars of `shape` in `r`: heard up to `v` (0 to 1), and `ahead` up to the pointer.
+156: fn fits(shape: &Shape, dur: f64) -> bool — The bars stand for the song on screen: a file cut short, or another version of the song, is not shown.
+162: App::pub fn waves_wanted(&self) — The songs whose sound is worth reading for their shape and their loudness (`wave::want`).
+169: App::pub fn shape_now(&mut self) -> Option<(u64, Rc<Shape>)> — The shape of the song on screen, when it is known and wanted.
+190: App::fn shape_ask(&mut self, t: Track, wait: bool)
+228: App::pub fn seek_bar(&mut self, c: &mut Canvas, r: Rect, v: f32, line: Color, heard: Color, value: &str) — The song's bar: its shape when it is known, else the plain line.
+252: App::fn quiet_seek(&self, c: &mut Canvas) — The bar tells the time under the pointer by itself: no tooltip with its name over it.
+258: App::fn seek_pointer(&self) -> Option<f32> — Where the pointer is on the seek bar (its x), when it is on it or holds it.
+264: App::pub fn timed_lyrics(&self) -> bool — The song playing has timed lyrics.
+270: App::pub fn line_at(&self, t: f64) -> Option<String> — The line of the lyrics sung at `t` seconds, when they are timed.
+277: App::pub fn paint_seek_tip(&mut self, c: &mut Canvas, w: f32) — Over the seek bar, at the pointer: the time there, and the line sung then.
+311: App::pub fn wave_words() -> (&'static str, &'static str) — The row of the settings.
+320: App::pub fn wave_state(&self) -> serde_json::Value — For the tests: what the bar shows.
+
+## apps/music/src/uploads.rs
+12: pub enum Kind — What kind of recording an upload is, when it is not simply the song.
+28: Kind::pub fn loose(self) -> bool — The recording is not one that came out: nothing official may take its place.
+32: Kind::fn word(self) -> &'static str — The word that says it in a title (lyrics are looked for with it: a demo is not the song).
+47: pub struct Upload — What is kept with a song that is somebody's upload.
+62: Upload::pub fn whole_title(&self, title: &str) -> String — The title with the kind of recording in it, to compare with the songs of a lyrics site.
+73: pub struct Read — What the title of a video says.
+90: fn letter(c: char) -> char — Letters drawn as mathematical signs ("𝐔𝐧𝐫𝐞𝐥𝐞𝐚𝐬𝐞𝐝", "𝕁𝕦𝕚𝕔𝕖"), full-width letters: the ordinary ones.
+112: fn fold(s: &str) -> String — Lower case, ordinary letters, no accents: to compare.
+135: pub fn norm(s: &str) -> String — A name for comparing: letters and digits only ("TRAVI$ SCOTT" is "Travis Scott").
+139: fn words(s: &str) -> Vec<String>
+144: const LOOSE: &[&str] = &[ — Words that say it never came out.
+180: const SNIPPET: &[&str] = &["snippet", "snippets", "snipped", "extrait", "сниппет"];
+181: const DEMO: &[&str] = &["demo", "demos", "maquette", "демо"];
+182: const SPEED: &[&str] =
+184: const REMIX: &[&str] = &["remix", "rmx", "bootleg", "flip"];
+185: const COVER: &[&str] = &["cover", "covered", "covers", "covering", "reprise", "karaoke"];
+186: const LIVE: &[&str]
+189: const MADE: &[&str] = &[ — Words of a fan's own making, or of something that is not one song.
+259: const NOISE: &[&str] = &[ — Words around a song that say nothing of which song it is.
+351: const SMALL: &[&str] — Small words: between the others they say nothing either.
+352: const MONTHS: &[&str] = &[
+379: fn has(list: &[&str], w: &str) -> bool
+384: fn dated(w: &str) -> bool — A date or a year ("2024", "7.24.23" once cut in words);
+388: fn noise(w: &str) -> bool
+392: fn marks(w: &str) -> bool
+397: fn version_no(w: &str) -> bool — "V7", "v2": a version of a song that came out in another one.
+402: fn by_machine(s: &str) -> bool — "AI" as written for a voice made by a machine (not the French "J'ai").
+415: fn pair(w: &[String], a: &str, b: &str) -> bool — Two words side by side.
+422: const HOLE: u32 = 0xe000; — Where a group ("(…)", "[…]", "*…*") was, in the text without them.
+425: fn groups(s: &str) -> (String, Vec<String>) — The text with a mark where each group was, and the groups.
+487: fn parts(s: &str) -> Vec<String> — The parts between dashes, bars and the like.
+509: fn tidy(s: &str) -> String
+515: fn undecorated(s: &str) -> String — Nothing but signs and pictures around the letters ("🔥 Song ✨").
+523: enum Said
+532: fn after_word<'a>(s: &'a str, starts: &[&str]) -> Option<&'a str>
+537: const PROD: &[&str]
+538: const WITH: &[&str] = &["featuring ", "feat. ", "feat ", "ft. ", "ft ", "feat.", "ft."];
+541: fn of_an_era(w: &[String]) -> bool — "Whole Lotta Red V2 era", "ASTROWORLD throw away": when it was made, not its name.
+546: fn said(g: &str) -> Said — What a group says.
+567: fn bare(part: &str, leak: bool) -> String — Takes the words of a leak off the end (then off the start) of a part: "ROAR NEW UNRELEASED 7.24.23" is "ROAR".
+597: const SEPS: &[&str] = &[
+623: fn split_names(line: &str, known: &[String]) -> Vec<String> — The names in "A x B & C feat.
+652: fn unglued(s: &str, name: &str) -> String — "Lana Del Rey-Black Beauty": the dash that ends (or begins) the artist's name is one between two parts.
+665: fn without_feat(s: &str) -> (String, Option<String>) — "Song ft.
+675: fn without_prod(s: &str) -> (String, Option<String>) — "Song prod.
+684: fn of_leaks(channel: &str) -> bool — A channel that is named after what it posts ("Travis Scott Leaks", "JuiceVault3").
+691: pub fn read(title: &str, channel: &str, known: &[String]) -> Option<Read> — What a title says, when one of `known` (names as they are to be shown) is written in it as its artist.
+871: fn strip_end(s: &str, name: &str) -> Option<String> — The text without the name it ends with.
+876: fn strip_start(s: &str, name: &str) -> Option<String>
+881: fn unquoted(s: &str) -> String
+897: pub struct Seen — A video found: its title, its channel, its length, how many times it was seen.
+909: fn bare_key(title: &str) -> String — A name for the same song under several spellings: without its brackets.
+916: fn apart(a: &str, b: &str, max: usize) -> usize — How many letters to change to make one of the other (at most `max`, more otherwise).
+939: fn close(a: &str, b: &str) -> bool — The same name, or a letter apart when it is long enough ("Margiela", "Margielaa"), or a word spelled otherwise in a long one ("Thi
+945: pub fn views(s: &str) -> Option<f64> — "1.3M views" → 1300000.
+958: pub fn asked(typed: &str) -> bool — The words typed ask for songs that never came out.
+963: pub fn plain(typed: &str) -> String — The words typed without those that ask for a leak: what is left names the artist or the song.
+969: pub fn holds(typed: &str, title: &str, artist: &str) -> bool — These words typed are all in this song's names.
+977: pub fn tell(title: &str, channel: &str, names: &[(String, String)]) -> Option<(String, String, Upload)> — What a song of the library that is somebody's upload really is: its artist, its title, and the rest.
+997: pub fn pick(found: &[Seen], name: &str, known: &[String], official: &[String]) -> Vec<(Seen, Read)> — The songs that never came out among these videos: each once, the best upload of it, by the artist `name` (alone, with others or as
+1009: pub fn among(found: &[Seen], typed: &str, names: &[String], official: &[String]) -> Vec<(Seen, Read)> — The same for a search: by one of the artists `names` (those of the songs found), said outright, and holding the words typed.
+1017: fn sift(found: &[Seen], names: &[String], official: &[String], wanted: impl Fn(&Seen, &Read) -> bool) -> Vec<(Seen, Read)>
+1076: fn inner(title: &str) -> Vec<String> — The names in the brackets of a title.
 
 ## apps/music/src/viz.rs
 14: pub const BANDS: usize = 64; — Bands of the spectrum, from 40 Hz to 16 kHz, spaced like notes.
@@ -2719,15 +3505,14 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 372: fn run(tap: &Tap, sh: &Shared, ready: &dyn Fn())
 
 ## apps/music/src/wasapi.rs
-25: pub struct Output
-35: Output::fn drop(&mut self)
-46: Output::pub fn open(id: Option<&str>) -> windows::core::Result<(Output, String)> — An output (its endpoint id;
-93: Output::pub fn start(&self) -> windows::core::Result<()>
-98: Output::pub fn stop(&self) -> windows::core::Result<()> — The stream rests: Windows takes no more sound from it (and lets the sound card sleep), until `start`.
-104: Output::pub fn feed(&self, ms: u32, fill: &mut dyn FnMut(&mut [f32])) -> windows::core::Result<()> — Waits until Windows wants more sound (at most `ms`), then lets `fill` write that many stereo frames.
-121: Output::pub fn frames(&self) -> u32 — Frames in Windows' buffer.
-126: Output::pub fn queued(&self) -> u32 — Sound still queued in Windows (for the position shown: what is heard, not what was written).
-131: Output::pub fn cast_check(&self) -> bool
+22: pub struct Output
+32: Output::fn drop(&mut self)
+43: Output::pub fn open(id: Option<&str>) -> windows::core::Result<(Output, String)> — An output (its endpoint id;
+90: Output::pub fn start(&self) -> windows::core::Result<()>
+95: Output::pub fn stop(&self) -> windows::core::Result<()> — The stream rests: Windows takes no more sound from it (and lets the sound card sleep), until `start`.
+101: Output::pub fn feed(&self, ms: u32, fill: &mut dyn FnMut(&mut [f32])) -> windows::core::Result<()> — Waits until Windows wants more sound (at most `ms`), then lets `fill` write that many stereo frames.
+118: Output::pub fn frames(&self) -> u32 — Frames in Windows' buffer.
+123: Output::pub fn queued(&self) -> u32 — Sound still queued in Windows (for the position shown: what is heard, not what was written).
 
 ## apps/music/src/watch.rs
 28: const CALM: Duration = Duration::from_millis(1500); — Nothing new for this long: what changed is told (a copy of many songs is told once).
@@ -2745,6 +3530,32 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 136: fn run(folder: &Path, stop: &AtomicBool, ready: &AtomicBool, on: &impl Fn(Change))
 161: fn watch(folder: &Path, stop: &AtomicBool, ready: &AtomicBool, on: &impl Fn(Change)) -> windows::core::Result<()> — Until the folder goes away (Err) or the watch stops.
 218: fn told(b: &[u8]) -> Vec<(u32, String)> — What Windows wrote: (what happened, the name under the folder).
+
+## apps/music/src/wave.rs
+18: pub const BINS: usize = 480; — How finely a song is cut.
+20: const MARK: &[u8; 4] = b"PWS1"; — The first bytes of a file of the folder: what it is, and how it was made (another number: made again).
+22: const HEAD: usize = 4 + 5 * 4 + 1; — Mark, five numbers, the key.
+25: pub struct Shape
+39: Shape::pub fn heard(&self) -> bool — There is something to show (not a silence).
+44: Shape::pub fn bars(&self, n: usize) -> Vec<f32> — The strengths of `n` bars side by side (0 to 1), whatever `n` is.
+59: Shape::fn bytes(&self) -> Vec<u8>
+70: Shape::fn read(b: &[u8]) -> Option<Shape>
+90: struct Maker — Makes a shape from the sound, given moment by moment.
+103: Maker::fn new(rate: u32) -> Maker
+109: Maker::fn frame(&mut self, l: f32, r: f32)
+122: Maker::fn end(self) -> Option<Shape>
+133: fn bins(parts: &[f32]) -> Vec<u8> — `BINS` strengths out of as many parts as there are: the strongest passages fill the height, whatever the level of the song, and th
+155: fn file(key: &str) -> PathBuf — Where the shape of a song is kept.
+160: pub fn kept(t: &Track) -> Option<Shape> — The shape kept of a song.
+166: const LONGEST: f64 = 1800.0; — The most of a song that is read (`loud::walk`), in seconds.
+170: static WANTED: Mutex<Vec<String>> = Mutex::new(Vec::new()); — The songs whose sound is worth reading now: the one on screen, the one played, the next one.
+172: fn wanted_now() -> MutexGuard<'static, Vec<String>>
+177: pub fn want<'a>(keys: impl Iterator<Item = &'a String> + Clone) — These songs only are wanted from now on.
+185: pub fn want_too(key: &str) — This one too, until the next `want`.
+192: pub fn wanted(key: &str) -> bool
+197: fn turn() -> MutexGuard<'static, ()> — One song is read at a time.
+204: pub fn of(t: &Track, path: &Path, going: impl Fn() -> bool) -> Result<Shape, String> — The shape of a song, from what is kept or from its whole file.
+226: fn read(path: &Path, going: impl Fn() -> bool) -> Result<Shape, String>
 
 ## apps/music/src/webpage.rs
 42: pub struct Row — A row of the page's list.
@@ -2782,177 +3593,212 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 37: const FFMPEG_MARK: &str = "ffmpeg.pinned"; — Written in the tools folder when ffmpeg.exe and ffprobe.exe came from the pinned archive (an older FFmpeg found there without it i
 39: const BAD_DOWNLOAD: &str — The FFmpeg archive is not the pinned one (translated in i18n.rs).
 41: const YTDLP_UNCHECKED: &str — yt-dlp is kept only when its release's SHA2-256SUMS was had and matches;
-43: const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"; — Filters "songs" and "videos" of YouTube Music's search.
-44: const VIDEOS: &str = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D";
-45: const CLIENT_VERSION: &str = "1.20241023.01.00";
-47: pub fn tools_dir() -> PathBuf
-55: fn ytdlp_dir() -> PathBuf — Music's own yt-dlp: the folder build (yt-dlp_win.zip).
-59: pub fn ytdlp() -> PathBuf — The folder build when it is there, else the one-file exe shared with Plume Web.
-63: pub fn ffmpeg() -> PathBuf
-66: pub fn have_ytdlp() -> bool
-69: pub fn have_ffmpeg() -> bool
-73: pub fn cache_dir() -> PathBuf
-77: fn ytdlp_url() -> String
-87: fn ytdlp_zip_url() -> Option<String> — Where the folder build comes from.
-96: fn ytdlp_zip_sum(zip_url: &str) -> Option<String> — The SHA-256 the release lists for yt-dlp_win.zip (a small file next to it): the 24 MB come only when it changed.
-101: fn release_sum(url: &str, file: &str) -> Option<String> — The SHA-256 that the SHA2-256SUMS file next to `url` (same release) lists for `file`.
-106: fn release_sum_or(url: &str, file: &str) -> Result<Option<String>, String> — `release_sum`, with Err when the list itself could not be had (no connection: worth trying again).
-118: fn ffmpeg_source() -> (String, String) — The pinned FFmpeg archive and its SHA-256.
-128: fn install_exe(url: &str, dir: &Path) -> Result<(), String> — The one-file yt-dlp.exe from `url`, kept only when the release's SHA2-256SUMS lists these very bytes.
-132: fn install_exe_steps(url: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
-153: fn install_ffmpeg(url: &str, sha256: &str, dir: &Path) -> Result<(), String> — The pinned FFmpeg: checked in memory, then only the missing programs are taken out (an FFmpeg already there, even an older one, st
-157: fn install_ffmpeg_steps(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
-182: fn install_folder(url: &str, sum: Option<&str>, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — Puts the folder build in place, atomically: unpacked beside it, checked with a run, then swapped in by renames, so `have_ytdlp()`
-234: pub fn install(with_ffmpeg: bool) -> Result<(), String> — Downloads yt-dlp (and FFmpeg if asked).
-243: fn fetch_ytdlp(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — yt-dlp when it is missing: the folder build first, the one-file exe if it cannot be had.
-263: fn fetch_ffmpeg(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — The pinned FFmpeg when it is missing.
-274: pub fn command(args: &[String]) -> Option<i32> — `plume-music.exe --install-tools [--check] [--hub]`, without a window: yt-dlp (every song from YouTube) and FFmpeg (animated cover
-291: pub fn update_tools_weekly() — YouTube changes often: yt-dlp is renewed at most once a week (on a thread).
-341: fn cmd_youtube() -> Command — yt-dlp for a video of YouTube, as the visitor songs are served to when one is known (else it draws its own, and about one in three
-350: fn refusal(err: &str) -> bool — yt-dlp's words for a refusal that another run (another visitor) may not meet.
-354: const RUNS: usize = 3; — Runs of yt-dlp for one file, when YouTube refuses.
-357: pub fn can_ask() -> bool — Videos of YouTube can be read: yt-dlp is there, or YouTube itself can be asked.
-361: pub fn can_fetch(t: &Track) -> bool — This song can be fetched.
-365: fn cmd() -> Command
-376: fn api() -> String
-385: pub fn reachable(t: &Track) -> bool — The service this song comes from answers (whatever it says): the network is there.
-393: pub fn innertube(endpoint: &str, body: Value) -> Result<Value, String>
-398: pub fn innertube_mobile(endpoint: &str, body: Value) -> Result<Value, String> — The same answers as a phone gets them (timed lyrics are only there).
-403: pub fn innertube_visitor(endpoint: &str, body: Value, visitor: Option<&str>) -> Result<Value, String> — The same, as the visitor of an earlier answer (YouTube Music gives the rest of a long list only to it).
-415: static CALM_UNTIL: Mutex<Option<Instant>> = Mutex::new(None); — Until when the patient threads hold back (YouTube Music said "too many requests").
-420: pub fn be_patient() — From now on this thread (an import's, which asks for hundreds of songs) waits and asks again when YouTube Music says "too many req
-424: fn innertube_as(client: Value, endpoint: &str, body: Value) -> Result<Value, String>
-461: fn runs_text(v: &Value) -> String
-466: pub fn parse_clock(s: &str) -> Option<f64> — "3:22" → 202.
-477: pub fn big_thumb(url: &str, px: u32) -> String — A bigger version of a YouTube Music / Google picture (the search gives 120 px).
-485: pub fn search(q: &str) -> Result<Vec<Track>, String> — Songs of YouTube Music for `q` (title, artists, album, length, cover).
-490: pub fn search_videos(q: &str) -> Result<Vec<Track>, String> — Music videos (some songs are on YouTube Music only as their video or "official audio").
-495: pub fn explicit_badge(r: &Value) -> bool — The "E" badge of YouTube Music (explicit lyrics), on a song of a search or of a radio.
-505: fn video_type(v: &Value) -> String — What kind of video YouTube Music says it is: "MUSIC_VIDEO_TYPE_OMV" (the official clip), "…_ATV" (the song with its cover), "…_UGC
-518: fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> — Songs (or videos) and what kind of video each one is.
-587: pub fn suggest(q: &str) -> Vec<String> — Search suggestions while typing.
-605: pub fn bare_title(s: &str) -> String — The title without its "(feat.
-629: fn words(s: &str) -> Vec<String>
-638: pub fn score(want: &Track, got: &Track) -> f64 — How well a found song matches the wanted one (0..1): words of the title and artist, and the length.
-705: pub fn best_of(want: &Track, results: Vec<Track>, explicit: Option<bool>) -> Option<(f64, Track)> — The best match;
-724: pub fn find_match(want: &Track, explicit: Option<bool>) -> Option<Track> — The YouTube Music song for a song known by its title, artist and length (an imported one).
-729: pub fn ask_match(want: &Track, explicit: Option<bool>) -> Result<Option<Track>, String> — The same, and whether YouTube Music really was asked: an error is not "nothing close".
-733: type Search<'a> = &'a dyn Fn(&str) -> Result<Vec<Track>, String>;
-735: fn ask_match_with(want: &Track, explicit: Option<bool>, search: Search, search_videos: Search) -> Result<Option<Track>, String>
-753: const VERSION_WORDS: [&str; 11] — Words that only say which version a song is.
-756: pub fn plain_title(s: &str) -> String — The title (or album) without what only names the version: "(Clean)", "[Explicit]", "(Edited Version)", "- Clean".
-785: pub fn same_song(a: &Track, b: &Track) -> bool — Two entries of the same song (whatever their version): same title and main artist, same album or same length, lengths close.
-809: pub fn prefer(list: Vec<Track>, explicit: Option<bool>) -> Vec<Track> — With a version wanted, a list keeps one entry per song: the wanted version, at the place of the first of the two.
-836: pub struct Version — What a search says about the other version of a song.
-844: pub fn find_version(t: &Track, explicit: bool) -> Result<Version, String> — Looks for the explicit (or clean) version of a song on YouTube Music.
-850: pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version
-866: const CLIP_JUNK: [&str; 55] = [ — Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio with its cover, it
-927: const CLIP_SAYS_CLIP: [&str; 4] = ["clip", "mv", "video", "videoclip"]; — Words of a real YouTube title that say it is the clip itself.
-930: pub fn fold_words(s: &str) -> Vec<String> — Lowercase, without accents, words of letters and digits only: "Clip Vidéo" and "CLIP VIDEO" read the same.
-946: fn clip_junk(title: &str, song: &Track) -> bool — A word of the title says it is something else than the clip (a word of the song's own title or artist does not).
-952: const OMV: &str = "MUSIC_VIDEO_TYPE_OMV"; — What YouTube Music calls an official music video, and what it calls anybody's upload.
-953: const UGC: &str = "MUSIC_VIDEO_TYPE_UGC";
-957: fn named_like_artist(channel: &str, song: &Track) -> bool — The channel bears exactly the name of one of the song's artists ("JuicemanSF", "Angèle Officiel", "DamsoVEVO"), not merely a name
-976: pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool — Can this video be the clip of the song, by what YouTube Music lists: official ("OMV"), or a plain upload ("UGC") on a channel that
-992: pub struct ClipPick — The clip chosen for a song.
-998: struct ClipCandidate — A video YouTube Music lists, its kind, and the artist pages its byline links to.
-1005: fn artist_pages(runs: &Value) -> Vec<String> — The artist pages (channel ids) a byline links to.
-1016: fn clip_search(q: &str) -> Result<Vec<ClipCandidate>, String> — YouTube Music's search of videos, with the artist pages of each (the search of songs does not keep them).
-1047: fn clip_real(v: &Track) -> Result<Option<(String, String)>, String> — What YouTube itself shows of a video (YouTube Music cleans the titles: "Song (Lyrics)" becomes "Song"): its real title and its cha
-1068: fn own_channel(channel: &str, song: &Track) -> bool — Is a channel the artist's own: its name (or handle) holds the artist's ("DamsoVEVO", "JuL", "Angèle").
-1075: fn same_word(a: &str, b: &str) -> bool — Two spellings of one word of a title: the same, or a long word and the same word with one or two letters more at its end ("Breakin
-1081: fn says_official_video(title: &str) -> bool — The real title says "official video" (or clip): what a label or a director writes on the clip it posts.
-1088: fn names_an_artist(title: &str, song: &Track) -> bool — One of the song's artists is named in the title, whole.
-1098: fn channel_verified(v: &Track) -> Result<bool, String> — YouTube marks the channel of this video as verified (the tick of big channels: labels, directors, media;
-1119: fn verified_in(v: &Value) -> bool — The owner of the video in YouTube's answer carries a "verified" badge.
-1139: fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)> — The verdict on a video once its real title and channel are known: Some((own channel, says it is the clip)).
-1163: pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> — The official music video of a song, if there is one: among the videos YouTube Music lists for it ("video" side of the song, then i
-1228: fn judge_clips(t: &Track, artists: &[String], found: &[ClipCandidate], said: bool) -> Result<Option<ClipPick>, String> — The clip among these videos, if one of them is it.
-1305: fn clip_memo(t: &Track) -> Option<PathBuf> — Where the search of a song's clip is remembered (see `read_clip_memo`), next to its sound in the cache (it goes with it).
-1311: const CLIP_NONE_DAYS: u64 = 3; — Songs without a clip are searched again after this long (one may come out, and what YouTube Music lists for a song changes from on
-1315: const CLIP_MARK: &str = "c2"; — The mark of what the clip files say now: memos and offsets written before it (1.5.0 trusted any "official" video YouTube Music lis
-1317: fn unix_now() -> u64
-1323: fn read_clip_memo(s: &str) -> Option<Option<ClipPick>> — What the memo says ("c2 <clip id> <seconds> <own channel 0|1>", or "c2 none <when>"): Some(Some(clip)), Some(None) for "no clip",
-1338: fn forget_old_clips(t: &Track) — Every clip file of a song (memo, offsets, pictures) written by an older version: they may hold a wrong clip.
-1350: pub fn clip_of(t: &Track) -> Result<Option<ClipPick>, String> — The official clip of a song: remembered from an earlier search (that search takes a second or so), else searched.
-1375: static CLIP_TURNS: (std::sync::Mutex<Vec<String>>, std::sync::Condvar) — Songs whose clip is being fetched: one fetch per song at a time (the next song's clip, fetched ahead, may still be on its way when
-1377: struct ClipTurn(String);
-1380: ClipTurn::fn take(key: &str) -> ClipTurn
-1392: ClipTurn::fn drop(&mut self)
-1400: pub type ClipMap = Vec<(f64, f64)>; — Where the song is in its clip all along: from each song time on (seconds), how far ahead of the song the clip plays.
-1404: pub fn clip_for(t: &Track, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — The music video of the song `t` at `height`, found and fetched (see `fetch_clip`), or from the cache.
-1418: fn clip_name(t: &Track, clip_id: &str) -> String — The name of a song's files in the cache (its music video's files start with it too).
-1423: pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf — Where a song's music video is kept: next to its sound in the cache (they go together), one file per height.
-1428: fn write_map(id: &str, map: Option<&ClipMap>) -> String — The offsets as kept in the cache: "c2 <clip id> none", or "c2 <clip id> <from>:<offset> …".
-1437: fn read_map(s: &str, id: &str) -> Option<Option<ClipMap>> — What such a line says of the clip `id`: Some(None) when it was found not to follow the song (not fetched and compared again at eac
-1453: pub fn placed_clip(s: &str) -> Option<(String, f64)> — The clip a ".clip.sync" line is about, and how far ahead of the song it plays, when that is the same all along (within a quarter s
-1460: fn known_sync(t: &Track, id: &str) -> Option<Option<ClipMap>>
-1467: fn clip_sync(t: &Track, pick: &ClipPick) -> Option<ClipMap> — Where the song is in its clip `pick`, kept in the cache next to it.
-1489: fn song_file(t: &Track) -> Result<PathBuf, String> — The song's whole sound: the person's file, or the cache once its download is done (waited for).
-1506: fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> — Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
-1529: pub fn clip_format(h: u32) -> [String; 4] — The yt-dlp choice of a music video at `h` lines: picture only, H.264 in MP4 (what Windows always decodes), from YouTube's DASH str
-1534: pub fn to_file(id: &str, want: Want, file: &Path) -> Result<(), String> — The sound or the picture of a video whole into `file`: from YouTube itself, else by yt-dlp.
-1581: pub fn fetch_clip(t: &Track, pick: &ClipPick, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — Fetches the music video `pick` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into the cache, as
-1613: fn clip_video(clip_id: &str, h: u32, file: &Path) -> Result<(), String> — The picture of the clip `clip_id` at `h` lines into `file` (from the cache when it is there), as a plain MP4.
-1649: fn plain_clip(file: &Path) -> Result<(), String> — YouTube's DASH video comes in fragments, and Media Foundation cannot seek in those (it jumps to the end): the file is rewritten as
-1667: fn probe(file: &Path) -> String — For the log: what a video file holds (ffprobe, next to FFmpeg, when it is there).
-1682: pub fn itunes_cover(t: &Track) -> Option<String> — The album cover of a song from Apple's public search (600 px).
-1698: pub fn radio(id: &str) -> Result<Vec<Track>, String> — Songs like this one (YouTube Music's radio of a song): for autoplay and "Song radio".
-1752: pub fn video_info(id: &str) -> Result<Value, String> — What yt-dlp knows of a video, without fetching it (its language, its captions).
-1770: pub fn lang_code_ok(code: &str) -> bool — A caption language as YouTube names it ("en", "pt-BR", "fr-orig", "zh-Hans"): letters, digits, "-" and "_" only, as it goes into a
-1775: pub fn caption(id: &str, code: &str) -> Option<String> — The captions people wrote in one language (WebVTT).
-1798: pub fn cache_name(t: &Track) -> Option<String> — Where a source's sound is kept: <cache>/<name>.m4a (or .mp3 for SoundCloud).
-1805: pub fn fnv(s: &str) -> u64
-1815: pub fn cached(t: &Track) -> Option<PathBuf> — A finished copy in the cache, if any.
-1831: const SONG_FORMAT: &str = "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"; — yt-dlp's choice of a song's sound: YouTube's AAC as it is served.
-1833: const DIRECT_REST: Duration = Duration::from_secs(10 * 60); — How long the direct way rests after `DIRECT_FAILURES` failures in a row (so no song pays for it again).
-1834: const DIRECT_FAILURES: u32 = 2;
-1836: const CHUNK: u64 = 10 * 1024 * 1024; — Bytes per ranged request, as large as YouTube serves at full speed.
-1838: struct Addr
-1844: struct Ahead
-1857: static AHEAD: LazyLock<Mutex<Ahead>> = LazyLock::new(Default::default);
-1858: static AHEAD_CV: Condvar = Condvar::new();
-1860: fn ahead() -> MutexGuard<'static, Ahead>
-1864: fn resting(a: &Ahead) -> bool
-1868: fn fresh(a: &Ahead, id: &str) -> bool
-1874: pub fn resolve_ahead(tracks: &[Track]) — Asks yt-dlp, in the background and one at a time, for the audio addresses of these songs (the most likely first, at most 4).
-1919: fn find_addr(id: &str) -> Option<Addr> — The address of a song's sound, and how long it lasts (its "expire" parameter): YouTube's own answer, else yt-dlp's.
-1944: fn broken(at: direct::Sound) -> direct::Sound — (A test breaks the address as YouTube would refuse it: what follows is measured.)
-1952: fn param(url: &str, k: &str) -> Option<u64>
-1958: fn lasts(url: &str, now: u64) -> Option<Instant> — Until when an address is used: its "expire" (unix seconds), minus a margin (a song started near the end still downloads before it
-1965: fn addr_from(url: &str, now: u64) -> Option<Addr> — An address as yt-dlp prints it, with its size ("clen") when it says it.
-1974: fn take_addr(id: &str) -> Option<direct::Sound> — A fresh address of this song: the one found ahead (waited for a few seconds when it is being looked for now), else YouTube is aske
-1990: fn found_ahead(id: &str) -> Option<direct::Sound>
-2006: fn direct_failed(why: &str) — A direct download failed for good: the addresses found with it are forgotten, and after a few of them in a row, yt-dlp alone for a
-2021: fn another(id: &str, want: Want, cur: &direct::Sound, at: u64) -> Option<direct::Sound> — The address `cur` is refused (a visitor YouTube stopped serving, an address too old) after `at` bytes: another one, as another vis
-2033: const TRIES: (u32, u32) = (2, 7); — Tries of a request the network fails, before the first bytes (someone waits: yt-dlp may do better) and after (the song plays from
-2035: const ADDRESSES: u32 = 3; — Another address asked for one download when YouTube refuses the current one.
-2039: static AWAITED: Mutex<Option<String>> = Mutex::new(None); — The song someone is waiting for now, by cache name: the other downloads leave it the line until its first bytes are there (on a sl
-2041: const MANNERS: Duration = Duration::from_secs(8); — They never wait longer than this.
-2043: fn awaited() -> MutexGuard<'static, Option<String>>
-2048: pub fn fetch_now(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> — `fetch`, for a song someone pressed Play on.
-2062: fn after_you(name: &str, stop: &AtomicBool, waited: &mut (String, Duration)) — Called between two pieces of a download: waits while another song is awaited, `MANNERS` at most for each such song (`waited`: whic
-2081: type Another<'a> = &'a mut dyn FnMut(&direct::Sound, u64) -> Option<direct::Sound>;
-2086: fn download_direct(from: direct::Sound, file: &Path, stop: &AtomicBool, opened: &AtomicBool, another: Another) -> Result<(), String> — Downloads `from` into `file` in ranged requests.
-2168: static RUNNING: LazyLock<Mutex<HashMap<String, Arc<Growth>>>> — Sound fetches running now, by cache name: a second ask for the same song (the next song fetched ahead, then chosen) waits for the
-2170: fn running() -> MutexGuard<'static, HashMap<String, Arc<Growth>>>
-2175: fn first_bytes(file: &Path, g: Arc<Growth>, limit: Duration) -> Result<(PathBuf, Arc<Growth>), String> — Waits until `file` has enough bytes to start playing (or is complete), as a fetch's answer.
-2192: const FIRST_BYTES: u64 = 64 * 1024; — What the player needs before it starts (the MP4 header and the first moments of sound).
-2195: fn unregister(name: &str, g: &Arc<Growth>) — Takes a fetch out of the running ones, if it is still this one (a later fetch of the same song may be there).
-2203: const WAITING: u8 = 0;
-2205: const HANDED: u8 = 1; — The asker got its first bytes: the thread finishes the song (or cleans up after a failure).
-2207: const FAILED_EARLY: u8 = 2; — The thread failed before: the asker cleans up and calls yt-dlp.
-2209: const ABANDONED: u8 = 3; — The asker gave up waiting: same, and the thread only stops.
-2213: fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth>) -> Option<(PathBuf, Arc<Growth>)> — The direct way for a YouTube song whose address is known: Some once its first bytes are there, None when yt-dlp must do it (no add
-2288: pub const NO_YTDLP: &str = "yt-dlp missing"; — Nothing to fetch a song with yet (the window offers yt-dlp).
-2291: fn first_run(mut c: Command, format: &str, url: &str, file: &Path) -> Result<std::process::Child, String> — Starts yt-dlp on a song and waits for its first bytes (or its end, or its error).
-2329: pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> — Starts fetching a song's sound into the cache.
-2429: pub fn download(t: &Track, folder: &Path, mp3: bool, cover: Option<Vec<u8>>) -> Result<PathBuf, String> — Saves a song for good in `folder` ("Artist - Title.m4a"), with its tags and cover.
-2464: fn download_part(folder: &Path, base: &str, ext: &str, key: &str) -> PathBuf — The working copy of a download: of this song alone (two songs of the same name can be written at the same time).
-2469: fn make_download(src: &Path, src_ext: &str, part: &Path, mp3: bool) -> Result<(), String> — The sound `src` as the file `part`: an MP3, a plain M4A, or a copy.
-2500: pub fn write_tags(path: &Path, t: &Track, cover: Option<Vec<u8>>) -> Result<(), String> — Title, artist, album, cover, and where the song came from (to recognise it when the folder is scanned).
-2532: pub fn list(url: &str) -> Result<(String, Vec<Track>), String> — Songs of a playlist yt-dlp can read (SoundCloud sets, YouTube playlists): title, artist, length, page.
-2554: fn list_entries(v: &Value, soundcloud: bool) -> (String, Vec<Track>) — The songs of what yt-dlp listed (-J): its title, and its entries (or itself when it is one song).
+43: pub const REFUSED: &str — Why YouTube gives no sound, in plain words (translated in i18n.rs): every way was refused;
+44: const ADULTS: &str = "YouTube gives it only to signed-in adults";
+45: const ELSEWHERE: &str = "YouTube does not give it in your country";
+46: const GONE: &str = "YouTube does not give it any more";
+48: const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"; — Filters "songs" and "videos" of YouTube Music's search.
+49: const VIDEOS: &str = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D";
+50: const CLIENT_VERSION: &str = "1.20241023.01.00";
+52: pub fn tools_dir() -> PathBuf
+60: fn ytdlp_dir() -> PathBuf — Music's own yt-dlp: the folder build (yt-dlp_win.zip).
+64: pub fn ytdlp() -> PathBuf — The folder build when it is there, else the one-file exe shared with Plume Web.
+68: pub fn ffmpeg() -> PathBuf
+72: fn quickjs() -> PathBuf — The JavaScript runtime for yt-dlp's last way (`Way::Script`).
+75: pub fn have_ytdlp() -> bool
+78: pub fn have_ffmpeg() -> bool
+82: pub fn cache_dir() -> PathBuf
+86: fn ytdlp_url() -> String
+96: fn ytdlp_zip_url() -> Option<String> — Where the folder build comes from.
+105: fn ytdlp_zip_sum(zip_url: &str) -> Option<String> — The SHA-256 the release lists for yt-dlp_win.zip (a small file next to it): the 24 MB come only when it changed.
+110: fn release_sum(url: &str, file: &str) -> Option<String> — The SHA-256 that the SHA2-256SUMS file next to `url` (same release) lists for `file`.
+115: fn release_sum_or(url: &str, file: &str) -> Result<Option<String>, String> — `release_sum`, with Err when the list itself could not be had (no connection: worth trying again).
+127: fn ffmpeg_source() -> (String, String) — The pinned FFmpeg archive and its SHA-256.
+137: fn install_exe(url: &str, dir: &Path) -> Result<(), String> — The one-file yt-dlp.exe from `url`, kept only when the release's SHA2-256SUMS lists these very bytes.
+141: fn install_exe_steps(url: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
+162: fn install_ffmpeg(url: &str, sha256: &str, dir: &Path) -> Result<(), String> — The pinned FFmpeg: checked in memory, then only the missing programs are taken out (an FFmpeg already there, even an older one, st
+166: fn install_ffmpeg_steps(url: &str, sha256: &str, dir: &Path, progress: &mut dyn FnMut(f32)) -> Result<(), Fail>
+191: fn install_folder(url: &str, sum: Option<&str>, progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — Puts the folder build in place, atomically: unpacked beside it, checked with a run, then swapped in by renames, so `have_ytdlp()`
+243: pub fn install(with_ffmpeg: bool) -> Result<(), String> — Downloads yt-dlp (and FFmpeg if asked).
+252: fn fetch_ytdlp(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — yt-dlp when it is missing: the folder build first, the one-file exe if it cannot be had.
+274: fn renew_quickjs() — yt-dlp's JavaScript runtime, when it is missing or an older one.
+294: fn renew_ffmpeg() — The pinned FFmpeg in place of an older one.
+315: fn in_a_test() -> bool — Another tools folder than the person's.
+320: fn fetch_ffmpeg(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> — The pinned FFmpeg when it is missing.
+331: pub fn command(args: &[String]) -> Option<i32> — `plume-music.exe --install-tools [--check] [--hub]`, without a window: yt-dlp (every song from YouTube) and FFmpeg (animated cover
+350: pub fn update_tools_weekly() — YouTube changes often: yt-dlp is renewed at most once a week (on a thread).
+406: fn folder_sum() -> Option<String> — Which folder build is there: the SHA-256 of its archive.
+412: fn renew_ytdlp(was: &Option<String>) -> bool — YouTube refuses every way: is there a newer yt-dlp? Asked at once, not at the end of the week, but not more often than `RENEW`.
+438: fn cmd_youtube() -> Command — yt-dlp for a video of YouTube, as the visitor songs are served to when one is known (else it draws its own, and about one in three
+447: fn refusal(err: &str) -> bool — yt-dlp's words for a refusal that another run (another visitor) may not meet.
+453: enum Way — The ways yt-dlp asks YouTube for a file, the next one when a way is refused.
+466: Way::fn cmd(self) -> Command
+480: Way::fn patience(self) -> Duration — How long the first bytes are waited for.
+486: static WORKED: Mutex<Option<(bool, Instant)>> = Mutex::new(None); — The way that gave the last file (true: the script's), and when: tried first for a while.
+487: const WORKED_KEPT: Duration = Duration::from_secs(3600);
+490: fn worked(script: bool, began: Instant) — A way gave a file, to a run started at `began`.
+496: fn known_since(was: Option<(bool, Instant)>, script: bool, began: Instant) -> (bool, Instant) — What was learnt after that run started stays: the first moments of a song are given even by a way that YouTube has just cut in the
+499: fn worked_lately() -> Option<bool>
+505: fn about_the_song(err: &str, sure: bool) -> Option<&'static str> — yt-dlp says no because of the video, whichever way it is asked: the reason in plain words.
+522: fn about_this_pc(err: &str) -> bool — Another way of asking changes nothing: the line is too slow, or this PC refuses (its disk is full…).
+528: struct Means<'a> — What `through` needs to know, and can do.
+542: fn through<T>(m: &Means, run: &mut dyn FnMut(Way) -> Result<T, String>) -> Result<T, String> — Runs yt-dlp (`run`) one way after the other until one gives the file.
+605: fn by_ytdlp<T>(run: &mut dyn FnMut(Way) -> Result<T, String>) -> Result<T, String> — `through`, with this PC's own means.
+620: pub fn youtube_answers() -> bool — YouTube answers, whatever it says.
+625: pub fn can_ask() -> bool — Videos of YouTube can be read: yt-dlp is there, or YouTube itself can be asked.
+629: pub fn can_fetch(t: &Track) -> bool — This song can be fetched.
+633: fn cmd() -> Command
+644: fn api() -> String
+653: pub fn reachable(t: &Track) -> bool — The service this song comes from answers (whatever it says): the network is there.
+661: pub fn innertube(endpoint: &str, body: Value) -> Result<Value, String>
+666: pub fn innertube_mobile(endpoint: &str, body: Value) -> Result<Value, String> — The same answers as a phone gets them (timed lyrics are only there).
+671: pub fn innertube_visitor(endpoint: &str, body: Value, visitor: Option<&str>) -> Result<Value, String> — The same, as the visitor of an earlier answer (YouTube Music gives the rest of a long list only to it).
+683: static CALM_UNTIL: Mutex<Option<Instant>> = Mutex::new(None); — Until when the patient threads hold back (YouTube Music said "too many requests").
+688: pub fn be_patient() — From now on this thread (an import's, which asks for hundreds of songs) waits and asks again when YouTube Music says "too many req
+692: fn innertube_as(client: Value, endpoint: &str, body: Value) -> Result<Value, String>
+729: fn runs_text(v: &Value) -> String
+734: pub fn parse_clock(s: &str) -> Option<f64> — "3:22" → 202.
+745: pub fn big_thumb(url: &str, px: u32) -> String — A bigger version of a YouTube Music / Google picture (the search gives 120 px).
+753: pub fn search(q: &str) -> Result<Vec<Track>, String> — Songs of YouTube Music for `q` (title, artists, album, length, cover).
+758: pub fn search_videos(q: &str) -> Result<Vec<Track>, String> — Music videos (some songs are on YouTube Music only as their video or "official audio").
+763: pub fn explicit_badge(r: &Value) -> bool — The "E" badge of YouTube Music (explicit lyrics), on a song of a search or of a radio.
+773: pub fn video_type(v: &Value) -> String — What kind of video YouTube Music says it is: "MUSIC_VIDEO_TYPE_OMV" (the official clip), "…_ATV" (the song with its cover), "…_UGC
+787: pub fn search_uploads(q: &str) -> Result<Vec<crate::uploads::Seen>, String> — The videos YouTube Music lists for `q`, as their uploaders named them, with how many times each was seen: where the songs that nev
+791: fn uploads_in(v: &Value) -> Vec<crate::uploads::Seen>
+815: fn search_in(q: &str, filter: &str) -> Result<Vec<(Track, String)>, String> — Songs (or videos) and what kind of video each one is.
+884: pub fn suggest(q: &str) -> Vec<String> — Search suggestions while typing.
+902: pub fn bare_title(s: &str) -> String — The title without its "(feat.
+926: fn words(s: &str) -> Vec<String>
+935: pub fn score(want: &Track, got: &Track) -> f64 — How well a found song matches the wanted one (0..1): words of the title and artist, and the length.
+1002: pub fn best_of(want: &Track, results: Vec<Track>, explicit: Option<bool>) -> Option<(f64, Track)> — The best match;
+1021: pub fn find_match(want: &Track, explicit: Option<bool>) -> Option<Track> — The YouTube Music song for a song known by its title, artist and length (an imported one).
+1026: pub fn ask_match(want: &Track, explicit: Option<bool>) -> Result<Option<Track>, String> — The same, and whether YouTube Music really was asked: an error is not "nothing close".
+1030: type Search<'a> = &'a dyn Fn(&str) -> Result<Vec<Track>, String>;
+1032: fn ask_match_with(want: &Track, explicit: Option<bool>, search: Search, search_videos: Search) -> Result<Option<Track>, String>
+1050: const VERSION_WORDS: [&str; 11] — Words that only say which version a song is.
+1053: pub fn plain_title(s: &str) -> String — The title (or album) without what only names the version: "(Clean)", "[Explicit]", "(Edited Version)", "- Clean".
+1082: pub fn same_song(a: &Track, b: &Track) -> bool — Two entries of the same song (whatever their version): same title and main artist, same album or same length, lengths close.
+1106: pub fn prefer(list: Vec<Track>, explicit: Option<bool>) -> Vec<Track> — With a version wanted, a list keeps one entry per song: the wanted version, at the place of the first of the two.
+1133: pub struct Version — What a search says about the other version of a song.
+1141: pub fn find_version(t: &Track, explicit: bool) -> Result<Version, String> — Looks for the explicit (or clean) version of a song on YouTube Music.
+1147: pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version
+1163: const CLIP_JUNK: &[&str] = &[ — Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio with its cover, it
+1238: const CLIP_SAYS_CLIP: [&str; 4] = ["clip", "mv", "video", "videoclip"]; — Words of a real YouTube title that say it is the clip itself.
+1241: pub fn fold_words(s: &str) -> Vec<String> — Lowercase, without accents, words of letters and digits only: "Clip Vidéo" and "CLIP VIDEO" read the same.
+1257: fn says_clip(words: &[String]) -> bool — The title says it is the clip ("M/V" is written so by the labels of Korea).
+1262: const OTHER_TAKE: [&str; 38] = [ — Words of a bracket that make it another recording than the song without it: the clip has to say them too.
+1306: fn clip_title(title: &str) -> String — The name of a song as its clip bears it: without who is on it, without its edition ("(Radio Edit)", "(2004 Remaster)") and without
+1363: fn two_alphabets(name: &str) -> Option<(String, String)> — A name written in two alphabets ("神메뉴 God's Menu"): its words in Latin letters, and the others.
+1370: fn clip_junk(title: &str, song: &Track) -> bool — A word of the title says it is something else than the clip (a word of the song's own title or artist does not).
+1376: const OMV: &str = "MUSIC_VIDEO_TYPE_OMV"; — What YouTube Music calls an official music video, and what it calls anybody's upload.
+1377: const UGC: &str = "MUSIC_VIDEO_TYPE_UGC";
+1381: fn named_like_artist(channel: &str, song: &Track) -> bool — The channel bears exactly the name of one of the song's artists ("JuicemanSF", "Angèle Officiel", "DamsoVEVO"), not merely a name
+1395: fn says_vevo(channel: &str) -> bool — The channel calls itself a VEVO one.
+1402: fn upload_taken( — Is a plain upload (`verdict` on its real title and channel, `channel` as YouTube Music names it) the clip: on the artist's own cha
+1424: pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool — Can this video be the clip of the song, by what YouTube Music lists: official ("OMV"), or a plain upload ("UGC") on a channel that
+1445: fn far_off(song: &Track, v: &Track) -> bool — A clip much shorter than its song, or much longer: only one that says it is the clip, on the artist's own channel.
+1450: fn only_names(song: &Track, title: &str, channel: &str) -> bool — Nothing in this title but the song, its artists and the name of the channel ("米津玄師 Kenshi Yonezu - Lemon").
+1458: pub struct ClipPick — The clip chosen for a song.
+1464: struct ClipCandidate — A video YouTube Music lists, its kind, and the artist pages its byline links to.
+1471: fn artist_pages(runs: &Value) -> Vec<String> — The artist pages (channel ids) a byline links to.
+1482: fn clip_search(q: &str) -> Result<Vec<ClipCandidate>, String> — YouTube Music's search of videos, with the artist pages of each (the search of songs does not keep them).
+1513: fn clip_real(v: &Track) -> Result<Option<(String, String)>, String> — What YouTube itself shows of a video (YouTube Music cleans the titles: "Song (Lyrics)" becomes "Song"): its real title and its cha
+1534: fn own_channel(channel: &str, song: &Track) -> bool — Is a channel the artist's own: its name (or handle) holds the artist's ("DamsoVEVO", "JuL", "Angèle").
+1541: fn same_word(a: &str, b: &str) -> bool — Two spellings of one word of a title: the same, or a long word and the same word with one or two letters more at its end ("Breakin
+1547: fn says_official_video(title: &str) -> bool — The real title says "official video" (or clip): what a label or a director writes on the clip it posts.
+1554: fn names_an_artist(title: &str, song: &Track) -> bool — One of the song's artists is named in the title, whole.
+1564: fn channel_verified(v: &Track) -> Result<bool, String> — YouTube marks the channel of this video as verified (the tick of big channels: labels, directors, media;
+1585: fn verified_in(v: &Value) -> bool — The owner of the video in YouTube's answer carries a "verified" badge.
+1605: fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)> — The verdict on a video once its real title and channel are known: Some((own channel, says it is the clip)).
+1629: pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> — The official music video of a song, if there is one: among the videos YouTube Music lists for it ("video" side of the song, then i
+1698: fn judge_clips(t: &Track, artists: &[String], found: &[ClipCandidate], said: bool) -> Result<Option<ClipPick>, String> — The clip among these videos, if one of them is it.
+1776: fn clip_memo(t: &Track) -> Option<PathBuf> — Where the search of a song's clip is remembered (see `read_clip_memo`), next to its sound in the cache (it goes with it).
+1782: const CLIP_NONE_DAYS: u64 = 3; — Songs without a clip are searched again after this long (one may come out, and what YouTube Music lists for a song changes from on
+1787: const CLIP_MARK: &str = "c3"; — The mark of what the clip files say now: memos and offsets written before it (1.5.0 trusted any "official" video YouTube Music lis
+1789: fn unix_now() -> u64
+1795: fn read_clip_memo(s: &str) -> Option<Option<ClipPick>> — What the memo says ("c3 <clip id> <seconds> <own channel 0|1>", or "c3 none <when>"): Some(Some(clip)), Some(None) for "no clip",
+1810: fn forget_old_clips(t: &Track) — Every clip file of a song (memo, offsets, pictures) written by an older version: they may hold a wrong clip.
+1822: pub fn clip_of(t: &Track) -> Result<Option<ClipPick>, String> — The official clip of a song: remembered from an earlier search (that search takes a second or so), else searched.
+1851: static CLIP_TURNS: (std::sync::Mutex<Vec<String>>, std::sync::Condvar) — Songs whose clip is being fetched: one fetch per song at a time (the next song's clip, fetched ahead, may still be on its way when
+1853: struct ClipTurn(String);
+1856: ClipTurn::fn take(key: &str) -> ClipTurn
+1868: ClipTurn::fn drop(&mut self)
+1876: pub type ClipMap = Vec<(f64, f64)>; — Where the song is in its clip all along: from each song time on (seconds), how far ahead of the song the clip plays.
+1880: pub fn clip_for(t: &Track, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — The music video of the song `t` at `height`, found and fetched (see `fetch_clip`), or from the cache.
+1894: fn clip_name(t: &Track, clip_id: &str) -> String — The name of a song's files in the cache (its music video's files start with it too).
+1899: pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf — Where a song's music video is kept: next to its sound in the cache (they go together), one file per height.
+1904: fn write_map(id: &str, map: Option<&ClipMap>) -> String — The offsets as kept in the cache: "c3 <clip id> none", or "c3 <clip id> <from>:<offset> …".
+1913: fn read_map(s: &str, id: &str) -> Option<Option<ClipMap>> — What such a line says of the clip `id`: Some(None) when it was found not to follow the song (not fetched and compared again at eac
+1929: pub fn placed_clip(s: &str) -> Option<(String, f64)> — The clip a ".clip.sync" line is about, and how far ahead of the song it plays, when that is the same all along (within a quarter s
+1936: fn known_sync(t: &Track, id: &str) -> Option<Option<ClipMap>>
+1943: fn clip_sync(t: &Track, pick: &ClipPick) -> Option<ClipMap> — Where the song is in its clip `pick`, kept in the cache next to it.
+1965: fn song_file(t: &Track) -> Result<PathBuf, String> — The song's whole sound: the person's file, or the cache once its download is done (waited for).
+1982: fn clip_offset(t: &Track, clip_id: &str) -> Result<Option<ClipMap>, String> — Compares the song's sound with its clip's (fetched for that, then deleted): see `align`.
+2005: pub fn clip_format(h: u32) -> [String; 4] — The yt-dlp choice of a music video at `h` lines: picture only, H.264 in MP4 (what Windows always decodes), from YouTube's DASH str
+2010: pub fn to_file(id: &str, want: Want, file: &Path) -> Result<(), String> — The sound or the picture of a video whole into `file`: from YouTube itself, else by yt-dlp.
+2051: fn error_line(err: &str) -> String — What yt-dlp says went wrong.
+2058: pub fn fetch_clip(t: &Track, pick: &ClipPick, height: u32) -> Result<Option<(PathBuf, ClipMap)>, String> — Fetches the music video `pick` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into the cache, as
+2090: fn clip_video(clip_id: &str, h: u32, file: &Path) -> Result<(), String> — The picture of the clip `clip_id` at `h` lines into `file` (from the cache when it is there), as a plain MP4.
+2126: fn plain_clip(file: &Path) -> Result<(), String> — YouTube's DASH video comes in fragments, and Media Foundation cannot seek in those (it jumps to the end): the file is rewritten as
+2144: fn probe(file: &Path) -> String — For the log: what a video file holds (ffprobe, next to FFmpeg, when it is there).
+2159: pub fn itunes_cover(t: &Track) -> Option<String> — The album cover of a song from Apple's public search (600 px).
+2175: pub fn radio(id: &str) -> Result<Vec<Track>, String> — Songs like this one (YouTube Music's radio of a song): for autoplay and "Song radio".
+2229: pub fn video_info(id: &str) -> Result<Value, String> — What yt-dlp knows of a video, without fetching it (its language, its captions).
+2247: pub fn lang_code_ok(code: &str) -> bool — A caption language as YouTube names it ("en", "pt-BR", "fr-orig", "zh-Hans"): letters, digits, "-" and "_" only, as it goes into a
+2252: pub fn caption(id: &str, code: &str) -> Option<String> — The captions people wrote in one language (WebVTT).
+2275: pub fn cache_name(t: &Track) -> Option<String> — Where a source's sound is kept: <cache>/<name>.m4a (or .mp3 for SoundCloud).
+2282: pub fn fnv(s: &str) -> u64
+2292: pub fn cached(t: &Track) -> Option<PathBuf> — A finished copy in the cache, if any.
+2308: const SONG_FORMAT: &str = "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"; — yt-dlp's choice of a song's sound: YouTube's AAC as it is served.
+2310: const DIRECT_REST: Duration = Duration::from_secs(10 * 60); — How long the direct way rests after `DIRECT_FAILURES` failures in a row (so no song pays for it again).
+2311: const DIRECT_FAILURES: u32 = 2;
+2313: const CHUNK: u64 = 10 * 1024 * 1024; — Bytes per ranged request, as large as YouTube serves at full speed.
+2315: struct Addr
+2321: struct Ahead
+2334: static AHEAD: LazyLock<Mutex<Ahead>> = LazyLock::new(Default::default);
+2335: static AHEAD_CV: Condvar = Condvar::new();
+2337: fn ahead() -> MutexGuard<'static, Ahead>
+2341: fn resting(a: &Ahead) -> bool
+2345: fn fresh(a: &Ahead, id: &str) -> bool
+2351: pub fn resolve_ahead(tracks: &[Track]) — Asks yt-dlp, in the background and one at a time, for the audio addresses of these songs (the most likely first, at most 4).
+2396: fn find_addr(id: &str) -> Option<Addr> — The address of a song's sound, and how long it lasts (its "expire" parameter): YouTube's own answer, else yt-dlp's.
+2422: fn broken(at: direct::Sound) -> direct::Sound — (A test breaks the address as YouTube would refuse it: what follows is measured.)
+2430: fn param(url: &str, k: &str) -> Option<u64>
+2436: fn lasts(url: &str, now: u64) -> Option<Instant> — Until when an address is used: its "expire" (unix seconds), minus a margin (a song started near the end still downloads before it
+2443: fn addr_from(url: &str, now: u64) -> Option<Addr> — An address as yt-dlp prints it, with its size ("clen") when it says it.
+2452: fn take_addr(id: &str) -> Option<direct::Sound> — A fresh address of this song: the one found ahead (waited for a few seconds when it is being looked for now), else YouTube is aske
+2468: fn found_ahead(id: &str) -> Option<direct::Sound>
+2485: fn direct_failed(why: &str) — A direct download failed for good: the addresses found with it are forgotten, and after a few of them in a row, yt-dlp alone for a
+2504: fn another(id: &str, want: Want, cur: &direct::Sound, at: u64) -> Option<direct::Sound> — The address `cur` is refused (a visitor YouTube stopped serving, an address too old) after `at` bytes: another one, as another vis
+2516: const TRIES: (u32, u32) = (2, 7); — Tries of a request the network fails, before the first bytes (someone waits: yt-dlp may do better) and after (the song plays from
+2518: const ADDRESSES: u32 = 3; — Another address asked for one download when YouTube refuses the current one.
+2522: static AWAITED: Mutex<Option<String>> = Mutex::new(None); — The song someone is waiting for now, by cache name: the other downloads leave it the line until its first bytes are there (on a sl
+2524: const MANNERS: Duration = Duration::from_secs(8); — They never wait longer than this.
+2526: fn awaited() -> MutexGuard<'static, Option<String>>
+2531: pub fn fetch_now(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> — `fetch`, for a song someone pressed Play on.
+2545: fn after_you(name: &str, stop: &AtomicBool, waited: &mut (String, Duration)) — Called between two pieces of a download: waits while another song is awaited, `MANNERS` at most for each such song (`waited`: whic
+2564: type Another<'a> = &'a mut dyn FnMut(&direct::Sound, u64) -> Option<direct::Sound>;
+2569: fn download_direct(from: direct::Sound, file: &Path, stop: &AtomicBool, opened: &AtomicBool, another: Another) -> Result<(), String> — Downloads `from` into `file` in ranged requests.
+2651: static RUNNING: LazyLock<Mutex<HashMap<String, Arc<Growth>>>> — Sound fetches running now, by cache name: a second ask for the same song (the next song fetched ahead, then chosen) waits for the
+2653: fn running() -> MutexGuard<'static, HashMap<String, Arc<Growth>>>
+2658: fn first_bytes(file: &Path, g: Arc<Growth>, limit: Duration) -> Result<(PathBuf, Arc<Growth>), String> — Waits until `file` has enough bytes to start playing (or is complete), as a fetch's answer.
+2675: const FIRST_BYTES: u64 = 64 * 1024; — What the player needs before it starts (the MP4 header and the first moments of sound).
+2678: fn unregister(name: &str, g: &Arc<Growth>) — Takes a fetch out of the running ones, if it is still this one (a later fetch of the same song may be there).
+2686: const WAITING: u8 = 0;
+2688: const HANDED: u8 = 1; — The asker got its first bytes: the thread finishes the song (or cleans up after a failure).
+2690: const FAILED_EARLY: u8 = 2; — The thread failed before: the asker cleans up and calls yt-dlp.
+2692: const ABANDONED: u8 = 3; — The asker gave up waiting: same, and the thread only stops.
+2696: fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth>) -> Option<(PathBuf, Arc<Growth>)> — The direct way for a YouTube song whose address is known: Some once its first bytes are there, None when yt-dlp must do it (no add
+2777: pub const NO_YTDLP: &str = "yt-dlp missing"; — Nothing to fetch a song with yet (the window offers yt-dlp).
+2779: const TOO_SLOW: &str = "timed out";
+2782: fn first_run(mut c: Command, format: &str, url: &str, file: &Path, patience: Duration) -> Result<std::process::Child, String> — Starts yt-dlp on a song and waits for its first bytes (or its end, or its error).
+2820: pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> — Starts fetching a song's sound into the cache.
+2930: pub fn download(t: &Track, folder: &Path, mp3: bool, cover: Option<Vec<u8>>) -> Result<PathBuf, String> — Saves a song for good in `folder` ("Artist - Title.m4a"), with its tags and cover.
+2965: fn download_part(folder: &Path, base: &str, ext: &str, key: &str) -> PathBuf — The working copy of a download: of this song alone (two songs of the same name can be written at the same time).
+2970: fn make_download(src: &Path, src_ext: &str, part: &Path, mp3: bool) -> Result<(), String> — The sound `src` as the file `part`: an MP3, a plain M4A, or a copy.
+3001: pub fn write_tags(path: &Path, t: &Track, cover: Option<Vec<u8>>) -> Result<(), String> — Title, artist, album, cover, and where the song came from (to recognise it when the folder is scanned).
+3033: pub fn list(url: &str) -> Result<(String, Vec<Track>), String> — Songs of a playlist yt-dlp can read (SoundCloud sets, YouTube playlists): title, artist, length, page.
+3055: fn list_entries(v: &Value, soundcloud: bool) -> (String, Vec<Track>) — The songs of what yt-dlp listed (-J): its title, and its entries (or itself when it is one song).
 
 ## apps/music/src/zip.rs
 9: fn u16le(d: &[u8], i: usize) -> usize

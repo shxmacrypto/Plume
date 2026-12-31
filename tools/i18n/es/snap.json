@@ -255,5 +255,6 @@
  "253": "Rosa",
  "254": "Negro",
  "255": "Blanco",
- "256": "La captura se conserva en el historial."
+ "256": "La captura se conserva en el historial.",
+ "257": "La grabación se cortó un momento y siguió sola. Está en {} archivos."
 }

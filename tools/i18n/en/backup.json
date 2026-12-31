@@ -1018,6 +1018,241 @@
    "fr": "Trop gros pour ce disque."
   },
   {
+   "id": 234,
+   "en": "This file of the backup is damaged: it cannot be read.",
+   "fr": "Ce fichier de la sauvegarde est abîmé : il ne peut pas être lu."
+  },
+  {
+   "id": 235,
+   "en": "The files of this folder are encrypted by Plume Backup. To open them: Plume Backup, Restore, “Open other backups…”, then this drive and the password.",
+   "fr": "Les fichiers de ce dossier sont chiffrés par Plume Backup. Pour les ouvrir : Plume Backup, Restaurer, « Ouvrir d'autres sauvegardes… », puis ce disque et le mot de passe."
+  },
+  {
+   "id": 236,
+   "en": "This Windows account cannot read the key of this encrypted backup. Open Restore and type the password.",
+   "fr": "Ce compte Windows ne peut pas lire la clé de cette sauvegarde chiffrée. Ouvrez Restaurer et tapez le mot de passe."
+  },
+  {
+   "id": 237,
+   "en": "The password needs at least {} characters.",
+   "fr": "Le mot de passe doit avoir au moins {} caractères."
+  },
+  {
+   "id": 238,
+   "en": "The two passwords are not the same.",
+   "fr": "Les deux mots de passe ne sont pas les mêmes."
+  },
+  {
+   "id": 239,
+   "en": "This does not open these backups. Check the password, or type the recovery text.",
+   "fr": "Cela n'ouvre pas ces sauvegardes. Vérifiez le mot de passe, ou tapez le texte de secours."
+  },
+  {
+   "id": 240,
+   "en": "Save the recovery text",
+   "fr": "Enregistrer le texte de secours"
+  },
+  {
+   "id": 241,
+   "en": "Text",
+   "fr": "Texte"
+  },
+  {
+   "id": 242,
+   "en": "Recovery text of “{}”",
+   "fr": "Texte de secours de « {} »"
+  },
+  {
+   "id": 243,
+   "en": "To use it: Plume Backup, Restore, “Open other backups…”, then the drive. Type this text in the place of the password.",
+   "fr": "Pour s'en servir : Plume Backup, Restaurer, « Ouvrir d'autres sauvegardes… », puis le disque. Tapez ce texte à la place du mot de passe."
+  },
+  {
+   "id": 244,
+   "en": "Saved: {}",
+   "fr": "Enregistré : {}"
+  },
+  {
+   "id": 245,
+   "en": "Encryption",
+   "fr": "Chiffrement"
+  },
+  {
+   "id": 246,
+   "en": "Recovery text…",
+   "fr": "Texte de secours…"
+  },
+  {
+   "id": 247,
+   "en": "Another PC asks for the password to restore. The password cannot be changed.",
+   "fr": "Un autre PC demande le mot de passe pour restaurer. Le mot de passe ne peut pas être changé."
+  },
+  {
+   "id": 248,
+   "en": "This backup is encrypted",
+   "fr": "Cette sauvegarde est chiffrée"
+  },
+  {
+   "id": 249,
+   "en": "Encryption is chosen when a plan is made. To encrypt these folders, make a new plan.",
+   "fr": "Le chiffrement se choisit à la création d'un plan. Pour chiffrer ces dossiers, créez un nouveau plan."
+  },
+  {
+   "id": 250,
+   "en": "On this PC, your Windows account restores the files without asking. If the password is forgotten and the recovery text is lost, nobody can open these backups any more. The password cannot be changed later.",
+   "fr": "Sur ce PC, votre compte Windows restaure les fichiers sans rien demander. Si le mot de passe est oublié et le texte de secours perdu, plus personne ne peut ouvrir ces sauvegardes. Le mot de passe ne peut pas être changé ensuite."
+  },
+  {
+   "id": 263,
+   "en": "Only the password or the recovery text opens the files. Their names, sizes and dates stay visible.",
+   "fr": "Seul le mot de passe ou le texte de secours ouvre les fichiers. Leurs noms, tailles et dates restent visibles."
+  },
+  {
+   "id": 252,
+   "en": "Encrypt this backup",
+   "fr": "Chiffrer cette sauvegarde"
+  },
+  {
+   "id": 253,
+   "en": "Password",
+   "fr": "Mot de passe"
+  },
+  {
+   "id": 254,
+   "en": "The same password again",
+   "fr": "Le même mot de passe encore une fois"
+  },
+  {
+   "id": 255,
+   "en": "These backups are encrypted.",
+   "fr": "Ces sauvegardes sont chiffrées."
+  },
+  {
+   "id": 256,
+   "en": "Type their password, or the recovery text, to restore the files.",
+   "fr": "Tapez leur mot de passe, ou le texte de secours, pour restaurer les fichiers."
+  },
+  {
+   "id": 257,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 258,
+   "en": "Password or recovery text",
+   "fr": "Mot de passe ou texte de secours"
+  },
+  {
+   "id": 259,
+   "en": "It opens the backup if the password is forgotten. Print it, or save it away from the backup drive: whoever has it can read the files. It can be shown again in the plan, on this PC.",
+   "fr": "Il ouvre la sauvegarde si le mot de passe est oublié. Imprimez-le, ou enregistrez-le ailleurs que sur le disque de sauvegarde : qui l'a peut lire les fichiers. Il peut être montré à nouveau dans le plan, sur ce PC."
+  },
+  {
+   "id": 260,
+   "en": "Save as a file…",
+   "fr": "Enregistrer dans un fichier…"
+  },
+  {
+   "id": 261,
+   "en": "Type the password",
+   "fr": "Taper le mot de passe"
+  },
+  {
+   "id": 215,
+   "en": "Another file has the same name, except for its capitals.",
+   "fr": "Un autre fichier a le même nom, aux majuscules près."
+  },
+  {
+   "id": 216,
+   "en": "The copy does not match the original.",
+   "fr": "La copie ne correspond pas à l'original."
+  },
+  {
+   "id": 217,
+   "en": "A folder has this name.",
+   "fr": "Un dossier porte ce nom."
+  },
+  {
+   "id": 218,
+   "en": "The file that is there could not be kept.",
+   "fr": "Le fichier déjà en place n'a pas pu être gardé."
+  },
+  {
+   "id": 219,
+   "en": "No backup for {} days",
+   "fr": "Aucune sauvegarde depuis {} jours"
+  },
+  {
+   "id": 220,
+   "en": "Not backed up yet",
+   "fr": "Pas encore sauvegardé"
+  },
+  {
+   "id": 221,
+   "en": "The folders or the destination changed after the last backup, which does not cover them.",
+   "fr": "Les dossiers ou la destination ont changé après la dernière sauvegarde, qui ne les couvre pas."
+  },
+  {
+   "id": 222,
+   "en": "One file is only in the cloud (OneDrive or another): this backup does not hold it as it is now.",
+   "fr": "Un fichier est seulement dans le cloud (OneDrive ou autre) : cette sauvegarde ne l'a pas dans son état actuel."
+  },
+  {
+   "id": 223,
+   "en": "{} files are only in the cloud (OneDrive or another): this backup does not hold them as they are now.",
+   "fr": "{} fichiers sont seulement dans le cloud (OneDrive ou autre) : cette sauvegarde ne les a pas dans leur état actuel."
+  },
+  {
+   "id": 224,
+   "en": "Download and back up",
+   "fr": "Télécharger et sauvegarder"
+  },
+  {
+   "id": 225,
+   "en": "Leave them out",
+   "fr": "Les laisser de côté"
+  },
+  {
+   "id": 226,
+   "en": "Back up files that are only in the cloud",
+   "fr": "Sauvegarder les fichiers qui sont seulement dans le cloud"
+  },
+  {
+   "id": 227,
+   "en": "OneDrive and others can keep a file online only. Backing it up downloads it to this PC.",
+   "fr": "OneDrive et d'autres peuvent garder un fichier seulement en ligne. Le sauvegarder le télécharge sur ce PC."
+  },
+  {
+   "id": 228,
+   "en": "Files that could not be restored",
+   "fr": "Fichiers qui n'ont pas pu être restaurés"
+  },
+  {
+   "id": 229,
+   "en": "They could not be read from the backup, or written where they go. The backup still holds what it held.",
+   "fr": "Ils n'ont pas pu être lus dans la sauvegarde, ou écrits à leur place. La sauvegarde contient toujours ce qu'elle contenait."
+  },
+  {
+   "id": 230,
+   "en": "Open other backups…",
+   "fr": "Ouvrir d'autres sauvegardes…"
+  },
+  {
+   "id": 231,
+   "en": "Folder or drive that holds the backups",
+   "fr": "Dossier ou disque qui contient les sauvegardes"
+  },
+  {
+   "id": 232,
+   "en": "There are no backups made by Plume Backup there.",
+   "fr": "Il n'y a pas de sauvegarde faite par Plume Backup à cet endroit."
+  },
+  {
+   "id": 264,
+   "en": "These backups belong to no plan of this PC: “Restore to…” puts the selection back where you choose.",
+   "fr": "Ces sauvegardes ne viennent d'aucun plan de ce PC : « Restaurer vers… » remet la sélection où vous voulez."
+  },
+  {
    "id": 213,
    "en": "The backups do not hold it yet.",
    "fr": "Les sauvegardes ne le contiennent pas encore."

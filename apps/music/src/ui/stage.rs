@@ -64,6 +64,9 @@ pub struct Stage {
     /// The line after it, planned ahead: its glass is made a word at each image, before it is needed.
     ahead: Option<(usize, Plan)>,
     pub stirred: Instant,
+    /// Since when it is not shown, once it was (what it was drawn with is given back a moment later).
+    left: Option<Instant>,
+    shown: bool,
     /// The line shown still lacks some of its glass: images go on until it has it all, even while the song is paused.
     pub making: bool,
     /// How much the line is there during a crossfade of the songs (1 otherwise).
@@ -95,6 +98,8 @@ impl Stage {
             shake_held: None,
             ahead: None,
             stirred: long_ago,
+            left: None,
+            shown: false,
             seen: Vec::new(),
             making: false,
             op: 1.0,
@@ -105,6 +110,12 @@ impl Stage {
             #[cfg(feature = "test-hook")]
             made: 0,
         }
+    }
+
+    /// What it made for its words is dropped (made again by the next image that shows it).
+    pub fn rest(&mut self) {
+        (self.laid, self.ahead) = (None, None);
+        (self.words, self.shapes, self.cuts) = (Vec::new(), HashMap::new(), HashMap::new());
     }
 
     /// The way out is on screen (the pointer moved a moment ago).
@@ -222,6 +233,20 @@ impl App {
         self.stage.on && self.now_open
     }
 
+    /// Every tick: a few seconds after the stage was left, its words and the glass's own pictures are given back.
+    pub(super) fn stage_tick(&mut self) {
+        if self.staged() {
+            (self.stage.shown, self.stage.left) = (true, None);
+        } else if self.stage.shown && self.stage.left.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(5) {
+            (self.stage.shown, self.stage.left) = (false, None);
+            self.stage.rest();
+            // (liquid glass: the window itself goes on using it)
+            if !self.set.glass {
+                self.win.glass_rest();
+            }
+        }
+    }
+
     pub fn toggle_stage(&mut self) {
         self.stage.on = !self.stage.on;
         self.stage.since = Instant::now();
@@ -230,8 +255,7 @@ impl App {
         self.menu = None;
         self.stage.ahead = None;
         if !self.stage.on {
-            self.stage.words.clear();
-            self.stage.shapes.clear();
+            self.stage.rest();
         }
     }
 

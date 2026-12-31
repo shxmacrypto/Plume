@@ -1,6 +1,6 @@
 [package]
 name = "plume-fex"
-version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.1.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume FEx: a fast, native file explorer for Windows 10 and 11, with Everything-style search."
@@ -20,11 +20,10 @@ plume-ui = { path = "../../crates/plume-ui" }
 plume-update = { path = "../../crates/plume-update" }
 serde_json = "1"
 # ZIP with a password (AES-256), read and written in the program itself: no C code, no extra compression formats
-zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs", "aes-crypto"] }
 # 7z with a password (AES-256, file names hidden), read and written here too, in Rust
-sevenz-rust2 = { version = "0.25", default-features = false, features = ["aes256", "compress", "util", "bzip2", "ppmd"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "compress", "util", "bzip2", "ppmd"] }
 windows-core = "0.61"
-windows-numerics = "0.2"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
@@ -37,6 +36,7 @@ windows = { version = "0.61", features = [
     "Win32_Graphics_Imaging",
     "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_IndexServer",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",

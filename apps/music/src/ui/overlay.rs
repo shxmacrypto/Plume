@@ -189,7 +189,7 @@ fn in_sight([x, y, w, h]: [i32; 4], work: &RECT) -> bool {
 }
 
 /// The window would be seen there now (the screen it was left on may be gone).
-fn on_a_screen(r: [i32; 4]) -> bool {
+pub(super) fn on_a_screen(r: [i32; 4]) -> bool {
     let rc = RECT { left: r[0], top: r[1], right: r[0] + r[2], bottom: r[1] + r[3] };
     work_area(unsafe { MonitorFromRect(&rc, MONITOR_DEFAULTTONULL) }).is_some_and(|w| in_sight(r, &w))
 }

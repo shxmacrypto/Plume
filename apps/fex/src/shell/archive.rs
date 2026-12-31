@@ -601,6 +601,7 @@ fn unzip(zip: &mut ZipArchive<BufReader<File>>, dest: &Path, password: Option<&s
     // ce qui peut encore être écrit, toutes entrées comprises
     let (left, hit) = (Cell::new(cap.limit()), Cell::new(false));
     let mut names = Names::default();
+    let mut longer = None;
     for i in 0..zip.len() {
         if cap.work.stopping() {
             return Err(Failure::Stopped);
@@ -634,17 +635,21 @@ fn unzip(zip: &mut ZipArchive<BufReader<File>>, dest: &Path, password: Option<&s
         }
         if let Err(e) = copied {
             let text = e.to_string().to_lowercase();
-            return Err(if text.contains("auth") || text.contains("checksum") || text.contains("crc") || text.contains("corrupt") {
-                Failure::WrongPassword
-            } else {
-                e.into()
-            });
+            if password.is_some() && text.contains("declared uncompressed size") {
+                longer = Some((i, entry.encrypted()));
+                break;
+            }
+            return Err(if ["auth", "checksum", "crc", "corrupt", "deflate"].iter().any(|k| text.contains(k)) { Failure::WrongPassword } else { e.into() });
         }
         if let Some(t) = entry.last_modified().and_then(file_time) {
             let _ = file.set_modified(t);
         }
     }
-    Ok(())
+    let Some((i, locked)) = longer else { return Ok(()) };
+    // it gave more bytes than it says: it lies, but the old ZIP protection checks one byte of the password only, and a
+    // wrong password gives this too
+    let aes = zip.get_aes_verification_key_and_salt(i).is_ok_and(|k| k.is_some());
+    Err(if locked && !aes { Failure::WrongPassword } else { Failure::Grew })
 }
 
 /// 7z : sans chiffrement ni nom hors de l'ASCII, bsdtar s'en charge ; sinon, on le lit ici.
@@ -1183,6 +1188,70 @@ mod tests {
         std::fs::create_dir(&here).unwrap();
         assert!(extract_here(&locked, &here, Some("pw"), &Work::default(), skip).is_err());
         assert!(list(&here).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A protected 7z asks as much work of its password as 7-Zip's own (2^19 rounds, written next to the method's number).
+    #[test]
+    fn a_locked_7z_is_as_strong_as_7_zips() {
+        let dir = scratch("strong");
+        let file = dir.join("a.7z");
+        compress_locked(&file, &dir, &["Dossier".to_string()], "pw", Format::SevenZ, &Work::default()).unwrap();
+        let raw = std::fs::read(&file).unwrap();
+        let aes = raw.windows(4).rposition(|w| w == [0x06, 0xF1, 0x07, 0x01]).unwrap();
+        assert!(raw[aes + 5] & 0x3F >= 19, "{}", raw[aes + 5] & 0x3F);
+        extract_new(&file, &dir.join("out"), Some("pw"), &Work::default()).unwrap();
+        assert_eq!(std::fs::read(dir.join("out").join("Dossier").join("été.txt")).unwrap(), "bonjour".as_bytes());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The old ZIP protection lets one wrong password in 256 through to the content: it is still told as wrong.
+    #[test]
+    fn a_wrong_password_of_an_old_zip_is_told_as_wrong() {
+        use zip::unstable::write::FileOptionsExt;
+        let dir = scratch("old-lock");
+        let file = dir.join("old.zip");
+        let mut zip = ZipWriter::new(BufWriter::new(File::create(&file).unwrap()));
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zip.start_file("a.txt", options.with_deprecated_encryption(b"pw").unwrap()).unwrap();
+        zip.write_all("one line, then another\n".repeat(9).as_bytes()).unwrap();
+        zip.finish().unwrap().flush().unwrap();
+        extract_new(&file, &dir.join("good"), Some("pw"), &Work::default()).unwrap();
+        let mut told = std::collections::BTreeMap::new();
+        for i in 0..2000 {
+            let r = extract_new(&file, &dir.join("out"), Some(&format!("no{i}")), &Work::default());
+            *told.entry(format!("{r:?}")).or_insert(0) += 1;
+        }
+        assert_eq!(told.keys().collect::<Vec<_>>(), ["Err(WrongPassword)"], "{told:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A protected entry that says it is longer than the file: its data ends before the code that proves nobody changed
+    /// it, so it is refused, not given unproven.
+    #[test]
+    fn a_locked_entry_cut_before_its_proof_is_refused() {
+        let dir = scratch("unproven");
+        for method in [CompressionMethod::Deflated, CompressionMethod::Stored] {
+            let file = dir.join("cut.zip");
+            let mut zip = ZipWriter::new(BufWriter::new(File::create(&file).unwrap()));
+            let options = SimpleFileOptions::default().compression_method(method).with_aes_encryption(AesMode::Aes256, "pw");
+            zip.start_file("sum.txt", options).unwrap();
+            zip.write_all(b"pay 100").unwrap();
+            zip.finish().unwrap().flush().unwrap();
+            extract_new(&file, &dir.join("good"), Some("pw"), &Work::default()).unwrap();
+            assert_eq!(std::fs::read(dir.join("good").join("sum.txt")).unwrap(), b"pay 100");
+            std::fs::remove_dir_all(dir.join("good")).unwrap();
+            // (the packed size, in the entry's own header and in the table of contents)
+            let mut raw = std::fs::read(&file).unwrap();
+            let table = raw.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+            for at in [18, table + 20] {
+                raw[at..at + 4].copy_from_slice(&5000u32.to_le_bytes());
+            }
+            std::fs::write(&file, raw).unwrap();
+            let r = extract_new(&file, &dir.join("out"), Some("pw"), &Work::default());
+            assert!(r.is_err(), "{method:?}: given without its proof");
+            assert!(!dir.join("out").exists(), "{method:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

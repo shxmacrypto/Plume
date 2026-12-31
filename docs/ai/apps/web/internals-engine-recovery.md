@@ -14,6 +14,7 @@ Read this when you change how Plume Web starts or replaces WebView2, what happen
 
 | What | Then |
 |---|---|
+| WebView2 does not make the page of a tab (`build_view`) | `no_view`: asked again after 0.3, 1.5 and 5 s (`AGAIN`; once only after a time-out), the tab shown as loading; then info bar `noview` with Reload. `has_view` forgets the count and the bar |
 | Page of a tab on screen | `page_fell`: loaded again once by its address (`revive`) with the toast `page-crash`; a second time within a minute: info bar `crash` with Reload |
 | Page of a tab in the background | `Tab.dead`; `activate` loads it again |
 | Page that no longer answers | info bar `hung`: Stop it → `stop_page` finds its process in `Ev::Procs`, ends it, then as above |
@@ -39,7 +40,7 @@ Read this when you change how Plume Web starts or replaces WebView2, what happen
 ## Files (`src/store.rs`)
 
 - Read: `store::json`, `bytes`. `Absent`, `Good`, `Damaged` (set aside as `<name>.broken.<ext>`, up to 3), `Held` (asked again for about 0.6 s, then frozen: nothing is written over it this session).
-- Write: `store::write`: `.tmp`, `sync_all`, rename; refuses a frozen file. `plume.json` goes through `save_state` (own thread, only the latest state), `flush` waits for it at the end.
+- Write: `store::write`: `.tmp`, `sync_all`, rename; refuses a frozen file. `plume.json` goes through `save_state` (own thread, only the latest state), `flush` waits for it at the end. `store::later(path, data)` gives another file to the same thread (`stats.json`): never flush a file to the disk on the window's thread for something nobody waits for.
 - `plume.bak`: copy of `plume.json` from the last good read, renewed every 12 h; used when `plume.json` is damaged or gone. `store::forget_backup` when something is erased on purpose (history, clear all, clear on exit) makes the next write replace the copy too.
 - `plume.json` held at the start: a box (Cancel, Try again, Continue without it) before anything else; "Continue" writes nothing over it.
 - `App::cont_gc` (folders of deleted containers) only runs when `plume.json` was really read.

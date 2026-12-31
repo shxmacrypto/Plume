@@ -78,6 +78,8 @@ pub mod test {
         pub on: bool,
         pub choose: Option<String>,
         pub last: Vec<String>,
+        /// Where it would have opened, on the screen.
+        pub at: (i32, i32),
     }
     thread_local! { pub static TEST: RefCell<TestMenu> = RefCell::new(TestMenu::default()); }
 }
@@ -128,6 +130,7 @@ unsafe fn track(win: &Window, h: HMENU, at: (i32, i32), flags: u32) -> u32 {
                 entries(h, "", &mut all, 0);
                 return test::TEST.with(|t| {
                     let mut t = t.borrow_mut();
+                    t.at = at;
                     t.last = all.iter().map(|(_, text)| text.clone()).collect();
                     let wanted = t.choose.take();
                     wanted

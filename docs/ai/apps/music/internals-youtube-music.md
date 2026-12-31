@@ -26,6 +26,7 @@ Files: `src/yt.rs` (sections "search", "explicit and clean versions", `radio`, `
 - Each result becomes `Track { key: "yt:<id>", yt: Some(id), explicit: explicit_badge(r), .. }`. `explicit_badge` looks for `MUSIC_EXPLICIT_BADGE` or an accessibility label "explicit" in `badges`/`subtitleBadges`.
 - Artist page ids met in results are recorded with `artist::learn(key, pages)` (for artist links later).
 - `video_type` reads `musicVideoType` (`MUSIC_VIDEO_TYPE_OMV` official clip, `_ATV` song with cover, `_UGC` upload…).
+- Unreleased songs in a search (`App::run_search`): when the words typed hold a leak word (`uploads::asked`: unreleased, leak, snippet, demo, inédit…) the videos are asked at the same time as the songs and their section comes first; otherwise they are asked only after the songs, when no song found holds the words typed, and their section comes below. `search_uploads` / `uploads_in` give title, channel, length and views; `uploads::among` chooses (8 at most), by the artists of the songs found; when the words hold a leak word and none of those artists is named in them (`artist::named_in`; "juice wrld snippet" finds only songs by others), the song search is made once more without the leak word (`uploads::plain`), in the background, after the songs are shown.
 - `suggest(q)`: `music/get_search_suggestions`, at most 8 strings.
 
 ## Matching a known song (imports, Jam bridge, versions)

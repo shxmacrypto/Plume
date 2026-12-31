@@ -4,7 +4,7 @@ Read this when you change painting (`src/ui/paint.rs`, `src/ui/views.rs`, `src/u
 
 ## Layout constants (`src/ui/mod.rs`)
 
-`LIST_W` 320, `ROW_H` 52, `TICK` 1; the others are `plume_ui::parts`' (`SIDEBAR_W`, `TITLE_H`, `PAGE_PAD`). Controls are drawn by `parts` ([parts.md](../../crates/plume-ui/parts.md)); `App::button`, `choices`, `field`, `bar` wrap them and register the clicks, cut to the page or list being drawn (`App.sight`).
+`LIST_W` 320, `ROW_H` 52, `TICK` 1, `GLIDE` 2; the others are `plume_ui::parts`' (`SIDEBAR_W`, `TITLE_H`, `PAGE_PAD`). Controls are drawn by `parts` ([parts.md](../../crates/plume-ui/parts.md)); `App::button`, `choices`, `field`, `bar` wrap them and register the clicks, cut to the page or list being drawn (`App.sight`).
 
 ## Painting order (`App::paint_all`)
 
@@ -23,15 +23,15 @@ Centred card (max 420 px): logo, "Create your vault" / "Unlock your vault", expl
 - Sidebar (`paint_sidebar`): All items, Favorites, Logins, 2FA codes, Secure notes, Cards with counts; "FOLDERS" with a "+" (`Hit::AddFolder`) and each folder (right click: remove dialog); Bin (with its count) after Cards when it holds something; Generator, Security report, Settings at the bottom. The folders scroll between the title and the bottom rows when they do not fit (`folder_scroll`, `folder_max`; `Bar::Folders`); all are drawn, cut to that area, so that Tab and screen readers reach them; the one just opened is brought in sight (`folder_seek`).
 - Bin page: each item with when it was deleted and until when it stays, "Put back", "Delete for good", and "Empty the bin".
 - List (`paint_list`): search field, accent "+" (`Hit::New`, opens the kind menu under it); the pick card when the shortcut was pressed; rows with a round colour badge (`draw::badge_color` from the title, 8 colours; letter for logins, icon otherwise), title, subline (user name, host, kind name, or masked card), the live 2FA code, a yellow star for favorites. Empty texts: "Nothing here yet.", "Nothing matches your search."
-- Details (`paint_detail_pane`/`paint_detail`): empty vault "Your vault is empty" + "New login"; nothing selected "Nothing selected". Header: badge, title, kind, folder and tags, star, "Edit", trash. Card of rows (`detail_rows`) each with "Copy" (its tooltip gives the keys), an eye for a secret, a link for the website, the 2FA code with its countdown, notes; then the login's security (`paint_health`) and the "Auto-type" card with its target line (logins with a password); "Edited {date}". Secrets are drawn in `c.secret`: never given to screen readers.
+- Details (`paint_detail_pane`/`paint_detail`): empty vault "Your vault is empty" + "New login"; nothing selected "Nothing selected". Header: badge, title, kind, folder and tags, star, "Edit", trash. Card of rows (`detail_rows`) each with "Copy" (its tooltip gives the keys), an eye for a secret, a link for the website, the 2FA code with its countdown (the seconds, and a bar that glides: `time_bar`, timer `GLIDE`, 31 to 62 ms, orange during the last five seconds after a fade of one; a step a second when Windows shows no animations), notes; then the login's security (`paint_health`) and the "Auto-type" card with its target line (logins with a password); "Edited {date}". Secrets are drawn in `c.secret`: never given to screen readers.
 - Form (`paint_form`): title "New login"/"New 2FA code"/"New secure note"/"New card"/"Edit"; kind segmented control (new only); labelled fields; password field has eye and dice; card number and CVV have an eye; 2FA field has "From a QR picture…"; folder field followed by chips of existing folders (`Hit::FolderChip`, click again clears); strength bar under the password; "Save", "Cancel" and the error line stay at the bottom while the fields scroll.
 - Generator, Security report, Settings pages (`src/ui/views.rs`): cards of rows built by `rows_card` with controls `Ctl::Toggle`, `Ctl::Choices` (segmented), `Ctl::Button`, `Ctl::Slider`, `Ctl::Drop` (language drop-down). A long subline wraps and the row grows.
 
-Settings groups and rows: Security (Lock after; Lock when Windows locks; Clear the clipboard after; Unlock with Windows Hello; Master password "Change…"), Auto-type (Auto-type shortcut; Shortcut choice; Press Enter after the password), Your data (Import…, Export…, Restore…, Automatic copies "Go back…"), App (Keep running near the clock; Start with Windows; Theme; Language).
+Settings groups and rows: Security (Lock after; Lock when Windows locks; Clear the clipboard after; Unlock with Windows Hello; Master password "Change…"), Auto-type (Auto-type shortcut; Shortcut choice; Press Enter after the password), Your data (Import…, Export…, Restore…, Move to another password manager "Export…", Automatic copies "Go back…"), App (Keep running near the clock; Start with Windows; Theme; Language).
 
 ## Dialogs (`paint_modal`)
 
-A backdrop over everything below the title bar (`Hit::Backdrop`, does nothing). Delete item (to the bin), Delete for good, Empty the bin, Automatic copies (a list to choose from), New folder (Name), Remove folder, Change the master password (three masked fields with one eye), Restore from a backup (the backup's master password; while opening, the OK button reads "Opening the backup…").
+A backdrop over everything below the title bar (`Hit::Backdrop`, does nothing). Delete item (to the bin), Delete for good, Empty the bin, Automatic copies (a list to choose from), New folder (Name), Remove folder, Change the master password (three masked fields with one eye), Export to a CSV file (the master password; a warning), Restore from a backup (the backup's master password; while opening, the OK button reads "Opening the backup…").
 
 ## Toast (`paint_toast`)
 
@@ -56,7 +56,7 @@ The window has one native edit control (plume-ui). The field in `App.edit_for` g
 |---|---|---|
 | Enter | edit field | dialog OK; create (moves to 2nd field first) / unlock; type the picked login; save form; in search, copy the selected password |
 | Enter | window | dialog OK; type the picked login |
-| Esc | anywhere | close language menu, new menu, dialog, form, pick list, clear search, leave the field (in that order) |
+| Esc | anywhere | close language menu, new menu, dialog, form (asks once when something was typed), pick list, clear search, leave the field (in that order) |
 | Tab / Shift+Tab | everywhere | next/previous control, in the order of drawing (plume-ui; a field reached opens at once) |
 | Up, Down, Page Up, Page Down, Home, End | list, pick list, open menu | move the selection (`list_step`); Up/Down also from the search |
 | Enter | on a row of the list | copy what the item is kept for |

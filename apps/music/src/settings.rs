@@ -98,6 +98,14 @@ pub struct Settings {
     pub overlay_rects: std::collections::BTreeMap<String, [i32; 4]>,
     /// Plume Music goes down to the taskbar when the overlay is shown.
     pub overlay_minimize: bool,
+    /// The seek bar shows the shape of the song (ui/wave.rs).
+    pub seek_wave: bool,
+    /// The mini player (ui/mini.rs): its shape (0 strip, 1 card, 2 big cover), its width (0: the usual one), where it was
+    /// left on the screen (pixels), and whether it shows the line being sung.
+    pub mini_form: u8,
+    pub mini_w: f32,
+    pub mini_at: Option<[i32; 2]>,
+    pub mini_lines: bool,
     /// The stage (the music video and the words alone): one word at a time instead of the line filling up.
     pub stage_one: bool,
     /// How hard a heavy bass shakes the letters of the stage: 0 off, 1 soft, 2 normal, 3 strong.
@@ -180,6 +188,11 @@ impl Default for Settings {
             overlay_bg: 0.0,
             overlay_rects: Default::default(),
             overlay_minimize: true,
+            seek_wave: true,
+            mini_form: 1,
+            mini_w: 0.0,
+            mini_at: None,
+            mini_lines: true,
             stage_one: false,
             stage_shake: 2,
             lyrics_latin: false,

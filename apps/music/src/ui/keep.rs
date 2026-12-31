@@ -148,7 +148,8 @@ impl App {
             .iter()
             .filter_map(|k| self.lib.tracks.get(k))
             // a clean wish trusts "not explicit"; an explicit one checks the songs whose badge may be unknown
-            .filter(|t| t.yt.is_some() && !t.local() && t.explicit != want && t0.saturating_sub(t.checked) > CHECK_AGAIN)
+            // (a song that never came out has no other version: what is found under its name is another song)
+            .filter(|t| t.upload.is_none() && t.yt.is_some() && !t.local() && t.explicit != want && t0.saturating_sub(t.checked) > CHECK_AGAIN)
             .cloned()
             .collect();
         if todo.is_empty() {

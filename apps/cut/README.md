@@ -28,7 +28,8 @@ the expected file, 4 disk, 10 missing (`--check`).
   split at the playhead (S), delete, delete and close the gap (Shift+Delete; with nothing selected, Delete closes
   the gap under the playhead), snapping to clip edges and the playhead (N), zoom (+/−, Ctrl+wheel, slider), scrub
   on the ruler, frame-accurate playhead, J/K/L and Space, multi-select (Ctrl+click, Ctrl+A), undo/redo for every
-  edit (Ctrl+Z / Ctrl+Y).
+  edit (Ctrl+Z / Ctrl+Y). A right click on a clip that has sound cuts out its silences; a right click on a file of the
+  project shows it in its folder or takes it out of the project.
 - **Per clip:** speed (0.25× to 4×, the clip keeps the same moment of the video), volume, sound fade in/out,
   opacity, size, position, rotation (handles on the preview), crop, brightness, contrast, saturation.
 - **Photos:** a slow movement over the picture (closer, farther, left, right, up, down). HEIC, AVIF, photos turned by the
@@ -41,7 +42,8 @@ the expected file, 4 disk, 10 missing (`--check`).
 - **Music:** on its own track, optionally lowered under the other sounds.
 - **Preview:** paused or scrubbing, each clip's exact frame is decoded by FFmpeg at the preview's size and the
   frame is laid out by the window (so handles and sliders answer at once); playing, FFmpeg renders the edit from
-  the playhead with the export's own plan, reduced, and plays its sound through the speakers.
+  the playhead with the export's own plan, reduced, and plays its sound through the speakers. The frame shown is saved
+  as a picture with the camera button or P.
 - **Export:** 720p, 1080p or 4K; the project's frame, 16:9 YouTube, 9:16 TikTok/Reels or 1:1; H.264 or H.265;
   the graphics card's encoder (NVIDIA, Intel, AMD) with a fallback to the processor; progress, time left, cancel;
   never overwrites a file ("Name.mp4", "Name (2).mp4"…). Exports go to `Videos\Plume Cut` (changeable).

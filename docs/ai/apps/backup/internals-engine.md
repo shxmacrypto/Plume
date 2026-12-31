@@ -2,7 +2,7 @@
 
 Read this when you change how Plume Backup copies, compares, resumes or cleans (`src/engine.rs`). Restore and browsing: [internals-restore.md](internals-restore.md).
 
-The engine is files only (no window; of the Windows API only `SetFileAttributesW` for hidden folders), so every rule is unit-tested.
+The engine is files only (no window; of the Windows API only `SetFileAttributesW` for hidden folders and `CompareStringOrdinal` for names), so every rule is unit-tested.
 
 ## Layout at the destination
 
@@ -29,12 +29,24 @@ Constants: `ROOT` = `Plume Backup`, `META` = `.plume-backup.json`, `OWNER` = `.p
 ## A run (`run(plan, dest, stamp, now, stop, progress)`)
 
 1. `check`: no sources → `NoSources`; empty dest → `NoDest`; the plan root inside a source, or a source inside `<dest>\Plume Backup` (paths compared component by component, lower case, after `std::path::absolute`) → `Overlap`; dest not a folder → `DestMissing`. `check_paths` is the same without that last look: it reads no disk, for the window's thread.
-2. `scan` every source (progress phase `Scanning`): a source that is not a folder, or whose top cannot be read → `SourceMissing` (nothing is touched). Depth-first walk with `fs::read_dir`; links and junctions are skipped; excluded names skipped (below); unreadable subfolders (or a folder whose reading fails midway: it is not asked further) recorded in `unreadable` with an error (their previous copy is kept); hidden folders recorded. Files sorted by path.
+2. `scan` every source (progress phase `Scanning`): a source that is not a folder, or whose top cannot be read → `SourceMissing` (nothing is touched). Depth-first walk with `fs::read_dir`; links and junctions are skipped; excluded names skipped (below); unreadable subfolders (or a folder whose reading fails midway: it is not asked further) recorded in `unreadable` with an error (their previous copy is kept); hidden folders recorded. Files sorted by path. When something did not read and a source is not there any more → `SourceMissing`.
 3. Refuse a link or junction at `<dest>\Plume Backup`, the plan root, `versions`, `current`, `deleted`, `temp` (`Fail::Link`). Refuse a plan folder of another PC (`usable`, below: `Fail::OtherPc`, nothing touched). Create the root, take the lock (`lock`: `.plume-backup.lock` opened without sharing; while another run holds it, wait, checking the stop flag every 300 ms), create `temp`; delete every **file** in `temp` (leftovers of a run cut short; only this folder is treated so); write the owner file when it does not name this plan yet (`sign`, through `temp`). `Ctx::most` = the biggest file the drive can hold (`sys::biggest_file`: its whole size, and 4 GB less one byte on FAT and FAT32).
 4. Mode-specific step (phase `Copying`), then remove `temp` if empty.
 5. `prune` (phase `Cleaning`); `Report::pruned`.
 
 Fatal errors: `Stopped`, `OtherPc`, `DestFull` (Win32 112 or 39, or `StorageFull`), `Link`, `Io` from creating folders, and from any file once the destination is gone (`Ctx::gone`: the run's own `temp` folder is not there any more; asked after each write that fails). A source file that cannot be read, or a destination write error other than disk full with the destination still there, is added to `Report::errors` and the run goes on. So is a file that can never fit (`TOO_BIG`): over `Ctx::most` before anything is written, or, on a drive that does not name its file system, a file of 4 GB or more refused as "full" with more free space than its size. No room is made for it.
+
+### The file as it is now (`Ctx::now`)
+
+`scan` reads the size and date of each file from the list of its folder. NTFS updates that list only when a handle is closed, and only under the name the program used: a file kept open for days (a database, a mail file) or changed through another hard link would pass for unchanged. So each file is asked itself (`fs::metadata`) just before it is compared; the sizes of the list only feed the progress. A file gone since the look is not an error (`Ctx::miss`); when its whole source is gone the run fails with `SourceMissing` (`Ctx::source_there`, also asked when reading a source file fails).
+
+### Files only in the cloud (`CLOUD`, `Ctx::left`)
+
+`Item::cloud` = one of the attributes OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS. Reading such a file downloads it, and it stays on the PC. Unless `Plan::cloud` is `Some(true)`, it is never opened: `Ctx::same` compares size and date only (same → the previous copy is linked in), `Ctx::copy` counts it in `Report::cloud` and leaves it; its previous copy, if any, stays in the version.
+
+### Two names that are one (`Ctx::taken`)
+
+A folder that tells capitals apart (WSL, git) may hold `a.txt` and `A.txt`. The first in the order of the paths is backed up, the other is an error (`CAPITALS`). `one_name` asks Windows' own table (`CompareStringOrdinal`).
 
 ### Comparing (`same`)
 
@@ -42,9 +54,9 @@ Destination missing, not a file, different size, or different hidden attribute (
 
 ### Writing (`copy_file`)
 
-Source opened, a new file created with `create_new` in `temp` as `<n>.plume-part` (n = 0, 1... up to 10,000 if taken), or for a restore next to the target as `<name>.plume-part` (a name over 255 units, or a taken one, becomes `~<16 hex FNV-1a>-<n>.plume-part`). Created hidden when the source is. Copy with a 1 MiB buffer and SHA-256; stop flag checked per block; `sync_data` every 64 MiB (`SETTLE`: the progress is true and Stop answers at once); flush; set the modification time; `sync_all` (the data is on the disk before the file takes its real name, so a power cut or a pulled drive never leaves a file under its real name with its size and date but not its content); then rename over the target (a folder of that name in the way → error, the part is removed). The read-only attribute is not copied (README: a read-only copy could not be replaced or tidied).
+Source opened, a new file created with `create_new` in `temp` as `<n>.plume-part` (n = 0, 1... up to 10,000 if taken), or for a restore next to the target as `<name>.plume-part` (a name over 255 units, or a taken one, becomes `~<16 hex FNV-1a>-<n>.plume-part`). Created hidden when the source is. Copy with a 1 MiB buffer and SHA-256; stop flag checked per block; `sync_data` every 64 MiB (`SETTLE`: the progress is true and Stop answers at once); flush; set the modification time; `sync_all` (the data is on the disk before the file takes its real name, so a power cut or a pulled drive never leaves a file under its real name with its size and date but not its content); then rename over the target (`rename`: asked again for two seconds while another program, an antivirus, reads the file; a folder of that name in the way → error, the part is removed). The read-only attribute is not copied (README: a read-only copy could not be replaced or tidied).
 
-`verify` on: after a copy the target is hashed again and compared; a mismatch removes it and records an error.
+`verify` on: after a copy the target is hashed again and compared; a mismatch removes it and records an error. `hash_disk` reads with FILE_FLAG_NO_BUFFERING, from the drive: `hash_file` would read back what Windows still holds in memory. Where that way is refused (error 87) it falls back to `hash_file`.
 
 ### Versions mode (`run_versions`)
 
@@ -54,7 +66,7 @@ Source opened, a new file created with `create_new` in `temp` as `<n>.plume-part
 4. Each file: when resuming, a copy already right is kept (`unchanged`), a wrong one removed. Compared with `prev`: same → `link_or_copy` from `prev` (hard link; a copy where hard links fail, FAT32/exFAT) counted `unchanged` and `linked`; `YesButDate` also sets the date on the shared copy. Different → copy from the source; if the source cannot be read now, the previous copy is linked in so the version stays complete (where hard links fail it is a copy: a stop or a full drive ends the run there, the `.partial` is carried on).
 5. Resumed run: files and (empty) folders in the working folder that the sources no longer hold, outside unreadable folders, are removed.
 6. Files of `prev` not seen now: under an unreadable folder → linked into this version (`Ctx::carry`: what cannot be is added to `Report::errors`); else "removed". A folder of `prev` that cannot be read is added to `Report::errors` too. If any removed (or a deleted folder was already started): name the `deleted\<stamp>` folder in the working meta first, then link or copy each removed file there (`Report::removed`), and write its meta with `complete: true`.
-7. Final meta `complete: true` (`Ctx::describe`: makes room when the drive is full), rename `<stamp>.partial` to a free `<stamp>`; `Report::stamp` = final name.
+7. Final meta `complete: true` (`Ctx::describe`: makes room when the drive is full), rename `<stamp>.partial` to a free `<stamp>` (asked again for ten seconds: Windows refuses to rename a folder while a program has a file of it open); `Report::stamp` = final name. `Ctx::holds`: the counts of the meta and of the report leave out what the copy does not hold (`Ctx::less`).
 
 ### Mirror mode (`run_mirror`)
 
@@ -80,7 +92,7 @@ The editor's text is split on `,` `;` and new lines, trimmed, `\` → `/`. A pat
 
 When a copy or a link meets `DestFull`, `Ctx::make_room` first runs `prune` (what the plan no longer keeps), then, only if `Plan::make_room` and in versions mode, removes the oldest version (`Report::room`), and the same file is tried again; one at a time, until it fits. `KEPT` = 3 versions always stay. Otherwise the run ends with `DestFull`. `make_room` is off by default; it is turned on in the editor or by "Remove the oldest versions" on a plan that failed for lack of space, which asks first.
 
-A removal (`remove_snapshot`) first renames the folder to `<name>.deleting`: cut short, it never passes for a version; the next run ends it (`finish_removals`).
+A removal (`remove_snapshot`) first renames the folder to `<name>.deleting`: cut short, it never passes for a version; the next run ends it (`finish_removals`). A snapshot being restored (`IN_USE`, held by `restore`) is not removed: the next run does it.
 
 ## Retention (`prune`)
 

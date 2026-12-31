@@ -27,6 +27,8 @@ Read this before changing anything in this crate: what must stay true and why.
     crashes. A lock taken twice by the same thread goes through (`HELD`); another thread of the same process waits.
 11. **`--install-tools --hub` stops only between two writes** (`writing()`), so a tool is never left half-written by
     the hub closing.
-12. The SHA-256 protects against a damaged or swapped download, not against a compromised release: the expected hash
+12. **A tool is replaced by renames, never written over** (`tools::renew`): another app may be running it. The old one
+    keeps running under its new name and is deleted at a later call.
+13. The SHA-256 protects against a damaged or swapped download, not against a compromised release: the expected hash
     comes from the same GitHub release (its `digest` field or `PlumeSetup.exe.sha256`). Nothing checks an Authenticode
     signature (not established that one exists).

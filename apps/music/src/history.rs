@@ -1,5 +1,6 @@
 //! The listening history: one line per song heard (when it started, how many seconds were really heard, the song's
-//! key, title and artist), kept in history.tsv next to the library, on this PC only. Nothing in it is ever sent.
+//! key, title and artist), kept in history.tsv next to the library, on this PC. It is sent only where the person switched
+//! it on: ListenBrainz (ui/accounts.rs), the Plume account (ui/account.rs).
 //! Lines are only added at the end; a line cut by a crash is skipped, and the file keeps the last `KEEP` songs.
 
 use crate::library::data_dir;
@@ -182,6 +183,32 @@ impl History {
         let _ = append(&self.path, &line(at, heard, &key, &title, &artist));
     }
 
+    /// Songs heard elsewhere (when, how many seconds, key, title, artist; oldest first), put at their place in time.
+    /// Those already here (the same song within a minute) are left out. Returns how many came in.
+    pub fn bring(&mut self, heard: Vec<(u64, u32, String, String, String)>) -> usize {
+        if self.frozen {
+            return 0;
+        }
+        let have: std::collections::HashSet<(u32, u64)> =
+            self.plays.iter().flat_map(|p| [(p.song, p.at / 60), (p.song, p.at / 60 + 1), (p.song, (p.at / 60).saturating_sub(1))]).collect();
+        let before = self.plays.len();
+        for (at, secs, key, title, artist) in heard {
+            let (key, title, artist) = (whole(&key), clean(&title, FIELD), clean(&artist, FIELD));
+            // (only what `parse` reads back)
+            if key.is_empty() || at < 1_000_000_000 || secs > 86_400 || self.index.get(&key).is_some_and(|i| have.contains(&(*i, at / 60))) {
+                continue;
+            }
+            self.push(at, secs, &key, &title, &artist);
+        }
+        let new = self.plays.len() - before;
+        if new > 0 {
+            self.plays.sort_by_key(|p| p.at);
+            self.trim();
+            self.rewrite();
+        }
+        new
+    }
+
     /// Everything forgotten, the file deleted. False: another program holds it, and nothing was forgotten.
     pub fn erase(&mut self) -> bool {
         // (the history last: when it says no, nothing of it is gone)
@@ -350,6 +377,27 @@ mod tests {
         assert!(again.erase() && again.plays.is_empty() && !f.exists() && !d.join("history.tmp").exists());
         assert!(again.erase(), "nothing there: a success");
         assert!(History::load_from(&f, 1000, 1 << 20).plays.is_empty());
+    }
+
+    /// What was heard elsewhere takes its place in time, once, and is still there at the next start.
+    #[test]
+    fn heard_elsewhere() {
+        let d = dir("bring");
+        let f = d.join("history.tsv");
+        let mut h = History::load_from(&f, 1000, 1 << 20);
+        h.add(T + 600, 180, "yt:a", "Paper Crowns", "Dee Ombre");
+        let song = |at: u64, key: &str| (at, 200u32, key.to_string(), "Tin Halo".to_string(), "Dee Ombre".to_string());
+        assert_eq!(h.bring(vec![song(T, "in:1"), song(T + 300, "in:2")]), 2);
+        assert_eq!(h.plays.iter().map(|p| p.at).collect::<Vec<_>>(), [T, T + 300, T + 600]);
+        // the same file again, the same minute, a date that is none: nothing more
+        assert_eq!(h.bring(vec![song(T, "in:1"), song(T + 330, "in:2"), song(T + 620, "yt:a"), song(12, "in:3")]), 0);
+        // the same song another day is another time it was heard
+        assert_eq!(h.bring(vec![song(T + 86_400, "in:1")]), 1);
+        let again = History::load_from(&f, 1000, 1 << 20);
+        let told = |h: &History| h.plays.iter().map(|p| (p.at, p.heard, h.song(p).key.clone())).collect::<Vec<_>>();
+        assert_eq!(told(&again), told(&h));
+        assert_eq!(told(&h)[3], (T + 86_400, 200, "in:1".to_string()));
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// "Listening history erased" is only said when it is: a file held by another program would come back.

@@ -423,6 +423,46 @@
    "fr": "OneDrive le supprime aussi de vos autres appareils."
   },
   {
+   "id": 158,
+   "en": "OneDrive also removes its files from your other devices.",
+   "fr": "OneDrive supprime aussi les siens de vos autres appareils."
+  },
+  {
+   "id": 159,
+   "en": "Files are removed for good: the Recycle Bin of this account is not yours.",
+   "fr": "Les fichiers sont supprimés définitivement : la Corbeille de ce compte n’est pas la vôtre."
+  },
+  {
+   "id": 160,
+   "en": "This window has the rights of another account: it only cleans Windows' own files. To clean yours, close it and open Plume Clean again.",
+   "fr": "Cette fenêtre a les droits d’un autre compte : elle ne nettoie que les fichiers de Windows. Pour nettoyer les vôtres, fermez-la et rouvrez Plume Clean."
+  },
+  {
+   "id": 161,
+   "en": "Never suggest it",
+   "fr": "Ne jamais le proposer"
+  },
+  {
+   "id": 162,
+   "en": "Never suggest its folder",
+   "fr": "Ne jamais proposer son dossier"
+  },
+  {
+   "id": 163,
+   "en": "Never suggested",
+   "fr": "Jamais proposés"
+  },
+  {
+   "id": 164,
+   "en": "Suggest again",
+   "fr": "Proposer à nouveau"
+  },
+  {
+   "id": 165,
+   "en": "“{name}” will not be suggested. The list is in Settings.",
+   "fr": "« {name} » ne sera plus proposé. La liste est dans les Réglages."
+  },
+  {
    "id": 155,
    "en": "Send to the Recycle Bin?",
    "fr": "Envoyer dans la Corbeille ?"

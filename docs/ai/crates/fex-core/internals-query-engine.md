@@ -49,6 +49,8 @@ Live folders sorted by `(parent + 1, rank)` (roots first, wrapping `NO_PARENT` t
 
 Returns false without reading for: folders, `F_OFFLINE` (reading would download a cloud file), size > `CONTENT_MAX` (64 MiB), a set cancel flag, and binary extensions (`binary_ext`: `BINARY` = dll sys bin dat pdb lib obj o a pak db sqlite class pyc, plus every `KINDS` list except `doc`). `read_content` reads at most `CONTENT_READ` (16 MiB); `FF FE` start → UTF-16LE, else UTF-8 lossy with the `EF BB BF` mark removed; then folded like the query. Plain substring test (`memmem::find`). Files are read on the search threads, synchronously.
 
+`query::DOCUMENTS` (a `OnceLock`) lets an app read formats this crate knows nothing of: a list of extensions and a function that gives the text. Looked at before `binary_ext`. Plume FEx sets it (`src/shell/documents.rs`); without it, those files are read as bytes, like any other.
+
 ## Costs to keep in mind
 
 - `parent:` and `Index::find` scan the index linearly once per path part (see [internals-index.md](internals-index.md)).

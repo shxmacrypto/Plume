@@ -31,14 +31,27 @@ Portuguese, Dutch, Polish, Turkish, Japanese and Chinese).
 - **Makes room** when the destination is full, if you ask for it: the oldest versions go one at a time, never the last
   three. Off by default. A file the drive can never hold (4 GB or more on FAT32, or bigger than the drive) is left out
   and listed; the rest is backed up.
-- **Optional check**: each copied file is read back and compared with the original.
+- **Files that are only in the cloud** (OneDrive and others can keep a file online only) are not downloaded behind your
+  back: they are left out, counted, and the plan asks once whether to download and back them up or to leave them out.
+- **Optional check**: each copied file is read back from the drive and compared with the original.
 - **Restore view**: pick a plan, a date (versions, the mirror, and the files removed from the sources), browse, then
-  restore a file or a folder to its place or to another folder, with its dates and its empty folders. Names up to
+  restore a file or a folder to its place or to another folder, with its dates and its empty folders. What could not be
+  put back is listed with the reason. Names up to
   Windows' longest (255 characters) are backed up and restored. Progress and Stop. *Previous versions* in Plume FEx
   opens it on a file or folder.
+- **Open other backups…** (Restore): the backups of another PC, or of a plan you deleted, from the drive that holds them.
+  A new PC gets the files of the old one back without making a plan first. They are only read; *Restore to…* puts them
+  where you choose.
+- **Encrypted backup**, if you choose it when you make a plan: the files at the destination can only be read with your
+  password. Their names, folders, sizes and dates stay visible. On your PC, your Windows account restores them without
+  asking; another PC asks for the password. A recovery text, to print or to save, opens the backup if the password is
+  forgotten. Without the password and without that text, nobody can open it, and the password cannot be changed later.
+  (Argon2id for the password, AES-256-GCM for each file, a new key per file; what is damaged or changed is refused.)
 - **In the background**: an icon near the clock (open, back up all now, quit); closing the window keeps it running
   (a setting). Start with Windows is a setting (`--background` in the Run key of the current user).
-- **Notifications** on success and on failure (the icon's silent balloon, a toast on Windows 10 and 11).
+- **Notifications** on success and on failure (the icon's silent balloon, a toast on Windows 10 and 11). A failure that
+  comes back at each try is said once a day. After a week without a backup because the destination is not there, it is
+  said once a week.
 
 At the destination:
 
@@ -51,13 +64,14 @@ At the destination:
 ```
 
 Each copy holds a small `.plume-backup.json` (date, which source each folder came from), so the backups can be opened
-with any file explorer, and restored to their place even after the plan is gone.
+with any file explorer, and restored to their place even after the plan is gone. The files of an encrypted plan open
+only in Plume Backup (`.plume-backup-key.json` holds what the password opens; every copy repeats it).
 
 ## Safety rules
 
 - The folders being backed up are only ever **read**. Nothing is written, moved or deleted there by a backup.
-- A source folder that is missing (renamed, drive unplugged) **stops the run**: it is never read as "everything was
-  deleted". A folder that can't be read keeps its previous copy.
+- A source folder that is missing (renamed, drive unplugged), or goes away during the run, **stops the run**: it is never
+  read as "everything was deleted". A folder that can't be read keeps its previous copy.
 - A file removed from a source goes to `deleted\<date>` at the destination **before** any cleanup of the mirror; a
   mirror file is never simply erased.
 - Only folders inside the plan's own folder at the destination are ever removed (old versions, by the retention
@@ -124,7 +138,9 @@ place and elsewhere (empty folders included, the backup left exactly as it was),
 sources with the same name, verification. Also the schedules and the pace of the progress sent to the window (`ui/mod.rs`), dates and drives (`sys.rs`), texts,
 and the command line (`cli.rs`: options, messages to the window, a plan created once and left alone the second time,
 the user's destination and schedule kept, the safety rules, a run recorded, a paused plan refused, every message
-through the translation tables).
+through the translation tables). The encrypted plans (`src/lock.rs`, `src/engine.rs`): every size of file, files changed
+or cut, the password and the recovery text on another PC, and months of use by chance with runs cut anywhere, where
+every version kept gives back what the folder held.
 
 A `--features test-hook` build can be driven through a JSON socket on 127.0.0.1 (see `src/test_hook.rs`). Variables:
 
@@ -135,6 +151,7 @@ A `--features test-hook` build can be driven through a JSON socket on 127.0.0.1 
 | `PLUME_BACKUP_RUN_KEY` | the registry key used for "Start with Windows" (test-hook builds only) |
 | `PLUME_BACKUP_NOACTIVATE` | the window opens without taking the focus |
 | `PLUME_TEST_FOLDER` | what the folder dialog answers (test-hook builds; settable with `{"cmd":"env"}`) |
+| `PLUME_TEST_SETTLED` | a destination that is away is told without the wait after the start (test-hook builds, `env` too) |
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | `en`/`fr`, `dark`/`light` |
 
 In a test run, notifications are written to the state's log instead of being shown.

@@ -110,7 +110,6 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Turn the picture" => "Tourner l'image",
         "Pick every setting" => "Tous les réglages",
         // preset choices
-        "Presets" => "Préréglages",
         "MP4 with H.264 and AAC, at most 1080p: plays on every phone, TV and browser." => {
             "MP4 en H.264 et AAC, 1080p au plus : se lit sur tous les téléphones, téléviseurs et navigateurs."
         }
@@ -177,15 +176,12 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Graphics card encoding" => "Encodage par la carte graphique",
         "H.264, H.265 and AV1, when the PC has one" => "H.264, H.265 et AV1, si le PC en a une",
         "None found: the processor does it" => "Aucune trouvée : le processeur s'en charge",
-        "Saved in the chosen folder" => "Enregistré dans le dossier choisi",
-        "Saved next to the original" => "Enregistré à côté de l'original",
         // drop zone and queue
         "Add files" => "Ajouter des fichiers",
         "Drop files here" => "Déposez vos fichiers ici",
         "Videos, sounds and pictures. Nothing leaves this PC." => "Vidéos, sons et images. Rien ne quitte ce PC.",
         "Drop more files here" => "Déposez d'autres fichiers ici",
         "or click to choose them" => "ou cliquez pour les choisir",
-        "Queue · {n}" => "File d'attente · {n}",
         "Clear finished" => "Effacer les terminés",
         "Ready" => "Prêt",
         "Waiting" => "En attente",
@@ -201,6 +197,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Convert {n} files" => "Convertir {n} fichiers",
         "Cancel all" => "Tout annuler",
         "Downloading FFmpeg… {n} %" => "Téléchargement de FFmpeg… {n} %",
+        "The film shows here once FFmpeg is there (about 120 MB)." => "Le film se voit ici dès que FFmpeg est là (environ 120 Mo).",
         "FFmpeg is ready" => "FFmpeg est prêt",
         "FFmpeg could not be downloaded" => "FFmpeg n'a pas pu être téléchargé",
         "Save results in" => "Enregistrer les résultats dans",
@@ -231,6 +228,8 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Save results" => "Enregistrer les résultats",
         "Choose a folder…" => "Choisir un dossier…",
         "Keep metadata" => "Garder les métadonnées",
+        "Keep the file's date" => "Garder la date du fichier",
+        "The result has the date of the original, not today's." => "Le résultat a la date de l'original, pas celle du jour.",
         "Title, date, place and chapters of videos and sounds." => "Titre, date, lieu et chapitres des vidéos et des sons.",
         "Off: the processor does everything." => "Désactivé : le processeur fait tout.",
         "Looking for the graphics card's encoder…" => "Recherche de l'encodeur de la carte graphique…",
@@ -255,6 +254,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Graphics card encoder failed: using the processor" => "L'encodeur de la carte graphique a échoué : le processeur prend le relais",
         "FFmpeg is needed for WebP" => "FFmpeg est nécessaire pour le WebP",
         "No picture or sound found in this file" => "Ni image ni son dans ce fichier",
+        "The file is damaged, or is not a video or a sound" => "Le fichier est abîmé, ou n'est ni une vidéo ni un son",
         "Not a video or audio file" => "Ce n'est ni une vidéo ni un son",
         "The end must come after the start" => "La fin doit venir après le début",
         "The start is after the end of the file" => "Le début est après la fin du fichier",
@@ -266,6 +266,8 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Still too big after 3 tries" => "Encore trop lourd après 3 essais",
         "WebM needs Opus sound" => "Le WebM demande un son en Opus",
         "MOV cannot hold Opus sound" => "Le MOV ne peut pas contenir de son en Opus",
+        "MOV cannot hold FLAC sound" => "Le MOV ne peut pas contenir de son en FLAC",
+        "MOV cannot hold VP9 or AV1" => "Le MOV ne peut pas contenir de VP9 ni d'AV1",
         // why the FFmpeg download failed (after "FFmpeg could not be downloaded: ")
         "network unavailable" => "réseau indisponible",
         "cannot reach the download server" => "le serveur de téléchargement est injoignable",
@@ -274,6 +276,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         "ffmpeg.exe not found in the archive" => "ffmpeg.exe est absent de l'archive",
         "WebM needs VP9 or AV1" => "Le WebM demande du VP9 ou de l'AV1",
         "Windows cannot read this picture (its codec may be missing)" => "Windows ne sait pas lire cette image (son codec manque peut-être)",
+        "The disk is full" => "Le disque est plein",
         "FFmpeg stopped with an error" => "FFmpeg s'est arrêté sur une erreur",
         "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",
         _ => return None,
@@ -337,6 +340,7 @@ mod tests {
         let mut missing = Vec::new();
         for src in [
             include_str!("ui/paint.rs"),
+            include_str!("ui/preview.rs"),
             include_str!("ui/settings_view.rs"),
             include_str!("ui/choices.rs"),
             include_str!("ui/mod.rs"),

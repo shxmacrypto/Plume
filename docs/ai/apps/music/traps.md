@@ -12,6 +12,10 @@ Read this before changing Plume Music: what must stay true, decisions that look 
 - `Library::load` drops songs that were only seen (search results, radios, mixes are inserted with `added = 0`). Anything you want to persist must set `added`, be liked, played, local, in a playlist, in `recent`, in `swaps` or in the queue.
 - The cache only deletes files nobody holds open (`delete_unused` with `FILE_FLAG_DELETE_ON_CLOSE` and share mode 0) and never the downloads folder.
 
+- **A key starting with `in:` is a song without sound yet** (`accounts::take::PASSING`): check `take::waiting` before giving a key to the player, a download, the Jam or the phone. It becomes a real key through `Library::found` and `App::keys_moved`.
+- `accounts.json` is written after the library, never before: the other way round, a crash would lose songs for good (they count as already brought).
+- A refresh never removes, unlikes or reorders: what the person took out here is in `Account.seen` and must stay out.
+- `account\music.bin` is written after `library.json`, never before, and a new field of `Track` or `Playlist` that should follow the person needs `account::tie` both ways (`view` and `apply`): one way only, it is seen as a change at every exchange.
 - **A file of the person is never written in place**: `files.rs` (working copy, checked, then `ReplaceFileW`). Tag edits also compare the whole sound first. Downloads get their name only when finished.
 - **A song's key changes when its file moves** (`App::keys_moved`): whatever keeps a key must follow there.
 - **Files only online (OneDrive) are never opened by a scan** (`library::online`): opening one downloads it.
@@ -34,7 +38,7 @@ Read this before changing Plume Music: what must stay true, decisions that look 
 ## YouTube and tools
 
 - yt-dlp args always end with `--` before the URL (an id starting with `-` cannot become an option); ids are validated (`yt_id_ok`, `good_yt`, `valid_yt`) wherever they come from outside (file comments, Jam, community, phone).
-- Downloads of tools are kept only when verified: yt-dlp against the release's own `SHA2-256SUMS`, FFmpeg against the pinned SHA-256 (the same pin in Convert, Cut, Web; a test compares them). Do not add an unverified fallback.
+- Downloads of tools are kept only when verified: yt-dlp against the release's own `SHA2-256SUMS`, FFmpeg and QuickJS-NG against a pinned SHA-256 (FFmpeg: the same pin in Convert, Cut, Web; a test compares them). Do not add an unverified fallback.
 - The folder build of yt-dlp must not be updated with its own `-U` (it would put the one-file exe in place; comment in `update_tools_weekly`).
 - `--fixup never` on song downloads: the player reads YouTube's stream format as is and keeps the file open while it plays.
 - Media Foundation cannot seek in fragmented MP4: clips are rewritten by `mp4::defragment` before use.
@@ -44,7 +48,7 @@ Read this before changing Plume Music: what must stay true, decisions that look 
 ## YouTube asked directly
 
 - A 403 in the middle of a song is about the **visitor**, not the address's age: waiting does not help, another visitor does (`direct.rs`, measured). Never go on from another file at the same byte: `same_file` first.
-- Only `VISION` gives addresses that are served; only `QUEST` says `loudnessDb`. When YouTube changes this, yt-dlp takes over by itself: look at `PLUME_MUSIC_CLIP_LOG`, and run the ignored test `direct_way_on_youtube`.
+- Only `VISION` gives addresses that are served; only `QUEST` says `loudnessDb`. yt-dlp's plain ways ask as the same player as `VISION`: only `Way::Script` (QuickJS) asks as another one. When YouTube changes this, yt-dlp takes over by itself: look at `PLUME_MUSIC_CLIP_LOG`, and run the ignored test `direct_way_on_youtube`.
 - A quieter song is never raised on YouTube's word alone: its peaks are unknown and it would distort. It is measured first.
 
 ## Lyrics
@@ -65,7 +69,9 @@ Read this before changing Plume Music: what must stay true, decisions that look 
 
 - `TaskbarButtonCreated` comes again after Explorer restarts: buttons are re-added (`Thumb::created`).
 - Windows timers tick every 15.6 ms: 16 ms waits two ticks (≈ 32 fps), 15 ms gives ≈ 64 fps for the stage (comment in `App::kick`).
-- A window fully covered by the foreground window, cloaked or minimised counts as hidden (`covered`): no repaints for status, clips paused.
+- A window in the tray, fully covered by the foreground window, cloaked or minimised counts as hidden (`check_hidden`, `covered`): no repaints for status, clips paused.
+- Minimised, Windows still asks for an image, of the size of a title: `App::paint` then draws only the background (until 2.4.0 the equalizer of the Settings page stopped the program there).
+- An animation that asks for the next image must ask again in each image it draws (`waves.rising` is taken back in `after_paint`): a control may leave the screen in the middle, and images without end keep the 250 ms clock (`TICK`) from ever running.
 - WASAPI device loss: output reopened after 300 ms; a new default device followed once a second when "Like Windows".
 - A Bluetooth "connect" success only means the driver tries: the endpoint is polled for 10 s.
 - The Discord pipe is opened at anonymous impersonation level.

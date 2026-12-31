@@ -12,7 +12,7 @@ use crate::{
     open_windows::{self, Open},
     pages,
     rank::{self, History, Item, Kind, fold, kind_bonus, marks, score},
-    settings::{Saved, Settings, data_dir, read_saved},
+    settings::{Saved, Settings, data_dir, read_now, read_saved},
     settings_ui, sys,
 };
 use plume_ui::{
@@ -23,10 +23,11 @@ use plume_ui::{
 };
 use std::{
     any::Any,
+    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     hash::{Hash, Hasher},
-    path::{Path, PathBuf},
+    path::Path,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant, SystemTime},
@@ -79,7 +80,7 @@ pub struct Shared {
     pub set: RefCell<Settings>,
     pub history: RefCell<History>,
     /// The history on disk could be neither read nor moved aside: it is not written over.
-    pub history_hold: bool,
+    pub history_hold: Cell<bool>,
     pub files: Arc<files::Files>,
     /// The shortcut could be taken (false: another app has it).
     pub hotkey_ok: Cell<bool>,
@@ -127,8 +128,29 @@ impl Shared {
         }
     }
 
+    /// What another program held when the launcher started is read as soon as it can be; what was picked since joins it.
+    pub fn found_again(&self) {
+        if self.history_hold.get()
+            && let Some(mut whole) = read_now::<History>(&data_dir().join("history.json"))
+        {
+            whole.join(self.history.take());
+            self.history.replace(whole);
+            self.history_hold.set(false);
+            self.save_history();
+        }
+        let back = self.set.borrow().found_again();
+        if let Some(set) = back {
+            crate::i18n::set(&set.lang);
+            self.files.set_on(set.files);
+            self.set.replace(set);
+            if let Some(w) = self.popup.get() {
+                self.hotkey_ok.set(sys::take_hotkey(w.hwnd, &self.set.borrow().hotkey));
+            }
+        }
+    }
+
     pub fn save_history(&self) {
-        if self.history_hold {
+        if self.history_hold.get() {
             return;
         }
         let file = data_dir().join("history.json");
@@ -241,6 +263,18 @@ pub fn results(q: &str, set: &Settings, from: Sources, hist: &History, fr: bool,
         && let Some(a) = calc::eval(q, calc::decimal_comma())
     {
         add(&mut out, 1_000_000, Item { kind: Kind::Calc, title: calc::short(&a.value), sub: a.detail, target: a.value, icon: String::new() });
+    }
+    // the short names the person gave: typed whole, that result is the first; begun, it is among the first
+    for (name, n) in &hist.names {
+        if enabled(set, n.item.kind) && name.starts_with(&fq) {
+            let item = named_now(n.item.clone(), fr);
+            let s = if *name == fq { 2_000_000 } else { score(&fq, &fold(&item.title)).unwrap_or(0).max(880) };
+            add(&mut out, s, item);
+        }
+    }
+    // words after the short name of a site (an app whose name begins so stays before it)
+    if let Some(p) = crate::typed::site(q, set) {
+        add(&mut out, 860, p);
     }
     // a folder, a file or a web address typed whole: it opens as it is
     if let Some(p) = crate::typed::place(q, set) {
@@ -430,6 +464,12 @@ pub enum Hit {
     ActClose,
 }
 
+/// A short name being typed, in place of the search.
+pub struct Naming {
+    item: Item,
+    pub text: String,
+}
+
 pub struct App {
     pub win: Window,
     pub sh: Rc<Shared>,
@@ -448,6 +488,7 @@ pub struct App {
     /// The actions of the selected result, when their list is open, and the one the arrows are on.
     pub acts: Option<Vec<actions::Entry>>,
     pub act_sel: usize,
+    pub naming: Option<Naming>,
     /// Where the list of actions opens (a right click), else beside the result.
     act_at: Option<Pt>,
     /// Where the mouse was when that list opened, until it moves: a mouse at rest under it chooses nothing.
@@ -465,7 +506,9 @@ pub struct App {
     /// Something arrived while the list of actions was open: the results are computed again when it closes.
     late: bool,
     /// What went wrong, said in the foot until the next key.
-    pub notice: Option<&'static str>,
+    pub notice: Option<Cow<'static, str>>,
+    /// Which opening is waited for (`open_with`): only the last one asked, and none once the box is gone.
+    opening: u32,
     /// How far down the box is on its screen, how high its list can be there (`fit`).
     top: f32,
     pub list_max: f32,
@@ -520,6 +563,7 @@ impl App {
             pressed: None,
             acts: None,
             act_sel: 0,
+            naming: None,
             act_at: None,
             act_rest: None,
             drag: None,
@@ -532,6 +576,7 @@ impl App {
             open: vec![],
             late: false,
             notice: None,
+            opening: 0,
             top: 0.0,
             list_max: LIST_MAX,
             icons: HashMap::new(),
@@ -558,7 +603,7 @@ impl App {
         }
         self.apps_loading = true;
         let sender = self.win.sender();
-        let picks: Vec<Item> = self.sh.history.borrow().picks.values().map(|p| p.item.clone()).collect();
+        let picks = self.sh.history.borrow().items();
         std::thread::spawn(move || {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
@@ -596,7 +641,7 @@ impl App {
 
     /// New results may be there; the list of actions is not taken away from under the keys.
     fn arrived(&mut self, cx: &mut Cx) {
-        if self.acts.is_some() {
+        if self.acts.is_some() || self.naming.is_some() {
             self.late = true;
         } else if self.visible {
             self.refresh(true, cx);
@@ -615,14 +660,14 @@ impl App {
         }
         {
             let mut hist = self.sh.history.borrow_mut();
-            let before = hist.picks.len();
-            gone.iter().for_each(|i| hist.forget(&i.key()));
-            let mut changed = hist.picks.len() != before;
+            let before = (hist.picks.len(), hist.names.len());
+            gone.iter().for_each(|i| hist.gone(&i.key()));
+            let mut changed = (hist.picks.len(), hist.names.len()) != before;
             // picked under its other address by an earlier version
             for a in &list {
                 let Some(twin) = &a.twin else { continue };
                 let old = Item { target: twin.clone(), ..app_item(a) }.key();
-                if hist.picks.contains_key(&old) {
+                if hist.picks.contains_key(&old) || hist.name_of(&old).is_some() {
                     hist.rename(&old, &app_item(a));
                     changed = true;
                 }
@@ -637,7 +682,12 @@ impl App {
     }
 
     pub fn on_files(&mut self, generation: u64, hits: Vec<files::Hit>, cx: &mut Cx) {
-        if generation != self.file_gen {
+        if generation == 0 {
+            // the folders have been read: what is typed is searched again, and the foot no longer says that they are read
+            self.search_files();
+            return cx.repaint();
+        }
+        if generation != self.file_gen || self.recent_mode() {
             return;
         }
         self.file_hits = hits;
@@ -769,7 +819,8 @@ impl App {
     fn actions_of_sel(&self) -> Vec<actions::Entry> {
         let Some(item) = self.rows.get(self.sel) else { return vec![] };
         let hist = self.sh.history.borrow();
-        actions::of(item, hist.picks.contains_key(&item.key()), hist.is_pinned(&item.key()), &self.sh.set.borrow().engine)
+        let key = item.key();
+        actions::of(item, hist.picks.contains_key(&key), hist.is_pinned(&key), hist.name_of(&key).is_some(), &self.sh.set.borrow().engine)
     }
 
     pub fn open_actions(&mut self, at: Option<Pt>, cx: &mut Cx) {
@@ -801,7 +852,7 @@ impl App {
         if !self.visible {
             self.show(!sys::test_mode(), cx);
         }
-        self.notice = Some(words);
+        self.notice = Some(words.into());
         plume_ui::access::say(self.win.hwnd, words);
         cx.repaint();
     }
@@ -815,8 +866,15 @@ impl App {
             Act::Confirm => return self.command(&item, cx),
             Act::Open => return self.open_selected(false, cx),
             Act::Folder => return self.open_selected(true, cx),
+            Act::Admin | Act::With => return self.start(item, act, cx),
             Act::Pin | Act::Unpin => {
                 self.sh.history.borrow_mut().pin(&item, act == Act::Pin, rank::now());
+                self.sh.save_history();
+                return self.refresh(true, cx);
+            }
+            Act::Name => return self.begin_name(item, cx),
+            Act::Unname => {
+                self.sh.history.borrow_mut().name(&item, "");
                 self.sh.save_history();
                 return self.refresh(true, cx);
             }
@@ -831,10 +889,6 @@ impl App {
             }
             _ => {}
         }
-        if item.remembered() && matches!(act, Act::Admin | Act::With) {
-            self.sh.history.borrow_mut().record(&self.query.clone(), &item, rank::now());
-            self.sh.save_history();
-        }
         let copied = match act {
             Act::CopyPath => Some(sys::link_target(&item.target).unwrap_or_else(|| item.target.clone())),
             Act::CopyLine => Some(format!("{} {}", item.sub, item.target)),
@@ -844,16 +898,37 @@ impl App {
             return copy(text, cx);
         }
         let q = self.query.trim().to_string();
+        if let Act::Engine(i) = act {
+            return self.start(Item { target: crate::settings::search_url(i, &q), ..item }, Act::Open, cx);
+        }
         self.hide(cx);
         cx.after(move |_| {
-            match act {
-                Act::Admin => sys::run_as_admin(&item.target),
-                Act::With => sys::open_with(&item.target),
-                Act::Engine(i) => sys::open(&crate::settings::search_url(i, &q)),
-                Act::CloseWindow => open_windows::close(&item.target),
-                _ => true,
-            };
+            if act == Act::CloseWindow {
+                open_windows::close(&item.target);
+            }
         });
+    }
+
+    /// The field takes the short name of a result, Enter keeps it; the search comes back after it.
+    fn begin_name(&mut self, item: Item, cx: &mut Cx) {
+        let words = fill(tr("Short name of {name}"), &[&item.title]);
+        plume_ui::access::say(self.win.hwnd, &words);
+        self.naming = Some(Naming { item, text: String::new() });
+        let (field, style) = (self.field_rect(), EditStyle { placeholder: words, ..self.edit_style() });
+        cx.after(move |w| w.edit_show(field, "", &style));
+        self.resize(cx);
+        cx.repaint();
+    }
+
+    fn end_name(&mut self, keep: bool, cx: &mut Cx) {
+        let Some(n) = self.naming.take() else { return };
+        if keep && !n.text.trim().is_empty() {
+            self.sh.history.borrow_mut().name(&n.item, &n.text);
+            self.sh.save_history();
+        }
+        let (field, style, query) = (self.field_rect(), self.edit_style(), self.query.clone());
+        cx.after(move |w| w.edit_show(field, &query, &style));
+        self.refresh(true, cx);
     }
 
     /// Runs a command of Windows, once the box is away.
@@ -911,16 +986,40 @@ impl App {
             }
             _ => {}
         }
-        cx.after(move |w| {
-            let path = PathBuf::from(&item.target);
+        self.start(item, if reveal { Act::Folder } else { Act::Open }, cx);
+    }
+
+    /// Opens `item` as `act` says (Open, Folder, Admin, With), if it is still there; the box goes first. All that asks the
+    /// disk or Windows is done apart: the box waits for nothing, and Esc still closes it, for nothing to open.
+    fn start(&mut self, item: Item, act: Act, cx: &mut Cx) {
+        self.opening += 1;
+        let (mine, sender) = (self.opening, cx.sender());
+        sys::apart(move || {
             // a file, or the shortcut of an app: is it still there?
             let at = apps::whereabouts(&item.target);
-            w.with(|h, cx| with_app(h).map(|a| a.leave_for(&item, at, cx)));
-            if at == Whereabouts::Here {
-                match item.kind {
-                    _ if reveal => sys::reveal(&path),
-                    _ => sys::open(&item.target),
-                };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let it = item.clone();
+            sender.send(move |h, cx| {
+                let Some(app) = with_app(h).filter(|a| a.opening == mine) else { return };
+                app.leave_for(&it, at, cx);
+                // (once the box is away: what opens must come in front, not the window that was under the box)
+                cx.after(move |_| tx.send(()).unwrap_or(()));
+            });
+            if rx.recv().is_err() || at != Whereabouts::Here {
+                return;
+            }
+            let done = match act {
+                Act::Folder => sys::reveal(Path::new(&item.target)),
+                Act::Admin => sys::run_as_admin(&item.target),
+                Act::With => sys::open_with(&item.target),
+                _ => sys::open(&item.target),
+            };
+            if !done {
+                sender.send(move |h, cx| {
+                    if let Some(app) = with_app(h).filter(|a| !a.visible) {
+                        app.fail(tr("Windows refused"), cx);
+                    }
+                });
             }
         });
     }
@@ -932,7 +1031,7 @@ impl App {
             return self.fail(tr("It is no longer there"), cx);
         }
         if at == Whereabouts::Gone {
-            self.sh.history.borrow_mut().forget(&item.key());
+            self.sh.history.borrow_mut().gone(&item.key());
             self.sh.save_history();
             self.file_hits.retain(|h| h.path.as_os_str() != item.target.as_str());
             self.apps.retain(|a| a.target != item.target);
@@ -968,13 +1067,16 @@ impl App {
     pub fn show(&mut self, activate: bool, cx: &mut Cx) {
         self.shown_at = Some(Instant::now());
         self.shows += 1;
+        self.sh.found_again();
         self.sh.follow_suite();
+        self.sh.files.shown();
         let zoom = plume_ui::window::zoom();
         let resized = std::mem::replace(&mut self.zoom, zoom) != zoom;
         self.theme = theme_for(&self.sh.set.borrow());
         self.query.clear();
+        self.naming = None;
         self.file_hits.clear();
-        self.notice = None;
+        self.notice = self.no_shortcut();
         self.open.clear();
         self.load_windows();
         (self.top, self.list_max) = fit(sys::room());
@@ -1003,11 +1105,24 @@ impl App {
         });
     }
 
+    /// The shortcut belongs to another app: it is tried again, that app may have left it, and else the box says it (it was
+    /// opened another way, the person wonders why).
+    fn no_shortcut(&self) -> Option<Cow<'static, str>> {
+        if self.sh.hotkey_ok.get() || self.sh.settings_win.get().is_some() {
+            return None;
+        }
+        let set = self.sh.set.borrow();
+        self.sh.hotkey_ok.set(sys::take_hotkey(self.win.hwnd, &set.hotkey));
+        let name = sys::Hotkey::parse(&set.hotkey).map_or(set.hotkey.clone(), |h| h.shown());
+        (!self.sh.hotkey_ok.get()).then(|| format!("{name} \u{b7} {}", tr("Another app already uses this shortcut: choose another one")).into())
+    }
+
     pub fn hide(&mut self, cx: &mut Cx) {
         if !self.visible {
             return;
         }
         self.visible = false;
+        self.opening += 1;
         self.query.clear();
         self.rows.clear();
         self.lines.clear();
@@ -1017,8 +1132,12 @@ impl App {
         self.hover = None;
         self.pressed = None;
         self.acts = None;
+        self.naming = None;
         self.drag = None;
         let apps: HashSet<&str> = self.apps.iter().map(|a| a.target.as_str()).chain([shell_icons::SETTINGS_APP]).collect();
+        // (one that Windows could not give is asked again the next time: the session may have been too young)
+        let asked = &mut self.asked;
+        self.icons.retain(|k, v| v.is_some() || !asked.remove(k));
         let fewer = keep_icons(&mut self.icons, &mut self.asked, |name| apps.contains(name));
         let hwnd = self.win.hwnd;
         cx.after(move |win| {
@@ -1170,6 +1289,16 @@ impl App {
             c.text(label, rect(right - w, r.y, w, r.h), Font::Small, t.t3, Align::Right);
             right -= w + 12.0;
         }
+        // the short name it answers to
+        let name = self.sh.history.borrow().name_of(&item.key()).map(str::to_string);
+        if let Some(name) = name {
+            let w = (c.text_width(&name, Font::SmallBold).ceil() + 14.0).clamp(22.0, 160.0);
+            let k = rect(right - w, r.y + r.h / 2.0 - 10.0, w, 20.0);
+            c.fill_round(k, 6.0, t.fill);
+            c.stroke_round(k, 6.0, t.ring, 1.0);
+            c.text(&name, k.inset_xy(6.0, 0.0), Font::SmallBold, t.t2, Align::Center);
+            right -= w + 12.0;
+        }
         let tw = (right - tx).max(40.0);
         let sub = has_sub(&item);
         let ty = if sub { r.y + 5.0 } else { r.y + (r.h - 20.0) / 2.0 };
@@ -1209,7 +1338,11 @@ impl App {
         }
         self.hits.clear();
         self.hits.add(rect(0.0, 0.0, w, BAR_H), Hit::Field);
-        c.icon(&icons::SEARCH, rect(20.0, (BAR_H - 18.0) / 2.0, 18.0, 18.0), if self.query.is_empty() { t.t3 } else { t.accent });
+        let (sign, lit) = match &self.naming {
+            Some(_) => (&icons::PENCIL, true),
+            None => (&icons::SEARCH, !self.query.is_empty()),
+        };
+        c.icon(sign, rect(20.0, (BAR_H - 18.0) / 2.0, 18.0, 18.0), if lit { t.accent } else { t.t3 });
         if !self.rows.is_empty() {
             c.hline(0.0, BAR_H, w, t.sep);
         }
@@ -1254,9 +1387,19 @@ impl App {
             c.text(words, rect(right - iw, fy, iw, FOOT_H), Font::Small, t.t3, Align::Right);
             right -= iw + 12.0;
         }
-        if let Some(words) = self.notice {
+        if let Some(words) = self.notice.clone() {
             let ink = parts::readable(t.orange, surface(&t));
-            c.text(words, rect(20.0, fy, right - 20.0, FOOT_H), Font::SmallBold, ink, Align::Left);
+            let r = rect(20.0, fy, right - 20.0, FOOT_H);
+            c.text(&words, r, Font::SmallBold, ink, Align::Left);
+            // (the shortcut is chosen in the settings)
+            if !self.sh.hotkey_ok.get() {
+                self.hits.add(r, Hit::Gear);
+            }
+            return;
+        }
+        if self.naming.is_some() {
+            let x = Self::cap(c, &t, 16.0, cy, "\u{21b5}", tr("Save"));
+            Self::cap(c, &t, x, cy, "Esc", tr("Cancel"));
             return;
         }
         if self.rows.is_empty() {
@@ -1313,6 +1456,17 @@ impl App {
         let mods = Mods { ctrl: mods.ctrl && !mods.alt, ..mods };
         if !matches!(vk, 0x10..=0x12) && self.notice.take().is_some() {
             cx.repaint();
+        }
+        if self.naming.is_some() {
+            match vk {
+                0x0D => self.end_name(true, cx),
+                0x1B => self.end_name(false, cx),
+                // (the keys that go about the list, the menu key, Ctrl+Shift+C)
+                0x09 | 0x21 | 0x22 | 0x26 | 0x28 | 0x5D => {}
+                0x43 if mods.ctrl && mods.shift => {}
+                _ => return false,
+            }
+            return true;
         }
         if let Some(n) = self.acts.as_ref().map(|a| a.len()) {
             match vk {
@@ -1425,7 +1579,9 @@ impl Handler for App {
     fn event(&mut self, ev: Event, cx: &mut Cx) {
         match ev {
             Event::EditChanged(text) => {
-                if text != self.query {
+                if let Some(n) = &mut self.naming {
+                    n.text = text;
+                } else if text != self.query {
                     self.query = text;
                     self.refresh(false, cx);
                     self.search_files();
@@ -1466,6 +1622,11 @@ impl Handler for App {
                     cx.repaint();
                 }
             }
+            // (a click beside the field: the name is not given)
+            Event::MouseDown { p, .. } if self.naming.is_some() => match self.hits.at(p) {
+                Some(Hit::Field) => cx.after(|w| w.edit_focus()),
+                _ => self.end_name(false, cx),
+            },
             Event::MouseDown { p, button: Button::Left, mods, .. } => match self.hits.at(p).cloned() {
                 Some(Hit::Row(i)) => {
                     self.sel = i;
@@ -1527,7 +1688,8 @@ impl Handler for App {
             }
             // Explorer started again: the icon near the clock went with the old one
             Event::TaskbarCreated => sys::tray_add(self.win.hwnd, "Plume Launcher"),
-            Event::Scale => cx.repaint(),
+            // (another screen: the icons at its size)
+            Event::Scale if self.visible => self.arrived(cx),
             Event::Opened(text) => match text.trim() {
                 "settings" => self.open_settings(cx),
                 "quit" => self.quit(cx),
@@ -1563,6 +1725,7 @@ impl Handler for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn app(name: &str) -> apps::App {
         apps::App { name: name.into(), folded: fold(name), also: String::new(), target: format!("C:\\menu\\{name}.lnk"), path: None, twin: None }
@@ -1587,6 +1750,26 @@ mod tests {
             let _ = under(r"D:\Été\書類\été", &"x".repeat(i + 1));
         }
         assert_eq!(under("", ""), None);
+    }
+
+    /// A short name typed whole comes before all, begun it comes among the first; words after the name of a site are
+    /// searched there, after an app called so.
+    #[test]
+    fn short_names_and_sites() {
+        let (set, mut hist) = (Settings::default(), History::default());
+        let apps = [app("Visual Studio Code"), app("VSCO"), app("YT Music"), app("Paint")];
+        hist.name(&app_item(&apps[0]), "vs");
+        hist.name(&app_item(&apps[3]), "2+2");
+        let first = |q: &str, set: &Settings| results(q, set, &apps, &[], &hist, false, 0).remove(0);
+        assert_eq!((first("vs", &set).title.as_str(), first("VS ", &set).title.as_str()), ("Visual Studio Code", "Visual Studio Code"));
+        assert_eq!(first("2+2", &set).title, "Paint");
+        assert!(results("v", &set, &apps, &[], &hist, false, 0).iter().any(|i| i.title == "Visual Studio Code"));
+        assert_eq!(first("yt cats", &set).title, "YouTube \u{b7} cats");
+        assert_eq!((first("yt cats", &set).kind, first("yt mus", &set).title.as_str()), (Kind::Web, "YT Music"));
+        // sources turned off
+        let off = Settings { apps: false, web: false, ..Settings::default() };
+        assert!(results("vs", &off, &apps, &[], &hist, false, 0).iter().all(|i| i.kind != Kind::App));
+        assert!(results("yt cats", &off, &apps, &[], &hist, false, 0).is_empty());
     }
 
     /// The foot of the box is always on the screen: 1366x768 at 100, 125 and 150 %, 720 lines at 200 %, a large screen.

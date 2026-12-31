@@ -44,9 +44,8 @@ fn work(f: impl FnOnce() + Send + 'static) {
 
 /// Writes a picture in a folder, under the name of its moment: the file and its size. None: it could not be done there.
 fn put(dir: &Path, now: When, pic: &Bgra, how: pic::Format) -> Option<(PathBuf, u64)> {
-    let file = files::free_path(dir, &files::name_for(now), how.ext());
     let bytes = pic::encode(pic, how)?;
-    files::write_whole(&file, &bytes).ok()?;
+    let file = files::write_new(dir, &files::name_for(now), how.ext(), &bytes).ok()?;
     Some((file, bytes.len() as u64))
 }
 
@@ -166,7 +165,8 @@ impl App {
             v.push(Tools::Share);
         }
         v.extend([Tools::Pin, Tools::Read]);
-        if on_screen {
+        // (one recording at a time)
+        if on_screen && self.going.is_none() {
             v.push(Tools::Record);
         }
         if sys::sibling("plume-create.exe").is_some() {
@@ -610,6 +610,10 @@ impl App {
             Trouble::Gone => tr("The window was closed."),
             Trouble::Write => tr("The video could not be written to the disk."),
         });
+        let cut = d.before.len();
+        for b in &d.before {
+            self.add_video(b, title.clone(), app.clone());
+        }
         let id = self.add_video(&d, title, app);
         cx.repaint();
         if self.quitting.get() {
@@ -637,6 +641,10 @@ impl App {
                 let mut words = format!("{}   ·   {} × {}   ·   {}", crate::history::length(d.secs), d.size.0, d.size.1, files::size_text(size));
                 if let Some(t) = trouble {
                     words = format!("{t} {}\n{words}", tr("What was recorded before is saved."));
+                }
+                if cut > 0 {
+                    let how = tr("The recording was cut for a moment and went on by itself. It is in {} files.");
+                    words = format!("{}\n{words}", fill(how, &[&(cut + 1).to_string()]));
                 }
                 self.show_card(Card { title: tr("Recording saved").into(), words, choices, file: Some(file), secs: 20, ..Default::default() });
             }
@@ -1064,5 +1072,37 @@ fn why_not(w: Why) -> &'static str {
         Why::TooBig(..) => tr("Too large to share"),
         Why::File => tr("The file cannot be read any more."),
         Why::Server => tr("The server answered something unexpected. Try again later."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two captures made in the same second, each written by its own thread: two files, each whole.
+    #[test]
+    fn captures_of_the_same_second_are_all_kept() {
+        let d = std::env::temp_dir().join(format!("plume-snap-test-second-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let now = When { y: 2026, mo: 12, d: 3, h: 4, mi: 5, s: 6 };
+        let mut files: Vec<PathBuf> = std::thread::scope(|s| {
+            let all: Vec<_> = (1..=6u8)
+                .map(|n| {
+                    let d = &d;
+                    s.spawn(move || {
+                        pic::init_thread();
+                        let (file, _) = put(d, now, &Bgra::filled(900, 700, [n; 3]), pic::Format::Png).unwrap();
+                        assert_eq!(pic::load(&file).and_then(|b| b.at(5, 5)), Some((n, n, n)), "its own picture");
+                        file
+                    })
+                })
+                .collect();
+            all.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        files.sort();
+        files.dedup();
+        assert_eq!(files.len(), 6);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 6, "nothing else is left there");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

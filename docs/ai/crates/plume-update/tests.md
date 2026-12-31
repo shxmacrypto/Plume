@@ -27,6 +27,7 @@ remove it at the end.
 | a program put in place, cut at any step, held, running, recovered, only copy never deleted | `place.rs` (the installer runs the same tests) |
 | start table unique, commands | `one_value_per_program`, `commands` (startup.rs) |
 | lock: one holder, waiter, killed holder, lines, command | `one_holder_at_a_time_and_nothing_left_after`, `a_waiter_gets_the_lock_when_it_is_let_go`, `a_killed_holder_frees_the_lock` (+ ignored child `hold_the_lock_until_killed`), `lines_are_read_back`, `the_command_reuses_fetches_and_reports` (tools.rs) |
+| a pinned tool in place of an older one, also while it runs; every failure keeps the older one | `an_older_program_is_replaced_even_while_it_runs`, `a_renewal_that_fails_changes_nothing`; ignored: `the_real_quickjs` (GitHub) (tools.rs) |
 | names, addresses, folders, size/time/redirect limits, video download | `versions_are_digits_and_dots`, `only_this_host_and_folder`, `folders_are_versions`, `limits_hold`, `video_names_and_address`, `video_redirects_stay_with_github`, `video_download_limits` (whatsnew.rs) |
 
 Not covered: real GitHub answers (format changes of the API), proxies, `latest_cached` expiry, `open_suite_update`,

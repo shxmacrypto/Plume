@@ -8,9 +8,9 @@ Source: `src/engine.rs` (`Engine`, `Before`, `Whole`, `Entry`, `UndoLog`, `Repor
 
 `undo.json` in the data folder (`settings::data_dir`), JSON of `UndoLog { entries: Vec<Entry>, restore_points: Vec<(u64, String)> }`. `Entry { tweak, when, before }`: `tweak` is a tweak id, or `"cpu"` (Processor page choices and power attributes), `"gpu"` (graphics card), `"gpu_signin"` (the Run value). `when` = Unix seconds.
 
-`Before` variants (serde enum, externally tagged): `Reg { hive, path, name, old: Option<Val>, made: Option<String> }`, `DxFlag { name, old: Option<String>, whole: Whole }`, `Plan { old, created }`, `Power { plan, setting, ac, old }`, `Service { name, old }`, `Gpu { card, old: Tuning }`, `Attrib { setting, old }`. `made` is skipped when None; `whole` defaults to `Whole::Unknown` (logs written before 1.9 era; test `an_undo_log_from_1_8_0_still_undoes`).
+`Before` variants (serde enum, externally tagged): `Reg { hive, path, name, old: Option<Val>, made: Option<String> }`, `DxFlag { name, old: Option<String>, whole: Whole }`, `Plan { old, created }`, `Power { plan, setting, ac, old }`, `Mode { ac, old }` (Windows 11's power mode), `Service { name, old }`, `Gpu { card, old: Tuning }`, `Attrib { setting, old }`. `made` is skipped when None; `whole` defaults to `Whole::Unknown` (logs written before 1.9 era; test `an_undo_log_from_1_8_0_still_undoes`).
 
-`Before::key()` identifies the setting: `reg|HKCU|path|name` (lowercase), `dx|name`, `plan` (one key for all plans), `power|plan|setting|ac`, `svc|name`, `gpu|card`, `attrib|setting`.
+`Before::key()` identifies the setting: `reg|HKCU|path|name` (lowercase), `dx|name`, `plan` (one key for all plans), `power|plan|setting|ac`, `mode|ac`, `svc|name`, `gpu|card`, `attrib|setting`.
 
 ## Saving before changing
 
@@ -51,6 +51,7 @@ Restores every entry newest first. When an older entry of the same key succeeds 
 - `Service`: `set_service_start`.
 - `Gpu`: card must exist; writes `caps.clamp(old)`.
 - `Attrib`: `set_power_attrib(SUB_PROCESSOR, setting, old)`.
+- `Mode`: `set_power_mode(ac, old)`.
 
 ## The allow-list (why Undo refuses some entries)
 
@@ -62,6 +63,7 @@ Comment in `engine.rs`: `undo.json` and snapshots live in the user's folder, wri
 - `Service`: `managed_service` (`snapshot::SERVICES` = SysMain, WSearch, or a service op) and start 2..=4.
 - `Gpu`: always (values are clamped to the driver's ranges on restore).
 - `Attrib`: setting in `snapshot::ATTRIB_SETTINGS` and `old` ≤ 2.
+- `Mode`: `old` is one of `guids::MODES`.
 
 `Engine::new` removes untrusted entries at load (`take_untrusted`) into `Engine::refused`, copies the file as `undo.refused.json`, and the window toasts "{} entries of the undo list were left out...". `restore` refuses an untrusted entry again with `refused_text()`.
 
@@ -75,4 +77,4 @@ The tweaks with an entry in the log that are no longer in place, though no later
 
 ## Other engine entry points
 
-`made_plans()` (the plan copies in the log), `set_power` (logged "cpu"), `set_attrib` (logged "cpu"), `set_reg` (logged under any id; used for "gpu_signin"), `set_gpu` / `reset_gpu` / `revert_gpu` (see [internals-gpu.md](internals-gpu.md)), `replace_log` (after a full snapshot restore), `merge_log` (after a partial one: the snapshot's entries first, then those of this log about other settings and the plan copies still there; what is as before Boost goes), `restore_point` (System Restore point named "Plume Boost", appended to `restore_points` when Windows really made one; `Ok(false)` when it kept the one of the last 24 hours), `admin_needed(ids)` (ticked tweaks needing admin and not On), `undo_needs_admin`.
+`made_plans()` (the plan copies in the log), `set_power` (logged "cpu"), `set_mode` and `set_attrib` (logged "cpu"), `set_reg` (logged under any id; used for "gpu_signin"), `set_gpu` / `reset_gpu` / `revert_gpu` (see [internals-gpu.md](internals-gpu.md)), `replace_log` (after a full snapshot restore), `merge_log` (after a partial one; both first remove, while empty, the keys Boost had made for values the snapshot took away, `clear_made_keys`: only the forgotten list knew them; the snapshot's entries first, then those of this log about other settings and the plan copies still there; what is as before Boost goes), `restore_point` (System Restore point named "Plume Boost", appended to `restore_points` when Windows really made one; `Ok(false)` when it kept the one of the last 24 hours), `admin_needed(ids)` (ticked tweaks needing admin and not On), `undo_needs_admin`.

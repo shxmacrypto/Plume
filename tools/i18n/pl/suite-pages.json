@@ -428,5 +428,7 @@
  "430": "Ustawienia oraz historia schowka z przypiętymi elementami i fragmentami, jeśli nie jest zaszyfrowana",
  "431": "Zaszyfrowana historia schowka, z przypiętymi elementami i fragmentami, jest przez Windows przypisana do tego komputera: zostaje na nim.",
  "432": "Bez dalszych aktualizacji",
- "433": "Te aplikacje nie otrzymują już aktualizacji. Te, które masz, nadal działają, ze wszystkim, co w nich zapisano."
+ "433": "Te aplikacje nie otrzymują już aktualizacji. Te, które masz, nadal działają, ze wszystkim, co w nich zapisano.",
+ "434": "Bez utworów zachowanych do słuchania offline, okładek (pobierane ponownie), telefonów połączonych z tym komputerem i logowań do innych kont muzycznych",
+ "435": "Logowanie do konta Plume zostaje na tym komputerze: na nowym zaloguj się ponownie."
 }

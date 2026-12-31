@@ -89,8 +89,13 @@ try:
     def shot(name):
         if os.environ.get("BACKUP_PICS"):
             time.sleep(0.4)
-            subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "..", "..", "..", "fex", "tests", "ui", "capture.ps1"), "-ProcId", str(p.pid),
-                            "-Out", os.path.join(os.environ["BACKUP_PICS"], name + ".png")], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            out = os.path.join(os.environ["BACKUP_PICS"], name + ".bmp")
+            if os.path.exists(out):
+                os.remove(out)
+            cmd("shot", file=out)
+            end = time.time() + 5
+            while not os.path.exists(out) and time.time() < end:
+                time.sleep(0.05)
 
     st = until(lambda s: s["states"][1] == "Away", "the destination that is not there is said")
     check("each plan has its state", st["states"] == ["Never", "Away", "Skipped(1)", "Failed(DestFull)"], st["states"])

@@ -442,6 +442,11 @@ pub fn run(dark: bool) -> Result<Found, Quiet> {
 
 // ───────────────────────── la fenêtre, sans déranger ─────────────────────────
 
+/// This window is the one the person is using.
+pub fn in_front(hwnd: HWND) -> bool {
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
 /// Avant que la fenêtre ne se montre : derrière ce que la personne est en train de faire, s'il y a quelque chose.
 pub fn behind_current(hwnd: HWND) {
     unsafe {

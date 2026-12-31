@@ -104,8 +104,8 @@ pub enum Hit {
     DisplaySettings(usize),
     // ── what slows this PC ──
     CheckAgain,
-    /// The button of the i-th brake found.
-    BrakeGo(usize),
+    /// The button of a brake: (one that is only worth knowing, its place).
+    BrakeGo(bool, usize),
     /// Where a number comes from: (one that is only worth knowing, its place).
     BrakeSource(bool, usize),
     /// Overview's profile buttons: go to Tweaks with that profile ticked.
@@ -293,6 +293,10 @@ pub struct App {
     pub drifted: Vec<&'static str>,
     /// The active plan's processor settings.
     pub limits: live::Limits,
+    /// Windows 11's power mode, plugged in and on battery (None: this Windows has none), and whether the active plan
+    /// uses it.
+    pub modes: [Option<&'static str>; 2],
+    pub plan_has_modes: bool,
     /// Whether the processor settings are shown in Windows' advanced power options (attribute 0).
     pub attribs_shown: bool,
     pub cards: Vec<crate::gpu::Card>,
@@ -388,6 +392,8 @@ impl App {
             log: UndoLog::default(),
             drifted: Vec::new(),
             limits: Default::default(),
+            modes: [None; 2],
+            plan_has_modes: false,
             attribs_shown: false,
             cards: Vec::new(),
             gpu_now: None,
@@ -463,6 +469,8 @@ impl App {
         self.drifted.retain(|id| !self.offs.contains(id));
         let plan = self.be.active_plan().unwrap_or_default();
         self.limits = live::limits(&self.be, &plan);
+        self.modes = [true, false].map(|ac| self.be.power_mode(ac));
+        self.plan_has_modes = crate::backend::plan_has_modes(&self.be, &plan);
         self.attribs_shown = crate::snapshot::ATTRIB_SETTINGS.iter().all(|s| self.be.power_attrib(guids::SUB_PROCESSOR, s) == Some(0));
         self.admin = self.be.is_admin();
     }
@@ -908,6 +916,15 @@ impl App {
         self.guarded(Pending::Limit { setting, ac, val }, cx);
     }
 
+    /// The power mode chosen on the Processor page: applied at once, logged as "cpu".
+    fn set_mode(&mut self, ac: bool, mode: &'static str, cx: &mut Cx) {
+        if self.busy.is_some() || !self.plan_has_modes || self.modes[if ac { 0 } else { 1 }] == Some(mode) {
+            return;
+        }
+        self.note(format!("power mode ac={ac} -> {mode}"));
+        self.guarded(Pending::Mode { ac, mode }, cx);
+    }
+
     /// A slider dragged to `x`.
     fn slide_to(&mut self, k: crate::gpu::Knob, x: f32) {
         let Some((_, r)) = self.sliders.iter().find(|(n, _)| *n == k).copied() else { return };
@@ -984,6 +1001,8 @@ pub const LIMIT_ROWS: [(&str, bool, &str); 10] = [
     ("epp_dc", false, guids::EPP),
     ("park_dc", false, guids::PARK_MIN),
 ];
+/// The power mode's own rows, plugged in and on battery.
+pub const MODE_ROWS: [&str; 2] = ["mode_ac", "mode_dc"];
 pub const MIN_CHOICES: [u32; 3] = [5, 50, 100];
 pub const MAX_CHOICES: [u32; 3] = [100, 99, 80];
 /// Off, or on: on processors that choose their own clocks, Microsoft documents the other modes as the same as on.
@@ -1200,7 +1219,7 @@ impl App {
             Hit::UndoTweak(i) => self.undo_tweak(i, cx),
             Hit::Measure => self.measure(cx),
             Hit::CheckAgain => self.check_now(cx),
-            Hit::BrakeGo(_) | Hit::BrakeSource(..) => self.slow_act(&h, cx),
+            Hit::BrakeGo(..) | Hit::BrakeSource(..) => self.slow_act(&h, cx),
             Hit::DisplaySettings(_) => {
                 if !self.be.is_test() {
                     self.win.open("ms-settings:display-advanced");
@@ -1212,6 +1231,11 @@ impl App {
                     && let Some(v) = choices_of(setting).get(i)
                 {
                     self.set_limit(setting, *ac, *v, cx);
+                }
+            }
+            Hit::Choice(key, i) if MODE_ROWS.contains(&key) => {
+                if let Some(m) = guids::MODES.get(i) {
+                    self.set_mode(key == MODE_ROWS[0], m, cx);
                 }
             }
             Hit::Choice(..) | Hit::Toggle(_) | Hit::LangOpen | Hit::LangShut | Hit::Lang(_) => self.settings_act(h, cx),

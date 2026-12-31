@@ -428,5 +428,7 @@
  "430": "Tu configuración y el historial del portapapeles con sus elementos anclados y fragmentos, si no está cifrado",
  "431": "Windows bloquea en este PC el historial del portapapeles cifrado, con sus elementos anclados y fragmentos: se queda ahí.",
  "432": "Sin más actualizaciones",
- "433": "Estas aplicaciones ya no reciben actualizaciones. Las que tienes siguen funcionando, con todo lo que guardaste en ellas."
+ "433": "Estas aplicaciones ya no reciben actualizaciones. Las que tienes siguen funcionando, con todo lo que guardaste en ellas.",
+ "434": "No las canciones guardadas para escuchar sin conexión, las portadas (se vuelven a descargar), los teléfonos vinculados a este PC ni las sesiones de tus otras cuentas de música",
+ "435": "La sesión de tu cuenta Plume se queda en este PC: vuelve a iniciar sesión en el nuevo."
 }

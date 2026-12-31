@@ -119,13 +119,34 @@ pub fn name_for(t: When) -> String {
     format!("Plume Snap {}", t.code().replace(':', "."))
 }
 
-/// A path in `dir` that is not taken: "name.png", "name (2).png"…
+/// "name.png", "name (2).png"…
+fn nth_path(dir: &Path, name: &str, ext: &str, n: u32) -> PathBuf {
+    dir.join(if n < 2 { format!("{name}.{ext}") } else { format!("{name} ({n}).{ext}") })
+}
+
+/// A path in `dir` that is not taken.
 pub fn free_path(dir: &Path, name: &str, ext: &str) -> PathBuf {
-    let first = dir.join(format!("{name}.{ext}"));
-    if !first.exists() {
-        return first;
+    (1..10_000).map(|n| nth_path(dir, name, ext, n)).find(|p| !p.exists()).unwrap_or_else(|| nth_path(dir, name, ext, 1))
+}
+
+/// Writes a new file under a name that is not taken; its path. Two threads that ask for the same name at once get two,
+/// and neither waits for the disk of the other.
+pub fn write_new(dir: &Path, name: &str, ext: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    static BUSY: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let busy = || BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    for n in 1..10_000 {
+        let path = nth_path(dir, name, ext, n);
+        if !busy().insert(path.clone()) {
+            continue;
+        }
+        // (looked for once the name is ours: the one who had it may just have finished)
+        let done = (!path.exists()).then(|| write_whole(&path, bytes));
+        busy().remove(&path);
+        if let Some(r) = done {
+            return r.map(|()| path);
+        }
     }
-    (2..10_000).map(|n| dir.join(format!("{name} ({n}).{ext}"))).find(|p| !p.exists()).unwrap_or(first)
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// Sends files to the Recycle Bin, one operation each. Returns those which stayed (no bin on that disk, or a file in

@@ -25,6 +25,7 @@ mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
 mod keys;
+mod light;
 mod msg;
 mod ocr;
 mod pic;

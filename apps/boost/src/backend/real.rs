@@ -57,6 +57,30 @@ pub fn elevated() -> bool {
     }
 }
 
+/// Windows 11's calls for the power mode (powrprof.dll; Windows 10 has none of them).
+struct ModeCalls {
+    get_ac: unsafe extern "system" fn(*mut GUID) -> u32,
+    get_dc: unsafe extern "system" fn(*mut GUID) -> u32,
+    set_ac: unsafe extern "system" fn(*const GUID) -> u32,
+    set_dc: unsafe extern "system" fn(*const GUID) -> u32,
+}
+
+fn mode_calls() -> Option<&'static ModeCalls> {
+    static CALLS: OnceLock<Option<ModeCalls>> = OnceLock::new();
+    CALLS
+        .get_or_init(|| unsafe {
+            use crate::gpu::{sym, system_dll};
+            let dll = system_dll("powrprof.dll")?;
+            Some(ModeCalls {
+                get_ac: sym(dll, "PowerGetUserConfiguredACPowerMode")?,
+                get_dc: sym(dll, "PowerGetUserConfiguredDCPowerMode")?,
+                set_ac: sym(dll, "PowerSetUserConfiguredACPowerMode")?,
+                set_dc: sym(dll, "PowerSetUserConfiguredDCPowerMode")?,
+            })
+        })
+        .as_ref()
+}
+
 /// Writes are refused in test builds: developing Plume Boost never changes the PC it runs on.
 fn may_write() -> Res {
     if cfg!(feature = "test-hook") || cfg!(test) { Err(Fail::Other("test build: changes to this PC are switched off".into())) } else { Ok(()) }
@@ -426,6 +450,21 @@ impl Backend for Real {
             }
         }
         Ok(())
+    }
+
+    fn power_mode(&self, ac: bool) -> Option<&'static str> {
+        let mut g = GUID::zeroed();
+        let get = if ac { mode_calls()?.get_ac } else { mode_calls()?.get_dc };
+        if unsafe { get(&mut g) } != 0 {
+            return None;
+        }
+        super::known_mode(&show_guid(&g))
+    }
+    fn set_power_mode(&self, ac: bool, mode: &str) -> Res {
+        may_write()?;
+        let g = super::known_mode(mode).and_then(parse_guid).ok_or(Fail::Missing)?;
+        let calls = mode_calls().ok_or(Fail::Missing)?;
+        win(WIN32_ERROR(unsafe { if ac { (calls.set_ac)(&g) } else { (calls.set_dc)(&g) } }))
     }
 
     fn service_start(&self, name: &str) -> Option<u32> {
@@ -880,6 +919,23 @@ mod tests {
         let me = super::own_sid().expect("this account's SID");
         assert!(super::valid_sid(&me), "{me}");
         assert_eq!(super::profile_data_dir(r"C:\Users\someone"), std::path::PathBuf::from(r"C:\Users\someone\AppData\Local\Plume\Boost"));
+    }
+
+    /// Read only: Windows 11's power mode, and the kind of the built-in plans. A test build never writes it.
+    #[test]
+    fn the_power_mode_is_read() {
+        use crate::backend::{Fail, Shared, guids, plan_has_modes};
+        let r: Shared = std::sync::Arc::new(super::Real::new());
+        let (ac, dc) = (r.power_mode(true), r.power_mode(false));
+        println!("plugged in {ac:?}, on battery {dc:?}, used by the plan: {}", plan_has_modes(&r, &r.active_plan().unwrap_or_default()));
+        assert_eq!(ac.is_some(), dc.is_some());
+        assert_eq!(super::mode_calls().is_some(), ac.is_some(), "a Windows that has the calls has one of the three modes");
+        assert!(plan_has_modes(&r, guids::BALANCED));
+        if r.power_get(guids::HIGH, guids::NO_SUBGROUP, guids::PERSONALITY, true).is_some() {
+            assert!(!plan_has_modes(&r, guids::HIGH));
+        }
+        assert!(matches!(r.set_power_mode(true, guids::MODE_BALANCED), Err(Fail::Other(_))));
+        assert_eq!((r.power_mode(true), r.power_mode(false)), (ac, dc));
     }
 
     /// Read only: what the crash guard looks at, on this PC.

@@ -29,7 +29,7 @@ Read this when you change `src/store.rs`: the item format, dedupe, limits, pins,
 
 - `Store::add(item, now)`: same `hash` and `kind` → moved to the top, `at` = now, `count + 1`, app updated if known, HTML/RTF replaced when the new copy has any. Else inserted at index 0. Returns `(id, fresh)`.
 - `Store::touch`: move to top (picked). `Store::unpin`: no pin any more and moved to the top with a new `at`, or the limits would delete an old item within the minute.
-- `Store::prune(max, days, secret_secs, now)`: pins always kept; others kept while fewer than `max`, not older than `days` (0 = no limit) and, if sensitive, not older than `secret_secs`. Returns removed items (their pictures are deleted by the caller).
+- `Store::prune(&Limits { items, days, room, secret_secs }, now)`: pins always kept; others, from the newest, while fewer than `items`, not older than `days` (0 = no limit), within `room` bytes (0 = no limit; the newest one always stays; once it is full everything older goes) and, if sensitive, not older than `secret_secs`. Returns removed items (their pictures are deleted by the caller). `Store::over` counts what it would remove (the question before a limit is lowered), `Store::used` what counts now (`Item::room`: text, formatting, picture and thumbnail, near enough).
 - `Store::clear`: everything but pins. `Store::clear_secrets`: every sensitive item, pins included.
 - Pins: `set_pin` gives the next order number; `pins()` sorted by order; `move_pin(id, ±1)` swaps and renumbers 0..n.
 - `Store::search(q, filter)`: words = whitespace split, lowercased; every word in the text (or label) or the app. Pinned filter returns pin order, else newest first.

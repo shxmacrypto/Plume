@@ -10,10 +10,12 @@
 //!                                            came in with the permanent password
 //!   {"cmd":"scroll","y":200}                 scrolls the page
 //!   {"cmd":"key","vk":27}                    a key
+//!   {"cmd":"send_files","paths":["…"]}       offers files to the device, as after "Send files" and its dialog
+//!   {"cmd":"shot","file":"C:/…/a.bmp"}         a picture of the window, taken where it is drawn
 //!   {"cmd":"quit"}                           quits for good (as "Quit" in the icon's menu)
 
 use crate::ui::{App, Net};
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -25,6 +27,7 @@ use std::{
 };
 
 thread_local! {
+    static SHOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
     static QUIT: std::cell::RefCell<Option<Rc<Cell<bool>>>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -50,6 +53,19 @@ pub fn start(win: Window, quitting: Rc<Cell<bool>>) {
             }
         }
     });
+}
+
+/// At the end of a drawing: the picture that was asked for, as a BMP file.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut out = b"BM".to_vec();
+    // (the size of the file, where the pixels begin, then the header: a height below zero for rows from the top)
+    for n in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        out.extend_from_slice(&n.to_le_bytes());
+    }
+    out.extend_from_slice(&px);
+    let _ = std::fs::write(file, out);
 }
 
 fn run(sender: &Sender, line: &str) -> String {
@@ -92,6 +108,16 @@ fn run(sender: &Sender, line: &str) -> String {
                     app.event(Event::Key { vk: cmd["vk"].as_u64().unwrap_or(0) as u16, mods: Mods::default(), repeat: false }, cx);
                     json!({ "ok": true })
                 }
+                "shot" => {
+                    SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+                    cx.repaint();
+                    json!({ "ok": true })
+                }
+                "send_files" => {
+                    let paths = cmd["paths"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(Into::into)).collect();
+                    app.offer_files(paths, cx);
+                    json!({ "ok": true })
+                }
                 "quit" => {
                     QUIT.with(|q| {
                         if let Some(q) = q.borrow().as_ref() {
@@ -126,6 +152,9 @@ fn state(app: &mut App) -> Value {
         "editing": app.editing,
         "clip_asked": app.clip_ask.is_some(),
         "clipboard": app.store.clipboard,
+        "files_asked": app.files_asked().is_some(),
+        "files": app.live.as_ref().filter(|l| l.can_files).map(|l| l.files.as_ref().map(|m| json!([format!("{:?}", m.way).split('(').next(), m.done]))),
+        "files_said": app.files_said.as_ref().map(|f| &f.0),
         "away": app.gate.away().map(|(n, d)| json!({ "name": n, "secs": d.as_secs() })),
         "awake": plume_ui::awake::held().1,
         "unsaved": app.store.unsaved,

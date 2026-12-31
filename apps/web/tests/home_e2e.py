@@ -25,6 +25,7 @@ ROOT = os.path.join(os.environ["TEMP"], "plume-home-e2e", "%s-%d" % (LABEL, int(
 os.makedirs(ROOT)
 OUT = open(os.path.join(ROOT, "result.txt"), "w", encoding="utf-8")
 user32 = ctypes.windll.user32
+user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # (else Windows gives the shapes of windows divided by the scale of the screen)
 results = []
 DL = "plume-home-%d.bin" % os.getpid()
 
@@ -115,7 +116,7 @@ SANDBOX_DL = os.path.join(ROOT, "local", "Downloads")
 rules = "MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"
 env = dict(os.environ, LOCALAPPDATA=os.path.join(ROOT, "local"), APPDATA=os.path.join(ROOT, "roaming"), PLUME_SETUP_SANDBOX="1",
            PLUME_SUITE_LANG="en", PLUME_UPDATE_FEED="http://127.0.0.1:%d/latest.json" % P1,
-           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 "--host-resolver-rules=%s"' % (CDP, rules))
+           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 --disable-renderer-backgrounding --disable-backgrounding-occluded-windows "--host-resolver-rules=%s"' % (CDP, rules))
 for _ in range(60):  # the debug port of a run that has just ended: on a port still taken the engine listens elsewhere
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1", CDP)):

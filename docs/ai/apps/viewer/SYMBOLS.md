@@ -32,45 +32,63 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 75: const limit = (text, ms = 12000, woke = false) =>
 104: async function awake(on)
 122: function drop(said)
-131: const close = () => { try { s.pc && s.pc.close(); } catch {} };
-136: function fail(text, final, said)
-155: function lost()
-164: function comeBack(ms)
-172: async function onSignal(m)
-220: async function offer()
-256: function showWait(text)
-263: function started()
-275: function onSaid(data)
-297: function onScreen(buf)
-337: function layout()
-351: const above = () =>
-360: function transform()
-369: function draw()
-381: function drawCursor(x, y, k)
-394: function toRemote(clientX, clientY)
-402: const say2pc = (m) => { if (S && S.input && S.input.readyState === 'open') S.input.send(JSON.stringify(m)); };
-406: function flushMove() { const p = moveTo; moveTo = null; if (p) say2pc({ t: 'mm', x: p.x, y: p.y }); }
-407: function send(m)
-439: function keyDown(m) { downKeys.set(m.c, m.k); send({ t: 'kd', ...m }); }
-440: function keyUp(c) { if (downKeys.has(c)) { send({ t: 'ku', c, k: downKeys.get(c) }); downKeys.delete(c); } }
-442: function letGo()
-450: const elsewhere = (e) => !S || !S.linked || !!(e.target && e.target.closest && e.target.closest('#clip'));
-476: function arm(code, on)
-482: function tapKey(c, k)
-489: function typeText(s)
-499: function refill() { kbd.value = written = PAD; try { kbd.setSelectionRange(PAD.length, PAD.length); } catch {} }
-500: function readField(composing)
-532: const id = (holdTimer = setInterval(() => { if (++n > 7) tapKey(b.dataset.k, b.dataset.k); }, 60));
-533: const stop = () => { clearInterval(id); if (holdTimer === id) holdTimer = n > 7 ? -1 : 0; ['pointerup', 'pointercancel', 'blur'].f
-539: const clipSay = (k) => { $('clipsay').textContent = k ? t(k) : ''; };
-540: function closeClip() { $('clip').hidden = true; clipIn = ''; }
-541: function onClip(m)
-552: function giveClip(text)
-573: function dropTouch()
+133: const close = () => { try { s.pc && s.pc.close(); } catch {} };
+138: function fail(text, final, said)
+159: function lost()
+168: function comeBack(ms)
+176: async function onSignal(m)
+224: async function offer()
+260: function showWait(text)
+267: function started()
+279: function onSaid(data)
+302: function onScreen(buf)
+342: function layout()
+356: const above = () =>
+365: function transform()
+374: function draw()
+386: function drawCursor(x, y, k)
+399: function toRemote(clientX, clientY)
+407: const say2pc = (m) => { if (S && S.input && S.input.readyState === 'open') S.input.send(JSON.stringify(m)); };
+411: function flushMove() { const p = moveTo; moveTo = null; if (p) say2pc({ t: 'mm', x: p.x, y: p.y }); }
+412: function send(m)
+444: function keyDown(m) { downKeys.set(m.c, m.k); send({ t: 'kd', ...m }); }
+445: function keyUp(c) { if (downKeys.has(c)) { send({ t: 'ku', c, k: downKeys.get(c) }); downKeys.delete(c); } }
+447: function letGo()
+455: const elsewhere = (e) => !S || !S.linked || !!(e.target && e.target.closest && e.target.closest('#clip, #files'));
+481: function arm(code, on)
+487: function tapKey(c, k)
+494: function typeText(s)
+504: function refill() { kbd.value = written = PAD; try { kbd.setSelectionRange(PAD.length, PAD.length); } catch {} }
+505: function readField(composing)
+537: const id = (holdTimer = setInterval(() => { if (++n > 7) tapKey(b.dataset.k, b.dataset.k); }, 60));
+538: const stop = () => { clearInterval(id); if (holdTimer === id) holdTimer = n > 7 ? -1 : 0; ['pointerup', 'pointercancel', 'blur'].f
+544: const clipSay = (k) => { $('clipsay').textContent = k ? t(k) : ''; };
+545: function closeClip() { $('clip').hidden = true; clipIn = ''; }
+546: function onClip(m)
+557: function giveClip(text)
+583: const fileSay = (k, v) => { $('filesay').textContent = t(k, v); };
+584: const fileSize = (n) =>
+590: const fileWords = (l) => l.slice(0, 2).map((f) => f.name).join(', ') + (l.length > 2 ? ' +' + (l.length - 2) : '') + ' (' + fileSi
+591: const say2files = (m) => { const c = S && S.files; if (c && c.readyState === 'open') c.send(typeof m === 'string' || m.byteLength
+593: function openFiles(s)
+601: function filesOn(on) { $('filesbtn').hidden = !on; $('filesend').disabled = !on; }
+602: function showFiles()
+610: function closeFiles()
+614: function drawFiles()
+627: const wakeJob = () => { if (job && job.wake) { const w = job.wake; job.wake = null; w(); } };
+628: function endJob(k, v)
+637: function putFiles(list)
+648: async function pour(j)
+670: function takeBytes(buf)
+686: function nextFile(j) { while (j.at < j.files.length && j.files[j.at].n === j.files[j.at].size) j.at++; }
+687: function allCame(j)
+694: function drawKept()
+703: function onFiles(data)
+739: function dropTouch()
 
 ## apps/viewer/relay/public/words.js
-549: function pickLang(langs)
-558: function textOf(lang, key, v = {})
+758: function pickLang(langs)
+767: function textOf(lang, key, v = {})
 
 ## apps/viewer/relay/src/ice.js
 14: export async function iceServers(env, fetchFn = globalThis.fetch)
@@ -100,23 +118,27 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 8: const ok = (c, name, got) => { if (c) { pass++; console.log('ok  ', name); } else { fail++; console.log('FAIL', name, JSON.stringi
 
 ## apps/viewer/relay/test/e2e.mjs
-19: const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-23: const file = (n) => join(dir, n);
-25: const ok = (name, cond, more = "") =>
-30: const until = async (f, ms = 15000) =>
-39: const kill = (p) => p && p.exitCode === null && spawnSync("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore" });
-43: function startApp()
-63: const ask = (cmd) =>
-71: const pc = () => ask({ cmd: "state" });
-72: const press = (id) => ask({ cmd: "click", id });
-73: const input = () => (existsSync(file("input.txt")) ? readFileSync(file("input.txt"), "utf8").split(/\r?\n/).filter(Boolean) : []);
-76: const typed = async (n = 1) =>
-86: async function openChrome()
-90: async function phone(lang = "en-US", dark = true)
-101: const call = (method, params = {}) => new Promise((res, rej) => { wait.set(++id, (d) => (d.error ? rej(new Error(method + ": " + d
-195: const two = (y) => [{ x: mid[0] - 40, y, id: 0 }, { x: mid[0] + 40, y, id: 1 }];
-305: const front = () => readFileSync(file("front.txt"), "utf8").split(" ")[0];
-306: const paste = async (open) =>
+20: const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+24: const file = (n) => join(dir, n);
+26: const ok = (name, cond, more = "") =>
+31: const until = async (f, ms = 15000) =>
+40: const kill = (p) => p && p.exitCode === null && spawnSync("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore" });
+44: function startApp()
+65: const ask = (cmd) =>
+73: const pc = () => ask({ cmd: "state" });
+74: const press = (id) => ask({ cmd: "click", id });
+75: const input = () => (existsSync(file("input.txt")) ? readFileSync(file("input.txt"), "utf8").split(/\r?\n/).filter(Boolean) : []);
+78: const typed = async (n = 1) =>
+88: async function openChrome()
+92: async function phone(lang = "en-US", dark = true)
+103: const call = (method, params = {}) => new Promise((res, rej) => { wait.set(++id, (d) => (d.error ? rej(new Error(method + ": " + d
+200: const two = (y) => [{ x: mid[0] - 40, y, id: 0 }, { x: mid[0] + 40, y, id: 1 }];
+310: const front = () => readFileSync(file("front.txt"), "utf8").split(" ")[0];
+311: const paste = async (open) =>
+334: const here = (name, data) => { mkdirSync(file("mine"), { recursive: true }); writeFileSync(join(file("mine"), name), data); return
+335: const there = () => (existsSync(file("downloads")) ? readdirSync(file("downloads")).sort() : []);
+336: const says = (re, ms = 20000) => until(async () => { const t = await p.eval("document.getElementById('filesay').textContent"); ret
+337: const pick = async (...paths) =>
 
 ## apps/viewer/relay/test/ice.test.mjs
 6: const ok = (c, name, got) => { if (c) { pass++; console.log('ok  ', name); } else { fail++; console.log('FAIL', name, got === unde
@@ -133,22 +155,26 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 11: const tick = () => new Promise((r) => setTimeout(r, 0));
 13: function element(id)
 16: const noop = () => {};
-29: function handClock()
-51: async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file = viewerPath, clock = null } = {})
-62: class FakeWebSocket
-67: class FakePeer
-94: async function signal(page, ...msgs)
-151: const msg = (...b) => new Uint8Array(b).buffer;
-166: const bytes = (...b) => new Uint8Array(b).buffer;
-167: const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); return f(); };
-170: async function upTo(p, n, point)
-172: const say = (m) => ws.onmessage({ data: JSON.stringify(m) });
-184: async function link(p, n = 0)
-195: const finger = (x, y) => ({ clientX: x, clientY: y });
-196: const touchOn = (p, type, on, changed = on) => (p.els.screen.handlers[type] || []).forEach((f) => f({ preventDefault() {}, touches
-197: const buttonsOf = (input) => input.sent.filter((m) => m.t === 'mb').map((m) => `${m.b} ${m.d ? 'down' : 'up'} ${m.x},${m.y}`);
-245: const mouse = (b) => ({ button: b, clientX: 10, clientY: 10, kept: true, preventDefault() { this.kept = false; } });
-275: const el = (id) => p.doc.getElementById(id);
+30: function handClock()
+52: async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file = viewerPath, clock = null } = {})
+63: class FakeWebSocket
+68: class FakePeer
+95: async function signal(page, ...msgs)
+152: const msg = (...b) => new Uint8Array(b).buffer;
+167: const bytes = (...b) => new Uint8Array(b).buffer;
+168: const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5)); return f(); };
+171: async function upTo(p, n, point)
+173: const say = (m) => ws.onmessage({ data: JSON.stringify(m) });
+185: async function link(p, n = 0, can = {})
+196: const finger = (x, y) => ({ clientX: x, clientY: y });
+197: const touchOn = (p, type, on, changed = on) => (p.els.screen.handlers[type] || []).forEach((f) => f({ preventDefault() {}, touches
+198: const buttonsOf = (input) => input.sent.filter((m) => m.t === 'mb').map((m) => `${m.b} ${m.d ? 'down' : 'up'} ${m.x},${m.y}`);
+246: const mouse = (b) => ({ button: b, clientX: 10, clientY: 10, kept: true, preventDefault() { this.kept = false; } });
+276: const el = (id) => p.doc.getElementById(id);
+336: const sheet = (p, f) => p.els.files.handlers.click[0]({ target: { closest: () => ({ dataset: { f } }) } });
+337: const pick = (p, files) => { p.els.filepick.files = files; p.els.filepick.handlers.change[0]({}); };
+338: const saidOn = (p) => p.els.filesay.textContent;
+339: async function withFiles(p, n = 0)
 
 ## apps/viewer/relay/test/relay.test.mjs
 5: const ok = (c, name) => { if (c) { pass++; console.log('ok  ', name); } else { fail++; console.log('FAIL', name); } };
@@ -221,6 +247,52 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 70: pub fn verify(key: &[u8], text: &str, mac_hex: &str) -> bool — Constant-time check of a signature given in hex.
 78: pub fn protect(data: &[u8]) -> Option<Vec<u8>> — Windows keeps the permanent password's key for this user only (DPAPI): another account cannot read it.
 90: pub fn unprotect(data: &[u8]) -> Option<Vec<u8>>
+
+## apps/viewer/src/files.rs
+26: pub const MAX_IN: u64 = 2 << 30; — The most a viewer may send at once, and the most it is sent (a page keeps it in memory until it is saved).
+27: pub const MAX_OUT: u64 = 500 << 20;
+28: pub const MAX_FILES: usize = 50;
+30: const PIECE: usize = 16 * 1024; — The bytes of one message.
+32: const WAITING_MAX: u64 = 4 << 20; — What may wait for the disk: the page keeps to 1 MB, one that sends far more is stopped.
+34: const TELL_EVERY: u64 = 128 * 1024; — The page is told what is written every so many bytes.
+36: const SPARE: u64 = 200 << 20; — Room that is left on the disk.
+38: const REFUSALS: u8 = 3; — After so many refusals the viewer is not listened to any more in this session.
+41: pub type Named = (String, u64); — A file as it is announced: its name and its size.
+44: pub enum FileEvent
+56: pub enum Over
+69: pub enum Out
+74: enum Now
+102: pub struct Files
+112: Files::pub fn new(dir: PathBuf) -> Files
+116: Files::fn say(&mut self, m: Value)
+120: Files::fn over(&mut self, o: Over)
+127: Files::fn id(&self) -> Option<&str>
+135: Files::fn cut(&mut self) -> Vec<PathBuf> — Ends what is going on: the files already saved stay, the one that was coming in is removed.
+144: Files::pub fn text(&mut self, data: &[u8])
+172: Files::fn put(&mut self, id: &str, files: &Value)
+190: Files::pub fn bytes(&mut self, data: Vec<u8>)
+201: Files::pub fn close(&mut self) — The channel is gone.
+210: Files::pub fn answer(&mut self, yes: bool)
+228: Files::pub fn offer(&mut self, paths: Vec<(PathBuf, u64)>) — Offers files of this PC to the viewer.
+239: Files::pub fn stop(&mut self)
+249: Files::pub fn tick(&mut self) — Looks at what the disk did, and prepares the next bytes to send when nothing waits.
+290: Files::fn drop(&mut self)
+296: struct Writer — Writes what comes in, away from the session's thread: a slow disk does not slow the screen.
+304: Writer::fn start(dir: PathBuf, files: Vec<Named>) -> Writer
+325: Writer::fn give(&self, data: Vec<u8>)
+331: Writer::fn written(&self) -> u64
+335: Writer::fn finished(&self) -> bool
+340: Writer::fn end(mut self) -> (Vec<PathBuf>, bool) — Ends it (at once if it was not finished): what was saved, and whether that is everything.
+349: fn save( — One file: written under a name of its own, then given the first free one, so that nothing half written is ever taken for the file.
+394: fn settle(part: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> — Gives `part` its name in `dir`, or "name (2).ext", "name (3).ext"… when it is taken: never in the place of another.
+419: fn read(paths: Vec<(PathBuf, u64)>) -> mpsc::Receiver<Result<Vec<u8>, ()>> — Reads the files one after the other, a little ahead of the network.
+438: fn name_of(p: &Path) -> String
+443: pub fn to_offer(paths: Vec<PathBuf>) -> Option<Vec<(PathBuf, u64)>> — The files that can be offered, with their sizes (folders are left out).
+450: pub fn clean(raw: &str) -> String — A name the viewer gives, made safe for Windows: no folder, no forbidden or deceiving character, no reserved name.
+479: fn free(dir: &Path) -> Option<u64> — The bytes that can still be written on the disk of `dir` (None: Windows does not say).
+487: pub fn downloads() -> PathBuf — Windows' Downloads folder, wherever it is.
+507: pub fn in_words(files: &[Named]) -> String — "photo.jpg, notes.txt +3 (12 MB)": files in one line.
+513: fn size(n: u64) -> String
 
 ## apps/viewer/src/firewall.rs
 30: const PROTOCOL_UDP: i32 = 17; — The rule lets in UDP only: the sessions' WebRTC socket is the one thing that listens (the relay link goes out).
@@ -295,9 +367,25 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 368: pub fn clip_sub() -> &'static str
 387: pub fn clip_ask() -> &'static str — The question to the person at the PC ({name}: the connected device).
 405: pub fn clip_ask_sub() -> &'static str
-424: pub fn away() -> &'static str — The link was cut ({name}: the device, {time}: how long it may still come back by itself).
-442: pub fn not_saved() -> &'static str
-461: pub fn fill(s: &str, pairs: &[(&str, &str)]) -> String — Replaces {name}, {id}, {site}.
+424: pub fn files() -> &'static str — The files of a session.
+429: pub fn files_sub() -> &'static str — {name}: the connected device.
+447: pub fn files_send() -> &'static str
+465: pub fn files_in() -> &'static str
+483: pub fn files_out() -> &'static str
+502: pub fn files_wait() -> &'static str — The device has not said yes yet.
+521: pub fn files_ask() -> &'static str — The question to the person at the PC.
+539: pub fn files_ask_sub() -> &'static str
+557: pub fn files_always() -> &'static str
+575: pub fn files_saved() -> &'static str
+593: pub fn files_sent() -> &'static str
+611: pub fn files_refused() -> &'static str
+629: pub fn files_stopped() -> &'static str
+647: pub fn files_disk() -> &'static str
+666: pub fn files_limit() -> &'static str — `files::MAX_FILES`, `files::MAX_OUT`.
+684: pub fn files_show() -> &'static str
+703: pub fn away() -> &'static str — The link was cut ({name}: the device, {time}: how long it may still come back by itself).
+721: pub fn not_saved() -> &'static str
+740: pub fn fill(s: &str, pairs: &[(&str, &str)]) -> String — Replaces {name}, {id}, {site}.
 
 ## apps/viewer/src/input.rs
 18: type Place = (u16, bool); — A key's place on the keyboard: its scan code (set 1), and whether it is one of the "extended" ones.
@@ -339,9 +427,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 589: Injector::pub fn release_all(&mut self) — Releases what the viewer still holds (it left in the middle of a drag or a shortcut).
 
 ## apps/viewer/src/main.rs
-46: const MARK: &str = "PlumeViewerWindow"; — Marks the window: a second launch finds it and brings it forward.
-50: fn theme() -> Theme — The theme chosen in Plume Suite (Appearance), else Plume Web's, else Windows';
-55: fn main()
+47: const MARK: &str = "PlumeViewerWindow"; — Marks the window: a second launch finds it and brings it forward.
+51: fn theme() -> Theme — The theme chosen in Plume Suite (Appearance), else Plume Web's, else Windows';
+56: fn main()
 
 ## apps/viewer/src/net.rs
 18: const MOST: usize = 8; — Offered at most (each one makes the viewer try one more path).
@@ -376,42 +464,47 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 222: fn session(mut ws: Ws, rx: &Receiver<String>, on: &impl Fn(FromRelay)) -> Result<(), String> — One connection.
 
 ## apps/viewer/src/rtc.rs
-29: const STUN: &str = "stun.cloudflare.com:3478";
-30: const IN_FLIGHT: u32 = 2;
-32: pub const CLIP_MAX: usize = 200_000; — The longest text the clipboard carries, in characters;
-33: const CLIP_PIECE: usize = 8_000;
-35: pub const LOST: &str = "link lost"; — Why a session ends when nobody ended it: its device may come back (`gate::Ticket`).
-38: pub enum SessionEvent
-50: static GIVEN_STUN: Mutex<Vec<String>> = Mutex::new(Vec::new()); — The STUN servers the relay handed out with the last join (when it has a TURN key): tried before `STUN`.
-55: pub fn stun_of(ice: &Value) -> Vec<String> — The STUN servers (`host:port`) of an ICE server list as the relay hands it out (`[{urls: ["stun:host:port", "turn:…"], username, c
-76: pub fn use_ice(ice: &Value) — Remembers the STUN servers of the relay's list (the join of a viewer);
-84: pub fn public_addr(sock: &UdpSocket) -> Option<SocketAddr> — The public address of `sock` as the internet sees it: the relay's STUN server first (if it gave one), then ours.
-89: fn stun_servers() -> Vec<String> — The STUN servers asked, in order: the relay's first one, then ours.
-98: fn public_addr_via(sock: &UdpSocket, server: &str) -> Option<SocketAddr> — The public address of `sock` as `server` (`host:port`) sees it (STUN binding request).
-142: enum ToViewer
-147: pub struct Session
-158: Session::pub fn idle() -> Session — Test builds: a session with nobody at the other end.
-163: Session::pub fn say(&self, m: Value) — Says something to the viewer, once linked.
-168: Session::pub fn give_clip(&self, text: &str) — The text copied on this PC, in pieces: `{t:"clip", s, more}`.
-178: Session::pub fn paste(&self) — Presses Ctrl+V here (the text the viewer gave is on the clipboard).
-182: Session::pub fn end(&self)
-187: Session::pub fn end_and_wait(&self, max: Duration) — Ends the session and waits (at most `max`) until the viewer has been told: Plume Viewer is quitting.
-198: pub fn start(offer: String, answer: impl FnOnce(Result<String, String>) + Send + 'static, events: impl Fn(SessionEvent) + Send + 'static) -> Session — Opens a session from the viewer's offer.
-219: struct Sockets — The sockets of a session, one per address of this PC (so that what comes in is known by the address it came to, and what goes out
-225: struct Packet
-233: Sockets::fn open() -> Result<Sockets, String>
-243: Sockets::fn listen(&mut self) — Starts the reading threads (after the STUN question, which reads its socket itself).
-271: Sockets::fn send(&self, t: &str0m::net::Transmit)
-279: Sockets::fn next(&self, wait: Duration) -> Option<Packet> — What comes in within `wait`, for str0m (its clock otherwise).
-285: Sockets::fn drop(&mut self)
-291: fn feed(rtc: &mut Rtc, p: Option<Packet>) — Gives str0m a packet, or the time.
-304: struct Link<'a>
-330: Link::fn drain(&mut self) -> Instant — Takes everything str0m has to say, until its next deadline (after every change, as str0m requires).
-347: Link::fn event(&mut self, e: Event)
-391: Link::fn clip_piece(&mut self, m: &Value) — A piece of the text the viewer gives: `{t:"cs", s, more, paste}`.
-408: Link::fn talk(&mut self) — Says what waits, as long as the channel takes it.
-424: Link::fn pump(&mut self, queue: &mut VecDeque<Vec<u8>>) — Sends what the capture made, as long as the channel takes it, then gives the capture its credits.
-480: fn run(
+31: const STUN: &str = "stun.cloudflare.com:3478";
+32: const IN_FLIGHT: u32 = 2;
+34: pub const CLIP_MAX: usize = 200_000; — The longest text the clipboard carries, in characters;
+35: const CLIP_PIECE: usize = 8_000;
+37: const FILES_ON_THE_WAY: usize = 64 * 1024; — What the files may have on its way: the rest of the link's room is for the screen.
+39: pub const LOST: &str = "link lost"; — Why a session ends when nobody ended it: its device may come back (`gate::Ticket`).
+42: pub enum SessionEvent
+56: static GIVEN_STUN: Mutex<Vec<String>> = Mutex::new(Vec::new()); — The STUN servers the relay handed out with the last join (when it has a TURN key): tried before `STUN`.
+61: pub fn stun_of(ice: &Value) -> Vec<String> — The STUN servers (`host:port`) of an ICE server list as the relay hands it out (`[{urls: ["stun:host:port", "turn:…"], username, c
+82: pub fn use_ice(ice: &Value) — Remembers the STUN servers of the relay's list (the join of a viewer);
+90: pub fn public_addr(sock: &UdpSocket) -> Option<SocketAddr> — The public address of `sock` as the internet sees it: the relay's STUN server first (if it gave one), then ours.
+95: fn stun_servers() -> Vec<String> — The STUN servers asked, in order: the relay's first one, then ours.
+104: fn public_addr_via(sock: &UdpSocket, server: &str) -> Option<SocketAddr> — The public address of `sock` as `server` (`host:port`) sees it (STUN binding request).
+148: enum ToViewer
+158: pub struct Session
+169: Session::pub fn idle() -> Session — Test builds: a session with nobody at the other end.
+174: Session::pub fn say(&self, m: Value) — Says something to the viewer, once linked.
+179: Session::pub fn give_clip(&self, text: &str) — The text copied on this PC, in pieces: `{t:"clip", s, more}`.
+189: Session::pub fn paste(&self) — Presses Ctrl+V here (the text the viewer gave is on the clipboard).
+193: Session::pub fn take_files(&self, yes: bool)
+197: Session::pub fn offer_files(&self, list: Vec<(PathBuf, u64)>)
+201: Session::pub fn stop_files(&self)
+205: Session::pub fn end(&self)
+210: Session::pub fn end_and_wait(&self, max: Duration) — Ends the session and waits (at most `max`) until the viewer has been told: Plume Viewer is quitting.
+221: pub fn start(offer: String, answer: impl FnOnce(Result<String, String>) + Send + 'static, events: impl Fn(SessionEvent) + Send + 'static) -> Session — Opens a session from the viewer's offer.
+242: struct Sockets — The sockets of a session, one per address of this PC (so that what comes in is known by the address it came to, and what goes out
+248: struct Packet
+256: Sockets::fn open() -> Result<Sockets, String>
+266: Sockets::fn listen(&mut self) — Starts the reading threads (after the STUN question, which reads its socket itself).
+294: Sockets::fn send(&self, t: &str0m::net::Transmit)
+302: Sockets::fn next(&self, wait: Duration) -> Option<Packet> — What comes in within `wait`, for str0m (its clock otherwise).
+308: Sockets::fn drop(&mut self)
+314: fn feed(rtc: &mut Rtc, p: Option<Packet>) — Gives str0m a packet, or the time.
+327: struct Link<'a>
+356: Link::fn drain(&mut self) -> Instant — Takes everything str0m has to say, until its next deadline (after every change, as str0m requires).
+373: Link::fn event(&mut self, e: Event)
+432: Link::fn clip_piece(&mut self, m: &Value) — A piece of the text the viewer gives: `{t:"cs", s, more, paste}`.
+449: Link::fn talk(&mut self) — Says what waits, as long as the channel takes it.
+465: Link::fn move_files(&mut self, screen_waits: bool) — Moves the files on: what the window should know, and what goes to the viewer.
+491: Link::fn pump(&mut self, queue: &mut VecDeque<Vec<u8>>) — Sends what the capture made, as long as the channel takes it, then gives the capture its credits.
+547: fn run(
 
 ## apps/viewer/src/store.rs
 10: pub const RELAY: &str = match option_env!("PLUME_VIEWER_RELAY_URL") — The relay that puts devices in touch (set at build time by PLUME_VIEWER_RELAY_URL);
@@ -456,83 +549,92 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 193: pub fn set_autostart(on: bool) -> bool
 
 ## apps/viewer/src/test_hook.rs
-31: pub fn start(win: Window, quitting: Rc<Cell<bool>>)
-55: fn run(sender: &Sender, line: &str) -> String
-116: fn state(app: &mut App) -> Value
+34: pub fn start(win: Window, quitting: Rc<Cell<bool>>)
+59: pub fn shoot(c: &mut Canvas) — At the end of a drawing: the picture that was asked for, as a BMP file.
+71: fn run(sender: &Sender, line: &str) -> String
+142: fn state(app: &mut App) -> Value
 
 ## apps/viewer/src/today.rs
 10: pub fn publish(live: Option<(u64, &str, Instant)>) — The session linked now: its number, the device's name, since when (None: nobody is connected).
 
 ## apps/viewer/src/ui.rs
-35: const TICK: usize = 1;
-36: const RETRY: usize = 2;
-37: const PASTE: usize = 3;
-39: const NEW_ID_EVERY: Duration = Duration::from_secs(60); — A new ID is taken at most this often: the relay itself says an ID is held, once is enough.
-41: pub const ASK_FOR: Duration = Duration::from_secs(60); — The person at the PC has this long to answer.
-42: const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-viewer-256.png");
-45: pub enum Id
-79: pub enum Net
-85: pub struct Ask
-91: pub struct Live
-110: pub struct ClipAsk — The device wants the clipboard: to read it, or to put this text there (and paste it).
-118: struct Paste — A text is on the clipboard and waits to be pasted.
-125: enum PasteNow
-133: fn paste_now(to: Option<isize>, front: isize, own: isize, waited: Duration) -> PasteNow — Whether Ctrl+V can be pressed: `to` the window the text is for, `front` the one in front, `own` this program's.
-144: fn days_ago(at: u64, now: u64, day: impl Fn(u64) -> u64) -> u64 — How many days ago `at` was, on the calendar of this PC (yesterday evening is yesterday in the morning too).
-148: pub struct App
-197: fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSource>
-210: pub fn spaced(s: &str, every: usize) -> String — 123456789 → "123 456 789";
-223: pub fn replaceable(linked: bool, same_viewer: bool, viewer_gone: bool) -> bool — Whether a session accepted but not linked yet gives its place to a message of another viewer: only once its own viewer left the re
-227: fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-231: fn start_relay(win: &Window, store: &Store, after: Duration) -> Relay
-243: App::pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme, s: &'static Strings, keep: Rc<Cell<bool>>) -> App
-293: App::fn check_firewall(&mut self, said: Option<bool>) — Reads the firewall away from the window (it can take a moment);
-313: App::pub fn site(&self) -> String
-318: App::pub fn qr_text(&self) -> String — What the QR code holds: the viewer page, with the ID and code after # (never sent to any server).
-322: App::fn say(&mut self, text: String, cx: &mut Cx)
-328: App::fn note(&mut self, what: String)
-335: App::pub fn update_keep(&mut self)
-340: App::pub fn tray_tip(&self) -> String
-346: App::pub fn on_relay(&mut self, ev: FromRelay, cx: &mut Cx)
-404: App::fn apply(&mut self, actions: Vec<Action>, cx: &mut Cx)
-443: App::fn start_session(&mut self, ready: Ready)
-480: App::fn closed(&mut self, l: Live) — A session is over: a new code if it used one, and a line in the list of the last connections.
-498: App::fn clip_wanted(&mut self, give: Option<(String, bool)>, cx: &mut Cx) — The device asks for the text copied here (`give`: None), or gives one.
-518: App::fn clip_do(&mut self, give: Option<(String, bool)>, to: Option<isize>, cx: &mut Cx) — `to`: the window that had the front before the question, when there was one (0: none).
-559: App::fn paste_soon(&mut self, cx: &mut Cx) — Presses Ctrl+V for the text that waits, once the window it is for is in front;
-580: App::fn answer_clip(&mut self, allow: bool, cx: &mut Cx)
-596: App::pub fn on_session(&mut self, run: u64, ev: SessionEvent, cx: &mut Cx)
-651: App::fn signal(&mut self, on: bool) — Someone is in control: the person at the PC must see it, even when Plume Viewer runs in the background (a session with the permane
-674: App::fn answer_ask(&mut self, allow: bool, cx: &mut Cx)
-685: App::pub fn shutdown(&mut self) — The window is about to go away for good: sessions end, the relay link closes.
-699: App::fn act(&mut self, id: Id, cx: &mut Cx)
-792: App::fn save_password(&mut self, cx: &mut Cx)
-821: App::fn st(&self, id: Id) -> St
-826: App::fn hit(&mut self, r: Rect, id: Id) — Registers a click, cut to the part of the page in sight.
-836: App::fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, off: bool, id: Id)
-845: App::fn button_left_of(&mut self, c: &mut Canvas, right: f32, y: f32, h: f32, b: &Btn, off: bool, id: Id) -> f32 — A button that ends at `right`, in the middle of the band `y`, `h`.
-852: App::fn ink(&self) -> Color — The accent as a text on a card.
-857: App::fn paint_qr(&mut self, c: &mut Canvas, r: Rect) — The QR code, black on white with its quiet zone (cameras need it).
-884: App::fn paint_steps(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — The three steps, side by side: shown until a device has connected once, then from the "How to connect" button.
-909: App::fn paint_main(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — This PC's ID and its one-time code, as big as what they are for: read from here and typed there.
-959: App::fn paint_password(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32
-1025: App::fn paint_more(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32
-1043: App::fn paint_history(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — Who connected lately: the way to notice a connection one does not know.
-1069: App::fn paint_firewall(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — Windows Firewall blocks phones on this network: say it, with the one button that fixes it.
-1091: App::fn paint_live(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — Someone is here: who, since when, how they came in, and the way to end it.
-1119: App::fn paint_away(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — The device was cut (a phone that changed network): it may come back by itself for a while, unless refused here.
-1138: App::fn paint_ask(&mut self, c: &mut Canvas, cx: &PaintCx) — A question over the page, with the time left to answer: someone wants to connect, or the connected device wants the clipboard.
-1174: App::fn host(&self) -> String
-1178: App::fn set_scroll(&mut self, v: f32, cx: &mut Cx)
-1185: pub fn clock(secs: u64) -> String — The time a session lasts: "02:05", "1:02:05".
-1191: const BIG: f32 = 34.0; — The ID and the code are read from here and typed on another device: bigger than any other text of the window.
-1194: fn big_format(c: &Canvas) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextFormat> — The format of the ID and the code.
-1221: fn big_width(c: &Canvas, s: &str) -> f32
-1231: fn big_text(c: &mut Canvas, s: &str, r: Rect, ink: Color)
-1252: const WARN: plume_ui::icons::Icon =
-1256: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1317: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1446: App::fn area(&self, p: Pt) -> Area
-1455: App::fn cursor(&self, p: Pt) -> Cursor
-1462: App::fn as_any(&mut self) -> &mut dyn Any
-1471: App::pub fn pretend(&mut self, what: &str, name: &str, secs: u64, cx: &mut Cx) — Test builds, for the pictures: someone who asks ("ask"), who connects ("linking"), who is in control ("live"), who wants the clipb
+37: const TICK: usize = 1;
+38: const RETRY: usize = 2;
+39: const PASTE: usize = 3;
+41: const NEW_ID_EVERY: Duration = Duration::from_secs(60); — A new ID is taken at most this often: the relay itself says an ID is held, once is enough.
+43: pub const ASK_FOR: Duration = Duration::from_secs(60); — The person at the PC has this long to answer.
+44: const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-viewer-256.png");
+47: pub enum Id
+91: pub enum Net
+97: pub struct Ask
+103: pub struct Live
+127: pub struct ClipAsk — The device wants the clipboard: to read it, or to put this text there (and paste it).
+136: pub enum Way — What a transfer is doing.
+146: pub struct Moving — Files on their way, one way or the other.
+153: Moving::fn total(&self) -> u64
+159: struct Paste — A text is on the clipboard and waits to be pasted.
+166: enum PasteNow
+174: fn paste_now(to: Option<isize>, front: isize, own: isize, waited: Duration) -> PasteNow — Whether Ctrl+V can be pressed: `to` the window the text is for, `front` the one in front, `own` this program's.
+185: fn days_ago(at: u64, now: u64, day: impl Fn(u64) -> u64) -> u64 — How many days ago `at` was, on the calendar of this PC (yesterday evening is yesterday in the morning too).
+189: pub struct App
+240: fn png(wic: &IWICImagingFactory, bytes: &'static [u8]) -> Option<IWICBitmapSource>
+253: pub fn spaced(s: &str, every: usize) -> String — 123456789 → "123 456 789";
+266: pub fn replaceable(linked: bool, same_viewer: bool, viewer_gone: bool) -> bool — Whether a session accepted but not linked yet gives its place to a message of another viewer: only once its own viewer left the re
+270: fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+274: fn start_relay(win: &Window, store: &Store, after: Duration) -> Relay
+286: App::pub fn new(win: Window, gfx: Rc<Gfx>, theme: Theme, s: &'static Strings, keep: Rc<Cell<bool>>) -> App
+337: App::fn check_firewall(&mut self, said: Option<bool>) — Reads the firewall away from the window (it can take a moment);
+357: App::pub fn site(&self) -> String
+362: App::pub fn qr_text(&self) -> String — What the QR code holds: the viewer page, with the ID and code after # (never sent to any server).
+366: App::fn say(&mut self, text: String, cx: &mut Cx)
+372: App::fn note(&mut self, what: String)
+379: App::pub fn update_keep(&mut self)
+384: App::pub fn tray_tip(&self) -> String
+390: App::pub fn on_relay(&mut self, ev: FromRelay, cx: &mut Cx)
+448: App::fn apply(&mut self, actions: Vec<Action>, cx: &mut Cx)
+487: App::fn start_session(&mut self, ready: Ready)
+528: App::fn closed(&mut self, l: Live) — A session is over: a new code if it used one, and a line in the list of the last connections.
+548: App::fn clip_wanted(&mut self, give: Option<(String, bool)>, cx: &mut Cx) — The device asks for the text copied here (`give`: None), or gives one.
+568: App::fn clip_do(&mut self, give: Option<(String, bool)>, to: Option<isize>, cx: &mut Cx) — `to`: the window that had the front before the question, when there was one (0: none).
+609: App::fn paste_soon(&mut self, cx: &mut Cx) — Presses Ctrl+V for the text that waits, once the window it is for is in front;
+630: App::fn answer_clip(&mut self, allow: bool, cx: &mut Cx)
+648: App::fn on_files(&mut self, ev: FileEvent, cx: &mut Cx)
+696: App::fn answer_files(&mut self, yes: bool, always: bool) — The person's answer about the files the device wants to send (`always`: and the next ones of this session).
+714: App::pub fn files_asked(&self) -> Option<Instant> — Since when the person here is asked about files.
+719: App::pub fn offer_files(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Offers files of this PC to the device.
+734: App::fn paint_files(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — The connected device's files: sending some, the ones on their way, and how the last ones ended.
+780: App::pub fn on_session(&mut self, run: u64, ev: SessionEvent, cx: &mut Cx)
+836: App::fn signal(&mut self, on: bool) — Someone is in control: the person at the PC must see it, even when Plume Viewer runs in the background (a session with the permane
+859: App::fn answer_ask(&mut self, allow: bool, cx: &mut Cx)
+870: App::pub fn shutdown(&mut self) — The window is about to go away for good: sessions end, the relay link closes.
+884: App::fn act(&mut self, id: Id, cx: &mut Cx)
+1008: App::fn save_password(&mut self, cx: &mut Cx)
+1037: App::fn st(&self, id: Id) -> St
+1042: App::fn hit(&mut self, r: Rect, id: Id) — Registers a click, cut to the part of the page in sight.
+1052: App::fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, off: bool, id: Id)
+1061: App::fn button_left_of(&mut self, c: &mut Canvas, right: f32, y: f32, h: f32, b: &Btn, off: bool, id: Id) -> f32 — A button that ends at `right`, in the middle of the band `y`, `h`.
+1068: App::fn ink(&self) -> Color — The accent as a text on a card.
+1073: App::fn paint_qr(&mut self, c: &mut Canvas, r: Rect) — The QR code, black on white with its quiet zone (cameras need it).
+1100: App::fn paint_steps(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — The three steps, side by side: shown until a device has connected once, then from the "How to connect" button.
+1125: App::fn paint_main(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — This PC's ID and its one-time code, as big as what they are for: read from here and typed there.
+1175: App::fn paint_password(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32
+1241: App::fn paint_more(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32
+1259: App::fn paint_history(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — Who connected lately: the way to notice a connection one does not know.
+1285: App::fn paint_firewall(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — Windows Firewall blocks phones on this network: say it, with the one button that fixes it.
+1307: App::fn paint_live(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — Someone is here: who, since when, how they came in, and the way to end it.
+1335: App::fn paint_away(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 — The device was cut (a phone that changed network): it may come back by itself for a while, unless refused here.
+1354: App::fn paint_ask(&mut self, c: &mut Canvas, cx: &PaintCx) — A question over the page, with the time left to answer: someone wants to connect, or the connected device wants the clipboard.
+1397: App::fn host(&self) -> String
+1401: App::fn set_scroll(&mut self, v: f32, cx: &mut Cx)
+1408: pub fn clock(secs: u64) -> String — The time a session lasts: "02:05", "1:02:05".
+1414: const BIG: f32 = 34.0; — The ID and the code are read from here and typed on another device: bigger than any other text of the window.
+1417: fn big_format(c: &Canvas) -> Option<windows::Win32::Graphics::DirectWrite::IDWriteTextFormat> — The format of the ID and the code.
+1444: fn big_width(c: &Canvas, s: &str) -> f32
+1454: fn big_text(c: &mut Canvas, s: &str, r: Rect, ink: Color)
+1475: const WARN: plume_ui::icons::Icon =
+1479: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1544: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1682: App::fn area(&self, p: Pt) -> Area
+1691: App::fn cursor(&self, p: Pt) -> Cursor
+1698: App::fn as_any(&mut self) -> &mut dyn Any
+1708: App::pub fn pretend(&mut self, what: &str, name: &str, secs: u64, cx: &mut Cx) — Test builds, for the pictures: someone who asks ("ask"), who connects ("linking"), who is in control ("live"), who wants the clipb

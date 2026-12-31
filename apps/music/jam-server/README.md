@@ -1,6 +1,6 @@
 # Plume Music Jam: the server
 
-Friends hear the same songs at the same moment, each from the Plume Music of their own PC. **No audio goes through this
+Friends hear the same songs at the same moment, each from their own Plume Music, on Windows or in the browser. **No audio goes through this
 server**, nor from one person to another: it keeps the queue, which song plays, and where it is. One Cloudflare Worker,
 one Durable Object per Jam.
 
@@ -14,7 +14,8 @@ test/           jam.test.mjs (starts and stops its own local Worker), page.test.
 ```
 
 The client is `apps/music/src/jam` (`proto.rs` the messages, `clock.rs`, `sync.rs` what the player must do, `link.rs`
-the WebSocket, `session.rs` the two together, `discord.rs` Rich Presence).
+the WebSocket, `session.rs` the two together, `discord.rs` Rich Presence). The one of the web player is
+`js/musique-jam.js` of the site.
 
 ## What is kept, and for how long
 
@@ -32,10 +33,16 @@ the WebSocket, `session.rs` the two together, `discord.rs` Rich Presence).
 |---|---|
 | `GET /new` (WebSocket) | starts a Jam; its code is in `welcome` |
 | `GET /ws` (WebSocket), header `x-jam-code` | joins; 400 not a code, 404 no such Jam, 429 too many, 503 try again |
-| `GET /j/<code>` | the invite page: Open Graph tags, *Open in Plume Music* (`plume-music://jam/<code>`), download link; 404 when over. Its language is the first of `Accept-Language` among en fr es de it pt nl pl tr ja zh (Chinese: simplified only), else English |
+| `GET /j/<code>` | the invite page: Open Graph tags, *Open in Plume Music* (`plume-music://jam/<code>`), *Listen in the browser* (`/musique#jam=<code>` of the site), download link; 404 when over. Its language is the first of `Accept-Language` among en fr es de it pt nl pl tr ja zh (Chinese: simplified only), else English |
 | `GET /og.png`, `/icon.png`, `/jam.css`, `/health` | |
 
-A request with an `Origin` header (a web page) cannot open the WebSockets: 403. The code is 12 characters out of
+Plume Music sends no `Origin` header, a web page always does: only the pages of the site may open the WebSockets (403 for
+the others). A page cannot set a header nor read an HTTP status, so for it:
+
+- it offers the subprotocols `plume-jam-v1` and, on `/ws`, `code.<code>`; the server answers `plume-jam-v1`;
+- a refusal is a WebSocket opened and closed at once, with 4000 + the status: 4400, 4404, 4429, 4503.
+
+The code is 12 characters out of
 `23456789abcdefghjkmnpqrstuvwxyz` (59 bits). Page headers: CSP `default-src 'none'`, nosniff, no referrer, no framing,
 no index, no store.
 
@@ -79,7 +86,8 @@ name 24. In the queue a song also has `id` and `by` (who added it).
 | `ended {why:"host"\|"time"\|"empty"\|"removed"\|"full"\|"locked"\|"version"}` | then the connection closes |
 
 Close codes: 4000 replaced by the same person, 4001 over, 4003 removed, 4004 full, 4008 flood, 4009 version, 4010 no
-hello, 4011 silent, 4012 locked, 1003 binary, 1009 too big.
+hello, 4011 silent, 4012 locked, 1003 binary, 1009 too big; for a page only, 4400 not a code, 4404 no such Jam, 4429 too
+many, 4503 try again.
 
 ### Starting together
 
@@ -131,11 +139,11 @@ of Cloudflare's free plan they were set against are in LINK-PROTOCOL.md, section
 ```
 npm install          # or nothing: the tests also find the wrangler of apps/viewer/relay
 npm run dev          # 127.0.0.1:8795
-npm test             # the page (node --test), then two local Workers: 161 checks, about two minutes, stops them
+npm test             # the page (node --test), then two local Workers: 176 checks, about a minute, stops them
 ```
 
-`JAM_*_MS` and `JAM_TEST` variables (src/limits.js, src/worker.js) shorten the times and let the tests play several
-addresses. They are only given on the command line of `wrangler dev`: never put them in `wrangler.toml`.
+`JAM_*_MS`, `JAM_TEST` and `JAM_ORIGINS` variables (src/limits.js, src/worker.js) shorten the times and let the tests
+play several addresses and a local site. They are only given on the command line of `wrangler dev`: never put them in `wrangler.toml`.
 
 ## Deploy
 

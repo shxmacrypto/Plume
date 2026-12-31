@@ -20,12 +20,17 @@ Read this when you need where Plume Music keeps something (path, format, who wri
 | `queue.json` | `{ queue, pos, context, from, at, unshuffled }` (`at`: seconds in the song at `pos`) | `save_queue` (`library::write_atomic`), every 30 s while a song plays; a damaged file only means an empty queue at launch | [internals-playback-queue.md](internals-playback-queue.md) |
 | `visitor.json` | `{ id, born }` | `direct::served` | the anonymous YouTube visitor songs are served to; not used after 5 h, deleted when refused |
 | `history.tsv` | `at\theard\tkey\ttitle\tartist\n` | append per song heard | [internals-recap-history.md](internals-recap-history.md) |
+| `waves\*.shape` | one file a song: length, loudness, tempo, key, strengths (`wave::Shape::bytes`) | the first time a song plays | made again when it does not read; the oldest go past 16 MB (`cache.rs`). See [internals-visual.md](internals-visual.md) |
 | `genres.json` | `{ songs: { ident: genre } }` | each genre learned | [internals-foryou-mixes.md](internals-foryou-mixes.md) |
 | `foryou.json` | `Plan` (rows, mixes, day, seed, top, made, saved) | each build | |
 | `homemix.json` | `Saved` (home mixes) | each build | |
 | `community.json` | `Cache { fetched, list, saved }` | each fetch, save of a community playlist | [internals-community.md](internals-community.md) |
 | `jam.json` | `{ key }`: 32 random bytes, DPAPI-protected, from which this PC's name in each Jam is made; nothing of a Jam itself | the first time a Jam is joined with a link | [internals-jam.md](internals-jam.md) |
 | `link.json` | phone link: on, keep, home, DPAPI-protected token, salt, phone keys | link thread, Settings > Phone | [internals-phone-link.md](internals-phone-link.md) |
+| `accounts.json` | `accounts::store::Disk`: sign-ins (DPAPI-protected), the Client ID, what each account already gave, a refresh cut before its end, saved albums, followed artists, songs still to be found, listens to send | `Store::save`, only once the library is on the disk | [internals-accounts.md](internals-accounts.md) |
+| `account\account.json` | `account::Kept`: whether the first page was answered, what is shared, e-mail and first name, the last exchange, the sign-in (DPAPI-protected) | `Kept::save` | only when an account server is built in. [internals-account.md](internals-account.md) |
+| `account\music.bin` | `plume_account::store::State`: everything known of the account, what the library was at the last exchange | after `library.json`, never before | gone or older than the library: the next exchange joins both |
+| `account\library before <time>.json` | copy of `library.json` | before a first exchange, and before music leaves this PC | never deleted by the app |
 | `lyrics\<fnv64(key)>.json` | `Record` per song | after a search, pick, import, shift | [internals-lyrics.md](internals-lyrics.md) |
 | `lyrics\<fnv64(key)>.words.json` | word times (no words) | word timing | [internals-lyrics-timing.md](internals-lyrics-timing.md) |
 | `lyrics\<fnv64(artist\u{1}title)>.lrc` | lyrics of versions before 1.3 | read only (offline fallback) | |
@@ -58,7 +63,7 @@ The song cache has its own rules ([internals-cache.md](internals-cache.md)).
 
 ## Library model (`library.rs`)
 
-- `Track { key, title, artist, album, dur, path, yt, url, cover, year, no, added, plays, last, liked, gain, level, explicit, checked }`. `level`: loudness correction in dB (missing: not known yet). Keys: `f:<path>` (file), `yt:<video id>`, `sc:<page url>`; Jam-only `jam:<item id>` (never kept: `Library::load` drops them, in playlists too); Spotify while importing `sp:<id>`. A downloaded file whose comment is `plume:yt:<id>` (valid id only, `yt_from_comment`) gets the `yt:` key.
+- `Track { key, title, artist, album, dur, path, yt, url, cover, year, no, added, plays, last, liked, gain, level, bpm, tone, explicit, checked }`. `level`: loudness correction in dB (missing: not known yet). `bpm`, `tone`: tempo and key (`beat::key_name`) estimated from the sound (missing: not known, or not clear). Keys: `f:<path>` (file), `yt:<video id>`, `sc:<page url>`; Jam-only `jam:<item id>` (never kept: `Library::load` drops them, in playlists too); Spotify while importing `sp:<id>`; brought from an account or a file and not found yet `in:<fnv64>` ([internals-accounts.md](internals-accounts.md)). A downloaded file whose comment is `plume:yt:<id>` (valid id only, `yt_from_comment`) gets the `yt:` key.
 - `Playlist { id ("p<hex time><hex n>"), name, desc, tracks, source (import link), cover, created, pinned }`.
 - `Swap { old, new, places, liked_old, liked_new, plays_new, last_new, added_new }`: version replacements, undoable.
 - `recent` ≤ 200 keys; `searches` ≤ 12.
@@ -82,6 +87,8 @@ The song cache has its own rules ([internals-cache.md](internals-cache.md)).
 | `glass_strength` | u8 | 0 | 0 subtle, 1 strong |
 | `crossfade` | f32 s | 0 | 0..12, slider in whole seconds |
 | `gapless` | bool | true | off: 2 s silence between songs |
+| `seek_wave` | bool | true | the shape of the song in the seek bar |
+| `mini_form`, `mini_w`, `mini_at`, `mini_lines` | 0..2, DIP, pixels, bool | 1, 0, none, true | the mini player: strip / card / cover, width (0: the usual one), place, the line being sung |
 | `normalize` | bool | true | every song at −14 LUFS (`App::gain`) |
 | `eq_on`, `eq` [10 × f32 dB], `preamp`, `preset`, `eq_auto` | | false, zeros, 0, `Flat`, true | [internals-equalizer.md](internals-equalizer.md) |
 | `volume` | f32 0..1 | 0.8 | heard as volume² |

@@ -284,6 +284,7 @@ fn fr(en: &str) -> Option<&'static str> {
         "Frame for phones" => "Cadre pour téléphone",
         "Previous frame" => "Image précédente",
         "Next frame" => "Image suivante",
+        "Copy this frame" => "Copier cette image",
         "Exit full screen" => "Quitter le plein écran",
         "Full screen" => "Plein écran",
         "Volume" => "Volume",
@@ -296,7 +297,13 @@ fn fr(en: &str) -> Option<&'static str> {
         "The start moves in small steps: the quality stays that of the original" => "Le début avance par petits pas : la qualité reste celle de l'original",
         "Length" => "Durée",
         "about {}" => "environ {}",
-        "The original clip stays as it is" => "Le clip d'origine reste intact",
+        "Trim this clip" => "Raccourcir ce clip",
+        "Trimming sends the whole clip to the Recycle Bin" => "Raccourcir envoie le clip entier à la Corbeille",
+        "Trimming the clip…" => "Raccourcissement du clip…",
+        "Trimmed. The whole clip is in the Recycle Bin." => "Clip raccourci. Le clip entier est dans la Corbeille.",
+        "The clip could not be replaced: the part is saved as a new clip." => {
+            "Le clip n'a pas pu être remplacé : le passage est enregistré comme nouveau clip."
+        }
         "Pull the two ends to keep the best part" => "Tirez les deux bords pour garder le meilleur",
         "Cancel" => "Annuler",
         "Slide the frame over what matters" => "Placez le cadre sur l'essentiel",

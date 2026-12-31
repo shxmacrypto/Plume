@@ -12,6 +12,7 @@
 //!   {"cmd":"retry","id":3}  {"cmd":"remove","id":3}  {"cmd":"clear"}
 //!   {"cmd":"go","view":"settings"|"main"}        {"cmd":"type","text":"0:02"}  {"cmd":"repaint"}
 //!   {"cmd":"scroll","y":120} / {"cmd":"scroll","left":400}   scrolls the queue, or the presets column
+//!   {"cmd":"mouse","do":"down","x":700,"y":300}  the mouse on the window: "down", "move", "up"
 //!   {"cmd":"shot","file":"C:/a.bmp"}             a picture of the window, taken where it is drawn (nothing on the screen
 //!                                                is needed); the file is there once it is whole
 
@@ -190,6 +191,19 @@ fn run(sender: &Sender, line: &str) -> String {
                 }
                 // asks to close, as the cross does: true when the window stays open and asks
                 "close" => json!({ "asks": app.ask_close(cx) }),
+                "mouse" => {
+                    let p = pt(cmd["x"].as_f64().unwrap_or(0.0) as f32, cmd["y"].as_f64().unwrap_or(0.0) as f32);
+                    let mods = Mods::default();
+                    app.event(
+                        match cmd["do"].as_str() {
+                            Some("down") => Event::MouseDown { p, button: Button::Left, clicks: 1, mods },
+                            Some("up") => Event::MouseUp { p, button: Button::Left, mods },
+                            _ => Event::MouseMove { p, mods },
+                        },
+                        cx,
+                    );
+                    json!({ "ok": true })
+                }
                 "repaint" => {
                     cx.repaint();
                     json!({ "ok": true })
@@ -221,6 +235,7 @@ fn state(app: &mut App) -> Value {
         "hw": app.hw_label,
         "menu_on": app.menu_on,
         "ask": app.ask,
+        "preview": app.preview_state(),
         "awake": plume_ui::awake::held().0,
         "running": app.running.as_ref().map(|r| r.0),
         "trim_text": [app.trim_text.0, app.trim_text.1],

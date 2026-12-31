@@ -16,11 +16,11 @@ plume-suite.exe (apps/suite)  the hub: cards of the apps, updates, shared settin
       |
       v
 crates/  plume-ui (interface kit), plume-update (updates, downloads, tools lock), plume-defaults (file types),
-         fex-core (index and search: FEx, Launcher, Clean), mail-core (IMAP, SMTP, sign-in: Mail)
+         fex-core (index and search: FEx, Launcher, Clean), mail-core (IMAP, SMTP, sign-in: Mail), plume-account (the Plume account: Music)
 ```
 
 Outside the PC, written in this repository: `apps/music/jam-server` (listening together and the phone page) and `apps/viewer/relay`
-(remote control), two Cloudflare Workers that only carry messages; `apps/snap/share-server` (the pictures and videos people share, 7 days); GitHub Releases (downloads); the website is another repository ([website.md](website.md)).
+(remote control), two Cloudflare Workers that only carry messages; `apps/snap/share-server` (the pictures and videos people share, 7 days); `services/account` (the Plume account: a Supabase project, its database and one function); GitHub Releases (downloads); the website is another repository ([website.md](website.md)).
 
 ## Which library each program uses
 

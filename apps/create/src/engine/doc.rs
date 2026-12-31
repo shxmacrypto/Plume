@@ -502,28 +502,21 @@ impl Layer {
             _ => 1.0,
         }
     }
-    /// Bounds in the document: x0, y0, x1, y1 (groups: their children's).
+    /// Bounds in the document: x0, y0, x1, y1 (groups: their children's), all that is drawn in them.
     pub fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
+        self.around(true)
+    }
+    /// The boxes of the layer or of a group's layers; `drawn`: with what reaches past them (a shadow, a smooth edge).
+    fn around(&self, drawn: bool) -> Option<(f32, f32, f32, f32)> {
         match &self.kind {
-            Kind::Group(c) => {
-                let mut acc: Option<(f32, f32, f32, f32)> = None;
-                for l in c {
-                    if let Some(b) = l.bounds() {
-                        acc = Some(match acc {
-                            None => b,
-                            Some(a) => (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)),
-                        });
-                    }
-                }
-                acc
-            }
-            _ => Some(self.xf.bounds(self.pad())),
+            Kind::Group(c) => c.iter().filter_map(|l| l.around(drawn)).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))),
+            _ => Some(self.xf.bounds(if drawn { self.pad() } else { 0.0 })),
         }
     }
-    /// The box of a group (its children's bounds) or the layer's own.
+    /// The box of a group (around its layers' boxes: lined up on an edge, it touches it) or the layer's own.
     pub fn frame(&self) -> Xf {
         match &self.kind {
-            Kind::Group(_) => match self.bounds() {
+            Kind::Group(_) => match self.around(false) {
                 Some((x0, y0, x1, y1)) => Xf::new((x0 + x1) / 2.0, (y0 + y1) / 2.0, x1 - x0, y1 - y0),
                 None => self.xf,
             },
@@ -704,24 +697,17 @@ impl Doc {
     }
     /// The top-most visible, unlocked layer under a point (inside groups: the child).
     pub fn pick(&self, x: f32, y: f32) -> Option<Id> {
-        fn go(v: &[Layer], x: f32, y: f32) -> Option<Id> {
-            for l in v.iter().rev() {
-                if !l.visible {
-                    continue;
-                }
-                if let Kind::Group(c) = &l.kind {
-                    if let Some(id) = go(c, x, y) {
-                        return Some(id);
-                    }
-                    continue;
-                }
-                if l.xf.contains(x, y) && !l.locked {
-                    return Some(l.id);
-                }
-            }
-            None
+        self.top_at(x, y, &|l| !l.locked)
+    }
+    /// The top-most visible layer under a point (inside groups: the child) among those `wanted`.
+    pub fn top_at(&self, x: f32, y: f32, wanted: &dyn Fn(&Layer) -> bool) -> Option<Id> {
+        fn go(v: &[Layer], x: f32, y: f32, wanted: &dyn Fn(&Layer) -> bool) -> Option<Id> {
+            v.iter().rev().filter(|l| l.visible).find_map(|l| match &l.kind {
+                Kind::Group(c) => go(c, x, y, wanted),
+                _ => (l.xf.contains(x, y) && wanted(l)).then_some(l.id),
+            })
         }
-        go(&self.layers, x, y)
+        go(&self.layers, x, y, wanted)
     }
     /// The group a layer is in, if any.
     pub fn group_of(&self, id: Id) -> Option<Id> {

@@ -3,7 +3,10 @@
 //! the same goes through the memory ([`Way::Memory`]).
 
 use super::mf::{self, Video};
-use crate::area::Px;
+use crate::{
+    area::Px,
+    light::{self, Pass},
+};
 use std::{
     mem::ManuallyDrop,
     sync::{
@@ -14,17 +17,17 @@ use std::{
 use windows::{
     Foundation::TypedEventHandler,
     Graphics::{
-        Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
+        Capture::{Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind, GraphicsCaptureItem, GraphicsCaptureSession},
         DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
         SizeInt32,
     },
     Win32::{
         Foundation::{HMODULE, HWND, RECT},
         Graphics::{
-            Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
+            Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP},
             Direct3D11::*,
-            Dxgi::{Common::*, IDXGIDevice},
-            Gdi::HMONITOR,
+            Dxgi::{Common::*, IDXGIAdapter1, IDXGIDevice},
+            Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow},
         },
         Media::MediaFoundation::*,
         System::WinRT::{
@@ -84,11 +87,33 @@ pub fn rect(r: Px) -> RECT {
 
 /// The graphics card.
 pub struct Card {
-    dev: ID3D11Device,
-    ctx: ID3D11DeviceContext,
+    pub dev: ID3D11Device,
+    pub ctx: ID3D11DeviceContext,
 }
 
 impl Card {
+    /// This card and no other: the one a screen hangs from.
+    pub fn of(adapter: &IDXGIAdapter1) -> Result<Card> {
+        let (mut dev, mut ctx) = (None, None);
+        unsafe {
+            D3D11CreateDevice(
+                adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut dev),
+                None,
+                Some(&mut ctx),
+            )?;
+        }
+        match (dev, ctx) {
+            (Some(dev), Some(ctx)) => Ok(Card { dev, ctx }),
+            _ => Err(MF_E_UNEXPECTED.into()),
+        }
+    }
+
     pub fn new(way: Way) -> Result<Card> {
         let make = |kind, flags| unsafe {
             let (mut dev, mut ctx) = (None, None);
@@ -116,7 +141,7 @@ impl Card {
         self.dev.cast()
     }
 
-    fn texture(&self, w: u32, h: u32, reading: bool) -> Result<ID3D11Texture2D> {
+    pub fn texture(&self, w: u32, h: u32, reading: bool) -> Result<ID3D11Texture2D> {
         let d = D3D11_TEXTURE2D_DESC {
             Width: w,
             Height: h,
@@ -154,6 +179,34 @@ struct Wgc {
     /// The screen recorded, and how many looks in a row did not find it.
     screen: Option<String>,
     missed: u32,
+    /// The white of the screen it is on, when that one is in HDR ([`light::white`]).
+    white: Option<f32>,
+}
+
+/// How the pictures are asked for: with all their light from a screen in HDR.
+fn kind(white: Option<f32>) -> DirectXPixelFormat {
+    if white.is_some() { DirectXPixelFormat::R16G16B16A16Float } else { DirectXPixelFormat::B8G8R8A8UIntNormalized }
+}
+
+fn white(target: Target) -> Option<f32> {
+    light::white(match target {
+        Target::Screen { handle, .. } => handle,
+        Target::Window { hwnd } => unsafe { MonitorFromWindow(HWND(hwnd as _), MONITOR_DEFAULTTONEAREST) }.0 as isize,
+    })
+}
+
+/// Windows wants to be asked before it leaves its yellow border out (nobody is shown a question). Once; a refusal
+/// changes nothing else.
+fn ask_for_no_border() {
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(|| {
+        let Ok(asked) = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless) else { return };
+        let begin = std::time::Instant::now();
+        // (0: not answered yet)
+        while asked.Status().is_ok_and(|s| s.0 == 0) && begin.elapsed() < std::time::Duration::from_secs(2) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    });
 }
 
 impl Drop for Wgc {
@@ -171,16 +224,23 @@ pub struct Source {
     target: Target,
     wgc: Option<Wgc>,
     pub shown: Option<Shown>,
+    /// Made with the first picture of a screen in HDR.
+    pass: Option<Pass>,
     #[cfg(feature = "test-hook")]
     count: u32,
+    /// (PLUME_SNAP_FAKE_DESK) The made-up desktop, behind the bar that moves.
+    #[cfg(feature = "test-hook")]
+    desk: Option<Vec<u8>>,
 }
 
 impl Source {
     pub fn open(card: &Card, target: Target, pointer: bool) -> Result<Source> {
         #[cfg(feature = "test-hook")]
         if matches!(target, Target::Screen { handle: 0, .. }) {
-            return Ok(Source { target, wgc: None, shown: None, count: 0 });
+            return Ok(Source { target, wgc: None, shown: None, pass: None, count: 0, desk: None });
         }
+        ask_for_no_border();
+        let white = white(target);
         unsafe {
             let dxgi: IDXGIDevice = card.dev.cast()?;
             let device: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
@@ -190,7 +250,7 @@ impl Source {
                 Target::Window { hwnd } => make.CreateForWindow(HWND(hwnd as _))?,
             };
             let size = item.Size()?;
-            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)?;
+            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&device, kind(white), 2, size)?;
             let session = pool.CreateCaptureSession(&item)?;
             let _ = session.SetIsCursorCaptureEnabled(pointer);
             // (the yellow border of Windows 10: Plume Snap shows its own red one)
@@ -210,10 +270,13 @@ impl Source {
             };
             Ok(Source {
                 target,
-                wgc: Some(Wgc { pool, session, item, device, size, gone, heard, screen, missed: 0 }),
+                wgc: Some(Wgc { pool, session, item, device, size, gone, heard, screen, missed: 0, white }),
                 shown: None,
+                pass: None,
                 #[cfg(feature = "test-hook")]
                 count: 0,
+                #[cfg(feature = "test-hook")]
+                desk: None,
             })
         }
     }
@@ -228,6 +291,11 @@ impl Source {
         if let Some(g) = &mut self.wgc {
             if g.gone.load(Relaxed) {
                 return false;
+            }
+            // (HDR was turned on or off, or the window went to another screen)
+            let now = white(self.target);
+            if now.is_some() == g.white.is_some() || g.pool.Recreate(&g.device, kind(now), 2, g.size).is_ok() {
+                g.white = now;
             }
             if let Some(name) = &g.screen {
                 let there: Vec<String> = crate::screen::monitors().iter().filter_map(|m| crate::screen::name_of(m.handle)).collect();
@@ -268,14 +336,25 @@ impl Source {
                 self.shown = Some(Shown { tex: card.texture(w, h, false)?, w, h });
             }
             if let Some(s) = &self.shown {
-                let b = D3D11_BOX { left: part.x as u32, top: part.y as u32, front: 0, right: part.right() as u32, bottom: part.bottom() as u32, back: 1 };
-                unsafe { card.ctx.CopySubresourceRegion(&s.tex, 0, 0, 0, 0, &from, 0, Some(&b)) };
+                let mut d = D3D11_TEXTURE2D_DESC::default();
+                unsafe { from.GetDesc(&mut d) };
+                if d.Format == light::LINEAR {
+                    if self.pass.is_none() {
+                        self.pass = Some(Pass::new(card)?);
+                    }
+                    if let Some(p) = &self.pass {
+                        p.draw(card, &from, (part.x, part.y), &s.tex, (w, h), g.white.unwrap_or(1.0))?;
+                    }
+                } else {
+                    let b = D3D11_BOX { left: part.x as u32, top: part.y as u32, front: 0, right: part.right() as u32, bottom: part.bottom() as u32, back: 1 };
+                    unsafe { card.ctx.CopySubresourceRegion(&s.tex, 0, 0, 0, 0, &from, 0, Some(&b)) };
+                }
             }
         }
         let _ = f.Close();
         if (size.Width, size.Height) != (g.size.Width, g.size.Height) && size.Width > 0 && size.Height > 0 {
             g.size = size;
-            g.pool.Recreate(&g.device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)?;
+            g.pool.Recreate(&g.device, kind(g.white), 2, size)?;
         }
         Ok(())
     }
@@ -290,10 +369,18 @@ impl Source {
         }
         self.count += 1;
         let bar = (self.count * 8) % w;
+        if self.desk.is_none() && std::env::var_os("PLUME_SNAP_FAKE_DESK").is_some() {
+            let m = crate::screen::monitors()[0].rect;
+            self.desk = crate::screen::fake::picture(part.offset(m.x, m.y)).map(|b| b.px);
+        }
         let mut px = vec![255u8; (w * h * 4) as usize];
         for (i, p) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (i as u32 % w, i as u32 / w);
             if !(bar..bar + 24).contains(&x) {
+                if let Some(d) = &self.desk {
+                    p.copy_from_slice(&d[i * 4..i * 4 + 4]);
+                    continue;
+                }
                 *p = match (x * 3 / w, y * 2 / h) {
                     (0, _) => [40, 40, 220, 255],
                     (1, _) => [60, 180, 60, 255],
@@ -302,9 +389,18 @@ impl Source {
                 };
             }
         }
-        if let Some(s) = &self.shown {
-            unsafe { card.ctx.UpdateSubresource(&s.tex, 0, None, px.as_ptr() as _, w * 4, 0) };
+        let Some(s) = &self.shown else { return Ok(()) };
+        // (PLUME_SNAP_HDR: as a screen in HDR gives them, the bar far brighter than the white of windows)
+        if let Some(white) = light::white(0) {
+            let mut lit = light::made::lit(&px, white);
+            lit.iter_mut().filter(|p| **p == [white; 3]).for_each(|p| *p = [white * 4.0; 3]);
+            let from = light::made::texture(card, &lit, (w, h))?;
+            if self.pass.is_none() {
+                self.pass = Some(Pass::new(card)?);
+            }
+            return self.pass.as_ref().map_or(Ok(()), |p| p.draw(card, &from, (0, 0), &s.tex, (w, h), white));
         }
+        unsafe { card.ctx.UpdateSubresource(&s.tex, 0, None, px.as_ptr() as _, w * 4, 0) };
         Ok(())
     }
 }
@@ -312,7 +408,11 @@ impl Source {
 /// From the last picture to a sample for the encoder.
 pub enum Convert {
     Card(CardConvert),
-    Memory { read: Option<(ID3D11Texture2D, u32, u32)> },
+    /// (where a picture is read back, and the pixels of the video's one)
+    Memory {
+        read: Option<(ID3D11Texture2D, u32, u32)>,
+        whole: Vec<u8>,
+    },
 }
 
 pub struct CardConvert {
@@ -333,14 +433,19 @@ impl Drop for CardConvert {
 
 impl Convert {
     pub fn new(card: &Card, v: &Video, manager: Option<&IMFDXGIDeviceManager>) -> Result<Convert> {
-        let Some(m) = manager else { return Ok(Convert::Memory { read: None }) };
+        let Some(m) = manager else { return Ok(Convert::Memory { read: None, whole: vec![] }) };
         unsafe {
             let samples = mf::allocator()?;
             samples.SetDirectXManager(m)?;
             let at = mf::attributes()?;
-            at.SetUINT32(&MF_SA_D3D11_BINDFLAGS, D3D11_BIND_RENDER_TARGET.0 as u32)?;
+            // (drawn by the card, then read by its encoder: some encoders refuse a picture that was not made for them)
+            at.SetUINT32(&MF_SA_D3D11_BINDFLAGS, (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_VIDEO_ENCODER.0) as u32)?;
             // (as many pictures wait for the encoder at most; past that, some are left out)
-            samples.InitializeSampleAllocatorEx(4, 12, &at, &mf::nv12(v)?)?;
+            let ty = mf::nv12(v)?;
+            if samples.InitializeSampleAllocatorEx(4, 12, &at, &ty).is_err() {
+                at.SetUINT32(&MF_SA_D3D11_BINDFLAGS, D3D11_BIND_RENDER_TARGET.0 as u32)?;
+                samples.InitializeSampleAllocatorEx(4, 12, &at, &ty)?;
+            }
             Ok(Convert::Card(CardConvert { dev: card.dev.cast()?, ctx: card.ctx.cast()?, samples, tools: None }))
         }
     }
@@ -349,7 +454,7 @@ impl Convert {
     pub fn sample(&mut self, card: &Card, s: &Shown, v: &Video) -> Result<Option<IMFSample>> {
         match self {
             Convert::Card(c) => c.sample(s, v),
-            Convert::Memory { read } => memory(read, card, s, v).map(Some),
+            Convert::Memory { read, whole } => memory(read, whole, card, s, v).map(Some),
         }
     }
 }
@@ -425,13 +530,20 @@ impl CardConvert {
             };
             ManuallyDrop::drop(&mut stream[0].pInputSurface);
             r?;
+            // (sent to the card now: the encoder may read this picture as soon as it has it)
+            if let Ok(c) = self.ctx.cast::<ID3D11DeviceContext>() {
+                c.Flush();
+            }
+            // (the card wrote it, so its buffer still counts as empty, and Windows refuses an empty one)
+            let b = sample.GetBufferByIndex(0)?;
+            b.SetCurrentLength(b.cast::<IMF2DBuffer>()?.GetContiguousLength()?)?;
             Ok(Some(sample))
         }
     }
 }
 
-/// Reads the picture back and lays it in a sample of plain pixels.
-fn memory(read: &mut Option<(ID3D11Texture2D, u32, u32)>, card: &Card, s: &Shown, v: &Video) -> Result<IMFSample> {
+/// Reads the picture back and lays it in a sample.
+fn memory(read: &mut Option<(ID3D11Texture2D, u32, u32)>, whole: &mut Vec<u8>, card: &Card, s: &Shown, v: &Video) -> Result<IMFSample> {
     if read.as_ref().is_none_or(|r| (r.1, r.2) != (s.w, s.h)) {
         *read = Some((card.texture(s.w, s.h, true)?, s.w, s.h));
     }
@@ -442,9 +554,44 @@ fn memory(read: &mut Option<(ID3D11Texture2D, u32, u32)>, card: &Card, s: &Shown
         card.ctx.Map(&*tex, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
         // SAFETY: mapped until Unmap: `h` rows of RowPitch bytes
         let from = std::slice::from_raw_parts(m.pData as *const u8, m.RowPitch as usize * s.h as usize);
-        let out = mf::sample_of(v.w as usize * v.h as usize * 4, |to| lay(from, m.RowPitch as usize, (s.w, s.h), to, (v.w, v.h)));
+        // (all black at first, and again each time the place of the picture in it changes)
+        let size = v.w as usize * v.h as usize * 4;
+        if whole.len() != size || (s.w, s.h) != (v.w, v.h) {
+            whole.clear();
+            whole.resize(size, 0);
+        }
+        lay(from, m.RowPitch as usize, (s.w, s.h), whole, (v.w, v.h));
         card.ctx.Unmap(&*tex, 0);
-        out
+    }
+    mf::sample_of(nv12_len(v.w, v.h), |to| nv12(whole, v.w as usize, to))
+}
+
+/// The bytes of a picture as the encoders take it, its size being even.
+pub fn nv12_len(w: u32, h: u32) -> usize {
+    w as usize * h as usize * 3 / 2
+}
+
+/// Plain pixels as the encoders take them (NV12): the light of each, then the two colours of each square of four. By the
+/// numbers of BT.709 in every size, as the file says: Windows' own converter takes those of BT.601 for a video smaller
+/// than HD, and its colours come out wrong.
+pub fn nv12(px: &[u8], w: usize, to: &mut [u8]) {
+    let h = px.len() / 4 / w;
+    let (light, colour) = to.split_at_mut(w * h);
+    for (line, row) in light.chunks_exact_mut(w).zip(px.chunks_exact(w * 4)) {
+        for (y, p) in line.iter_mut().zip(row.as_chunks::<4>().0) {
+            let [b, g, r] = [p[0] as i32, p[1] as i32, p[2] as i32];
+            // (in 65536ths; the light goes from 16 to 235, the colours from 16 to 240)
+            *y = ((11966 * r + 40254 * g + 4064 * b + (16 << 16) + (1 << 15)) >> 16) as u8;
+        }
+    }
+    for (line, rows) in colour.chunks_exact_mut(w).zip(px.chunks_exact(w * 8)) {
+        let (up, down) = rows.split_at(w * 4);
+        for ((c, a), b) in line.as_chunks_mut::<2>().0.iter_mut().zip(up.as_chunks::<8>().0).zip(down.as_chunks::<8>().0) {
+            let sum = |i: usize| a[i] as i32 + a[i + 4] as i32 + b[i] as i32 + b[i + 4] as i32;
+            let [b, g, r] = [sum(0), sum(1), sum(2)];
+            let end = (128 << 18) + (1 << 17);
+            *c = [((28785 * b - 22189 * g - 6596 * r + end) >> 18) as u8, ((28785 * r - 26145 * g - 2640 * b + end) >> 18) as u8];
+        }
     }
 }
 

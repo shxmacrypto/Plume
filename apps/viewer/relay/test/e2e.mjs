@@ -4,7 +4,8 @@
 //   node test/e2e.mjs <plume-viewer.exe> [folder for the pictures]
 // Ports 48900-48903. Everything it starts is stopped by PID; its folders are in %TEMP%\plume-next\viewer.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +53,7 @@ function startApp() {
       PLUME_VIEWER_FAKE_INPUT: file("input.txt"),
       PLUME_VIEWER_FAKE_FIREWALL: file("firewall.txt"),
       PLUME_VIEWER_FAKE_CLIPBOARD: file("clipboard.txt"),
+      PLUME_VIEWER_DOWNLOADS: file("downloads"),
       PLUME_VIEWER_FAKE_FRONT: file("front.txt"),
       PLUME_VIEWER_RUN_KEY: "Software\\PlumeViewerE2E",
       PLUME_VIEWER_NOACTIVATE: "1",
@@ -102,6 +104,7 @@ async function phone(lang = "en-US", dark = true) {
   await call("Page.enable");
   await call("Runtime.enable");
   await call("Network.enable");
+  await call("DOM.enable");
   const p = {
     call, errors,
     async eval(e) {
@@ -176,6 +179,8 @@ try {
   await press("Allow");
   ok("linked", await until(async () => (await p.view()).linked), await p.view());
   ok("a picture of the screen comes", await until(async () => (await p.view()).w > 0), await p.view());
+  // (an invisible desktop gives no picture: the places are then measured on a screen of this size)
+  await p.eval("if (!remote.w) { fb.width = remote.w = 1600; fb.height = remote.h = 900; layout(); }");
   ok("the PC says who controls it, and stays awake", await until(async () => { const s = await pc(); return s.live?.linked && s.awake; }), await pc());
   await p.shot("session");
 
@@ -325,6 +330,68 @@ try {
   await p.on("[data-c=close]");
   await typed(0);
 
+  // ---- files, both ways ----
+  const here = (name, data) => { mkdirSync(file("mine"), { recursive: true }); writeFileSync(join(file("mine"), name), data); return join(file("mine"), name); };
+  const there = () => (existsSync(file("downloads")) ? readdirSync(file("downloads")).sort() : []);
+  const says = (re, ms = 20000) => until(async () => { const t = await p.eval("document.getElementById('filesay').textContent"); return re.test(t) && t; }, ms);
+  const pick = async (...paths) => {
+    const { root } = await p.call("DOM.getDocument");
+    const { nodeId } = await p.call("DOM.querySelector", { nodeId: root.nodeId, selector: "#filepick" });
+    await p.call("DOM.setFileInputFiles", { nodeId, files: paths });
+  };
+  const big = randomBytes(24_000_000);
+  writeFileSync(file("front.txt"), `4242 ${own}`);
+  ok("this PC offers files", await until(() => p.eval("!document.getElementById('filesbtn').hidden")));
+  await p.on("[data-a=files]");
+  await p.shot("files");
+  await pick(here("photo.jpg", "a photo"), here("big.bin", big));
+  ok("the person at the PC is asked about files", await until(async () => (await pc()).files_asked), await pc());
+  await sleep(400);
+  ok("nothing is written before the yes", there().length === 0, there());
+  await p.shot("files-wait");
+  writeFileSync(file("front.txt"), `${own} 4242`);
+  let t0 = Date.now();
+  await press("FilesAllow");
+  ok("the phone says they are saved", await says(/Saved/, 60000), [await says(/./), await pc()]);
+  console.log(`     (24 MB to the PC in ${Date.now() - t0} ms)`);
+  ok("they are in Downloads, whole, marked as coming from elsewhere", there().join() === "big.bin,photo.jpg" && readFileSync(join(file("downloads"), "big.bin")).equals(big) && /ZoneId=3/.test(readFileSync(join(file("downloads"), "photo.jpg:Zone.Identifier"), "utf8")), there());
+  ok("the window that was in front is again", front() === "4242", front());
+  ok("the PC says where they are", /photo\.jpg, big\.bin/.test((await pc()).files_said), (await pc()).files_said);
+  await pick(here("photo.jpg", "another photo"));
+  await until(async () => (await pc()).files_asked);
+  await press("FilesAlways");
+  await until(() => there().length === 3);
+  ok("the same name again: beside, never in its place", there().join() === "big.bin,photo (2).jpg,photo.jpg" && readFileSync(join(file("downloads"), "photo.jpg"), "utf8") === "a photo", there());
+  await until(async () => (await pc()).files?.[0] === undefined || (await pc()).files === null);
+  await pick(here("third.txt", "3"));
+  ok("allowed for the session: not asked again", (await until(() => there().includes("third.txt"))) && !(await pc()).files_asked, there());
+  // stopped at the PC in the middle
+  await pick(here("huge.bin", Buffer.alloc(400_000_000, 1)));
+  await until(async () => (await pc()).files?.[1] > 0);
+  t0 = Date.now();
+  await p.tap(...[mid[0], 60]);
+  ok("the PC is still controlled during a transfer", (await typed(3)).some((x) => x.startsWith("button 0 down")));
+  console.log(`     (a tap took ${Date.now() - t0} ms during the transfer)`);
+  await press("StopFiles");
+  ok("Cancel at the PC: said on the phone, nothing half written stays", (await says(/stopped/)) && (await until(() => there().length === 4)), [await says(/./), there()]);
+  // from the PC to the phone
+  await ask({ cmd: "send_files", paths: [here("notes.txt", "from the PC"), here("big2.bin", big)] });
+  ok("the phone is asked", await says(/offers.*notes\.txt/), await says(/./));
+  await p.shot("files-offer");
+  t0 = Date.now();
+  await p.on("#filetake");
+  ok("the files came", await says(/Received/, 60000), await says(/./));
+  console.log(`     (24 MB to the phone in ${Date.now() - t0} ms)`);
+  await p.shot("files-got");
+  const came = await p.eval(`(async () => { const l = [...document.querySelectorAll('#filelist a')]; const b = new Uint8Array(await (await fetch(l[1].href)).arrayBuffer()); const h = await crypto.subtle.digest('SHA-256', b); return [l.map((a) => a.download).join(), await (await fetch(l[0].href)).text(), [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, '0')).join('')]; })()`);
+  ok("whole, under their names", came[0] === "notes.txt,big2.bin" && came[1] === "from the PC" && came[2] === createHash("sha256").update(big).digest("hex"), came);
+  ok("the PC says they are there", await until(async () => /Sent/.test((await pc()).files_said)), (await pc()).files_said);
+  await ask({ cmd: "send_files", paths: [here("no.txt", "x")] });
+  await says(/offers/);
+  await p.on("#fileno");
+  ok("a no of the phone is said on the PC", await until(async () => /did not take/.test((await pc()).files_said)), (await pc()).files_said);
+  await typed(0);
+
   // the relay goes away and comes back: the session does not need it, and the PC comes online again with the same ID
   const state = relay.stop(true);
   await sleep(1500);
@@ -335,8 +402,11 @@ try {
   ok("the PC is online again, with the same ID", back && back.id === id, back);
 
   // ---- the end, from the phone ----
+  await pick(here("huge.bin", Buffer.alloc(400_000_000, 1)));
+  await until(async () => (await pc()).files?.[1] > 0);
   await p.on("[data-a=quit]");
   ok("Disconnect ends the session on the PC", await until(async () => { const s = await pc(); return !s.live && !s.away; }), await pc());
+  ok("a transfer cut by the end leaves nothing half written", there().join() === "big.bin,photo (2).jpg,photo.jpg,third.txt", there());
   ok("the PC may sleep again", await until(async () => !(await pc()).awake));
   ok("back to the form", await p.eval("!document.getElementById('connect').hidden"));
   ok("no error in the page", p.errors.length === 0, p.errors);

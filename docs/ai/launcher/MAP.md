@@ -11,7 +11,7 @@ Paths start at `launcher/`. Reading everything would cost about 49.9k tokens: op
 | `src/exever.rs` | 50 | 598 | 3 | The version in a program's version information (VS_FIXEDFILEINFO), read from its bytes: build.rs gives each program of the installer its version (PlumeSetup.exe --list sa… |
 | `src/i18n.rs` | 326 | 4.5k | 11 | Les textes de l'installeur et sa langue. |
 | `src/i18n_more.rs` | 372 | 9.1k | 0 | TRANSLATIONS, generated: never read it whole |
-| `src/main.rs` | 1996 | 26.2k | 88 | PlumeSetup.exe : l'installeur de la suite Plume. |
+| `src/main.rs` | 1997 | 26.2k | 88 | PlumeSetup.exe : l'installeur de la suite Plume. |
 | `src/pack.rs` | 42 | 525 | 3 | La compression des programmes de l'installeur (build.rs ; |
 | `src/payload.rs` | 101 | 920 | 9 | Les programmes que porte l'installeur : tous les fichiers bout à bout, compressés en un seul flux (filtre x86 BCJ, puis LZMA2), et une table (nom, position, taille, CRC-3… |
 | `src/report.rs` | 130 | 1.3k | 8 | What an installation did, app after app: kept for Plume Suite, which shows it (`Plume\Suite\last-update.json`). |

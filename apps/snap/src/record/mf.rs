@@ -195,7 +195,7 @@ fn bt709(t: &IMFMediaType) -> Result<()> {
     }
 }
 
-/// The pictures as the video processor of the graphics card gives them.
+/// The pictures as they are given to the encoder: by the video processor of the graphics card, or from the memory.
 pub fn nv12(v: &Video) -> Result<IMFMediaType> {
     let t = video_type(v, &MFVideoFormat_NV12)?;
     unsafe { t.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)? };
@@ -203,14 +203,25 @@ pub fn nv12(v: &Video) -> Result<IMFMediaType> {
     Ok(t)
 }
 
-/// The pictures as plain pixels, rows from the top.
-fn rgb32(v: &Video) -> Result<IMFMediaType> {
-    let t = video_type(v, &MFVideoFormat_RGB32)?;
+/// What the encoder is asked besides the size and the rate.
+fn as_needed(v: &Video, card: bool) -> Result<IMFAttributes> {
+    let at = attributes()?;
     unsafe {
-        t.SetUINT32(&MF_MT_ALL_SAMPLES_INDEPENDENT, 1)?;
-        t.SetUINT32(&MF_MT_DEFAULT_STRIDE, v.w * 4)?;
+        // (each picture in its place: Windows' own encoder puts pictures between others, and moves them in time when some
+        // were left out)
+        at.SetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount, 0)?;
+        // (once something is asked here, the one of the kind of video is forgotten)
+        at.SetUINT32(&CODECAPI_AVEncMPVGOPSize, v.fps * 2)?;
+        if !card {
+            return Ok(at);
+        }
+        // the encoders of cards write as much for a screen where nothing moves as for a film, unless told otherwise: what
+        // the picture needs, `bits` a second as a mean, half more when a lot moves
+        at.SetUINT32(&CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32)?;
+        at.SetUINT32(&CODECAPI_AVEncCommonMeanBitRate, v.bits)?;
+        at.SetUINT32(&CODECAPI_AVEncCommonMaxBitRate, v.bits / 2 * 3)?;
     }
-    Ok(t)
+    Ok(at)
 }
 
 const RATE: u32 = super::mix::RATE as u32;
@@ -220,6 +231,8 @@ pub struct Sink {
     writer: IMFSinkWriter,
     video: u32,
     audio: Option<u32>,
+    #[cfg(feature = "test-hook")]
+    card: bool,
 }
 
 impl Sink {
@@ -242,8 +255,9 @@ impl Sink {
             out.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, v.fps * 2)?;
             bt709(&out)?;
             let video = writer.AddStream(&out)?;
-            let input = if card.is_some() { nv12(v)? } else { rgb32(v)? };
-            writer.SetInputMediaType(video, &input, None::<&IMFAttributes>)?;
+            if writer.SetInputMediaType(video, &nv12(v)?, &as_needed(v, card.is_some())?).is_err() {
+                writer.SetInputMediaType(video, &nv12(v)?, None::<&IMFAttributes>)?;
+            }
             let audio = if sound {
                 let aac = media_type()?;
                 aac.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
@@ -266,11 +280,22 @@ impl Sink {
                 None
             };
             writer.BeginWriting()?;
-            Ok(Sink { writer, video, audio })
+            Ok(Sink {
+                writer,
+                video,
+                audio,
+                #[cfg(feature = "test-hook")]
+                card: card.is_some(),
+            })
         }
     }
 
     pub fn picture(&self, s: &IMFSample, at: i64, long: i64) -> Result<()> {
+        // (the card gives up after that many pictures)
+        #[cfg(feature = "test-hook")]
+        if self.card && std::env::var("PLUME_SNAP_FAKE_BREAK").is_ok_and(|n| n.parse().is_ok_and(|n: i64| at >= n * long)) {
+            return Err(MF_E_UNEXPECTED.into());
+        }
         unsafe {
             s.SetSampleTime(at)?;
             s.SetSampleDuration(long)?;
@@ -281,6 +306,11 @@ impl Sink {
     /// The pictures given that wait for the encoder, in bytes, and whether it has given its first one: it keeps 16 before
     /// that, and Windows counts them as waiting until then. When Windows does not say: 0.
     pub fn waiting(&self) -> (u64, bool) {
+        // (an encoder of the card that never gives anything)
+        #[cfg(feature = "test-hook")]
+        if self.card && std::env::var_os("PLUME_SNAP_FAKE_MUTE").is_some() {
+            return (0, false);
+        }
         let mut s = MF_SINK_WRITER_STATISTICS { cb: size_of::<MF_SINK_WRITER_STATISTICS>() as u32, ..Default::default() };
         match unsafe { self.writer.GetStatistics(self.video, &mut s) } {
             Ok(()) => (s.dwByteCountQueued as u64, s.qwNumSamplesEncoded > 0),
@@ -313,7 +343,11 @@ impl Sink {
 
 /// Writes the pieces of `from` as an ordinary MP4, which every app opens and moves in quickly. Nothing is encoded again:
 /// the pictures and the sound are the same bytes. Returns the length (100 ns).
-pub fn tidy(from: &Path, to: &Path) -> Result<i64> {
+///
+/// `moments`: when each picture was seen, then the end (empty: not known). Windows begins a piece where the one before it
+/// ended, by the length of a single image: where pictures were left out between the two, all that follows would come too
+/// early, more and more ahead of the sound.
+pub fn tidy(from: &Path, to: &Path, moments: &[i64]) -> Result<i64> {
     let r = reader(from)?;
     let at = attributes()?;
     unsafe {
@@ -326,13 +360,14 @@ pub fn tidy(from: &Path, to: &Path) -> Result<i64> {
             r.SetCurrentMediaType(streams.len() as u32, None, &t)?;
             let i = w.AddStream(&t)?;
             w.SetInputMediaType(i, &t, None::<&IMFAttributes>)?;
-            streams.push((i, false));
+            streams.push((i, false, t.GetMajorType()? != MFMediaType_Video));
         }
         if streams.is_empty() {
             return Err(MF_E_INVALIDMEDIATYPE.into());
         }
         w.BeginWriting()?;
         let mut long = 0;
+        let (mut seen, mut later) = (moments.windows(2), 0);
         while streams.iter().any(|s| !s.1) {
             let (mut n, mut flags, mut time, mut sample) = (0u32, 0u32, 0i64, None);
             r.ReadSample(MF_SOURCE_READER_ANY_STREAM.0 as u32, 0, Some(&mut n), Some(&mut flags), Some(&mut time), Some(&mut sample))?;
@@ -342,6 +377,28 @@ pub fn tidy(from: &Path, to: &Path) -> Result<i64> {
             }
             let s = streams.get_mut(n as usize).ok_or(MF_E_INVALIDSTREAMNUMBER)?;
             if let Some(sample) = sample {
+                if !s.2
+                    && let Some(&[at, end]) = seen.next()
+                {
+                    // (an encoder that puts pictures between others gives them in another order, one that leaves some out
+                    // gives them too late: from there on, only what was already known is made up for)
+                    let order = sample.GetUINT64(&MFSampleExtension_DecodeTimestamp).map_or(time, |t| t as i64);
+                    if order.abs_diff(time) > 10_000 || time > at + 100_000 {
+                        seen = [].windows(2);
+                    } else {
+                        later = at - time;
+                        sample.SetSampleDuration(end - at)?;
+                        let _ = sample.DeleteItem(&MFSampleExtension_DecodeTimestamp);
+                    }
+                }
+                if !s.2 {
+                    // (Windows says so of the first one of each piece, and a player that goes there shows nothing)
+                    if sample.GetUINT32(&MFSampleExtension_CleanPoint).is_ok_and(|y| y != 0) && !whole(&sample)? {
+                        sample.SetUINT32(&MFSampleExtension_CleanPoint, 0)?;
+                    }
+                    time += later;
+                    sample.SetSampleTime(time)?;
+                }
                 long = long.max(time + sample.GetSampleDuration().unwrap_or(0));
                 w.WriteSample(s.0, &sample)?;
             }
@@ -353,6 +410,35 @@ pub fn tidy(from: &Path, to: &Path) -> Result<i64> {
         w.Finalize()?;
         Ok(long)
     }
+}
+
+/// This H.264 picture stands on its own: a player can begin there.
+pub fn whole(s: &IMFSample) -> Result<bool> {
+    unsafe {
+        let b = s.ConvertToContiguousBuffer()?;
+        let (mut at, mut long) = (std::ptr::null_mut(), 0);
+        b.Lock(&mut at, None, Some(&mut long))?;
+        // SAFETY: locked until Unlock
+        let yes = holds_idr(std::slice::from_raw_parts(at, long as usize));
+        b.Unlock()?;
+        Ok(yes)
+    }
+}
+
+/// One of the parts of an H.264 picture is of the kind 5. Each comes after its length, or after the mark 0, 0, 1.
+fn holds_idr(all: &[u8]) -> bool {
+    if all.starts_with(&[0, 0, 1]) || all.starts_with(&[0, 0, 0, 1]) {
+        return all.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] & 31 == 5);
+    }
+    let mut left = all;
+    while let [a, b, c, d, kind, ..] = left {
+        if kind & 31 == 5 {
+            return true;
+        }
+        let long = u32::from_be_bytes([*a, *b, *c, *d]) as usize;
+        left = left.get(4..).and_then(|l| l.get(long..)).unwrap_or(&[]);
+    }
+    false
 }
 
 /// Encodes a video again so that it takes at most `most` bytes. Its size in pixels, its pace and its sound stay.
@@ -419,7 +505,7 @@ pub fn lighter(from: &Path, to: &Path, most: u64) -> Result<()> {
 }
 
 /// The length of a file, in 100 ns.
-unsafe fn duration(r: &IMFSourceReader) -> Result<i64> {
+pub unsafe fn duration(r: &IMFSourceReader) -> Result<i64> {
     let v = unsafe { r.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)? };
     u64::try_from(&v).map(|n| n as i64)
 }

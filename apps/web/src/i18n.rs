@@ -76,13 +76,14 @@ fn french(en: &str) -> Option<&'static str> {
         // a file of favorites (bookfile.rs)
         "There are no favorites in this file" => "Il n'y a aucun favori dans ce fichier",
         // passwords, sessions
-        "Plume: fill in the password" => "Plume : remplir le mot de passe",
         "Plume: fill in your password on {site}" => "Plume : remplir votre mot de passe sur {site}",
         "A password vault already exists: unlock it with its master password." => "Un coffre à mots de passe existe déjà : déverrouillez-le avec son mot de passe maître.",
         // the read-only address line of popup windows (main.rs)
         "Not secure" => "Non sécurisé",
         // context menu of a page, on selected text (search.rs)
         "Search for “{q}”" => "Rechercher « {q} »",
+        "Copy clean link" => "Copier le lien nettoyé",
+        "Paste and go" => "Coller et y aller",
         "Last session" => "Dernière session",
         // focus: the page shown instead of a blocked site (tools07.rs)
         "Stay focused" => "On reste concentré",
@@ -109,6 +110,7 @@ fn french(en: &str) -> Option<&'static str> {
         // extensions, video tools
         "The extension has no manifest.json" => "L'extension n'a pas de manifest.json",
         "Not an extension file (is the extension still available?)" => "Pas un fichier d'extension (l'extension est-elle encore disponible ?)",
+        "The engine refused this extension. {error}" => "Le moteur a refusé cette extension. {error}",
         "The extension file is incomplete" => "Le fichier de l'extension est incomplet",
         "ffmpeg.exe is not in the download" => "ffmpeg.exe ne se trouve pas dans le téléchargement",
         "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",

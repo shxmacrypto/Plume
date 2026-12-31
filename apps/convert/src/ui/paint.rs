@@ -117,6 +117,10 @@ impl App {
         let t = self.pal.skin.clone();
         c.skin(&t);
         self.hits.clear();
+        for key in std::mem::take(&mut self.stale) {
+            c.forget_image(key);
+        }
+        self.keep_preview();
         c.clear(t.bg);
         let (w, h) = (cx.w, cx.h);
         let mut fields = Vec::new();
@@ -485,6 +489,7 @@ impl App {
                 y = self.option(c, (x, y, w), tr("As"), "frames_fmt");
             }
             Preset::Trim => {
+                y = self.paint_preview(c, x, y, w);
                 let half = (w - 10.0) / 2.0;
                 let (a, b) = self.trim_text.clone();
                 for (fx, label, key, text, empty) in [(x, tr("Start"), "trim_start", a, "0:00"), (x + half + 10.0, tr("End"), "trim_end", b, tr("The end"))] {
@@ -493,8 +498,8 @@ impl App {
                 }
                 y += 23.0 + FIELD_H + 10.0;
                 let o = &self.set.opts;
-                let span = if !self.trim_reads() {
-                    tr(super::BAD_TIME).to_string()
+                let span = if let Some(why) = super::trim_wrong(&self.trim_text) {
+                    tr(why).to_string()
                 } else if o.trim_end > o.trim_start {
                     fill(tr("Keeps {t}"), &[&clock(o.trim_end - o.trim_start, true)])
                 } else {

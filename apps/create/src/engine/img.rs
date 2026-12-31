@@ -22,7 +22,6 @@ impl Img {
     pub fn new(w: u32, h: u32) -> Img {
         Img { w, h, data: vec![0; w as usize * h as usize * 4] }
     }
-    #[cfg(test)]
     pub fn filled(w: u32, h: u32, c: [u8; 4]) -> Img {
         let mut data = Vec::with_capacity(w as usize * h as usize * 4);
         for _ in 0..w as usize * h as usize {

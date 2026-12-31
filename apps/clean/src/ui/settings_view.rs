@@ -8,7 +8,7 @@ use crate::{
     settings::{DUP_MB, LARGE_MB, OLD_DAYS},
 };
 use plume_ui::{
-    Align, Canvas, Font, Rect,
+    Align, Btn, Canvas, Font, Rect,
     parts::{self, PAGE_PAD, TITLE_H},
     rect,
 };
@@ -71,6 +71,27 @@ impl App {
         let on = DUP_MB.iter().position(|m| *m == self.set.dup_mb).unwrap_or(1);
         self.choice_row(c, card, 3, tr("Duplicate files"), tr("Looked for among files from:"), "dup_mb", &labels, on);
         y = card.bottom() + 24.0;
+
+        // what the user asked to leave alone (nothing to show to who never asked)
+        if !self.set.never.is_empty() {
+            const LINE: f32 = 52.0;
+            y = c.group_title(x, y, w, tr("Never suggested"));
+            let card = c.rows_card(x, y, w, self.set.never.len(), LINE);
+            let label = tr("Suggest again");
+            let bw = c.btn_w(&Btn::new(label));
+            for (i, path) in self.set.never.clone().iter().enumerate() {
+                let top = card.y + i as f32 * LINE;
+                if top > area.bottom() || top + LINE < area.y {
+                    continue;
+                }
+                let at = std::path::Path::new(path);
+                let name = at.file_name().unwrap_or(at.as_os_str()).to_string_lossy();
+                let folder = at.parent().map(|d| d.to_string_lossy()).unwrap_or_default();
+                c.setting(card, i, LINE, &name, &folder, bw);
+                self.button_left_of(c, card.right() - 18.0, top, LINE, &Btn::new(label).named(&format!("{label}: {name}")), false, Hit::Again(i));
+            }
+            y = card.bottom() + 24.0;
+        }
 
         // about
         let about = rect(x, y, w, ROW);

@@ -5,7 +5,7 @@
 //   GET /link/phone   WebSocket of a phone: ?room=<32 hex>, from a page of the site (Origin checked)
 //
 // A room has exactly one PC and at most one phone. Text messages are passed on as they are, to the other end only.
-// Nothing is logged. The Jam (jam.js) does not use any of this.
+// Nothing is logged. The Jam (jam.js) does not use the rooms.
 //
 // Protocol 1.1: when the phone and its PC cannot reach each other directly, their session goes on through the room's
 // WebSockets in sealed frames (text starting with "~", AES-GCM end to end: the relay cannot read, change or replay
@@ -53,11 +53,11 @@ function plain(status, text) {
 }
 
 /// A WebSocket accepted and closed at once: a browser cannot read an HTTP status, it can read a close code.
-function closed(code, why) {
+export function closed(code, why, headers) {
   const [client, server] = Object.values(new WebSocketPair());
   server.accept();
   server.close(code, why);
-  return new Response(null, { status: 101, webSocket: client });
+  return new Response(null, { status: 101, webSocket: client, headers });
 }
 
 /// Where a request comes from, as counted: an IPv4 address, or the /64 of an IPv6 one.
@@ -68,8 +68,9 @@ export function source(request, env) {
   return who;
 }
 
-function origins(env) {
-  const v = typeof env.LINK_ORIGINS === "string" && env.LINK_ORIGINS.trim() ? env.LINK_ORIGINS.split(",") : DEFAULT_ORIGINS;
+/// The sites whose pages may connect: `list` (a test's variable), or the site of Plume.
+export function origins(list) {
+  const v = typeof list === "string" && list.trim() ? list.split(",") : DEFAULT_ORIGINS;
   return v.map((s) => s.trim()).filter(Boolean);
 }
 
@@ -104,7 +105,7 @@ export async function linkRoute(request, env, path) {
   }
   if (path === "/link/phone") {
     const origin = request.headers.get("Origin") || "";
-    if (!origins(env).includes(origin)) return plain(403, "not from the site");
+    if (!origins(env.LINK_ORIGINS).includes(origin)) return plain(403, "not from the site");
     if (!upgrade) return plain(426, "websocket only");
     if (limited) return closed(CLOSE.rate, "too many");
     const room = new URL(request.url).searchParams.get("room") || "";

@@ -24,6 +24,8 @@ native Windows app (Rust, Direct2D): no web view, no account, nothing online.
   Update leftovers need administrator rights: the card says so and *Restart as administrator* asks Windows first.
 - **Duplicates**: same size first, then the same first 64 KB, then the same SHA-256 of the whole file. Hard links of
   one file are not counted as duplicates. *Tick all copies but the oldest* keeps one of each.
+- **Never suggest it**: right-click a file or a folder, in a list to pick from or on the map, and it is never suggested
+  again, nor what is in it. The settings list what you left alone, with *Suggest again*.
 - **Settings**: theme (system, dark, light), language (the one chosen in Plume Suite, or any of Plume's eleven
   languages, each by its own name, from a menu), Recycle Bin on or off, how old an old download is, from which size
   a file is large and duplicates are looked for.
@@ -39,7 +41,10 @@ native Windows app (Rust, Direct2D): no web view, no account, nothing online.
   before it goes: if its path now leads to another one (a folder on the way swapped for a junction), it stays.
 - A large file written again since the scan (another size or date) stays. So does anything whose name Windows cannot
   use as it is (a name ending in a dot or a space): through it, another file could go.
-- Files in use are left in place (the result says how many).
+- Files in use are left in place (the result says how many). A folder a program works in stays whole, so the program never
+  loses half of its files.
+- Your own folders (Videos, Saved Games…) are never "empty folders", and the files of the PC's other users are never offered.
+- If Windows gives the rights of another account to *Restart as administrator*, that window only cleans Windows' own files.
 - Browser caches only: history, passwords, cookies and sign-ins stay.
 
 ## What goes online
@@ -89,6 +94,7 @@ The test build answers JSON commands on 127.0.0.1 when `PLUME_CLEAN_TEST_PORT` i
 | `PLUME_CLEAN_SANDBOX` | every cleanup place lives inside this folder (`LocalAppData\Temp`, `Windows\…`, `Downloads`, a stand-in `RecycleBin`); nothing outside it can be removed, removals there are permanent and the real Recycle Bin is never filled nor emptied |
 | `PLUME_CLEAN_SANDBOX_RUNNING` | in the sandbox, the programs to treat as running (`msedge.exe,chrome.exe`) |
 | `PLUME_CLEAN_SANDBOX_ADMIN` | in the sandbox, `1` acts as if running as administrator |
+| `PLUME_CLEAN_SANDBOX_OTHER` | in the sandbox, `1` acts as if started with another account's rights |
 | `PLUME_CLEAN_NOACTIVATE` | the window opens without taking the focus |
 | `PLUME_TEST_FOLDER` | what *Choose a folder…* answers in a test build |
 

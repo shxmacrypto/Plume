@@ -49,7 +49,7 @@ Notes:
 |---|---|---|---|---|---|
 | `visual_fx` | `HKCU\Control Panel\Desktop` `UserPreferencesMask` = REG_BINARY `90 12 03 80 10 00 00 00`; `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects` `VisualFXSetting` = 3; `HKCU\Control Panel\Desktop\WindowMetrics` `MinAnimate` = REG_SZ "0"; `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` `TaskbarAnimations` = 0 | none, 0, "1", 1 | no | SignOut | - |
 | `transparency_off` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` `EnableTransparency` = 0 | 1 | no | Now | - |
-| `startup_delay_off` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize` `StartupDelayInMSec` = 0 | none | no | SignOut | - |
+| `startup_delay_off` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize` `StartupDelayInMSec` = 0, `WaitForIdleState` = 0 (undocumented; not named in the Explorer of 26H2) | none | no | SignOut | - |
 | `fast_startup_on` | `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power` `HiberbootEnabled` = 1 | 1 | yes | Now | `Needs::Hibernation` |
 
 - `visual_fx` = "Adjust for best performance" but keeps smooth screen fonts and thumbnails. VisualFXSetting 3 = custom. The whole 8-byte mask is written (not single bits); Undo writes back the exact old bytes.

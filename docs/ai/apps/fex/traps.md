@@ -22,6 +22,9 @@ Read this before changing Plume FEx: rules that are easy to break and decisions 
 14. **NTFS folder ids are unique on their volume only**: always ask the index with the root (`Index::dir_by_id`).
 15. **A file opened from a server is a copy a person may have saved into**: replace or remove it only through `copies`, which knows whether it changed.
 
+16. **The field of a rename is a window laid over the list**: `rename_place` puts it back on its item after each paint. Anything that moves rows needs nothing more; never store its place elsewhere.
+17. **What documents contain comes from anybody** (`shell/documents.rs`): bounded in size and time. PDF text comes from Windows' own component, asked by its class id, never through the registry entry of `.pdf` (that would load another program's reader into this one).
+
 ## Decisions and their source
 
 | Decision | Source |

@@ -143,11 +143,6 @@
    "fr": "Tous les réglages"
   },
   {
-   "id": 22,
-   "en": "Presets",
-   "fr": "Préréglages"
-  },
-  {
    "id": 23,
    "en": "MP4 with H.264 and AAC, at most 1080p: plays on every phone, TV and browser.",
    "fr": "MP4 en H.264 et AAC, 1080p au plus : se lit sur tous les téléphones, téléviseurs et navigateurs."
@@ -448,16 +443,6 @@
    "fr": "Aucune trouvée : le processeur s'en charge"
   },
   {
-   "id": 83,
-   "en": "Saved in the chosen folder",
-   "fr": "Enregistré dans le dossier choisi"
-  },
-  {
-   "id": 84,
-   "en": "Saved next to the original",
-   "fr": "Enregistré à côté de l'original"
-  },
-  {
    "id": 85,
    "en": "Add files",
    "fr": "Ajouter des fichiers"
@@ -481,11 +466,6 @@
    "id": 89,
    "en": "or click to choose them",
    "fr": "ou cliquez pour les choisir"
-  },
-  {
-   "id": 90,
-   "en": "Queue · {n}",
-   "fr": "File d'attente · {n}"
   },
   {
    "id": 91,
@@ -561,6 +541,11 @@
    "id": 105,
    "en": "Downloading FFmpeg… {n} %",
    "fr": "Téléchargement de FFmpeg… {n} %"
+  },
+  {
+   "id": 187,
+   "en": "The film shows here once FFmpeg is there (about 120 MB).",
+   "fr": "Le film se voit ici dès que FFmpeg est là (environ 120 Mo)."
   },
   {
    "id": 106,
@@ -708,6 +693,16 @@
    "fr": "Garder les métadonnées"
   },
   {
+   "id": 182,
+   "en": "Keep the file's date",
+   "fr": "Garder la date du fichier"
+  },
+  {
+   "id": 183,
+   "en": "The result has the date of the original, not today's.",
+   "fr": "Le résultat a la date de l'original, pas celle du jour."
+  },
+  {
    "id": 121,
    "en": "Title, date, place and chapters of videos and sounds.",
    "fr": "Titre, date, lieu et chapitres des vidéos et des sons."
@@ -803,6 +798,11 @@
    "fr": "Ni image ni son dans ce fichier"
   },
   {
+   "id": 188,
+   "en": "The file is damaged, or is not a video or a sound",
+   "fr": "Le fichier est abîmé, ou n'est ni une vidéo ni un son"
+  },
+  {
    "id": 137,
    "en": "Not a video or audio file",
    "fr": "Ce n'est ni une vidéo ni un son"
@@ -858,6 +858,16 @@
    "fr": "Le MOV ne peut pas contenir de son en Opus"
   },
   {
+   "id": 184,
+   "en": "MOV cannot hold FLAC sound",
+   "fr": "Le MOV ne peut pas contenir de son en FLAC"
+  },
+  {
+   "id": 185,
+   "en": "MOV cannot hold VP9 or AV1",
+   "fr": "Le MOV ne peut pas contenir de VP9 ni d'AV1"
+  },
+  {
    "id": 151,
    "en": "network unavailable",
    "fr": "réseau indisponible"
@@ -891,6 +901,11 @@
    "id": 147,
    "en": "Windows cannot read this picture (its codec may be missing)",
    "fr": "Windows ne sait pas lire cette image (son codec manque peut-être)"
+  },
+  {
+   "id": 186,
+   "en": "The disk is full",
+   "fr": "Le disque est plein"
   },
   {
    "id": 148,

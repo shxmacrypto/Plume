@@ -28,7 +28,8 @@ Channel: `send(c, o)` in `src/ui/app.js` posts `JSON.stringify({c, ...o})` with 
 | `new`, `window`, `private` | | `Cmd::NewTab`, `Cmd::NewWindow`, `Cmd::Private` |
 | `go` | `u`; `drop: true` | Navigate the active tab (`App::go`). With `drop` the address must pass `guard::may_open(.., Src::Drop)` |
 | `search` | `q` | Search with the chosen engine (`search_for`) |
-| `open` | `u`; `drop: true` | New tab via `open_from` (`Src::Typed`, or `Src::Drop`) |
+| `open` | `u`; `drop: true`; `how` | New tab via `open_from` (`Src::Typed`, or `Src::Drop`); `how`: `behind` = without leaving the page, `window` = in a new window, else in front (`howOf(e)` in app.js: Ctrl or middle button `behind`, Ctrl+Shift in front, Shift `window`) |
+| `bar-in` | `v` bool | The address bar has the keyboard or not, sent only when it changes (`barIs` in app.js; `menus::BAR`: "Paste and go" in its menu) |
 | `close`, `act` | `id` | Close / activate |
 | `move` | `id`, `to` | Reorder; joins the group of both neighbours, else leaves; pins stay first |
 | `pin`, `dup`, `reload-tab` | `id` | Pin toggle (ungroups), duplicate, reload |
@@ -129,7 +130,7 @@ Channel: `send(c, o)` in `src/ui/app.js` posts `JSON.stringify({c, ...o})` with 
 | `mute` (`id`), `media-act` (`id`, `a` = `toggle` `next` `prev`) | | Media control |
 | `focus-start`, `focus-stop`, `focus-skip` | | Focus mode |
 | `dq-color`, `dq-ruler` | | Eyedropper, ruler in the active page |
-| `export` | `fmt` (else `expFmt`) | PDF or Markdown |
+| `export` | `fmt` (else `expFmt`) | `pdf`, `md`, or `png` (the whole page as a picture) |
 | `rl-save`, `rl-list`, `rl-open` (`rid`), `rl-read` (`rid`, `read`), `rl-del` (`rid`) | | Read later (`rlRes`) |
 | `dt` | `m` CDP method, `p` params, `r` reply number | DevTools bridge (allow list) |
 | `dt-close`, `dt-edge` | | Close panel / open Edge DevTools for the tab |

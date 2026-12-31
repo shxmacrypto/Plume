@@ -46,5 +46,8 @@
  "47": "Plume Web no pudo iniciar el motor que muestra las páginas web (Microsoft Edge WebView2). Tus pestañas y favoritos están a salvo.\n\nPuede que Windows lo esté actualizando o que otro programa use los datos de Plume Web. Si vuelve a ocurrir, reinicia el PC.",
  "48": "El motor que muestra las páginas web (Microsoft Edge WebView2) se detiene una y otra vez. Tus pestañas y favoritos están a salvo.\n\n¿Intentarlo de nuevo o cerrar Plume Web?",
  "49": "Plume Web no puede leer su archivo de datos (plume.json): otro programa lo está usando.\n\n¿Intentarlo de nuevo o continuar sin tus pestañas, favoritos y ajustes? Se quedan en el archivo, y nada de lo que cambies esta vez se guardará.",
- "50": "No hay favoritos en este archivo"
+ "50": "No hay favoritos en este archivo",
+ "51": "Copiar enlace limpio",
+ "52": "Pegar e ir",
+ "53": "El motor ha rechazado esta extensión. {error}"
 }

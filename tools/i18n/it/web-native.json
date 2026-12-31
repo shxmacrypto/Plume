@@ -46,5 +46,8 @@
  "47": "Plume Web non è riuscito ad avviare il motore che mostra le pagine web (Microsoft Edge WebView2). Le tue schede e i tuoi preferiti sono al sicuro.\n\nForse Windows lo sta aggiornando, o un altro programma usa i dati di Plume Web. Se succede ancora, riavvia il PC.",
  "48": "Il motore che mostra le pagine web (Microsoft Edge WebView2) continua a fermarsi. Le tue schede e i tuoi preferiti sono al sicuro.\n\nRiprovare o chiudere Plume Web?",
  "49": "Plume Web non riesce a leggere il suo file dei dati (plume.json): lo sta usando un altro programma.\n\nRiprovare, o continuare senza schede, preferiti e impostazioni? Restano nel file, e nulla di ciò che cambi questa volta sarà conservato.",
- "50": "In questo file non ci sono preferiti"
+ "50": "In questo file non ci sono preferiti",
+ "51": "Copia link pulito",
+ "52": "Incolla e vai",
+ "53": "Il motore ha rifiutato questa estensione. {error}"
 }

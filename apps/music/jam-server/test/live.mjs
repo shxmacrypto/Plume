@@ -5,9 +5,9 @@ const ok = (c, name) => {
   if (!c) bad++;
   console.log(c ? "ok  " : "FAIL", name);
 };
-function open(path, headers) {
+function open(path, headers, protocols) {
   return new Promise((res) => {
-    const ws = new WebSocket(base.replace("http", "ws") + path, { headers });
+    const ws = new WebSocket(base.replace("http", "ws") + path, { headers, protocols });
     const p = { ws, got: [], wait: null };
     ws.onmessage = (e) => (p.got.push(JSON.parse(e.data)), p.wait?.());
     p.until = async (f, ms = 8000) => {
@@ -37,6 +37,13 @@ ok(page.status === 200 && (await page.text()).includes("plume-music://jam/"), "i
 const b = await open("/ws", { "x-jam-code": w.code });
 b.send("hello", { v: 1, name: "B", dev: dev() });
 ok((await b.until((m) => m.t === "welcome")).people.length === 2, "a friend joins");
+const site = { Origin: "https://plumeweb.netlify.app" };
+const c = await open("/ws", site, ["plume-jam-v1", "code." + w.code]);
+ok(c?.ws.protocol === "plume-jam-v1", "the web player of the site comes in");
+c.send("hello", { v: 1, name: "C", dev: dev() });
+ok((await c.until((m) => m.t === "welcome")).people.length === 3, "and is with the others");
+c.send("bye");
+ok(!(await open("/ws", { Origin: "https://example.org" }, ["plume-jam-v1", "code." + w.code])), "another site does not");
 a.send("add", { items: [{ title: "Test", artist: "Test", dur: 5, yt: "abcdefghijk" }] });
 const q = await b.until((m) => m.t === "queue");
 for (const p of [a, b]) p.send("ready", { id: q.items[0].id });

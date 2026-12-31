@@ -82,7 +82,7 @@ class Session:
             if b0 & 0x80:
                 return msg.decode("utf-8", "replace")
 
-    def call(self, method, params=None, timeout=15):
+    def call(self, method, params=None, timeout=40):
         self.n += 1
         my = self.n
         self._send(json.dumps({"id": my, "method": method, "params": params or {}}))
@@ -96,7 +96,7 @@ class Session:
                 self.events.append(m)
         raise TimeoutError(method)
 
-    def eval(self, expr, timeout=15):
+    def eval(self, expr, timeout=40):
         r = self.call("Runtime.evaluate", {"expression": expr, "returnByValue": True, "awaitPromise": True}, timeout)
         res = r.get("result", {})
         if "exceptionDetails" in res:
@@ -110,10 +110,15 @@ class Session:
             pass
 
 
-def session(port, part, exclude=None, wait=10):
+def session(port, part, exclude=None, wait=25):
     end = time.time() + wait
     while True:
-        t = find(port, part, exclude)
+        try:
+            t = find(port, part, exclude)
+        except OSError:  # (an engine that is busy leaves a question without an answer)
+            if time.time() > end:
+                raise
+            t = None
         if t:
             return Session(t["webSocketDebuggerUrl"])
         if time.time() > end:

@@ -22,7 +22,7 @@ redirects it.
 | `install_dir()`, `should_check()`, `newer_release()`, `app_release(key, own)`, `open_suite_update()` | `src/lib.rs` | helpers for apps |
 | `catalog::{FILE, MAX_BYTES, FORMAT, KEYS, key_of_exe, plain_version, Catalog, Entry, url, fetch}` | `src/catalog.rs` | `apps.json` |
 | `startup::{Starter, STARTERS, by_name, by_key}` | `src/startup.rs` | Run-key table |
-| `tools::{try_lock, lock, busy, writing, command, parse, Tool, Fetch, Fail, Line, disk, EXIT_*}` | `src/tools.rs` | tools protocol |
+| `tools::{try_lock, lock, busy, writing, command, parse, renew, metered, Pinned, QUICKJS, Tool, Fetch, Fail, Line, disk, EXIT_*}` | `src/tools.rs` | tools protocol |
 | `whatsnew::{clean_version, picture_name, video_name, address, video_address, file, notes, versions, video, release_page, notes_page, test_feed, NOTES, MANIFEST, MANIFEST_MAX, PICTURE_MAX, TOTAL_MAX, VIDEO_MAX, VideoFail}` | `src/whatsnew.rs` | what's new files |
 
 Users: the hub (`apps/suite`) and almost every app crate (their Cargo.toml lists `plume-update`): version display,

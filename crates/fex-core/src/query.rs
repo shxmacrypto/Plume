@@ -1013,7 +1013,7 @@ fn has_word(name: &[u8], word: &[u8]) -> bool {
 }
 
 /// Fichiers plus gros : leur contenu n'est pas lu.
-const CONTENT_MAX: u64 = 64 << 20;
+pub const CONTENT_MAX: u64 = 64 << 20;
 /// Ce qui est lu d'un fichier, au plus.
 const CONTENT_READ: u64 = 16 << 20;
 /// Formats binaires dont le contenu n'est jamais du texte (en plus des images, sons, vidéos, archives et programmes).
@@ -1024,6 +1024,14 @@ fn binary_ext(ext: &str) -> bool {
     BINARY.iter().any(|b| b.eq_ignore_ascii_case(ext))
         || KINDS.iter().filter(|(k, _)| *k != "doc").any(|(_, list)| list.split(';').any(|e| e.eq_ignore_ascii_case(ext)))
 }
+
+/// Documents whose text is not the bytes of the file (Word, PDF...): the app that knows how to read them says so here, once.
+pub struct Documents {
+    pub exts: &'static [&'static str],
+    /// The text of this file, whose extension is one of `exts`. Called by several threads at once.
+    pub text: fn(&Path, &str) -> Option<String>,
+}
+pub static DOCUMENTS: std::sync::OnceLock<Documents> = std::sync::OnceLock::new();
 
 /// Le contenu d'un fichier, sous la forme où il se compare au texte cherché (UTF-8, ou UTF-16 avec sa marque).
 fn read_content(path: &Path, fold: Fold) -> Option<Vec<u8>> {
@@ -1154,7 +1162,11 @@ impl Eval<'_> {
             return false;
         }
         let ext = std::str::from_utf8(ext_of(ix.name(i).as_bytes())).unwrap_or("");
-        !binary_ext(ext) && read_content(&ix.path(i), self.fold).is_some_and(|text| memmem::find(&text, needle).is_some())
+        let found = |text: &[u8]| memmem::find(text, needle).is_some();
+        if let Some(d) = DOCUMENTS.get().filter(|d| d.exts.iter().any(|e| e.eq_ignore_ascii_case(ext))) {
+            return (d.text)(&ix.path(i), ext).is_some_and(|text| found(&self.fold.text(&text)));
+        }
+        !binary_ext(ext) && read_content(&ix.path(i), self.fold).is_some_and(|text| found(&text))
     }
 
     fn node(&self, n: &Node, i: u32, name: &[u8], caches: &mut [Apart<meta::Cache>]) -> bool {

@@ -107,11 +107,7 @@ impl App {
             Event::EditBlur => {
                 // a click on another field opens that one; anything else just closes this one
                 if self.field.is_some() {
-                    if self.field.as_ref().is_some_and(Field::number) {
-                        self.field_enter(cx);
-                    } else {
-                        self.end_field();
-                    }
+                    self.take_field(cx);
                 }
                 cx.repaint();
             }
@@ -150,12 +146,16 @@ impl App {
                 if !self.dirty || self.closing {
                     self.keeper.forget();
                 }
-                // (an export going on is written to its end)
+                // (a project or an export going on is written to its end)
+                self.saved(cx);
                 for j in self.exports.drain(..) {
                     let _ = j.join();
                 }
             }
-            Event::EndSession => self.keeper.wait(),
+            Event::EndSession => {
+                self.saved(cx);
+                self.keeper.wait();
+            }
             Event::Timer(super::KEEP_TIMER) => self.keep_copy(),
             _ => {}
         }
@@ -165,7 +165,7 @@ impl App {
         // a field open elsewhere closes (its value kept)
         if self.field.is_some() && !matches!(&hit, Some(Hit::Field(f)) if Some(f) == self.field.as_ref()) {
             if self.field.as_ref().is_some_and(Field::number) {
-                self.field_enter(cx);
+                self.take_field(cx);
             } else if !matches!(hit, Some(Hit::FontItem(_))) {
                 self.end_field();
             }
@@ -253,6 +253,7 @@ impl App {
                 if Self::slider_on_doc(sl) && self.field_before.is_none() {
                     self.field_before = Some(self.doc.clone());
                 }
+                self.drag_dirty = self.dirty;
                 let r = self.hits.rect_of(|h| *h == Hit::Slider(sl)).unwrap_or(rect(0.0, 0.0, 1.0, 1.0));
                 // the track is 8 DIP inside the control on each side
                 let track = rect(r.x + 8.0, r.y, r.w - 16.0, r.h);
@@ -430,7 +431,7 @@ impl App {
                 } else if mods.shift {
                     self.view.ox += dy * 60.0;
                 } else {
-                    self.view.ox += dx * 60.0;
+                    self.view.ox -= dx * 60.0; // (to the right: a positive dx, the picture goes left)
                     self.view.oy += dy * 60.0;
                 }
             }
@@ -555,18 +556,7 @@ impl App {
                     VK_UP => (0.0, -d),
                     _ => (0.0, d),
                 };
-                let ids: Vec<_> = self.sel.clone();
-                if !ids.is_empty() {
-                    self.change("nudge", |doc| {
-                        for id in ids {
-                            if let Some(l) = doc.find_mut(id)
-                                && !l.locked
-                            {
-                                l.translate(dx, dy);
-                            }
-                        }
-                    });
-                }
+                self.nudge(dx, dy);
             }
             VK_OEM_4 => self.set.brush_size = (self.set.brush_size / 1.2).max(1.0).round(),
             VK_OEM_6 => self.set.brush_size = (self.set.brush_size * 1.2).min(500.0).round(),
@@ -593,6 +583,10 @@ impl App {
                         self.act(Act::SwapColours, cx);
                         None
                     }
+                    'R' => {
+                        self.act(Act::Turn(!mods.shift), cx);
+                        None
+                    }
                     _ => None,
                 };
                 if let Some(t) = tool {
@@ -600,6 +594,29 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Moves what is selected by whole pixels. A key held down, or pressed again at once, is one undo step.
+    fn nudge(&mut self, dx: f32, dy: f32) {
+        let ids: Vec<_> = self.moving_layers().iter().map(|(id, _)| *id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let goes_on = self.nudged.as_ref().is_some_and(|(i, ver, at)| *i == ids && *ver == self.ver && at.elapsed().as_millis() < 700);
+        let shift = |doc: &mut crate::engine::doc::Doc| {
+            for id in &ids {
+                if let Some(l) = doc.find_mut(*id) {
+                    l.translate(dx, dy);
+                }
+            }
+        };
+        if goes_on {
+            shift(&mut self.doc);
+            self.touch();
+        } else {
+            self.change("nudge", shift);
+        }
+        self.nudged = Some((ids, self.ver, std::time::Instant::now()));
     }
 
     fn step_layer(&mut self, up: bool) {
@@ -626,6 +643,8 @@ impl App {
             items.push((tr("Export…").into(), false, Act::Export));
             items.push((tr("Place a photo…").into(), false, Act::Place));
             items.push((tr("Canvas size…").into(), false, Act::CanvasSize));
+            items.push((tr("Turn left").into(), false, Act::Turn(false)));
+            items.push((tr("Turn right").into(), false, Act::Turn(true)));
         }
         items.push((tr("Keyboard shortcuts").into(), false, Act::Shortcuts));
         items.push((tr("Settings…").into(), false, Act::Settings));

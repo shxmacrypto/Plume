@@ -4,11 +4,10 @@
 
 Makes its own media with FFmpeg's test sources (in a temp folder, never real files), opens the window without
 focus and without sound, builds a 3-clip edit with a text, a crossfade and music (ducked), exports it as 9:16 and
-16:9 (H.264, processor) and 1:1 (H.265, graphics card) and checks the files with ffprobe (length, size, streams). Screenshots (PrintWindow) go to --shots.
+16:9 (H.264, processor) and 1:1 (H.265, graphics card) and checks the files with ffprobe (length, size, streams). Pictures of the window go to --shots.
 Everything runs at below-normal priority; only the window this script started is closed.
 """
-import ctypes, json, os, shutil, socket, struct, subprocess, sys, tempfile, time
-from ctypes import wintypes
+import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time
 
 EXE = os.path.abspath(sys.argv[1])
 SHOTS = os.path.abspath(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
@@ -16,9 +15,7 @@ SHOTS = os.path.abspath(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in
 TOOLS = os.environ.get("PLUME_TOOLS_DIR") or os.path.join(os.environ["LOCALAPPDATA"], "Plume", "tools")
 FFMPEG, FFPROBE = os.path.join(TOOLS, "ffmpeg.exe"), os.path.join(TOOLS, "ffprobe.exe")
 LOW = 0x00004000 | 0x08000000  # BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW
-PORT = 47613
-user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
-user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+PORT = int(os.environ.get("PLUME_CUT_TEST_PORT", 47613))
 
 ok = fail = 0
 
@@ -67,6 +64,18 @@ class Hook:
     def state(self):
         return self(cmd="state")
 
+    def target(self, name, over):
+        """Waits until `name` is drawn (a busy PC may be late), the wheel turned over `over` when it is further down (a small screen)."""
+        time.sleep(0.4)
+        for k in range(100):
+            if any(x["id"] == name for x in self(cmd="hits")):
+                return
+            if k % 5 == 4:
+                self(cmd="wheel", id=over, dy=-1)
+            time.sleep(0.1)
+        shot(self, "never-drawn")
+        raise SystemExit("never drawn: " + name)
+
     def wait(self, cond, secs=60, what=""):
         end = time.time() + secs
         while time.time() < end:
@@ -74,35 +83,30 @@ class Hook:
             if cond(st):
                 return st
             time.sleep(0.2)
-        raise SystemExit("timed out: " + what)
+        raise SystemExit("timed out: %s, %s" % (what, {k: v for k, v in st.items() if k != "project"}))
 
 
 def shot(h, name):
-    """The window as drawn (PrintWindow, no focus taken), as a PNG in --shots (needs Pillow)."""
+    """The window as it draws itself (nothing on the screen is needed), as a PNG in --shots (needs Pillow)."""
     if not SHOTS:
         return
     from PIL import Image
     os.makedirs(SHOTS, exist_ok=True)
     time.sleep(0.6)
-    hw = wintypes.HWND(h.state()["hwnd"])
-    r = wintypes.RECT()
-    user32.GetWindowRect(hw, ctypes.byref(r))
-    w, hh = r.right - r.left, r.bottom - r.top
-    user32.GetWindowDC.restype = wintypes.HDC
-    gdi32.CreateCompatibleDC.restype = wintypes.HDC
-    gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
-    dc = user32.GetWindowDC(hw)
-    m = gdi32.CreateCompatibleDC(wintypes.HDC(dc))
-    b = gdi32.CreateCompatibleBitmap(wintypes.HDC(dc), w, hh)
-    gdi32.SelectObject(wintypes.HDC(m), wintypes.HBITMAP(b))
-    user32.PrintWindow(hw, wintypes.HDC(m), 2)
-    bi = struct.pack("IiiHHIIiiII", 40, w, -hh, 1, 32, 0, 0, 0, 0, 0, 0)
-    buf = ctypes.create_string_buffer(w * hh * 4)
-    gdi32.GetDIBits(wintypes.HDC(m), wintypes.HBITMAP(b), 0, hh, buf, bi, 0)
-    gdi32.DeleteObject(wintypes.HBITMAP(b))
-    gdi32.DeleteDC(wintypes.HDC(m))
-    user32.ReleaseDC(hw, wintypes.HDC(dc))
-    Image.frombuffer("RGB", (w, hh), buf.raw, "raw", "BGRX", 0, 1).save(os.path.join(SHOTS, name + ".png"))
+    bmp = os.path.join(SHOTS, name + ".bmp")
+    # (asked again: a busy PC may draw late, or lose the graphics card in between)
+    for k in range(200):
+        if k % 20 == 0:
+            h(cmd="shot", file=bmp)
+        time.sleep(0.1)
+        try:
+            with Image.open(bmp) as i:
+                i.convert("RGB").save(os.path.join(SHOTS, name + ".png"))
+            os.remove(bmp)
+            return
+        except OSError:
+            pass  # not there yet, being written, or being read by the antivirus
+    raise SystemExit("no picture: " + name)
 
 
 def probe(path):
@@ -212,6 +216,7 @@ def main():
         pfile = st["file"]
         before = h.state()["project"]
         h(cmd="open", path=pfile)
+        h.wait(lambda s: not s["waiting"][2], 60, "the project opened")
         after = h.state()["project"]
         check(before["tracks"] == after["tracks"] and before["media"] == after["media"], "the project reloads the same")
 
@@ -219,8 +224,7 @@ def main():
         h(cmd="seek", frame=0)
         r = h(cmd="play")
         check(r.get("ok"), "preview plays")
-        time.sleep(2.0)
-        st = h.state()
+        st = h.wait(lambda s: s["playhead"] > 10 or not s["playing"], 60, "the first pictures")
         check(st["playhead"] > 10, "playhead moved while playing: %d" % st["playhead"])
         shot(h, "06-playing")
         h(cmd="stop")
@@ -314,7 +318,7 @@ def main():
         h(cmd="click", id="Undo")
         check(len(clips_of(h.state())) == 2, "the undo button")
         h(cmd="select", ids=[ca["id"]])
-        time.sleep(0.4)
+        h.target("Slider(Opacity)", "Slider(Rotation)")
         h(cmd="drag", id="Slider(Opacity)", fx=0.98, dx=-400)
         c = next(c for c in clips_of(h.state()) if c["id"] == ca["id"])
         check(c["opacity"] < 0.05, "the opacity slider drags to 0: %.2f" % c["opacity"])

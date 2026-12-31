@@ -3,6 +3,7 @@ fn fr(en: &'static str) -> &'static str {
     match en {
         "Not saved" => "Non enregistré",
         "Exporting…" => "Exportation…",
+        "Saving…" => "Enregistrement…",
         "Nothing stands out from the background: the photo is unchanged. Try a lower tolerance." => "Rien ne se détache du fond : la photo est inchangée. Essayez une tolérance plus basse.",
         "Get your design back?" => "Récupérer votre création ?",
         "Plume Create stopped before “{a}” was saved. Here is the copy it kept, as it was then." => "Plume Create s'est arrêté avant l'enregistrement de « {a} ». Voici la copie qu'il a gardée, telle qu'elle était alors.",
@@ -15,9 +16,6 @@ fn fr(en: &'static str) -> &'static str {
             "Retouchez une photo, ou partez d'un format ou d'un modèle. Tout reste sur ce PC."
         }
         "Edit a photo" => "Retoucher une photo",
-        "Crop, straighten, adjust the light and colours, add a look, text or shapes, remove the background." => {
-            "Recadrez, redressez, réglez la lumière et les couleurs, ajoutez un style, du texte ou des formes, détourez."
-        }
         "Open a photo…" => "Ouvrir une photo…",
         "PNG, JPEG, WebP, HEIC, GIF, BMP · or a .plumecreate project" => "PNG, JPEG, WebP, HEIC, GIF, BMP · ou un projet .plumecreate",
         "Start a design" => "Créer un visuel",
@@ -83,7 +81,6 @@ fn fr(en: &'static str) -> &'static str {
         "Click a layer to select it, Shift+click to add. Drag to move; handles scale and turn." => {
             "Cliquez un calque pour le choisir, Maj+clic pour en ajouter. Glissez pour déplacer ; les poignées agrandissent et tournent."
         }
-        "{a} selected · arrows nudge, Shift+arrows by 10" => "{a} choisi(s) · flèches pour décaler, Maj+flèches de 10",
         "Drag to move around. Space does the same with any tool." => "Glissez pour vous déplacer. Espace fait de même avec tout outil.",
         "Paint to copy. Alt+click picks another source." => "Peignez pour copier. Alt+clic choisit une autre source.",
         "Alt+click where to copy from." => "Alt+clic là où copier.",
@@ -131,6 +128,9 @@ fn fr(en: &'static str) -> &'static str {
         "Add a mask" => "Ajouter un masque",
         "Add a mask from the selection" => "Masque depuis la sélection",
         "Mask on" => "Masque actif",
+        "See the mask" => "Voir le masque",
+        "Paint the mask" => "Peindre le masque",
+        "The brush (B) shows the layer, the eraser (E) hides it." => "Le pinceau (B) montre le calque, la gomme (E) le cache.",
         "Delete" => "Supprimer",
         "Paint on the mask with the Remove background tool (K): Erase hides, Restore shows." => {
             "Peignez le masque avec l'outil Détourer (K) : Effacer cache, Rétablir montre."
@@ -203,6 +203,9 @@ fn fr(en: &'static str) -> &'static str {
         "Place a photo…" => "Importer une photo…",
         "Place a photo" => "Importer une photo",
         "Canvas size…" => "Taille du canevas…",
+        "Turn left" => "Tourner à gauche",
+        "Turn right" => "Tourner à droite",
+        "Turn right (Shift: left)" => "Tourner à droite (Maj : à gauche)",
         "Canvas size" => "Taille du canevas",
         "Keyboard shortcuts" => "Raccourcis clavier",
         "Settings…" => "Paramètres…",
@@ -213,7 +216,6 @@ fn fr(en: &'static str) -> &'static str {
         "Dark" => "Sombre",
         "Close" => "Fermer",
         "Export" => "Exporter",
-        "Size in pixels" => "Taille en pixels",
         "Quality" => "Qualité",
         "WebP is written without loss; a lower quality rounds the colours a little for a smaller file." => {
             "Le WebP est écrit sans perte ; une qualité plus basse arrondit un peu les couleurs pour un fichier plus léger."

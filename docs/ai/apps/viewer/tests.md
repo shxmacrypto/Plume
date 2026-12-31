@@ -8,7 +8,7 @@ Read this when you run or add tests of the PC app or the relay.
 cargo test -p plume-viewer
 ```
 
-53 tests (one, `read_this_pc`, only prints the firewall state):
+58 tests (one, `read_this_pc`, only prints the firewall state):
 
 | File | Tests |
 |---|---|
@@ -16,6 +16,7 @@ cargo test -p plume-viewer
 | `src/crypto.rs` | `same_as_webcrypto`, `ids_and_codes`, `dpapi_round_trip` |
 | `src/capture.rs` | `tiles_that_changed`, `jpeg_tile`, `screens_main_first_then_left_to_right`, `capture_follows_the_chosen_screen` (captures the real screens), `a_turned_screen_is_turned_back`, `an_unplugged_screen_gives_its_place_to_the_main_one`, `half_size` |
 | `src/rtc.rs` | `every_browser_offer_is_accepted`, `a_packet_too_long_changes_nothing`, `a_text_goes_in_pieces`, `stun_servers_are_read_from_the_relays_list`, `the_relays_stun_server_is_asked_first_then_ours`, `public_address_from_a_given_stun_server` (fake STUN on 127.0.0.1 ports 48920-48922) |
+| `src/files.rs` | `names_are_made_safe`, `files_are_saved_whole_beside_what_is_there`, `a_stopped_transfer_leaves_nothing_half_written`, `what_cannot_be_taken_is_refused`, `files_of_this_pc_leave_whole` (a folder of their own in the temp folder) |
 | `src/firewall.rs` | `read_this_pc`, `paths_compare_like_windows` |
 | `src/input.rs` | `places`, `the_same_layout_on_both_sides_goes_by_place`, `another_layout_types_the_character`, `shortcuts_follow_the_letter`, `the_number_pad_follows_the_viewers_num_lock`, `keys_are_released_as_they_were_pressed`, `the_main_button_is_the_one_windows_says`, `this_pcs_layout` (nothing is sent to Windows) |
 | `src/relay.rs` | `a_403_from_something_in_between_keeps_the_id`, `the_relays_own_403_asks_for_a_new_id`, `a_silent_network_is_given_up_and_tried_again` (small servers on 127.0.0.1) |
@@ -45,7 +46,7 @@ node test/e2e.mjs <plume-viewer.exe> [pictures folder]
 node test/dev.mjs <port> [NAME:value…] -- <program and its arguments>    # a relay for one program (with these variables), stopped at its end
 ```
 
-`e2e.mjs` starts a relay (`wrangler dev`, 127.0.0.1 only), a test-hook build of the app with its own folder, and a headless Chrome of a phone's size (ports 48900 to 48903), and closes them. It covers: QR link, question, Allow, picture; taps, drag, scroll, right click; a drag the phone interrupts; the mouse's Back button; the phone's keyboard and the key bar; AZERTY and QWERTZ keys; keys released when the page loses focus; the clipboard both ways, refused, private; a paste that is asked about goes back to the window it is for, or nowhere; landscape; a cut and the return without a new code; the relay gone and back; Disconnect; wrong code; refusal; PC off; the ID kept after a restart. The app uses `PLUME_VIEWER_FAKE_INPUT`: no key or click reaches the PC. On an invisible desktop everything passes but "a picture of the screen comes" (Windows gives no picture there); give the page a size first (`remote.w = 1600, remote.h = 900, layout()`) for the positions.
+`e2e.mjs` starts a relay (`wrangler dev`, 127.0.0.1 only), a test-hook build of the app with its own folder, and a headless Chrome of a phone's size (ports 48900 to 48903), and closes them. It covers: QR link, question, Allow, picture; taps, drag, scroll, right click; a drag the phone interrupts; the mouse's Back button; the phone's keyboard and the key bar; AZERTY and QWERTZ keys; keys released when the page loses focus; the clipboard both ways, refused, private; a paste that is asked about goes back to the window it is for, or nowhere; files both ways (asked, saved whole beside the ones there, allowed for the session, cancelled, declined, the mouse during a transfer); landscape; a cut and the return without a new code; the relay gone and back; Disconnect; wrong code; refusal; PC off; the ID kept after a restart. The app uses `PLUME_VIEWER_FAKE_INPUT`: no key or click reaches the PC. On an invisible desktop everything passes but "a picture of the screen comes" (Windows gives no picture there; the script then gives the page a size by hand, for the positions).
 
 ## Not covered
 

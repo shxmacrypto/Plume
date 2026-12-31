@@ -46,19 +46,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 86: fn fresh(tag: &str) -> io::Result<PathBuf> — An empty folder of our own in the temporary files.
 93: fn ffmpeg_seq() -> u64
 100: pub fn run(p: &Project, spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> — Exports the project.
-157: fn make(p: &Project, (w, h): (u32, u32), out: &Path, (codec, hw): (Codec, Option<Hw>), ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Makes the whole film into `out`, with one encoder.
-171: fn go(plan: &Plan, ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Runs a plan that writes a file.
-179: const PCM: f64 = 48_000.0 * 4.0; — Bytes of a second of sound between FFmpeg's runs: 48 kHz, stereo, 16 bits.
-183: fn joined( — The parts made one by one in `dir`, then put together in `out`.
-223: fn samples(plan: &Plan, ctl: &Ctl) -> Result<Vec<u8>, String> — The sound of a plan, as samples.
-234: pub struct Learned — What the exports of this PC taught about one encoder: bits for a pixel of a frame, pixels of frames a second (0: not known yet).
-240: const SOUND: f64 = 192_000.0; — The sound of an export, bits a second.
-243: fn encoder(spec: &Spec) -> String — The name an encoder is remembered by.
-248: fn work(p: &Project, spec: &Spec) -> (f64, f64) — Pixels of all the frames of an export, and its seconds.
-254: pub fn guess(p: &Project, spec: &Spec, learned: &HashMap<String, Learned>) -> (u64, Option<f64>) — About how many bytes an export will be, and how many seconds it will take once this PC has made one like it.
-268: pub fn learn(p: &Project, spec: &Spec, bytes: u64, took: f64, learned: &mut HashMap<String, Learned>) — Remembers what an export weighed and took, for the next guesses.
-281: pub fn size_text(b: u64) -> String — "12.4 MB".
-285: fn size_english(b: u64) -> String
+157: pub fn picture(p: &Project, spec: &Spec, frame: i64) -> Result<PathBuf, String> — One frame of the project as a picture beside the videos exported, as large as they are.
+178: fn make(p: &Project, (w, h): (u32, u32), out: &Path, (codec, hw): (Codec, Option<Hw>), ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Makes the whole film into `out`, with one encoder.
+192: fn go(plan: &Plan, ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Runs a plan that writes a file.
+200: const PCM: f64 = 48_000.0 * 4.0; — Bytes of a second of sound between FFmpeg's runs: 48 kHz, stereo, 16 bits.
+204: fn joined( — The parts made one by one in `dir`, then put together in `out`.
+244: fn samples(plan: &Plan, ctl: &Ctl) -> Result<Vec<u8>, String> — The sound of a plan, as samples.
+255: pub struct Learned — What the exports of this PC taught about one encoder: bits for a pixel of a frame, pixels of frames a second (0: not known yet).
+261: const SOUND: f64 = 192_000.0; — The sound of an export, bits a second.
+264: fn encoder(spec: &Spec) -> String — The name an encoder is remembered by.
+269: fn work(p: &Project, spec: &Spec) -> (f64, f64) — Pixels of all the frames of an export, and its seconds.
+275: pub fn guess(p: &Project, spec: &Spec, learned: &HashMap<String, Learned>) -> (u64, Option<f64>) — About how many bytes an export will be, and how many seconds it will take once this PC has made one like it.
+289: pub fn learn(p: &Project, spec: &Spec, bytes: u64, took: f64, learned: &mut HashMap<String, Learned>) — Remembers what an export weighed and took, for the next guesses.
+302: pub fn size_text(b: u64) -> String — "12.4 MB".
+306: fn size_english(b: u64) -> String
 
 ## apps/cut/src/ffmpeg.rs
 22: pub const SPAWN_FLAGS: u32 = 0x0800_0000 | 0x0000_4000; — CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: no console, and the PC stays smooth while it works.
@@ -70,36 +71,36 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 115: pub const MEDIA: [&str; 2] = ["-format_whitelist", FORMATS]; — What makes FFmpeg read a file of the person as a film, a sound or a picture, and nothing else: to be given before its `-i` (and to
 119: const FORMATS: &str — The names FFmpeg gives to what can be imported (`ffmpeg -demuxers`).
 122: pub fn probe(file: &Path) -> Result<Media, String>
-153: fn hdr_of(json: &str) -> Option<source::Hdr> — How the light of a film is coded, from ffprobe's JSON.
-162: pub struct Frame — A picture in memory: BGRA, `w` × `h`.
-171: Frame::pub fn multiply(&mut self) — Its colours multiplied by their opacity, as Direct2D draws them (FFmpeg gives them as they are, whole).
-181: Frame::pub fn opaque(&self) -> bool
-187: pub fn fit_box(sw: u32, sh: u32, max: u32) -> (u32, u32) — The size a picture of `sw` × `sh` takes inside `max` × `max` (even sides).
-196: pub fn grab(file: &Path, secs: f64, w: u32, h: u32) -> Option<Frame> — One frame of a file at `secs`, `w` × `h` (exact: FFmpeg decodes up to it).
-217: pub fn filmstrip(file: &Path, duration: f64, picture: bool, count: usize, (w, h): (u32, u32), ctl: &Ctl) -> Vec<Frame> — `count` small frames spread over a video (`h` high), for the timeline, ready to be drawn.
-240: pub fn waveform(file: &Path, per_sec: u32, ctl: &Ctl) -> Vec<f32> — The loudness outline of a file's sound: `per_sec` peaks (0..1) a second, from the beginning of the file (a sound that begins later
-249: pub const ON_TIME: &str = "aresample=async=1:first_pts=0"; — The filter that puts a sound at its time in the file: silence before it when it begins after the picture.
-252: fn written(c: &mut Command, ctl: &Ctl) -> Vec<u8> — What a program writes on its standard output, up to its end (or to `Ctl::cancel`).
-268: pub fn peaks(pcm: &[u8], chunk: usize) -> Vec<f32> — The highest level of each `chunk` samples of 16-bit sound.
-276: pub enum Hw
-283: Hw::pub fn suffix(self) -> &'static str
-290: Hw::pub fn label(self) -> &'static str
-300: pub fn detect_hw() -> Option<Hw> — A half-second black clip encoded with each family: the first that works is this PC's.
-316: static HW: OnceLock<Option<Hw>> = OnceLock::new();
-319: pub fn hw_cached() -> Option<Hw> — Detected once per run (on a worker thread: it takes about a second).
-323: pub fn hw_known() -> Option<Option<Hw>>
-331: pub struct Ctl — Stops a running FFmpeg: the flag, and the process killed.
-338: pub const CANCELLED: &str = "cancelled";
-341: Ctl::pub fn cancel(&self)
-347: Ctl::pub fn cancelled(&self) -> bool
-351: Ctl::fn hold(&self, child: Child) — The program under way (killed at once when it was cancelled meanwhile).
-358: Ctl::fn end(&self) -> Option<std::io::Result<std::process::ExitStatus>> — Its output is at its end: how it ended.
-364: Ctl::pub fn abandon(&self, wait: std::time::Duration) — Stops the run and deletes the file it was writing, now (the window is closing: the export's own thread may not live long enough to
-376: pub fn progress_line(line: &str, time: &mut f64) -> bool — One line of `-progress pipe:1`: the seconds written so far, at the end of each block.
-391: pub fn last_error(stderr: &str) -> String — The last meaningful line FFmpeg wrote.
-396: pub fn run(args: &[String], dir: &Path, ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Runs FFmpeg in `dir`;
-409: pub fn output(args: &[String], dir: &Path, ctl: &Ctl) -> Result<Vec<u8>, String> — Runs FFmpeg in `dir`: what it writes on its standard output.
-418: fn start(args: &[String], dir: &Path, ctl: &Ctl, read: &mut dyn FnMut(std::process::ChildStdout)) -> Result<(), String> — Runs FFmpeg in `dir`;
+153: pub fn light(json: &str) -> source::Light — How the light and the colours of a film are written, from ffprobe's JSON (where HD begins is where players put it).
+169: pub struct Frame — A picture in memory: BGRA, `w` × `h`.
+178: Frame::pub fn multiply(&mut self) — Its colours multiplied by their opacity, as Direct2D draws them (FFmpeg gives them as they are, whole).
+188: Frame::pub fn opaque(&self) -> bool
+194: pub fn fit_box(sw: u32, sh: u32, max: u32) -> (u32, u32) — The size a picture of `sw` × `sh` takes inside `max` × `max` (even sides).
+203: pub fn grab(file: &Path, secs: f64, w: u32, h: u32) -> Option<Frame> — One frame of a file at `secs`, `w` × `h` (exact: FFmpeg decodes up to it).
+235: pub fn filmstrip(file: &Path, duration: f64, picture: bool, count: usize, (w, h): (u32, u32), ctl: &Ctl) -> Vec<Frame> — `count` small frames spread over a video (`h` high), for the timeline, ready to be drawn.
+258: pub fn waveform(file: &Path, per_sec: u32, ctl: &Ctl) -> Vec<f32> — The loudness outline of a file's sound: `per_sec` peaks (0..1) a second, from the beginning of the file (a sound that begins later
+267: pub const ON_TIME: &str = "aresample=async=1:first_pts=0"; — The filter that puts a sound at its time in the file: silence before it when it begins after the picture.
+270: fn written(c: &mut Command, ctl: &Ctl) -> Vec<u8> — What a program writes on its standard output, up to its end (or to `Ctl::cancel`).
+286: pub fn peaks(pcm: &[u8], chunk: usize) -> Vec<f32> — The highest level of each `chunk` samples of 16-bit sound.
+294: pub enum Hw
+301: Hw::pub fn suffix(self) -> &'static str
+308: Hw::pub fn label(self) -> &'static str
+318: pub fn detect_hw() -> Option<Hw> — A half-second black clip encoded with each family: the first that works is this PC's.
+334: static HW: OnceLock<Option<Hw>> = OnceLock::new();
+337: pub fn hw_cached() -> Option<Hw> — Detected once per run (on a worker thread: it takes about a second).
+341: pub fn hw_known() -> Option<Option<Hw>>
+349: pub struct Ctl — Stops a running FFmpeg: the flag, and the process killed.
+356: pub const CANCELLED: &str = "cancelled";
+359: Ctl::pub fn cancel(&self)
+365: Ctl::pub fn cancelled(&self) -> bool
+369: Ctl::fn hold(&self, child: Child) — The program under way (killed at once when it was cancelled meanwhile).
+376: Ctl::fn end(&self) -> Option<std::io::Result<std::process::ExitStatus>> — Its output is at its end: how it ended.
+382: Ctl::pub fn abandon(&self, wait: std::time::Duration) — Stops the run and deletes the file it was writing, now (the window is closing: the export's own thread may not live long enough to
+394: pub fn progress_line(line: &str, time: &mut f64) -> bool — One line of `-progress pipe:1`: the seconds written so far, at the end of each block.
+409: pub fn last_error(stderr: &str) -> String — The last meaningful line FFmpeg wrote.
+414: pub fn run(args: &[String], dir: &Path, ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Runs FFmpeg in `dir`;
+427: pub fn output(args: &[String], dir: &Path, ctl: &Ctl) -> Result<Vec<u8>, String> — Runs FFmpeg in `dir`: what it writes on its standard output.
+436: fn start(args: &[String], dir: &Path, ctl: &Ctl, read: &mut dyn FnMut(std::process::ChildStdout)) -> Result<(), String> — Runs FFmpeg in `dir`;
 
 ## apps/cut/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -110,15 +111,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 45: pub fn tr(en: &'static str) -> &'static str
 53: pub fn tr_dyn(s: &str) -> &str — A message made elsewhere (in English), translated when it is known (in every language, like `tr`).
 60: fn french_of(en: &str) -> Option<&'static str>
-315: pub static LANG: std::sync::Mutex<()> = std::sync::Mutex::new(()); — The tests that change the language (a setting of the whole process) or read a text through it, one at a time.
+320: pub static LANG: std::sync::Mutex<()> = std::sync::Mutex::new(()); — The tests that change the language (a setting of the whole process) or read a text through it, one at a time.
 
 ## apps/cut/src/main.rs
-55: const MARK: &str = "PlumeCutWindow";
-56: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-cut-256.png");
-59: pub fn logo(wic: &IWICImagingFactory) -> Option<IWICBitmapSource> — The logo for the title bar and the start screen (64 px).
-75: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-80: fn dropped(drop: HDROP) -> (Vec<PathBuf>, POINT) — The paths of files dropped on the window, and where they fell (pixels in the window).
-97: fn main()
+56: const MARK: &str = "PlumeCutWindow";
+57: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-cut-256.png");
+60: pub fn logo(wic: &IWICImagingFactory) -> Option<IWICBitmapSource> — The logo for the title bar and the start screen (64 px).
+76: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+81: fn dropped(drop: HDROP) -> (Vec<PathBuf>, POINT) — The paths of files dropped on the window, and where they fell (pixels in the window).
+98: fn main()
 
 ## apps/cut/src/model.rs
 10: pub type Id = u64;
@@ -162,65 +163,70 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 380: pub struct Layer — One picture to draw at a frame, bottom first.
 392: pub fn snap(v: i64, points: &[i64], thr: i64) -> Option<i64> — The nearest point within `thr` frames of `v`.
 396: fn halves(len: i64) -> (i64, i64)
-402: Project::pub fn fps(&self) -> f64
-406: Project::pub fn new_id(&mut self) -> Id
-412: Project::pub fn media(&self, id: Id) -> Option<&Media>
-416: Project::pub fn media_of(&self, clip: &Clip) -> Option<&Media>
-421: Project::pub fn find(&self, id: Id) -> Option<(usize, usize)> — (track, index) of a clip.
-425: Project::pub fn clip(&self, id: Id) -> Option<&Clip>
-429: Project::pub fn clip_mut(&mut self, id: Id) -> Option<&mut Clip>
-433: Project::pub fn track_of(&self, id: Id) -> Option<&Track>
-438: Project::pub fn duration(&self) -> i64 — Frames from the start to the end of the last clip.
-442: Project::pub fn first_track(&self, kind: TrackKind) -> Option<usize>
-446: Project::pub fn all_ids(&self) -> Vec<Id>
-450: Project::fn sort(&mut self)
-457: Project::pub fn fits(&self, track: usize, start: i64, len: i64, ignore: &[Id]) -> bool — No clip of the track (other than `ignore`) overlaps [start, start + len).
-464: Project::pub fn natural_len(&self, media: &Media) -> i64 — Frames a clip of this media lasts when it is first placed.
-472: Project::pub fn add_media(&mut self, media: Id, track: usize, start: i64) -> Result<Id, Refused> — A clip of `media` on `track` at `start`.
-489: Project::pub fn home_track(&self, kind: MediaKind) -> Option<usize> — The track a media goes on by default: the main track, or the first sound track.
-497: Project::pub fn home_or_new(&mut self, kind: MediaKind) -> Result<usize, Refused> — The home track of a media;
-505: Project::pub fn append(&mut self, media: Id) -> Result<Id, Refused> — At the end of its home track.
-513: Project::pub fn insert_track(&mut self, index: usize, kind: TrackKind) -> usize — Inserts a track of `kind` at `index` (top to bottom order).
-521: Project::pub fn is_main(&self, track: usize) -> bool — The main track: the first video track, the pictures everything else sits on.
-528: Project::pub fn add_track(&mut self, kind: TrackKind) -> Result<usize, Refused> — An empty track of `kind` added by hand, where its kind belongs (top to bottom: texts, pictures, the main track, sounds, music): a
-546: Project::pub fn remove_track(&mut self, track: usize) -> Result<usize, Refused> — Removes a track with its clips (never the main one).
-557: Project::pub fn add_text(&mut self, at: i64, style: TextStyle) -> Id — A text clip at `at`: on a text track with room, or on a new one above the others.
-571: Project::pub fn add_music(&mut self, media: Id, at: i64) -> Result<Id, Refused> — A music file on the music track (a new one when the existing are busy there).
-587: Project::pub fn add_voice(&mut self, media: Media, lead: f64, at: i64, len: i64) -> (Id, Id) — A voice just recorded, `len` frames from `at` once its first `lead` seconds are left out: on a sound track with room there, else o
-602: Project::pub fn split(&mut self, at: i64, among: Option<&[Id]>) -> Vec<Id> — Cuts the clips under `at` in two (only `among` when given).
-637: Project::fn source_bounds(&self, c: &Clip) -> (i64, i64) — How far the media allows a clip to reach: (earliest start, latest end) in frames, from its source alone.
-650: Project::fn room(&self, id: Id) -> Option<(i64, i64)> — Neighbours on its track: (end of the one before, start of the one after).
-660: Project::pub fn trim_start(&mut self, id: Id, new_start: i64) -> Option<i64> — Moves the left edge of a clip to `new_start` (as near as its neighbours and its media allow).
-675: Project::pub fn trim_end(&mut self, id: Id, new_end: i64) -> Option<i64> — Moves the right edge of a clip to `new_end`.
-687: Project::pub fn move_clips(&mut self, ids: &[Id], delta: i64, shift: i32) -> Result<(), Refused> — Moves clips by `delta` frames and `shift` tracks (all or nothing).
-723: Project::pub fn delete(&mut self, ids: &[Id])
-731: Project::pub fn ripple_delete(&mut self, ids: &[Id]) — Deletes the clips and closes the gaps they leave on their tracks.
-748: Project::pub fn paste(&mut self, clips: &[(Id, TrackKind, Clip)], at: i64) -> Vec<Id> — Copies of clips (each with the track it came from) put back with the first at `at`, spaced as they were: on their own track where
-774: Project::pub fn duplicate(&mut self, ids: &[Id]) -> Vec<Id> — A second copy of clips right after them, on their tracks;
-797: Project::pub fn close_gap(&mut self, track: usize, at: i64) -> bool — Closes the empty space under `at` on a track (the gap the clip after it leaves).
-814: Project::pub fn set_speed(&mut self, id: Id, speed: f64) -> Option<()> — New speed for a clip: it keeps the same stretch of media, so it gets shorter or longer (up to the next clip).
-827: Project::pub fn prev_adjacent(&self, id: Id) -> Option<Id> — The clip right before this one on its track, touching it (a transition needs one).
-834: Project::pub fn set_transition(&mut self, id: Id, t: Option<Transition>) -> Result<(), Refused> — Sets (or removes) the transition into a clip.
-852: Project::fn check_transitions(&mut self) — A transition stays only while its clip still touches the one before, and never lasts longer than either.
-866: Project::pub fn snap_points(&self, exclude: &[Id], playhead: i64) -> Vec<i64> — Frames that clip edges stick to: 0, the playhead and the edges of the other clips.
-880: Project::pub fn span(&self, track: usize, index: usize) -> Span — Where a clip shows, with its transitions (handles before and after included).
-910: Project::pub fn motion_window(&self, track: usize, index: usize) -> (i64, i64) — The frames the movement of a clip takes (from, to).
-918: Project::pub fn motion_at(&self, id: Id, frame: i64) -> [f64; 3] — The part of a still picture its movement shows at a frame: `Motion::at`.
-925: Project::pub fn layers(&self, frame: i64) -> Vec<Layer> — The pictures at a frame, bottom first (texts included, with no source time).
-959: Project::pub fn sub_range(&self, from: i64, to: i64) -> Project — The project between two frames, as if it started at `from` (for playing the sound from the playhead).
-998: Project::pub fn set_fps(&mut self, fps: u32) — A new frame rate: every position and length is converted (clips keep their times, to the nearest frame).
-1024: Project::pub fn ratio(&self) -> f64
-1031: pub struct History — Every change, kept to go back and forth (whole copies: a project is small).
-1036: const HISTORY: usize = 200;
-1040: History::pub fn push(&mut self, before: &Project) — Call before a change, with the project as it was.
-1050: History::pub fn undo(&mut self, now: &mut Project) -> bool
-1062: History::pub fn redo(&mut self, now: &mut Project) -> bool
-1073: History::pub fn can_undo(&self) -> bool
-1076: History::pub fn can_redo(&self) -> bool
-1079: History::pub fn clear(&mut self)
-1086: pub fn timecode(frame: i64, fps: u32) -> String — "00:01:05:12" (hours, minutes, seconds, frames).
-1094: pub fn clock(secs: f64) -> String — "1:05" or "1:02:05" for a length in seconds.
-1100: pub fn length(secs: f64) -> String — The length of a clip: "4.2 s" under a minute, then "1:05".
+403: fn whole(frames: f64) -> i64 — The whole frames in a time worked out in seconds: 99.9999999 are 100 (else a clip cut in two loses its last frame when that edge i
+408: Project::pub fn fps(&self) -> f64
+412: Project::pub fn new_id(&mut self) -> Id
+418: Project::pub fn media(&self, id: Id) -> Option<&Media>
+422: Project::pub fn media_of(&self, clip: &Clip) -> Option<&Media>
+427: Project::pub fn find(&self, id: Id) -> Option<(usize, usize)> — (track, index) of a clip.
+431: Project::pub fn clip(&self, id: Id) -> Option<&Clip>
+435: Project::pub fn clip_mut(&mut self, id: Id) -> Option<&mut Clip>
+439: Project::pub fn track_of(&self, id: Id) -> Option<&Track>
+444: Project::pub fn duration(&self) -> i64 — Frames from the start to the end of the last clip.
+448: Project::pub fn first_track(&self, kind: TrackKind) -> Option<usize>
+452: Project::pub fn all_ids(&self) -> Vec<Id>
+456: Project::fn sort(&mut self)
+463: Project::pub fn fits(&self, track: usize, start: i64, len: i64, ignore: &[Id]) -> bool — No clip of the track (other than `ignore`) overlaps [start, start + len).
+470: Project::pub fn natural_len(&self, media: &Media) -> i64 — Frames a clip of this media lasts when it is first placed.
+478: Project::pub fn add_media(&mut self, media: Id, track: usize, start: i64) -> Result<Id, Refused> — A clip of `media` on `track` at `start`.
+495: Project::pub fn home_track(&self, kind: MediaKind) -> Option<usize> — The track a media goes on by default: the main track, or the first sound track.
+503: Project::pub fn home_or_new(&mut self, kind: MediaKind) -> Result<usize, Refused> — The home track of a media;
+511: Project::pub fn append(&mut self, media: Id) -> Result<Id, Refused> — At the end of its home track.
+519: Project::pub fn insert_track(&mut self, index: usize, kind: TrackKind) -> usize — Inserts a track of `kind` at `index` (top to bottom order).
+527: Project::pub fn is_main(&self, track: usize) -> bool — The main track: the first video track, the pictures everything else sits on.
+534: Project::pub fn add_track(&mut self, kind: TrackKind) -> Result<usize, Refused> — An empty track of `kind` added by hand, where its kind belongs (top to bottom: texts, pictures, the main track, sounds, music): a
+552: Project::pub fn remove_track(&mut self, track: usize) -> Result<usize, Refused> — Removes a track with its clips (never the main one).
+563: Project::pub fn add_text(&mut self, at: i64, style: TextStyle) -> Id — A text clip at `at`: on a text track with room, or on a new one above the others.
+577: Project::pub fn add_music(&mut self, media: Id, at: i64) -> Result<Id, Refused> — A music file on the music track (a new one when the existing are busy there).
+593: Project::pub fn add_voice(&mut self, media: Media, lead: f64, at: i64, len: i64) -> (Id, Id) — A voice just recorded, `len` frames from `at` once its first `lead` seconds are left out: on a sound track with room there, else o
+608: Project::pub fn split(&mut self, at: i64, among: Option<&[Id]>) -> Vec<Id> — Cuts the clips under `at` in two (only `among` when given).
+643: Project::fn source_bounds(&self, c: &Clip) -> (i64, i64) — How far the media allows a clip to reach: (earliest start, latest end) in frames, from its source alone.
+656: Project::fn room(&self, id: Id) -> Option<(i64, i64)> — Neighbours on its track: (end of the one before, start of the one after).
+666: Project::pub fn trim_start(&mut self, id: Id, new_start: i64) -> Option<i64> — Moves the left edge of a clip to `new_start` (as near as its neighbours and its media allow).
+681: Project::pub fn trim_end(&mut self, id: Id, new_end: i64) -> Option<i64> — Moves the right edge of a clip to `new_end`.
+693: Project::pub fn move_clips(&mut self, ids: &[Id], delta: i64, shift: i32) -> Result<(), Refused> — Moves clips by `delta` frames and `shift` tracks (all or nothing).
+729: Project::pub fn delete(&mut self, ids: &[Id])
+737: Project::pub fn remove_media(&mut self, media: Id) -> usize — Takes a media out of the project, with its clips.
+745: Project::pub fn clips_of(&self, media: Id) -> Vec<Id> — The clips that show or play a media.
+750: Project::pub fn holes(&self) -> usize — The media used by a clip whose file was not found: a film would be made without them.
+755: Project::pub fn ripple_delete(&mut self, ids: &[Id]) — Deletes the clips and closes the gaps they leave on their tracks.
+772: Project::pub fn cut_out(&mut self, id: Id, gaps: &[(i64, i64)]) -> Vec<Id> — Takes pieces out of a clip (`gaps`: from, to, in frames after its start, in order) and closes the holes: what follows on its track
+795: Project::pub fn paste(&mut self, clips: &[(Id, TrackKind, Clip)], at: i64) -> Vec<Id> — Copies of clips (each with the track it came from) put back with the first at `at`, spaced as they were: on their own track where
+821: Project::pub fn duplicate(&mut self, ids: &[Id]) -> Vec<Id> — A second copy of clips right after them, on their tracks;
+844: Project::pub fn close_gap(&mut self, track: usize, at: i64) -> bool — Closes the empty space under `at` on a track (the gap the clip after it leaves).
+861: Project::pub fn set_speed(&mut self, id: Id, speed: f64) -> Option<()> — New speed for a clip: it keeps the same stretch of media, so it gets shorter or longer (up to the next clip).
+874: Project::pub fn prev_adjacent(&self, id: Id) -> Option<Id> — The clip right before this one on its track, touching it (a transition needs one).
+881: Project::pub fn set_transition(&mut self, id: Id, t: Option<Transition>) -> Result<(), Refused> — Sets (or removes) the transition into a clip.
+899: Project::fn check_transitions(&mut self) — A transition stays only while its clip still touches the one before, and never lasts longer than either.
+913: Project::pub fn snap_points(&self, exclude: &[Id], playhead: i64) -> Vec<i64> — Frames that clip edges stick to: 0, the playhead and the edges of the other clips.
+927: Project::pub fn span(&self, track: usize, index: usize) -> Span — Where a clip shows, with its transitions (handles before and after included).
+957: Project::pub fn motion_window(&self, track: usize, index: usize) -> (i64, i64) — The frames the movement of a clip takes (from, to).
+965: Project::pub fn motion_at(&self, id: Id, frame: i64) -> [f64; 3] — The part of a still picture its movement shows at a frame: `Motion::at`.
+972: Project::pub fn layers(&self, frame: i64) -> Vec<Layer> — The pictures at a frame, bottom first (texts included, with no source time).
+1006: Project::pub fn sub_range(&self, from: i64, to: i64) -> Project — The project between two frames, as if it started at `from` (for playing the sound from the playhead).
+1045: Project::pub fn set_fps(&mut self, fps: u32) — A new frame rate: every position and length is converted (clips keep their times, to the nearest frame).
+1074: Project::pub fn ratio(&self) -> f64
+1081: pub struct History — Every change, kept to go back and forth (whole copies: a project is small).
+1086: const HISTORY: usize = 200;
+1090: History::pub fn push(&mut self, before: &Project) — Call before a change, with the project as it was.
+1100: History::pub fn undo(&mut self, now: &mut Project) -> bool
+1112: History::pub fn redo(&mut self, now: &mut Project) -> bool
+1123: History::pub fn can_undo(&self) -> bool
+1126: History::pub fn can_redo(&self) -> bool
+1129: History::pub fn clear(&mut self)
+1136: pub fn timecode(frame: i64, fps: u32) -> String — "00:01:05:12" (hours, minutes, seconds, frames).
+1144: pub fn clock(secs: f64) -> String — "1:05" or "1:02:05" for a length in seconds.
+1150: pub fn length(secs: f64) -> String — The length of a clip: "4.2 s" under a minute, then "1:05".
 
 ## apps/cut/src/preview.rs
 37: pub struct Key — A frame of a media file at the preview's size.
@@ -242,16 +248,16 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 229: Player::pub fn start(p: &Project, from: i64, w: u32, h: u32, muted: bool) -> Option<Player> — `w` × `h`: the preview's size.
 276: Player::pub fn elapsed(&self) -> i64 — Frames played since the start (the sound's clock when there is sound).
 287: Player::pub fn tick(&mut self) -> (i64, bool) — Takes the pictures due by now.
-309: Player::pub fn stop(&mut self)
-321: Player::fn drop(&mut self)
-327: fn end(child: &Mutex<Option<Child>>) — Ends a program that plays, if it is still there: what reads its output finds the end at once.
-337: struct Sound — The edit's sound through waveOut, fed from FFmpeg on a thread of its own.
-350: Sound::fn start(args: &[String], dir: &std::path::Path) -> Option<Sound>
-354: Sound::fn of(mut child: Child, play: impl FnOnce(ChildStdout, &AtomicBool, &AtomicU64, &AtomicBool) -> Option<()> + Send + 'static) -> Option<Sound> — `play` gives what a program writes to the speakers (`wave::play`).
-370: Sound::fn failed(&self) -> bool
-373: Sound::fn started(&self) -> bool
-376: Sound::fn seconds(&self) -> f64
-380: Sound::fn stop(mut self) — (the program first: the thread may be waiting for what it writes, as long as a disk takes to answer)
+315: Player::pub fn stop(&mut self)
+327: Player::fn drop(&mut self)
+333: fn end(child: &Mutex<Option<Child>>) — Ends a program that plays, if it is still there: what reads its output finds the end at once.
+343: struct Sound — The edit's sound through waveOut, fed from FFmpeg on a thread of its own.
+356: Sound::fn start(args: &[String], dir: &std::path::Path) -> Option<Sound>
+360: Sound::fn of(mut child: Child, play: impl FnOnce(ChildStdout, &AtomicBool, &AtomicU64, &AtomicBool) -> Option<()> + Send + 'static) -> Option<Sound> — `play` gives what a program writes to the speakers (`wave::play`).
+376: Sound::fn failed(&self) -> bool
+379: Sound::fn started(&self) -> bool
+382: Sound::fn seconds(&self) -> f64
+386: Sound::fn stop(mut self) — (the program first: the thread may be waiting for what it writes, as long as a disk takes to answer)
 
 ## apps/cut/src/project.rs
 13: pub const EXT: &str = "plumecut";
@@ -271,46 +277,58 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 193: pub fn projects_dir() -> PathBuf — The folder new projects go to: Documents\Plume Cut (PLUME_CUT_PROJECTS for tests).
 201: pub fn new_file(dir: &Path, base: &str) -> io::Result<PathBuf> — "Project 1.plumecut", "Project 2.plumecut"… the first free name, taken by creating it.
 
+## apps/cut/src/quiet.rs
+8: pub const RATE: u32 = 20; — Peaks a second of the outlines the timeline keeps.
+10: const BEFORE: f64 = 0.15; — Left around what is heard: a word begins softly, and ends slower still.
+11: const AFTER: f64 = 0.25;
+14: const SHORTEST: f64 = 0.4; — The shortest piece worth taking out: the pauses between two sentences stay (with what is left around it, a silence is cut from 0.8
+17: fn level(part: &[f32]) -> Option<f32> — The level under which this part of an outline is silent;
+28: pub fn silences(wave: &[f32], clip: &Clip, fps: f64) -> Vec<(i64, i64)> — The silences of a clip: from, to, in frames after its start, in order.
+
 ## apps/cut/src/render.rs
 19: pub enum Codec
 25: Codec::pub fn key(self) -> &'static str
 31: Codec::pub fn from_key(k: &str) -> Codec
 38: pub enum Target — What to make.
-50: pub struct Plan
-60: pub const GRAPH: &str = "graph.txt";
-63: pub fn out_size(aspect: [u32; 2], short: u32) -> (u32, u32) — Output sizes: the shorter side is `short`, the frame `aspect` (even sides, as encoders want).
-71: pub struct Place — A picture of `sw` × `sh` placed by a clip in a `w` × `h` frame: its size once scaled and cropped, and its centre.
-82: pub fn place(c: &Clip, sw: f64, sh: f64, w: f64, h: f64) -> Place
-91: pub fn crop_of(c: &Clip) -> [f64; 4] — The crop kept sensible: at least 5 % of the picture stays.
-106: pub const FONTS: [&str; 8]
-109: pub fn n(v: f64) -> String — "1.5" / "2" / "0.033333": short, exact enough, never with a comma.
-116: pub fn atempo(speed: f64) -> Vec<String> — `atempo` only takes 0.5..2: longer changes are chained.
-133: struct Input
-138: struct Use — One clip's use of its media: what to read and how its timeline window maps to it.
-150: fn s(v: &str) -> String
-155: fn sound_on(p: &Project, track: usize) -> bool — Which video/overlay tracks have their sound used.
-160: const LATER: f64 = 60.0; — Fades of a text happen this many seconds later in its own chain: `fade` takes no time before 0, and one may begin there.
-165: fn text_fades(st: &TextStyle, span: &Span, a: f64, b: f64, fps: f64) -> Vec<String> — The fades of a text (its own animations, times the transition into or out of it: `span`), as the preview draws them (`text_motion`
-185: fn paced(speed: f64, fps: &str) -> String — Puts the pictures of a film at `speed`, each at its time in the file.
-190: const LATE: f64 = 0.05; — Seconds: a first picture that comes this late is late;
-195: fn heard(from: f64) -> String — Puts a sound at its time in the file, silence before it when it begins later than the picture.
-200: pub const RISE: f64 = 0.04; — How far a text moves while it comes in or goes out (parts of the frame).
-201: pub const SLIDE: f64 = 0.08;
-205: pub fn text_motion(st: &TextStyle, t: f64, a: f64, b: f64) -> (f64, f64, f64) — The offset of an animated text at `t` seconds (`a`..`b` its time on screen): (dx, dy) as parts of the frame, and its opacity.
-237: fn motion_expr(anim_in: Anim, anim_out: Anim, slide: Anim, amount: f64, a: f64, b: f64, l: f64) -> String
-250: fn moved(secs: f64) -> String — Moves a chain by `secs`, onto whole frames: `setpts` drops what follows the point, and 1.333333 s of 30 frames a second is 39.9999
-256: fn since(from: f64, fps: f64) -> String — The time from which something is laid over the film from `from` seconds on: half a frame before, for its first frame to be there h
-261: fn still(frames: i64, fps: &str) -> String — One picture shown for `frames` frames, from 0.
-266: fn motion_filter(m: Motion, (a, b): (i64, i64), first: i64) -> String — The slow movement of a picture (`Motion::path`) over `window`, for a chain whose first frame is `first`.
-274: struct Num(f64); — A number written with its sign (`{:+}`), as `n` writes it.
-277: Num::fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result
-283: pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan — The plan of a whole project (or of `sub_range` of it) for `w` × `h` at the project's frame rate.
-592: pub fn plan_range(p: &Project, from: i64, to: i64, w: u32, h: u32, target: &Target) -> Plan — The frames from `from` to `to` of the edit, `w` × `h`, exactly as they are in the whole of it.
-628: pub fn plan_play(p: &Project, from: i64, w: u32, h: u32, target: &Target) -> Plan — What the preview plays from `from` (a frame of the timeline) to `play_to`: frames or sound.
-634: const CLIPS: usize = 48; — The clips one run of FFmpeg takes.
-637: pub fn play_to(p: &Project, from: i64) -> i64 — Where playing from `from` stops: the end, or where too many clips would have begun (it goes on from there).
-645: pub fn parts(p: &Project) -> Vec<(i64, i64)> — The parts a long edit is exported in, one after the other: from, to.
-657: pub fn venc(a: &mut Vec<String>, codec: Codec, hw: Option<Hw>) — The video encoder: the PC's hardware one, or x264 / x265.
+52: pub struct Plan
+62: pub const GRAPH: &str = "graph.txt";
+65: pub fn out_size(aspect: [u32; 2], short: u32) -> (u32, u32) — Output sizes: the shorter side is `short`, the frame `aspect` (even sides, as encoders want).
+73: pub struct Place — A picture of `sw` × `sh` placed by a clip in a `w` × `h` frame: its size once scaled and cropped, and its centre.
+84: pub fn place(c: &Clip, sw: f64, sh: f64, w: f64, h: f64) -> Place
+93: pub fn crop_of(c: &Clip) -> [f64; 4] — The crop kept sensible: at least 5 % of the picture stays.
+108: pub const FONTS: [&str; 8]
+111: pub fn n(v: f64) -> String — "1.5" / "2" / "0.033333": short, exact enough, never with a comma.
+118: pub fn atempo(speed: f64) -> Vec<String> — `atempo` only takes 0.5..2: longer changes are chained.
+135: struct Input
+140: struct Use — One clip's use of its media: what to read and how its timeline window maps to it.
+154: fn s(v: &str) -> String
+159: fn sound_on(p: &Project, track: usize) -> bool — Which video/overlay tracks have their sound used.
+164: const SILENT: f64 = 0.001; — A volume that is none.
+167: const LATER: f64 = 60.0; — Fades of a text happen this many seconds later in its own chain: `fade` takes no time before 0, and one may begin there.
+172: fn text_fades(st: &TextStyle, span: &Span, a: f64, b: f64, fps: f64) -> Vec<String> — The fades of a text (its own animations, times the transition into or out of it: `span`), as the preview draws them (`text_motion`
+192: fn paced(speed: f64, fps: &str, lead: f64) -> String — Puts the pictures of a film at `speed`, each at its time in the file.
+201: const LATE: f64 = 0.05; — Seconds: a first picture that comes this late is late;
+206: fn heard(from: f64, lead: f64) -> String — Puts a sound at its time in the file, silence before it when it begins later than the picture.
+217: const LEAD: f64 = 0.2; — Seconds a sound is read before the part that is used.
+220: pub const RISE: f64 = 0.04; — How far a text moves while it comes in or goes out (parts of the frame).
+221: pub const SLIDE: f64 = 0.08;
+225: pub fn text_motion(st: &TextStyle, t: f64, a: f64, b: f64) -> (f64, f64, f64) — The offset of an animated text at `t` seconds (`a`..`b` its time on screen): (dx, dy) as parts of the frame, and its opacity.
+257: fn motion_expr(anim_in: Anim, anim_out: Anim, slide: Anim, amount: f64, a: f64, b: f64, l: f64) -> String
+270: fn moved(secs: f64) -> String — Moves a chain by `secs`, onto whole frames: `setpts` drops what follows the point, and 1.333333 s of 30 frames a second is 39.9999
+276: fn since(from: f64, fps: f64) -> String — The time from which something is laid over the film from `from` seconds on: half a frame before, for its first frame to be there h
+281: fn still(frames: i64, fps: &str) -> String — One picture shown for `frames` frames, from 0.
+286: fn motion_filter(m: Motion, (a, b): (i64, i64), first: i64) -> String — The slow movement of a picture (`Motion::path`) over `window`, for a chain whose first frame is `first`.
+294: struct Num(f64); — A number written with its sign (`{:+}`), as `n` writes it.
+297: Num::fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result
+305: const BT709: &str — The colours of the films made: those of every HD film (BT.709), and said in the file.
+309: const CEILING: &str = "alimiter=limit=1:level=false:latency=true:attack=5:release=50"; — The end of the sound: a loud music over a loud film adds up to more than a file holds, and what is over would be cut off flat (it
+312: pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan — The plan of a whole project (or of `sub_range` of it) for `w` × `h` at the project's frame rate.
+628: pub fn plan_range(p: &Project, from: i64, to: i64, w: u32, h: u32, target: &Target) -> Plan — The frames from `from` to `to` of the edit, `w` × `h`, exactly as they are in the whole of it.
+664: pub fn plan_play(p: &Project, from: i64, w: u32, h: u32, target: &Target) -> Plan — What the preview plays from `from` (a frame of the timeline) to `play_to`: frames or sound.
+670: const CLIPS: usize = 48; — The clips one run of FFmpeg takes.
+673: pub fn play_to(p: &Project, from: i64) -> i64 — Where playing from `from` stops: the end, or where too many clips would have begun (it goes on from there).
+681: pub fn parts(p: &Project) -> Vec<(i64, i64)> — The parts a long edit is exported in, one after the other: from, to.
+693: pub fn venc(a: &mut Vec<String>, codec: Codec, hw: Option<Hw>) — The video encoder: the PC's hardware one, or x264 / x265.
 
 ## apps/cut/src/settings.rs
 13: pub fn data_dir() -> PathBuf
@@ -324,40 +342,44 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 99: Settings::pub fn out_dir(&self) -> PathBuf
 
 ## apps/cut/src/source.rs
-33: pub enum Hdr — The two ways films carry a high dynamic range.
-40: Hdr::pub fn from_transfer(s: &str) -> Option<Hdr> — ffprobe's `color_transfer`.
-49: Hdr::pub fn filter(self) -> String — The filters that bring it to the ordinary range (BT.709, 8 bits).
-62: pub struct Source — What was found out about a file.
-72: static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Source>>> = LazyLock::new(Mutex::default);
-74: fn stamp(path: &Path) -> (u64, Option<SystemTime>)
-79: pub fn of(path: &Path) -> Option<Source> — What is known of a file (None: nothing yet, or nothing special: it is read as it is).
-84: pub fn input(path: &Path) -> PathBuf — The file FFmpeg reads for this one.
-88: pub fn hdr(path: &Path) -> Option<Hdr>
-93: pub fn film(path: &Path, hdr: Option<Hdr>) — The probe of a film said how its light is coded.
-99: pub fn look(path: &Path) -> Result<(), String> — Finds out what a file needs, once for the file as it is now.
-116: fn transfer(path: &Path) -> Option<Hdr>
-131: const MAX_SIDE: u32 = 8192; — The longest side of a PNG: more than any export shows.
-133: const KEPT_BYTES: u64 = 1 << 30; — What the PNGs may take on the disk;
-135: pub fn stills_dir() -> PathBuf
-140: fn modern(path: &Path) -> bool — FFmpeg cannot repeat these: they are made into a PNG whatever they hold.
-146: fn name_of(path: &Path, (len, date): (u64, Option<SystemTime>)) -> String — A stable name for a file as it is now (FNV-1a over its path, length and date).
-154: type Still = (PathBuf, (u32, u32)); — A picture and its size.
-157: fn still(path: &Path, now: (u64, Option<SystemTime>)) -> Result<Option<Still>, String> — The PNG of a picture that needs one, and its size.
-199: fn through_ffmpeg(path: &Path, out: &Path) -> Option<()>
-215: fn open(wic: &IWICImagingFactory, path: &Path) -> Result<(IWICBitmapFrameDecode, u16), String> — The first picture of a file, and how much is left to turn it (EXIF, 1 to 8).
-224: fn size_of(wic: &IWICImagingFactory, path: &Path) -> Option<(u32, u32)>
-232: fn write_png(wic: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, turn: u16, out: &Path) -> Result<(), String> — The picture upright, in sRGB, at most `MAX_SIDE` on its long side.
-265: pub fn save_png(wic: &IWICImagingFactory, src: &IWICBitmapSource, out: &Path) -> windows::core::Result<()> — Writes a picture as PNG (32 bits, its transparency kept).
-291: fn make_room(dir: &Path) — Keeps `Stills` under `KEPT_BYTES`: the oldest PNGs that no open project uses go first.
+34: pub enum Hdr — The two ways films carry a high dynamic range.
+41: Hdr::pub fn from_transfer(s: &str) -> Option<Hdr> — ffprobe's `color_transfer`.
+50: Hdr::pub fn filter(self) -> String — The filters that bring it to the ordinary range (BT.709, 8 bits).
+63: pub struct Light — How the light and the colours of a film are written, as its probe said (`ffmpeg::light`).
+74: pub struct Source — What was found out about a file.
+84: static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Source>>> = LazyLock::new(Mutex::default);
+86: fn stamp(path: &Path) -> (u64, Option<SystemTime>)
+91: pub fn of(path: &Path) -> Option<Source> — What is known of a file (None: nothing yet, or nothing special: it is read as it is).
+96: pub fn input(path: &Path) -> PathBuf — The file FFmpeg reads for this one.
+100: pub fn hdr(path: &Path) -> Option<Hdr>
+105: pub fn colours(path: &Path) -> &'static str — What to tell FFmpeg of the colours of a film, before any other filter (it ends with a comma), or nothing.
+110: pub fn clear(path: &Path) -> bool — A film with transparent parts.
+115: pub fn film(path: &Path, light: Light) — The probe of a film said how its light and its colours are.
+121: pub fn look(path: &Path) -> Result<(), String> — Finds out what a file needs, once for the file as it is now.
+138: fn light(path: &Path) -> Light
+152: const MAX_SIDE: u32 = 8192; — The longest side of a PNG: more than any export shows.
+154: const KEPT_BYTES: u64 = 1 << 30; — What the PNGs may take on the disk;
+156: pub fn stills_dir() -> PathBuf
+161: fn modern(path: &Path) -> bool — FFmpeg cannot repeat these: they are made into a PNG whatever they hold.
+167: fn name_of(path: &Path, (len, date): (u64, Option<SystemTime>)) -> String — A stable name for a file as it is now (FNV-1a over its path, length and date).
+175: type Still = (PathBuf, (u32, u32)); — A picture and its size.
+178: fn still(path: &Path, now: (u64, Option<SystemTime>)) -> Result<Option<Still>, String> — The PNG of a picture that needs one, and its size.
+220: fn through_ffmpeg(path: &Path, out: &Path) -> Option<()>
+236: fn open(wic: &IWICImagingFactory, path: &Path) -> Result<(IWICBitmapFrameDecode, u16), String> — The first picture of a file, and how much is left to turn it (EXIF, 1 to 8).
+245: fn size_of(wic: &IWICImagingFactory, path: &Path) -> Option<(u32, u32)>
+253: fn write_png(wic: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, turn: u16, out: &Path) -> Result<(), String> — The picture upright, in sRGB, at most `MAX_SIDE` on its long side.
+286: pub fn save_png(wic: &IWICImagingFactory, src: &IWICBitmapSource, out: &Path) -> windows::core::Result<()> — Writes a picture as PNG (32 bits, its transparency kept).
+312: fn make_room(dir: &Path) — Keeps `Stills` under `KEPT_BYTES`: the oldest PNGs that no open project uses go first.
 
 ## apps/cut/src/test_hook.rs
-45: pub fn start(win: Window)
-68: fn click(app: &mut App, want: &str, cx: &mut plume_ui::Cx) -> Value
-82: fn ids(v: &Value) -> Vec<u64>
-86: fn merge(base: &mut Value, patch: &Value)
-94: fn run(sender: &Sender, line: &str) -> String
-111: fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value
-407: fn state(app: &mut App) -> Value
+50: pub fn shoot(c: &mut Canvas) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
+65: pub fn start(win: Window)
+88: fn click(app: &mut App, want: &str, cx: &mut plume_ui::Cx) -> Value
+102: fn ids(v: &Value) -> Vec<u64>
+106: fn merge(base: &mut Value, patch: &Value)
+114: fn run(sender: &Sender, line: &str) -> String
+131: fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value
+431: fn state(app: &mut App) -> Value
 
 ## apps/cut/src/title.rs
 29: const MAX_SIDE: u32 = 16_000; — The largest side of a picture Windows draws in one piece.
@@ -418,126 +440,138 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 229: pub fn turn(x: f32, y: f32, cx: f32, cy: f32, deg: f32) -> (f32, f32) — A point turned by `deg` around (`cx`, `cy`).
 
 ## apps/cut/src/ui/mod.rs
-34: pub const TICK: usize = 1;
-36: pub const STRIP: usize = 24; — The pictures of a video's filmstrip.
-37: pub const TOP_H: f32 = plume_ui::parts::TITLE_H;
-40: pub enum Screen
-46: pub enum Dialog
-59: pub enum BinTab
-66: pub enum Tab
-78: pub enum Prop — A value of a clip (or of the project) set with a slider.
-103: pub enum Handle — Handles of the picture selected in the preview.
-110: pub enum Hit
-179: pub enum Menu — The menu open over the window, and what it opened under.
-193: pub enum Tools
-204: pub enum ExportState
-213: pub enum Then — What was asked for when the project could not be saved: done once the question is answered (`Dialog::Unsaved`).
-225: pub fn autosave(p: &Project, file: &Path, dirty: &mut Option<Instant>, failed: &mut bool) -> Option<String> — One autosave of `p` into `file`: written, `dirty` cleared;
-239: pub struct Recent — A project of the start screen.
-246: pub enum Look — What a thread found of a recent project.
-254: struct Read — A file read for an import.
-262: type Later = Box<dyn FnOnce(&mut App, &mut Cx)>; — An answer that waits for the mouse to let go of the project (`App::later`).
-265: type Loaded = Result<Project, String>; — A project read from its file, or why it is not.
-269: const READ_WAIT: Duration = Duration::from_millis(250); — How long the window waits for a project it opens: nearly all are read by then, and the others come later without holding it.
-272: pub enum Drag — What the mouse is doing after a press.
-287: Drag::pub fn before(&self) -> Option<&Project> — The project as it was at the press, when the mouse holds a part of it: until the button is let go, that one is the person's, and `
-299: pub struct Pal — Plume Cut's colours: the suite's (plume_ui::Theme), with the magenta of its icon.
-319: Pal::pub fn new(dark: bool) -> Pal
-341: pub struct App
-454: pub const OTHER_KIND: &str
-457: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: Like Windows, then every language of Plume under its own name (code, label).
-462: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
-467: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-471: pub fn muted() -> bool
-476: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
-592: App::pub fn note(&mut self, s: impl Into<String>)
-599: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-604: App::pub fn set_theme(&mut self)
-614: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-623: App::fn reset_view(&mut self)
-649: App::pub fn new_project(&mut self, cx: &mut Cx) -> bool — A new, empty project saved at once in the projects folder.
-673: App::pub fn open_project(&mut self, file: &Path, cx: &mut Cx) — Opens a project.
-705: App::fn read_late(&mut self, n: u64, file: PathBuf, read: Loaded, edits: u64, cx: &mut Cx) — A project that took long to read.
-723: App::fn opened(&mut self, file: &Path, read: Loaded, cx: &mut Cx)
-748: App::pub fn pick_project(&mut self, cx: &mut Cx)
-756: App::pub fn save_now(&mut self) -> bool — Writes the project now (when it changed).
-776: App::pub fn may_leave(&mut self, then: Then, cx: &mut Cx) -> bool — Before leaving the project (closing, home, another one): true when it is saved;
-790: App::pub fn ask_close(&mut self, cx: &mut Cx) -> bool — The window is about to close (WM_CLOSE): true keeps it open (the project could not be saved: asked first).
-806: App::fn go_on(&mut self, then: Then, cx: &mut Cx) — What was asked for before `Dialog::Unsaved`.
-822: App::pub fn exporting_answer(&mut self, stop: bool, cx: &mut Cx) — The answer to `Dialog::Exporting`: the export goes on, or stops and the window closes.
-834: App::pub fn save_as(&mut self, cx: &mut Cx) -> bool — "Save project as…": another file, which is the one worked on from now on.
-864: App::pub fn unsaved_answer(&mut self, save_as: bool, cx: &mut Cx) — The answer to `Dialog::Unsaved`: `save_as` (in another place) or leave without the changes.
-879: App::pub fn ask_cards(&mut self) — The start screen shows: its projects are looked at, each on a thread of its own (one on a network disk that is off holds neither t
-906: App::pub fn go_home(&mut self, cx: &mut Cx)
-926: App::pub fn waits(&self) -> (usize, usize, bool) — What waits: answers for the mouse to let go, lists of files for FFmpeg, and is a project being read?
-933: App::pub fn edit<R>(&mut self, f: impl FnOnce(&mut Project) -> R) -> R — Runs an edit;
-944: App::pub fn changed(&mut self) — Something in the project changed (already in the history).
-955: App::pub fn commit(&mut self, before: Project)
-962: App::pub fn undo(&mut self, cx: &mut Cx)
-969: App::pub fn redo(&mut self, cx: &mut Cx)
-976: App::pub fn split(&mut self, cx: &mut Cx)
-986: App::pub fn delete(&mut self, ripple: bool, cx: &mut Cx)
-1006: App::pub fn copy_clips(&mut self) — Keeps the selected clips to paste them.
-1019: App::pub fn paste_clips(&mut self, cx: &mut Cx) — Puts the clips kept at the playhead, which goes to their end (to paste again after them).
-1030: App::pub fn duplicate_clips(&mut self)
-1038: App::pub fn add_text(&mut self, style: TextStyle, cx: &mut Cx) -> Id
-1049: App::pub fn sel(&self) -> Option<&model::Clip> — The selected clip (exactly one).
-1056: App::pub fn set_transition(&mut self, kind: Option<model::TransKind>, cx: &mut Cx)
-1072: App::pub fn add_track(&mut self, kind: TrackKind, cx: &mut Cx) — A new empty track of `kind` (from the menu of tracks), brought into sight.
-1082: App::pub fn ask_remove_track(&mut self, id: Id, cx: &mut Cx) — "Remove this track": an empty track goes at once, one holding clips asks first.
-1096: App::pub fn remove_track(&mut self, id: Id, cx: &mut Cx) — Removes a track and its clips (one step of undo).
-1105: App::fn reveal_track(&mut self, t: usize) — Scrolls the timeline's rows so that track `t` is in sight.
-1118: App::pub fn import(&mut self, paths: Vec<PathBuf>, append: bool, cx: &mut Cx) — Probes files on a thread;
-1181: App::fn imported(&mut self, results: Vec<Read>, append: bool, born: u64, cx: &mut Cx)
-1250: App::pub fn find_media(&mut self, id: Id, cx: &mut Cx) — A file of the project that was not found: the person shows where it is now.
-1281: App::fn found_media(&mut self, id: Id, first: Result<model::Media, String>, mut found: Vec<(Id, model::Media)>, born: u64, cx: &mut Cx)
-1301: App::fn replace_media(&mut self, found: &[(Id, model::Media)]) — The files of these media, as they were just read (one step of undo).
-1319: App::fn say_missing(&mut self, cx: &mut Cx) — Files were found again: how many are still missing.
-1329: App::pub fn import_captions(&mut self, file: &Path, cx: &mut Cx) — The captions of a `.srt` file, on a new track of texts.
-1343: App::fn pick_captions(&mut self, cx: &mut Cx)
-1350: App::fn export_captions(&mut self, cx: &mut Cx) — Writes the texts of the timeline to a `.srt` file.
-1367: App::pub fn project_menu(&mut self, what: &str, cx: &mut Cx) — The menu of the project.
-1386: App::pub fn toggle_voice(&mut self, cx: &mut Cx) — Starts recording a voice at the playhead, over the film played without its sound;
-1418: App::pub fn end_voice(&mut self) — Ends the recording: the voice goes on a sound track, where it was spoken.
-1441: App::fn asset_workers(sender: plume_ui::Sender) -> crate::assets::Assets
-1490: App::pub fn pick_media(&mut self, cx: &mut Cx)
-1498: App::pub fn append_media(&mut self, id: Id, cx: &mut Cx) — Adds a media of the bin at the end of its track.
-1507: App::pub fn install_tools(&mut self, cx: &mut Cx)
-1540: App::fn tools_ready(&mut self, cx: &mut Cx) — FFmpeg is there: the files given before it are imported, in the order they came.
-1561: App::pub fn playing(&self) -> bool
-1565: App::pub fn stop_play(&mut self)
-1573: App::pub fn toggle_play(&mut self, cx: &mut Cx)
-1582: App::pub fn play(&mut self, cx: &mut Cx)
-1600: App::pub fn play_size(&self) -> (u32, u32) — The size the preview plays at (reduced: the shorter side at most 360).
-1608: App::pub fn shuttle_key(&mut self, dir: i32, cx: &mut Cx) — J / L: backwards or forwards, faster each press;
-1624: App::pub fn seek(&mut self, frame: i64, cx: &mut Cx)
-1635: App::pub fn fit_zoom(&mut self) — Timeline zoom that shows the whole edit.
-1644: App::pub fn spec(&self) -> Spec
-1654: App::pub fn start_export(&mut self, cx: &mut Cx)
-1724: App::pub fn cancel_export(&mut self)
-1731: App::pub fn show_in_folder(&self, path: &Path) — The exported file, selected in the user's folder app (Plume FEx when it is theirs, else Explorer).
-1735: App::pub fn check_hw(&mut self, cx: &mut Cx)
-1759: App::pub fn request_frames(&mut self, wanted: Vec<(Key, PathBuf)>) — Asks for the frames the preview needs now that are not there yet.
-1769: App::fn tick(&mut self, cx: &mut Cx)
-1806: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx)
-1837: App::pub fn dropped(&mut self, files: Vec<PathBuf>, p: Option<Pt>, cx: &mut Cx) — Files dropped on the window at `p`: into the bin, and at the end of their tracks when dropped on the timeline.
-1848: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1852: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1856: App::fn area(&self, p: Pt) -> Area
-1866: App::fn cursor(&self, p: Pt) -> Cursor
-1876: App::fn drag_lost(&mut self, cx: &mut Cx) — (the button was let go where this window hears nothing: as Esc)
-1880: App::fn as_any(&mut self) -> &mut dyn Any
-1886: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-1985: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-2117: App::fn jump_cut(&mut self, dir: i64, cx: &mut Cx) — Up / Down: the previous or next clip edge.
-2125: App::pub fn zoom_by(&mut self, k: f32, around: Option<f32>)
-2135: App::fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx)
-2157: App::fn edit_text(&mut self, text: String, cx: &mut Cx)
-2191: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes group words).
-2221: pub const SWATCHES: [&str; 10] — Colours offered for texts and their boxes.
-2223: pub fn swatch_color(s: &str) -> Color
-2228: pub fn text_presets() -> Vec<(&'static str, TextStyle)> — Ready-made texts of the bin: (name, style).
-2250: pub fn track_label(k: TrackKind) -> &'static str
+35: pub const TICK: usize = 1;
+37: pub const EDGE: usize = 2; — Runs while the mouse holds something past an end of the timeline (`App::edge_step`).
+39: pub const AWAY: usize = 3; — Moves on a film that plays while the window is minimised: nothing is painted then.
+41: pub const STRIP: usize = 24; — The pictures of a video's filmstrip.
+42: pub const TOP_H: f32 = plume_ui::parts::TITLE_H;
+45: pub enum Screen
+51: pub enum Dialog
+64: pub enum BinTab
+71: pub enum Tab
+83: pub enum Prop — A value of a clip (or of the project) set with a slider.
+108: pub enum Handle — Handles of the picture selected in the preview.
+115: pub enum Hit
+186: pub enum Menu — The menu open over the window, and what it opened under.
+202: pub enum Tools
+213: pub enum ExportState
+222: pub enum Then — What was asked for when the project could not be saved: done once the question is answered (`Dialog::Unsaved`).
+234: pub fn autosave(p: &Project, file: &Path, dirty: &mut Option<Instant>, failed: &mut bool) -> Option<String> — One autosave of `p` into `file`: written, `dirty` cleared;
+248: pub struct Recent — A project of the start screen.
+255: pub enum Look — What a thread found of a recent project.
+263: struct Read — A file read for an import.
+271: type Later = Box<dyn FnOnce(&mut App, &mut Cx)>; — An answer that waits for the mouse to let go of the project (`App::later`).
+274: type Loaded = Result<Project, String>; — A project read from its file, or why it is not.
+278: const READ_WAIT: Duration = Duration::from_millis(250); — How long the window waits for a project it opens: nearly all are read by then, and the others come later without holding it.
+281: pub enum Drag — What the mouse is doing after a press.
+330: Drag::pub fn before(&self) -> Option<&Project> — The project as it was at the press, when the mouse holds a part of it: until the button is let go, that one is the person's, and `
+342: pub struct Pal — Plume Cut's colours: the suite's (plume_ui::Theme), with the magenta of its icon.
+362: Pal::pub fn new(dark: bool) -> Pal
+384: pub struct App
+508: pub const OTHER_KIND: &str
+511: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: Like Windows, then every language of Plume under its own name (code, label).
+516: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
+521: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+525: pub fn muted() -> bool
+530: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
+652: App::pub fn note(&mut self, s: impl Into<String>)
+659: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+665: App::pub fn set_theme(&mut self)
+675: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+684: App::fn reset_view(&mut self)
+710: App::pub fn new_project(&mut self, cx: &mut Cx) -> bool — A new, empty project saved at once in the projects folder.
+734: App::pub fn open_project(&mut self, file: &Path, cx: &mut Cx) — Opens a project.
+766: App::fn read_late(&mut self, n: u64, file: PathBuf, read: Loaded, edits: u64, cx: &mut Cx) — A project that took long to read.
+784: App::fn opened(&mut self, file: &Path, read: Loaded, cx: &mut Cx)
+809: App::pub fn pick_project(&mut self, cx: &mut Cx)
+817: App::pub fn save_now(&mut self) -> bool — Writes the project now (when it changed).
+838: App::pub fn may_leave(&mut self, then: Then, cx: &mut Cx) -> bool — Before leaving the project (closing, home, another one): true when it is saved;
+852: App::pub fn ask_close(&mut self, cx: &mut Cx) -> bool — The window is about to close (WM_CLOSE): true keeps it open (the project could not be saved: asked first).
+868: App::fn go_on(&mut self, then: Then, cx: &mut Cx) — What was asked for before `Dialog::Unsaved`.
+884: App::pub fn exporting_answer(&mut self, stop: bool, cx: &mut Cx) — The answer to `Dialog::Exporting`: the export goes on, or stops and the window closes.
+896: App::pub fn save_as(&mut self, cx: &mut Cx) -> bool — "Save project as…": another file, which is the one worked on from now on.
+926: App::pub fn unsaved_answer(&mut self, save_as: bool, cx: &mut Cx) — The answer to `Dialog::Unsaved`: `save_as` (in another place) or leave without the changes.
+941: App::pub fn ask_cards(&mut self) — The start screen shows: its projects are looked at, each on a thread of its own (one on a network disk that is off holds neither t
+968: App::pub fn go_home(&mut self, cx: &mut Cx)
+988: App::pub fn waits(&self) -> (usize, usize, bool) — What waits: answers for the mouse to let go, lists of files for FFmpeg, and is a project being read?
+995: App::pub fn edit<R>(&mut self, f: impl FnOnce(&mut Project) -> R) -> R — Runs an edit;
+1008: App::fn as_one<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R — Several edits that are undone together.
+1020: App::pub fn changed(&mut self) — Something in the project changed (already in the history).
+1031: App::pub fn commit(&mut self, before: Project)
+1038: App::pub fn undo(&mut self, cx: &mut Cx)
+1045: App::pub fn redo(&mut self, cx: &mut Cx)
+1052: App::pub fn split(&mut self, cx: &mut Cx)
+1062: App::pub fn delete(&mut self, ripple: bool, cx: &mut Cx)
+1082: App::pub fn copy_clips(&mut self) — Keeps the selected clips to paste them.
+1095: App::pub fn paste_clips(&mut self, cx: &mut Cx) — Puts the clips kept at the playhead, which goes to their end (to paste again after them).
+1110: App::fn wave_of(&self, id: Id) -> Option<(&model::Clip, &Vec<f32>)> — The sound of a clip as the timeline knows it (None: it has none, or it is still being read).
+1117: App::pub fn has_silences(&self) -> Option<bool> — Can the silences of what is selected be looked for? None: nothing there has a sound.
+1125: App::pub fn cut_silences(&mut self, cx: &mut Cx) — Takes the silences out of the clips selected;
+1140: App::pub fn duplicate_clips(&mut self)
+1148: App::pub fn add_text(&mut self, style: TextStyle, cx: &mut Cx) -> Id
+1159: App::pub fn sel(&self) -> Option<&model::Clip> — The selected clip (exactly one).
+1166: App::pub fn set_transition(&mut self, kind: Option<model::TransKind>, cx: &mut Cx)
+1182: App::pub fn add_track(&mut self, kind: TrackKind, cx: &mut Cx) — A new empty track of `kind` (from the menu of tracks), brought into sight.
+1192: App::pub fn ask_remove_track(&mut self, id: Id, cx: &mut Cx) — "Remove this track": an empty track goes at once, one holding clips asks first.
+1206: App::pub fn remove_track(&mut self, id: Id, cx: &mut Cx) — Removes a track and its clips (one step of undo).
+1215: App::fn reveal_track(&mut self, t: usize) — Scrolls the timeline's rows so that track `t` is in sight.
+1228: App::pub fn import(&mut self, paths: Vec<PathBuf>, append: bool, cx: &mut Cx) — Probes files on a thread;
+1291: App::fn imported(&mut self, results: Vec<Read>, append: bool, born: u64, cx: &mut Cx)
+1308: App::fn join(&mut self, results: Vec<Read>, append: bool, cx: &mut Cx) — Files just read join the project.
+1360: App::pub fn remove_media(&mut self, id: Id, cx: &mut Cx) — Takes a file out of the project, with its clips (one step of undo).
+1371: App::pub fn find_media(&mut self, id: Id, cx: &mut Cx) — A file of the project that was not found: the person shows where it is now.
+1402: App::fn found_media(&mut self, id: Id, first: Result<model::Media, String>, mut found: Vec<(Id, model::Media)>, born: u64, cx: &mut Cx)
+1422: App::fn replace_media(&mut self, found: &[(Id, model::Media)]) — The files of these media, as they were just read (one step of undo).
+1440: App::fn say_missing(&mut self, cx: &mut Cx) — Files were found again: how many are still missing.
+1450: App::pub fn import_captions(&mut self, file: &Path, cx: &mut Cx) — The captions of a `.srt` file, on a new track of texts.
+1464: App::fn pick_captions(&mut self, cx: &mut Cx)
+1471: App::fn export_captions(&mut self, cx: &mut Cx) — Writes the texts of the timeline to a `.srt` file.
+1488: App::pub fn project_menu(&mut self, what: &str, cx: &mut Cx) — The menu of the project.
+1507: App::pub fn toggle_voice(&mut self, cx: &mut Cx) — Starts recording a voice at the playhead, over the film played without its sound;
+1539: App::pub fn end_voice(&mut self) — Ends the recording: the voice goes on a sound track, where it was spoken.
+1562: App::fn asset_workers(sender: plume_ui::Sender) -> crate::assets::Assets
+1612: App::pub fn pick_media(&mut self, cx: &mut Cx)
+1620: App::pub fn append_media(&mut self, id: Id, cx: &mut Cx) — Adds a media of the bin at the end of its track.
+1629: App::pub fn install_tools(&mut self, cx: &mut Cx)
+1662: App::fn tools_ready(&mut self, cx: &mut Cx) — FFmpeg is there: the files given before it are imported, in the order they came.
+1683: App::pub fn playing(&self) -> bool
+1687: App::pub fn stop_play(&mut self)
+1695: App::pub fn toggle_play(&mut self, cx: &mut Cx)
+1704: App::pub fn play(&mut self, cx: &mut Cx)
+1722: App::pub fn play_size(&self) -> (u32, u32) — The size the preview plays at (reduced: the shorter side at most 360).
+1730: App::pub fn shuttle_key(&mut self, dir: i32, cx: &mut Cx) — J / L: backwards or forwards, faster each press;
+1746: App::pub fn seek(&mut self, frame: i64, cx: &mut Cx)
+1758: App::pub fn lanes_w(&self) -> f32 — The width of the timeline's tracks on screen.
+1763: App::pub fn scroll_end(&self) -> f32 — The farthest the timeline scrolls: its end, with some empty place after it.
+1768: App::pub fn show_playhead(&mut self) — Scrolls the timeline for the playhead to be in sight: near the edge it comes from.
+1777: App::pub fn fit_zoom(&mut self) — Timeline zoom that shows the whole edit.
+1786: App::pub fn spec(&self) -> Spec
+1796: App::pub fn start_export(&mut self, cx: &mut Cx)
+1867: App::pub fn save_picture(&mut self, cx: &mut Cx) — The frame shown, as a picture beside the videos exported, as large as the next one.
+1900: App::pub fn cancel_export(&mut self)
+1907: App::pub fn show_in_folder(&self, path: &Path) — The exported file, selected in the user's folder app (Plume FEx when it is theirs, else Explorer).
+1911: App::pub fn check_hw(&mut self, cx: &mut Cx)
+1935: App::pub fn request_frames(&mut self, wanted: Vec<(Key, PathBuf)>) — Asks for the frames the preview needs now that are not there yet.
+1945: App::fn tick(&mut self, cx: &mut Cx)
+1982: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx)
+2013: App::pub fn dropped(&mut self, files: Vec<PathBuf>, p: Option<Pt>, cx: &mut Cx) — Files dropped on the window at `p`: into the bin, and at the end of their tracks when dropped on the timeline.
+2024: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+2030: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+2034: App::fn area(&self, p: Pt) -> Area
+2044: App::fn cursor(&self, p: Pt) -> Cursor
+2054: App::fn drag_lost(&mut self, cx: &mut Cx) — (the button was let go where this window hears nothing: as Esc)
+2058: App::fn as_any(&mut self) -> &mut dyn Any
+2064: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+2175: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+2308: App::fn jump_cut(&mut self, dir: i64, cx: &mut Cx) — Up / Down: the previous or next clip edge.
+2316: App::pub fn zoom_by(&mut self, k: f32, around: Option<f32>)
+2326: App::fn wheel(&mut self, p: Pt, dx: f32, dy: f32, mods: Mods, cx: &mut Cx)
+2349: App::fn edit_text(&mut self, text: String, cx: &mut Cx)
+2383: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes group words).
+2413: pub const SWATCHES: [&str; 10] — Colours offered for texts and their boxes.
+2415: pub fn swatch_color(s: &str) -> Color
+2420: pub fn text_presets() -> Vec<(&'static str, TextStyle)> — Ready-made texts of the bin: (name, style).
+2442: pub fn track_label(k: TrackKind) -> &'static str
 
 ## apps/cut/src/ui/panels.rs
 23: pub const PAD: f32 = 12.0;
@@ -550,44 +584,44 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 33: App::pub fn hovered(&self, h: &Hit) -> bool
 38: App::pub fn st(&self, hit: &Hit) -> St — How a control is now, for the kit.
 42: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-85: App::fn advance_play(&mut self, cx: &mut PaintCx) — Moves the playhead while playing or shuttling.
-131: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit, enabled: bool) — A button at `r`;
-139: App::pub fn tool(&mut self, c: &mut Canvas, (x, y): (f32, f32), icon: &Icon, name: &str, hit: Hit, st: St) — A round button with an icon, `BTN_H` wide, at `x`, `y`;
-148: App::fn buttons_right(&mut self, c: &mut Canvas, right: f32, y: f32, list: &[(Btn, Hit)]) — Buttons side by side, the last one given against the right edge `right`.
-159: App::pub fn segmented(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], cur: usize, key: &'static str) — A few choices filling `r`: the chips of `key`.
-167: App::pub fn switch(&mut self, c: &mut Canvas, r: Rect, name: &str, on: bool, hit: Hit)
-175: App::fn paint_menus(&mut self, c: &mut Canvas, w: f32, h: f32) — The menu open, over everything: a click outside closes it.
-267: App::pub fn lang_key(&mut self, hi: usize, vk: u16, cx: &mut plume_ui::Cx) — The keys of the open list of languages: arrows, Home, End, Enter, Esc.
-291: App::fn paint_top(&mut self, c: &mut Canvas, w: f32, active: bool)
-333: App::fn paint_start(&mut self, c: &mut Canvas, r: Rect)
-400: App::fn tools_banner(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> Option<f32> — FFmpeg missing / downloading / failed.
-433: App::fn paint_bin(&mut self, c: &mut Canvas, r: Rect)
-461: App::pub fn clip_hits(&mut self, mark: usize, area: Rect) — What was added to the hits since `mark` counts only inside `area` (a scrolled panel).
-472: App::fn paint_media(&mut self, c: &mut Canvas, area: Rect, top: f32) -> f32
-556: App::fn paint_text_presets(&mut self, c: &mut Canvas, area: Rect, top: f32) -> f32
-599: App::fn paint_trans_presets(&mut self, c: &mut Canvas, area: Rect, top: f32) -> f32
-633: App::fn paint_preview(&mut self, c: &mut Canvas, r: Rect)
-694: App::fn compose(&mut self, c: &mut Canvas, fr: Rect) — The frame at the playhead drawn from each clip's own picture (exact frames come back from FFmpeg;
-750: App::pub fn text_box(&mut self, c: &mut Canvas, fr: Rect, clip: &model::Clip, st: &model::TextStyle) -> (Rect, f32, f32, f32) — Where a text clip sits in the frame: its box (padding included) and its text's size.
-762: App::fn draw_text_layer(&mut self, c: &mut Canvas, fr: Rect, clip: &model::Clip, st: &model::TextStyle, k: f64)
-781: App::fn paint_handles(&mut self, c: &mut Canvas, fr: Rect, card: Rect) — Box, corners and the turning knob of the selected picture or text.
-829: App::fn paint_dialog(&mut self, c: &mut Canvas, d: Dialog, w: f32, h: f32)
-860: App::fn dialog_title(&self, c: &mut Canvas, r: Rect, title: &str)
-865: App::fn paint_remove_track(&mut self, c: &mut Canvas, r: Rect, id: model::Id) — "Remove this track?" for a track holding clips: they go with it (Undo brings them back).
-876: App::fn paint_unsaved(&mut self, c: &mut Canvas, r: Rect) — The project could not be written: save it in another place, leave without the changes, or stay.
-890: App::fn paint_exporting(&mut self, c: &mut Canvas, r: Rect) — Closing while an export runs: go on with it, or stop it.
-901: App::fn paint_export(&mut self, c: &mut Canvas, r: Rect)
-977: App::fn choice_row(&mut self, c: &mut Canvas, card: Rect, i: usize, row: f32, label: &str, labels: &[&str], cur: usize, key: &'static str) — Row `i` of a card with a few choices on its right.
-983: App::fn paint_help(&mut self, c: &mut Canvas, r: Rect)
-1031: App::fn paint_settings(&mut self, c: &mut Canvas, r: Rect)
-1077: App::fn place_edit(&mut self, fields: &[(&'static str, Rect)]) — The window's single text field, over the field being typed in.
-1120: App::pub fn kept(&mut self, c: &mut Canvas, key: u64, f: &crate::ffmpeg::Frame) -> Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap> — A frame as a bitmap of this window, made once.
-1135: App::fn ask_covers(&mut self) — Asks for the pictures of the recent projects not asked for yet, once they are known to be there: a frame of their first video or p
-1173: fn pic_badge(c: &mut Canvas, pic: Rect, words: &str) — A length at the bottom right of a picture.
-1180: fn cover_key(f: &std::path::Path) -> u64
-1185: pub const THUMB: usize = 0xffff; — The index of a media's thumbnail in the bin (those of its filmstrip begin at 0).
-1188: pub fn thumb_key(generation: u64, media: u64, i: usize) -> u64 — Key of a small picture kept by the canvas: media, index.
-1192: fn ago(t: std::time::SystemTime) -> String
+92: App::pub fn advance_play(&mut self) -> bool — Moves the playhead while playing or shuttling;
+140: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit, enabled: bool) — A button at `r`;
+148: App::pub fn tool(&mut self, c: &mut Canvas, (x, y): (f32, f32), icon: &Icon, name: &str, hit: Hit, st: St) — A round button with an icon, `BTN_H` wide, at `x`, `y`;
+157: App::fn buttons_right(&mut self, c: &mut Canvas, right: f32, y: f32, list: &[(Btn, Hit)]) — Buttons side by side, the last one given against the right edge `right`.
+168: App::pub fn segmented(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], cur: usize, key: &'static str) — A few choices filling `r`: the chips of `key`.
+176: App::pub fn switch(&mut self, c: &mut Canvas, r: Rect, name: &str, on: bool, hit: Hit)
+184: App::fn paint_menus(&mut self, c: &mut Canvas, w: f32, h: f32) — The menu open, over everything: a click outside closes it.
+304: App::pub fn lang_key(&mut self, hi: usize, vk: u16, cx: &mut plume_ui::Cx) — The keys of the open list of languages: arrows, Home, End, Enter, Esc.
+328: App::fn paint_top(&mut self, c: &mut Canvas, w: f32, active: bool)
+370: App::fn paint_start(&mut self, c: &mut Canvas, r: Rect)
+437: App::fn tools_banner(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> Option<f32> — FFmpeg missing / downloading / failed.
+470: App::fn paint_bin(&mut self, c: &mut Canvas, r: Rect)
+498: App::pub fn clip_hits(&mut self, mark: usize, area: Rect) — What was added to the hits since `mark` counts only inside `area` (a scrolled panel).
+509: App::fn paint_media(&mut self, c: &mut Canvas, area: Rect, top: f32) -> f32
+593: App::fn paint_text_presets(&mut self, c: &mut Canvas, area: Rect, top: f32) -> f32
+636: App::fn paint_trans_presets(&mut self, c: &mut Canvas, area: Rect, top: f32) -> f32
+670: App::fn paint_preview(&mut self, c: &mut Canvas, r: Rect)
+734: App::fn compose(&mut self, c: &mut Canvas, fr: Rect) — The frame at the playhead drawn from each clip's own picture (exact frames come back from FFmpeg;
+790: App::pub fn text_box(&mut self, c: &mut Canvas, fr: Rect, clip: &model::Clip, st: &model::TextStyle) -> (Rect, f32, f32, f32) — Where a text clip sits in the frame: its box (padding included) and its text's size.
+802: App::fn draw_text_layer(&mut self, c: &mut Canvas, fr: Rect, clip: &model::Clip, st: &model::TextStyle, k: f64)
+821: App::fn paint_handles(&mut self, c: &mut Canvas, fr: Rect, card: Rect) — Box, corners and the turning knob of the selected picture or text.
+869: App::fn paint_dialog(&mut self, c: &mut Canvas, d: Dialog, w: f32, h: f32)
+900: App::fn dialog_title(&self, c: &mut Canvas, r: Rect, title: &str)
+905: App::fn paint_remove_track(&mut self, c: &mut Canvas, r: Rect, id: model::Id) — "Remove this track?" for a track holding clips: they go with it (Undo brings them back).
+916: App::fn paint_unsaved(&mut self, c: &mut Canvas, r: Rect) — The project could not be written: save it in another place, leave without the changes, or stay.
+930: App::fn paint_exporting(&mut self, c: &mut Canvas, r: Rect) — Closing while an export runs: go on with it, or stop it.
+941: App::fn paint_export(&mut self, c: &mut Canvas, r: Rect)
+1025: App::fn choice_row(&mut self, c: &mut Canvas, card: Rect, i: usize, row: f32, label: &str, labels: &[&str], cur: usize, key: &'static str) — Row `i` of a card with a few choices on its right.
+1031: App::fn paint_help(&mut self, c: &mut Canvas, r: Rect)
+1080: App::fn paint_settings(&mut self, c: &mut Canvas, r: Rect)
+1126: App::fn place_edit(&mut self, fields: &[(&'static str, Rect)]) — The window's single text field, over the field being typed in.
+1169: App::pub fn kept(&mut self, c: &mut Canvas, key: u64, f: &crate::ffmpeg::Frame) -> Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap> — A frame as a bitmap of this window, made once.
+1184: App::fn ask_covers(&mut self) — Asks for the pictures of the recent projects not asked for yet, once they are known to be there: a frame of their first video or p
+1222: fn pic_badge(c: &mut Canvas, pic: Rect, words: &str) — A length at the bottom right of a picture.
+1229: fn cover_key(f: &std::path::Path) -> u64
+1234: pub const THUMB: usize = 0xffff; — The index of a media's thumbnail in the bin (those of its filmstrip begin at 0).
+1237: pub fn thumb_key(generation: u64, media: u64, i: usize) -> u64 — Key of a small picture kept by the canvas: media, index.
+1241: fn ago(t: std::time::SystemTime) -> String
 
 ## apps/cut/src/ui/props.rs
 18: pub const SPEEDS: [f64; 6] = [0.25, 0.5, 1.0, 1.5, 2.0, 3.0];
@@ -636,24 +670,28 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 65: App::pub fn x_of(&self, f: i64) -> f32
 70: App::fn row_at(&self, y: f32) -> Option<usize> — The row (index in `tl_rows`) under a height;
 78: App::pub fn paint_timeline(&mut self, c: &mut Canvas, r: Rect)
-292: App::fn hit_in(&mut self, sight: Rect, r: Rect, hit: Hit) — `r` can be clicked where it is inside `sight`.
-300: App::fn time_pill(&self, c: &mut Canvas, x: f32, ruler: Rect, frame: i64, col: Color) — A time in a pill on the ruler, over `x`.
-308: App::fn paint_ruler(&mut self, c: &mut Canvas, r: Rect)
-345: App::fn clip_name(&self, clip: &model::Clip) -> String — What a clip is called: its text, or its file.
-353: App::fn paint_clip(&mut self, c: &mut Canvas, cr: Rect, clip: &model::Clip, kind: TrackKind, off: bool, muted: bool) — `off`: its track hidden or silent;
-455: App::fn drop_target(&self, m: &model::Media, p: Pt) -> Option<(usize, f32, f32)> — The track a media would land on at `p`: the row under the mouse when it takes it, else its home track.
-465: App::fn drop_frame(&self, m: &model::Media, x: f32) -> i64
-483: App::pub fn clip_menu(&mut self, p: Pt) — The right button on the timeline: the menu of the clip under it (selected first), or of the empty place.
-496: App::pub fn press(&mut self, h: Hit, p: Pt, clicks: u8, mods: Mods, cx: &mut Cx)
-582: App::fn clip_at_preview(&self, p: Pt) -> Option<Id> — The topmost picture of the preview under `p` (by its box, not turned).
-608: App::fn seek_scrub(&mut self, f: i64, cx: &mut Cx) — Moves the playhead while scrubbing (the preview follows with exact frames).
-614: App::pub fn drag_to(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
-620: App::fn drag_step(&mut self, drag: &mut Drag, p: Pt, mods: Mods, cx: &mut Cx)
-751: App::pub fn cancel_drag(&mut self, cx: &mut Cx) — Esc while the mouse holds something: everything is again as before the press.
-765: App::pub fn end_drag(&mut self, p: Pt, cx: &mut Cx) -> bool — The end of a press.
-772: App::fn do_later(&mut self, cx: &mut Cx) — The mouse holds nothing any more: what came meanwhile for the project (files read…) joins it.
-778: App::fn let_go(&mut self, p: Pt, cx: &mut Cx) -> bool
-824: App::pub fn act(&mut self, hit: Hit, mods: Mods, cx: &mut Cx) — A click (press and release on the same thing).
+301: App::fn hit_in(&mut self, sight: Rect, r: Rect, hit: Hit) — `r` can be clicked where it is inside `sight`.
+309: App::fn time_pill(&self, c: &mut Canvas, x: f32, ruler: Rect, frame: i64, col: Color) — A time in a pill on the ruler, over `x`.
+317: App::fn paint_ruler(&mut self, c: &mut Canvas, r: Rect)
+354: App::fn clip_name(&self, clip: &model::Clip) -> String — What a clip is called: its text, or its file.
+362: App::fn paint_clip(&mut self, c: &mut Canvas, cr: Rect, clip: &model::Clip, kind: TrackKind, off: bool, muted: bool) — `off`: its track hidden or silent;
+465: App::fn drop_target(&self, m: &model::Media, p: Pt) -> Option<(usize, f32, f32)> — The track a media would land on at `p`: the row under the mouse when it takes it, else its home track.
+475: App::fn drop_frame(&self, m: &model::Media, x: f32) -> i64
+493: App::pub fn clip_menu(&mut self, p: Pt) — The right button on the timeline: the menu of the clip under it (selected first), or of the empty place.
+511: App::pub fn press(&mut self, h: Hit, p: Pt, clicks: u8, mods: Mods, cx: &mut Cx)
+600: App::fn clip_at_preview(&self, p: Pt) -> Option<Id> — The topmost picture of the preview under `p` (by its box, not turned).
+626: App::fn seek_scrub(&mut self, f: i64, cx: &mut Cx) — Moves the playhead while scrubbing (the preview follows with exact frames).
+632: App::pub fn drag_to(&mut self, p: Pt, mods: Mods, cx: &mut Cx)
+639: App::fn edge(&self) -> f32 — How far the timeline goes at each step while the mouse holds something past one of its ends (pixels;
+654: App::pub fn edge_watch(&mut self) — The mouse moved with something held: the timeline goes on by itself while it stays past an end.
+662: App::pub fn edge_step(&mut self, cx: &mut Cx)
+673: App::fn still(&self, start: Pt, p: Pt, before: &model::Project) -> bool — A press that only trembles is a click: nothing moves before the mouse has gone a little way.
+677: App::fn drag_step(&mut self, drag: &mut Drag, p: Pt, mods: Mods, cx: &mut Cx)
+814: App::pub fn cancel_drag(&mut self, cx: &mut Cx) — Esc while the mouse holds something: everything is again as before the press.
+828: App::pub fn end_drag(&mut self, p: Pt, cx: &mut Cx) -> bool — The end of a press.
+835: App::fn do_later(&mut self, cx: &mut Cx) — The mouse holds nothing any more: what came meanwhile for the project (files read…) joins it.
+841: App::fn let_go(&mut self, p: Pt, cx: &mut Cx) -> bool
+887: App::pub fn act(&mut self, hit: Hit, cx: &mut Cx) — A click (press and release on the same thing).
 
 ## apps/cut/src/voice.rs
 18: pub const RATE: u32 = 48_000;
@@ -674,17 +712,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 149: Wav::fn add(&mut self, pcm: &[u8]) -> io::Result<()>
 
 ## apps/cut/tests/e2e.py
-26: def check(cond, what):
-36: def run(*args):
-40: def make_media(d):
-51: class Hook:
-52: def __init__(self):
-62: def __call__(self, **cmd):
-67: def state(self):
-70: def wait(self, cond, secs=60, what=""):
-80: def shot(h, name):
-108: def probe(path):
-114: def main():
+23: def check(cond, what):
+33: def run(*args):
+37: def make_media(d):
+48: class Hook:
+49: def __init__(self):
+59: def __call__(self, **cmd):
+64: def state(self):
+67: def target(self, name, over):
+79: def wait(self, cond, secs=60, what=""):
+89: def shot(h, name):
+112: def probe(path):
+118: def main():
 
 ## apps/cut/tests/e2e_files.py
 14: class Cut:
@@ -695,8 +734,22 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 44: def clips(h, kind):
 48: def press(h, name):
 59: def files_moved(root, media, a, b, ph):
-178: def captions_and_voice(root, file):
-266: def main():
+181: def captions_and_voice(root, file):
+272: def main():
+
+## apps/cut/tests/e2e_timeline.py
+16: def rect_of(h, name):
+21: def one_step(h, a, b, ph):
+35: def a_trembling_click(h):
+58: def the_playhead_in_sight(h):
+59: def seen(st):
+110: def out_of_the_project(h, b):
+141: def a_film_that_would_miss_files(root, media):
+175: def a_frame_saved(root, h):
+203: def silences(h, talk):
+237: def past_the_end(h, a):
+275: def minimised(h, a):
+300: def main():
 
 ## apps/cut/tests/e2e_waits.py
 15: class Cut(e2e_files.Cut):

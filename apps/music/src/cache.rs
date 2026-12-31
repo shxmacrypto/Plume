@@ -237,8 +237,8 @@ pub struct Keep {
 
 /// The limit of each folder of the data folder that grows with use (bytes): generous, a library of thousands of songs
 /// stays far under them.
-pub const FOLDERS: [(&str, u64); 5] =
-    [("covers", 1024 << 20), ("motion", 512 << 20), ("artists", 256 << 20), ("translations", 64 << 20), ("lyrics", 128 << 20)];
+pub const FOLDERS: [(&str, u64); 6] =
+    [("covers", 1024 << 20), ("motion", 512 << 20), ("artists", 256 << 20), ("translations", 64 << 20), ("lyrics", 128 << 20), ("waves", 16 << 20)];
 
 /// The part of a file name before its first dot ("0123abcd.words.json" → "0123abcd").
 fn stem(p: &Path) -> String {

@@ -2,6 +2,128 @@
 
 All notable changes to Plume. Each `## x.y.z` section becomes the release notes when you run `.\release.ps1 x.y.z`.
 
+## 2.4.0 - 2026-12-30
+
+**Plume Music opens up: bring your songs from Spotify, Apple Music, Deezer and others, and find unreleased songs on an artist's page.** Plume Clipboard now keeps what the Copy buttons of websites copy, for as long as you want, and the other apps get corrections and a few new things.
+
+### Good to know
+- **Connecting Spotify** needs a Premium account and about five minutes, once: Spotify asks each person to make their own free key, and Plume Music shows every step. Without Premium, bring the file Spotify gives you with your data: it works for everybody.
+- **Apple Music, YouTube Music, Deezer** and the others come with a file or the link of a shared playlist. Their songs are then found on YouTube Music.
+- **Plume Clipboard**: your limits stay as you set them. You can now type any number of days or items, or choose no limit.
+- **Moving to another PC**: the phones linked to Plume Music stay with their PC, and you sign in to your music accounts again on the new one.
+
+### Plume Music
+- **Your music from other services.** A new page brings your liked songs, playlists, albums and followed artists. They are all there at once and are found in the background; those not found are listed, with a search for each.
+- **ListenBrainz**: bring your loved songs and playlists and, if you switch it on, send it what you listen to.
+- **Unreleased songs.** An artist's page has a section for them, each shown once with a clean title. Small labels say *Unreleased*, *Snippet* or *Demo*, and song details show who uploaded it.
+- **Official videos** are found for more songs, and a video from a fan's channel is no longer taken for the artist's own.
+- **An artist's page shows the artist's name again** instead of "Subscribe to this artist".
+- **Mini player** (Ctrl+M): a small window over the others, in three shapes, with the line being sung.
+- **The seek bar shows the shape of the song**: where it is quiet and where it is loud. It can be switched off.
+- **Smart playlists** fill themselves from your rules (liked, tempo, genre, year, times played) and follow your library.
+- **Song details** (Alt+Enter), sorting by tempo, and a listening calendar in your Recap.
+- **When the internet goes away**, the song waits and goes on at its place. When YouTube cuts a song or refuses it, Plume Music tries another way, then says so in plain words.
+- Plume Music no longer closes when it is minimised from its settings, and its icon near the clock comes back when Windows Explorer starts again.
+- **A Jam in the browser**: the link you send also opens in a browser, on a phone or another computer, with nothing to install.
+- **Less memory**: with 5,000 songs, 221 MB went down to 102 MB once the page stops moving, and leaving a music video gives its memory back within about 30 seconds.
+
+### Plume Clipboard
+- **Copy buttons of websites are kept**, in every browser. Copies that a site or a password manager marks as private are still left out.
+- **Choose how long and how much**: any number of days or items, or no limit, with the room it takes on the disk. Plume Clipboard asks before a lower limit removes something.
+- Copying from Office and other programs no longer fails now and then while Plume Clipboard is reading.
+
+### Plume Passwords
+- **The bar under a 2FA code glides** and turns orange at the end.
+- **Move to another password manager**: export your vault to a CSV file. It asks for your master password first, and the file is not encrypted.
+- **Your vault is safer**: if another program deletes or replaces its file while it is open, nothing is lost.
+- Esc no longer throws away what you typed the first time, an item half typed comes back after Windows restarts, and CSV files saved again by Excel can be imported.
+
+### Plume Launcher
+- **Files are found as soon as they are saved**, and leave the list when they are deleted.
+- **Web shortcuts**: "yt cats" searches YouTube for cats. Add your own in the settings.
+- **Short names**: give an app or a file one word of your own.
+- Dates and phone numbers are no longer taken for calculations, and a file that cannot open says why.
+
+### Plume Boost
+- **The power mode of Windows 11** is now on the Processor page, and can be undone like the rest.
+- *What slows this PC* also looks at the energy saver, the power mode and the programs that start with Windows.
+- Restoring a snapshot leaves nothing behind.
+
+### Plume Suite
+- After an update, Plume Suite opens again **behind** what you went on to do.
+- The *What's new* video shows the right picture when you move in it while it is paused.
+- A copy of your settings is no longer made while a restore was cut half way.
+
+### Plume Create
+- **Paint on a mask** with the brush and the eraser: the eraser hides, the brush shows again. *See the mask* lays a red veil over what is hidden.
+- **Turn the whole picture** by a quarter turn, without drawing any pixel again.
+- **Photos stay perfectly sharp** wherever you drag, centre or align them.
+- Saving a large project no longer freezes the window, and the crop frame keeps its shape while you straighten.
+- Placing several photos places them all, and the Fill tool colours the background of a new design.
+- Plume Create no longer closes when it is minimised.
+
+### Plume Cut
+- **Save the frame shown as a picture**: the camera button under the preview, or P.
+- **Cut out the silences** of a clip from its right-click menu, in one step that can be undone.
+- **The timeline follows the playhead**, and scrolls by itself when you hold a clip past its edge.
+- Colours of photos are right in films made only of photos, several loud sounds together no longer crackle, and the sound no longer drops out for a moment at cuts.
+- The export window says when files are missing, importing several files is undone in one step, and a click that trembles no longer trims a clip.
+
+### Plume Backup
+- **Encrypted backups**, if you choose it when you make a plan: a password opens them on another PC, and so does a recovery text to print or save. The names, sizes and dates of the files stay visible. The password cannot be changed, and if both are lost, nobody can open the backup.
+- **Open other backups**: get the files of another PC, or of a plan you deleted, back from the drive without making a plan first.
+- **Files a program keeps open** for days, such as a database, are now backed up when they change.
+- **Files that are only in OneDrive** are no longer downloaded without asking.
+- A drive pulled out in the middle now counts as a failed backup, an antivirus reading a copy no longer makes one fail, and *Check each copy* reads the drive itself.
+- Files that could not be restored are listed with the reason.
+
+### Plume Replay
+- **Trim a clip in place**: pull its two ends, then *Trim this clip* (Ctrl+S). It keeps its name and its star, and the whole clip goes to the Recycle Bin. *Save as a new clip* is still there.
+- **Copy this frame** (Ctrl+Shift+C in a clip): the picture you see, at the full size of the clip, ready to paste.
+
+### Plume Clean
+- **Never suggest it**: a right click on a file leaves it, or its whole folder, alone for good. The settings list them.
+- **A temporary folder a program is using stays whole**, and a folder you unpacked today is no longer an "old download".
+- Your own folders (Videos, Music and the like) are never offered as empty folders, and the files of the other accounts of the PC are never offered nor removed from the map.
+- Started as administrator with another account, Plume Clean cleans only Windows' own files and says so.
+- The question before a cleanup says when OneDrive will also remove the files from your other devices.
+
+### Plume FEx
+- **Search inside your documents**: Word, Excel, PowerPoint, OpenDocument and PDF files, on this PC only. Tick *Search inside files* or add `content:`. Scanned pages, files with a password and the old .doc, .xls and .ppt are not read.
+- With many tabs open, the row of tabs scrolls and stays clear of the window's buttons.
+- Renaming keeps its field on the right file, and *Undo* in a message can no longer undo something else.
+- On USB sticks and network drives, files that are gone leave the search results at once.
+- 7-Zip archives made with a password are much harder to guess.
+
+### Plume Web
+- **Save the whole page as a picture**, next to PDF and Markdown.
+- **Paste and go** in the address bar, and **Copy clean link**, which removes tracking codes.
+- Ctrl or middle click on favorites and suggestions opens them behind. Links opened behind load to their end and keep the order you clicked them in.
+- A tab that stayed empty now tries again by itself, and extensions that need a recent browser can be installed.
+- The address bar better tells an address from a search.
+
+### Plume Convert
+- **Trim shows the film**: drag two handles and see the first and the last picture of the part you keep.
+- **HEIC and AVIF photos** convert even when Windows cannot read them.
+- Films with 5.1 sound convert to WebM, wide-pixel films keep their shape, and a GIF of a long film no longer fills the memory.
+- A damaged file or a full disk is said in plain words, and results can keep the date of the original.
+
+### Plume Snap
+- **Recordings are made by the graphics card**, as they were meant to be. On some PCs the card was refused and the processor did the work.
+- On a busy PC a video keeps its full length and stays in time with its sound, and small videos have the right colours.
+- If the card gives up in the middle, the recording goes on by itself in a second file.
+- Captures and videos of HDR screens come out in ordinary colours.
+
+### Plume Drop and Mail
+- **Plume Drop**: *Show in folder* opens the old folder of a file you moved and says so, and *Disconnect* stops a stalled file at once.
+- **Plume Mail**: replying to a message you sent now writes to the people it was for, not to yourself. *Reply all* no longer writes to a mailing list twice.
+
+### The pictures of the apps
+- The preview pictures of the apps now show real photos, covers and films, all free to use. They are credited on the website.
+
+### The web page of Plume Music
+- It now works on tablets and computers too, with artist pages, imports from Spotify, Apple Music and others, mixes, your Recap, an equalizer for your own files, and eleven languages. It still plays the songs you search for in YouTube's own player.
+
 ## 2.3.1 - 2026-12-28
 
 **This update fixes more than 300 issues across the 22 apps.** We focused on keeping your files, drafts and settings intact. Plume Replay also has a new setting to match the shape of your clips to your screen.

@@ -11,6 +11,7 @@
 mod capture;
 mod clip;
 mod crypto;
+mod files;
 mod firewall;
 mod gate;
 mod i18n;

@@ -8,8 +8,10 @@ use crate::{
     i18n::{fill, tr},
     library::Clip,
     msg::Msg,
+    pix::{self, Pix},
     sys,
     ui::{Core, with_app},
+    video,
 };
 use plume_ui::{Color, Cx, Gfx, Rect, Theme, parts::ink_on, rect};
 use std::{
@@ -32,7 +34,7 @@ use windows::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IDataObject},
             DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData},
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
-            Ole::{CF_HDROP, DROPEFFECT_COPY, IDropSource},
+            Ole::{CF_DIB, CF_HDROP, DROPEFFECT_COPY, IDropSource},
         },
         UI::{
             HiDpi::GetDpiForWindow,
@@ -87,7 +89,9 @@ pub fn asked() -> Vec<String> {
 /// Copies files as Explorer does (Ctrl+V pastes them in Discord, in a folder…). False: another program holds the
 /// clipboard.
 pub fn copy_files(core: &Core, files: &[PathBuf]) -> bool {
-    !files.is_empty() && (pretend("copy", files) || put(core.win.hwnd, files))
+    // (pasted in a folder, it is a copy: the clip stays where it is)
+    let effect = || (unsafe { RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT) }, DROPEFFECT_COPY.0.to_le_bytes().to_vec());
+    !files.is_empty() && (pretend("copy", files) || put(core.win.hwnd, &[(CF_HDROP.0 as u32, drop_list(files)), effect()]))
 }
 
 /// The list of files as Explorer writes it: a header (DROPFILES), then the paths.
@@ -103,8 +107,9 @@ fn drop_list(files: &[PathBuf]) -> Vec<u8> {
     b
 }
 
-/// Everything is given at once: what is copied can still be pasted when Plume Replay is closed.
-fn put(hwnd: HWND, files: &[PathBuf]) -> bool {
+/// Everything is given at once: what is copied can still be pasted when Plume Replay is closed. True: the first of these forms
+/// is there.
+fn put(hwnd: HWND, forms: &[(u32, Vec<u8>)]) -> bool {
     unsafe {
         // (other programs often read the clipboard for a moment just after a change)
         let mut tries = 0;
@@ -115,11 +120,14 @@ fn put(hwnd: HWND, files: &[PathBuf]) -> bool {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        let ok = EmptyClipboard().is_ok() && give(CF_HDROP.0 as u32, &drop_list(files));
-        if ok {
-            // pasted in a folder, it is a copy: the clip stays where it is
-            give(RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT), &DROPEFFECT_COPY.0.to_le_bytes());
-        }
+        let ok = EmptyClipboard().is_ok()
+            && forms.split_first().is_some_and(|(first, rest)| {
+                let ok = give(first.0, &first.1);
+                for (kind, data) in rest.iter().filter(|_| ok) {
+                    give(*kind, data);
+                }
+                ok
+            });
         let _ = CloseClipboard();
         ok
     }
@@ -165,6 +173,51 @@ pub fn copy(core: &mut Core, ids: &[u64]) {
         1 => tr("Copied: paste it where you want.").into(),
         _ => fill(tr("{} clips copied: paste them where you want."), &[&n.to_string()]),
     });
+}
+
+/// Copies the picture of a clip that its player shows at `at` ([`video::Player::shown`]), as large as the clip and with nothing
+/// over it, and says so.
+pub fn picture(core: &mut Core, id: u64, at: i64) {
+    let Some(f) = file(core, id) else { return };
+    let window = core.win.sender();
+    std::thread::spawn(move || {
+        sys::gently();
+        // (PNG first: it keeps every point, and it is what browsers and chats ask for; the other form is for all the rest)
+        let forms = video::still(&f, at).and_then(|p| {
+            let png = pix::encode(&p, None)?;
+            Some([(unsafe { RegisterClipboardFormatW(w!("PNG")) }, png), (CF_DIB.0 as u32, dib(&p))])
+        });
+        window.send(move |h, cx| {
+            let Some(a) = with_app(h) else { return };
+            match forms {
+                None => a.core.complain(tr("This clip cannot be read.")),
+                Some(forms) if pretend_picture(&a.core, &forms[0].1) || put(a.core.win.hwnd, &forms) => a.core.say(tr("Copied: paste it where you want.")),
+                Some(_) => a.core.complain(tr("Another program holds the clipboard: try again.")),
+            }
+            a.hear(Msg::Wake, cx);
+        });
+    });
+}
+
+/// Tests: the picture is a file of the app's folder, not in the clipboard.
+fn pretend_picture(core: &Core, png: &[u8]) -> bool {
+    let f = core.dir.join("copied.png");
+    pretend("picture", std::slice::from_ref(&f)) && std::fs::write(f, png).is_ok()
+}
+
+/// A picture as every program of Windows takes it (CF_DIB): three bytes a point, the last row first.
+fn dib(p: &Pix) -> Vec<u8> {
+    let row = (p.w as usize * 3).next_multiple_of(4);
+    let size = row * p.h as usize;
+    let mut b = Vec::with_capacity(40 + size);
+    for v in [40, p.w, p.h, 1 | 24 << 16, BI_RGB.0, size as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    for l in p.px.chunks_exact((p.w as usize * 4).max(4)).rev() {
+        b.extend(l.as_chunks::<4>().0.iter().flat_map(|q| [q[0], q[1], q[2]]));
+        b.resize(b.len().next_multiple_of(4), 0);
+    }
+    b
 }
 
 /// The files of these clips, in the order of the list, without those that are gone.
@@ -217,6 +270,22 @@ pub fn bin(core: &mut Core, ids: &[u64]) {
         (n, 0) => core.say(binned(n, 0, why)),
         (n, s) => core.complain(binned(n, s, why)),
     }
+}
+
+/// The part just written (`new`) takes the place of its clip, which goes to the Recycle Bin. None: it could not, `new` is
+/// one more clip, and that was said.
+pub fn trim(core: &mut Core, id: u64, new: &Path) -> Option<u64> {
+    if let Some(c) = core.library.get(id).filter(|c| core.library.there(c)).cloned() {
+        // (while they can be told from the file)
+        core.thumbs.forget(&c.path);
+    }
+    let r = core.library.replace(id, new);
+    match r {
+        Ok(_) => core.say(tr("Trimmed. The whole clip is in the Recycle Bin.")),
+        Err(Some(_)) => core.complain(tr("The clip could not be replaced: the part is saved as a new clip.")),
+        Err(None) => core.complain(tr("The new clip cannot be read.")),
+    }
+    r.ok()
 }
 
 fn binned(went: usize, stayed: usize, why: Why) -> String {
@@ -601,6 +670,24 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_picture_every_program_takes() {
+        let mut p = Pix::new(3, 2);
+        p.px.iter_mut().enumerate().for_each(|(i, v)| *v = if i % 4 == 3 { 255 } else { i as u8 });
+        let b = dib(&p);
+        assert_eq!(b.len(), 40 + 2 * 12);
+        assert_eq!((&b[..16], &b[20..24]), (&[40, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24, 0][..], &[24, 0, 0, 0][..]));
+        assert_eq!(b[40..], [12, 13, 14, 16, 17, 18, 20, 21, 22, 0, 0, 0, 0, 1, 2, 4, 5, 6, 8, 9, 10, 0, 0, 0]);
+        // (Windows reads it as the same picture: a bitmap file is this, after 14 bytes)
+        pix::init_thread();
+        let mut file = b"BM".to_vec();
+        for v in [14 + b.len() as u32, 0, 54] {
+            file.extend(v.to_le_bytes());
+        }
+        file.extend(&b);
+        assert_eq!(pix::decode(&file).unwrap(), p);
     }
 
     #[test]

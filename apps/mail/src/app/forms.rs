@@ -322,25 +322,14 @@ impl App {
             let Some(msg) = self.reading.as_ref().and_then(|r| r.message.as_ref()) else { return };
             let me = self.boxes[account].account.email.to_lowercase();
             let sum = &msg.summary;
-            let sender = message::person(&sum.from_name, &sum.from);
-            // (a recipient without an address, as a list may have, does not take the others away)
-            let others = |field: &str| {
-                message::addresses_lenient(field)
-                    .into_iter()
-                    .filter(|a| a.to_lowercase() != me && !a.eq_ignore_ascii_case(&sum.from))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
             let who = if sum.from_name.is_empty() { sum.from.as_str() } else { sum.from_name.as_str() };
             // une très longue citation ralentirait l'écriture : ses 60 000 premiers caractères
             let cited: String = msg.text.chars().take(60_000).collect();
             let quoted = message::quote(&s.fill(s.wrote, &[who]), &self.date_text(sum.date, true), &cited);
             match start {
                 Start::Reply { all } => {
-                    let to = if msg.reply_to.is_empty() { sender } else { msg.reply_to.clone() };
-                    let more = if all { others(&sum.to) } else { String::new() };
-                    form.fields[0] = if more.is_empty() { to } else { format!("{to}, {more}") };
-                    form.fields[1] = if all { others(&msg.cc) } else { String::new() };
+                    let from = (sum.from_name.as_str(), sum.from.as_str());
+                    (form.fields[0], form.fields[1]) = answer_to(&me, from, &msg.reply_to, &sum.to, &msg.cc, all);
                     form.fields[2] = message::subject_with("Re:", &sum.subject);
                     form.in_reply_to = sum.message_id.clone();
                     form.references = sum.references.clone();
@@ -1815,6 +1804,38 @@ fn read_files(paths: &[PathBuf], already: u64) -> Vec<(String, Result<Vec<u8>, U
     out
 }
 
+/// The To and Cc an answer starts with. `me`: the address of the account, in small letters. `from`: the name and the
+/// address of who wrote the message.
+fn answer_to(me: &str, from: (&str, &str), reply_to: &str, to: &str, cc: &str, all: bool) -> (String, String) {
+    // (my own message, read in Sent: the answer goes on to who it was written to, with their names, not back to me)
+    let written_to = if from.1.eq_ignore_ascii_case(me) {
+        let others = message::people_in(to).into_iter().filter(|(_, a)| a.to_lowercase() != me);
+        others.map(|(name, a)| message::person(&name, &a)).collect::<Vec<_>>().join(", ")
+    } else {
+        String::new()
+    };
+    let mine = !written_to.is_empty();
+    let first = match () {
+        _ if mine => written_to,
+        _ if reply_to.is_empty() => message::person(from.0, from.1),
+        _ => reply_to.to_string(),
+    };
+    if !all {
+        return (first, String::new());
+    }
+    // (nobody twice: a mailing list is both where to answer and one of the recipients. A recipient without an address,
+    // as a list may have, does not take the others away)
+    let others = |field: &str, there: &str| {
+        let there = message::addresses_lenient(there);
+        let new = |a: &String| a.to_lowercase() != me && !a.eq_ignore_ascii_case(from.1) && !there.iter().any(|t| t.eq_ignore_ascii_case(a));
+        message::addresses_lenient(field).into_iter().filter(new).collect::<Vec<_>>().join(", ")
+    };
+    let more = if mine { String::new() } else { others(to, &first) };
+    let first = if more.is_empty() { first } else { format!("{first}, {more}") };
+    let cc = others(cc, &first);
+    (first, cc)
+}
+
 /// The files of a message kept on this PC, and the names of those that cannot be read (all of them, when its text was not
 /// kept: `raw` is None).
 fn files_of(raw: Option<&[u8]>, list: &[message::Attachment]) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
@@ -2064,6 +2085,25 @@ mod tests {
             Account { user: "joe".into(), ..a.clone() },
         ];
         assert!(others.iter().all(|b| !same_mailbox(&a, b)));
+    }
+
+    #[test]
+    fn who_an_answer_goes_to() {
+        let (me, bob) = ("sam@x.com", ("Bob", "bob@y.com"));
+        let pair = |to: &str, cc: &str| (to.to_string(), cc.to_string());
+        let to = "Sam <Sam@x.com>, carl@y.com";
+        assert_eq!(answer_to(me, bob, "", to, "dana@y.com", false), pair("Bob <bob@y.com>", ""));
+        assert_eq!(answer_to(me, bob, "", to, "dana@y.com", true), pair("Bob <bob@y.com>, carl@y.com", "dana@y.com"));
+        // a mailing list: where to answer is also a recipient, and is written once
+        let list = "The list <list@y.org>";
+        assert_eq!(answer_to(me, bob, list, "list@y.org, carl@y.com", "LIST@y.org, carl@y.com", true), pair("The list <list@y.org>, carl@y.com", ""));
+        // my own message goes on to who it was written to, with their names
+        let (mine, written) = (("Sam", "Sam@x.com"), "\"Dupont, Jean\" <jean@y.com>, sam@x.com, bob@y.com");
+        let theirs = "\"Dupont, Jean\" <jean@y.com>, bob@y.com";
+        assert_eq!(answer_to(me, mine, "", written, "dana@y.com", false), pair(theirs, ""));
+        assert_eq!(answer_to(me, mine, "", written, "dana@y.com, bob@y.com", true), pair(theirs, "dana@y.com"));
+        // a note to oneself: the answer comes back to oneself
+        assert_eq!(answer_to(me, mine, "", "sam@x.com", "", true), pair("Sam <Sam@x.com>", ""));
     }
 
     #[test]

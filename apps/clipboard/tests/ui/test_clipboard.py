@@ -69,6 +69,11 @@ class Clip:
     def state(self):
         return self.cmd("state")
 
+    def pick(self, words):
+        """A click on a line of the open menu."""
+        lines = self.state()["menu"]
+        self.cmd("click", id="Menu(%d)" % lines.index(words))
+
     def panel(self, c="state", **kw):
         return self.cmd(c, win="panel", **kw)
 
@@ -161,6 +166,7 @@ def an_old_item_unpinned_stays(c):
     c.add("new")
     c.cmd("prune")
     c.cmd("rclick", id="Row(%d)" % old)
+    c.pick("Unpin")
     eq(c.state()["toast"], "Unpinned")
     c.cmd("prune")
     assert old in c.ids(), "gone within the minute"
@@ -384,6 +390,7 @@ def the_pictures_follow_the_encryption(c):
 
 def ctrl_v_is_not_the_shortcut(c):
     c.cmd("go", page="settings")
+    c.cmd("scroll", y=520)
     c.cmd("click", id="Hotkey")
     c.cmd("key", vk=0x56, ctrl=True)
     s = c.state()
@@ -408,6 +415,160 @@ def the_start_with_windows_is_read_again(c):
     c.cmd("click", id='Toggle("autostart")')
     assert "--background" in winreg.QueryValueEx(k, "Plume Clipboard")[0], "one click turns it on"
     k.Close()
+
+
+def what_a_right_click_offers(c):
+    a = c.add("from the first site", app="chrome.exe", site="example.com")
+    b = c.add("https://other.example/x", app="chrome.exe", site="other.example")
+    d = c.add("from a program", app="winword.exe")
+    c.cmd("rclick", id="Row(%d)" % b)
+    chrome = "Google Chrome"
+    eq(c.state()["menu"], ["Copy", "Open the link", "Pin", "", "Show only %s" % chrome, "Show only other.example", "",
+                           "Never keep copies from %s" % chrome, "Never keep copies from other.example", "", "Delete"])
+    c.cmd("click", id="MenuShut")
+    eq((c.state()["menu"], c.state()["items"][1]["pin"]), (None, None), "a click beside it only closes it")
+    # one site, then one program; the chip shows everything again
+    c.cmd("rclick", id="Row(%d)" % b)
+    c.pick("Show only other.example")
+    eq((c.state()["rows"], c.state()["only"]), ([b], 'Site("other.example")'))
+    c.cmd("rclick", id="Row(%d)" % b)
+    c.pick("Show only %s" % chrome)
+    eq(c.state()["rows"], [b, a])
+    c.cmd("click", id="OnlyClear")
+    eq(c.state()["rows"], [d, b, a])
+    # a site is found by its name
+    c.cmd("click", id="Search")
+    c.cmd("type", text="example.com")
+    eq(c.state()["rows"], [a], "the search")
+    c.cmd("type", text="")
+    c.cmd("key", vk=ESC)
+    # the site is not kept any more, the rest of the program is; what was kept stays
+    c.cmd("rclick", id="Row(%d)" % b)
+    c.pick("Never keep copies from other.example")
+    eq(c.state()["settings"]["ignored_sites"], ["other.example"])
+    eq(c.cmd("capture", text="no", app="chrome.exe", site="www2.other.example")["kept"], False)
+    eq(c.cmd("capture", text="yes", app="chrome.exe", site="example.com")["kept"], True)
+    assert b in c.ids()
+    # with the keyboard: the Menu key, the arrows, Enter
+    c.cmd("key", vk=0x5D)
+    eq(c.state()["menu_at"], 0)
+    c.cmd("key", vk=UP)
+    c.cmd("key", vk=ENTER)
+    assert b not in c.ids(), "Delete is the last line"
+    c.cmd("key", vk=0x5A, ctrl=True)
+    assert b in c.ids(), "brought back"
+    c.cmd("key", vk=0x79, shift=True)
+    c.cmd("key", vk=ESC)
+    eq(c.state()["menu"], None)
+
+
+def a_lower_limit_asks_first(c):
+    ids = [c.add("copy %d" % n, ago=(20 - n) * DAY) for n in range(15)]
+    c.cmd("pin", id=ids[0], on=True)
+    c.cmd("go", page="settings")
+    eq(c.state()["used"]["items"], 14)
+    # typed: not a number, too small, then one that takes four away
+    c.cmd("click", id="LimitOpen(Items)")
+    c.pick("Another number…")
+    eq(c.state()["typing"], "Items")
+    for wrong in ("many", "3"):
+        c.cmd("type", text=wrong)
+        c.cmd("click", id="NumberOk")
+        eq((c.state()["toast"], c.state()["settings"]["max_items"]), ("Type a number from 10 to 50000", 500), wrong)
+    c.cmd("click", id="Field(Number)")
+    c.cmd("type", text="10")
+    c.cmd("key", vk=ENTER)
+    eq((c.state()["dialog"], len(c.ids())), ({"to": 10, "gone": 4}, 15), "asked first")
+    c.cmd("click", id="DialogCancel")
+    eq((c.state()["settings"]["max_items"], len(c.ids())), (500, 15), "nothing happened")
+    # days, from the list: yes
+    c.cmd("click", id="LimitOpen(Days)")
+    c.pick("7 days")
+    gone = c.state()["dialog"]["gone"]
+    c.cmd("click", id="DialogOk")
+    s = c.state()
+    eq((s["settings"]["days"], len(s["items"]), s["dialog"]), (7, 15 - gone, None))
+    assert gone == 13 and ids[0] in c.ids(), (gone, "the pin stays")
+    # nothing would go: no question
+    c.cmd("click", id="LimitOpen(Room)")
+    c.pick("50 MB")
+    eq((c.state()["dialog"], c.state()["settings"]["max_mb"]), (None, 50))
+    # Esc gives up what is typed
+    c.cmd("click", id="LimitOpen(Days)")
+    c.pick("Another number…")
+    c.cmd("type", text="45")
+    c.cmd("key", vk=ESC)
+    eq((c.state()["typing"], c.state()["settings"]["days"]), (None, 7))
+
+
+def it_says_it_does_not_start_with_windows(c):
+    c.add("something")
+    eq((c.state()["banner"], c.state()["autostart"]), (True, False), "said, and nothing turned on by itself")
+    c.cmd("click", id="StartOn")
+    eq((c.state()["banner"], c.state()["autostart"]), (False, True))
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+        assert "--background" in winreg.QueryValueEx(k, "Plume Clipboard")[0]
+    # turned off in the settings: on purpose, not said again
+    c.cmd("go", page="settings")
+    c.cmd("scroll", y=5000)
+    c.cmd("click", id='Toggle("autostart")')
+    c.cmd("go", page="all")
+    eq((c.state()["autostart"], c.state()["banner"]), (False, False))
+
+
+def the_answer_no_is_kept(c):
+    c.add("something")
+    c.cmd("click", id="StartNo")
+    eq((c.state()["banner"], c.state()["autostart"]), (False, False))
+    c.close()
+    again = Clip(c.folder)
+    c.p, c.s, c.f = again.p, again.s, again.f
+    eq(c.state()["banner"], False, "said once")
+
+
+def the_days(c):
+    for n, ago in enumerate([400 * DAY, 30 * DAY, 9 * DAY, 3 * DAY, DAY, 0]):
+        c.add("copy %d" % n, ago=ago)
+    now = time.time()
+    day = lambda n, f: time.strftime(f, time.localtime(now - n * DAY)).replace(" 0", " ")
+    eq(c.state()["days"], ["Today", "Yesterday", day(3, "%A"), day(9, "%B %d"), day(30, "%B %d") + (day(30, ", %Y") if day(30, "%Y") != day(0, "%Y") else ""),
+                           day(400, "%B %d, %Y")])
+
+
+the_days.settings = {"days": 0}
+
+
+def closed_it_goes_on(c):
+    """The cross only hides the window; killed, or the session ended, the history is there at the next start."""
+    import ctypes
+    u = ctypes.WinDLL("user32")
+    c.add("before the cross", app="chrome.exe", site="example.com")
+    u.PostMessageW(ctypes.c_void_p(c.state()["hwnd"]), 0x10, None, None)
+    assert until(lambda: not c.state()["visible"], 5)
+    eq(c.cmd("capture", text="while it is closed")["kept"], True)
+    assert until(lambda: not c.state()["dirty"], 5)
+    time.sleep(0.5)
+    c.p.kill()
+    c.p.wait()
+    again = Clip(c.folder)
+    c.p, c.s, c.f = again.p, again.s, again.f
+    eq([(i["text"], i["site"]) for i in c.state()["items"]], [("while it is closed", ""), ("before the cross", "example.com")], "after a crash")
+    # Windows ends the session right after a copy
+    c.add("at the last moment")
+    u.SendMessageW(ctypes.c_void_p(c.state()["hwnd"]), 0x16, ctypes.c_void_p(1), None)
+    c.p.kill()
+    c.p.wait()
+    again = Clip(c.folder)
+    c.p, c.s, c.f = again.p, again.s, again.f
+    eq(c.state()["items"][0]["text"], "at the last moment", "after the end of the session")
+
+
+def settings_of_the_version_before(c):
+    s = c.state()["settings"]
+    eq((s["max_items"], s["days"], s["max_mb"], s["ignored"], s["ignored_sites"]), (1000, 365, 0, ["mine.exe"], []))
+
+
+settings_of_the_version_before.settings = {"theme": "dark", "max_items": 1000, "days": 365, "max_image_mb": 25, "ignored": ["mine.exe"]}
 
 
 def one_copy_runs(_):
@@ -436,7 +597,8 @@ def one_copy_runs(_):
 
 TESTS = [a_digit_in_the_menu_of_changes_pastes_once, an_old_item_unpinned_stays, what_is_written_in_a_snippet_waits, lines_end_as_windows_wants,
          the_chosen_line_stays_the_same_item, opening_does_not_hold_the_app, the_panel_goes_once_a_link_is_open, the_pictures_follow_the_encryption,
-         ctrl_v_is_not_the_shortcut, the_start_with_windows_is_read_again, one_copy_runs]
+         ctrl_v_is_not_the_shortcut, the_start_with_windows_is_read_again, what_a_right_click_offers, a_lower_limit_asks_first,
+         it_says_it_does_not_start_with_windows, the_answer_no_is_kept, the_days, closed_it_goes_on, settings_of_the_version_before, one_copy_runs]
 
 
 def main():
@@ -446,7 +608,16 @@ def main():
             continue
         c = None
         try:
-            c = None if t is one_copy_runs else Clip(**getattr(t, "env", {}))
+            folder = tempfile.mkdtemp(dir=WORK)
+            if hasattr(t, "settings"):
+                os.makedirs(os.path.join(folder, "data"))
+                with open(os.path.join(folder, "data", "settings.json"), "w") as f:
+                    json.dump(t.settings, f)
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, RUN_KEY)
+            except OSError:
+                pass
+            c = None if t is one_copy_runs else Clip(folder, **getattr(t, "env", {}))
             t(c)
             print("ok   ", t.__name__)
         except Exception as e:
@@ -468,4 +639,5 @@ def main():
     return 1 if bad else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

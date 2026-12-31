@@ -21,12 +21,22 @@ Read this when a change touches capturing, hiding, Print Screen, recording or sh
 - `GetCursorPos` and window rectangles are only true pixels because the process is per-monitor DPI aware; the made-up monitors of the tests have their own scale.
 - A window's rectangle has an invisible border: `screen::frame` asks DWM.
 - Windows.Graphics.Capture gives no new picture while nothing moves: the last one is written again.
+- GDI and an ordinary capture give a screen in HDR pale and burnt out: there, and only there, the picture is taken with all its light and brought down by `light::Pass`. `light::white` says which screens, and is asked again each second while recording (HDR turned on, a window that changes screen).
+- Windows' own converter of plain pixels uses the numbers of BT.601 for a video smaller than HD, whatever the file says: the encoder is always given NV12 made with those of BT.709 (`video::nv12`, the video processor).
+- Windows asks to be asked before it leaves its yellow border out of a recording (`ask_for_no_border`); a refusal changes nothing else.
 - Windows takes its capture and encoder libraries out of memory when the last thread that uses them ends, sometimes under one of its own, and the next use of what the `windows` crate remembers of them ends the program: `sys::keep_parts`, once at the start, keeps them.
 - Windows sends only the release of Print Screen to a window: the shortcut being typed reads it in the hook of `main.rs`.
 - A sound device that is no longer the default one gives no error, only silence.
 - Windows' software encoder keeps 16 pictures before it gives the first, and `dwByteCountQueued` of the sink writer counts them as waiting until then; afterwards it is what really waits. A limit below that number would stop the recording for ever (`record::late`). `qwNumSamplesEncoded` always stays that far behind.
+- A picture the graphics card drew has a buffer that says it is empty, and `WriteSample` refuses it: `CardConvert::sample` gives it its length. When the card way fails, `run` goes to the memory way without a word: the tests look at which way was used (`recording.memory` in the state).
+- The encoder of a card writes its whole rate even when nothing moves (15 s of a still screen: 9 MB instead of 0.1), unless `mf::as_needed` says a variable rate.
+- Windows begins each piece of a file ("moof") where the one before it ended, by the length of a single image: where pictures were left out between the two (a PC with too much to do), all that follows comes too early, ahead of the sound, and the end is missing. `take` keeps the moment of each picture and `mf::tidy` puts it back. A video saved after a crash has no such list. Windows' own encoder also moved pictures by one when it put some between others: `as_needed` asks for none.
+- As soon as an encoder is given parameters of its own (`mf::as_needed`), it forgets `MF_MT_MAX_KEYFRAME_SPACING`: the distance between whole pictures is asked there too, or nobody can move in the video. Windows also says that the first picture of each piece stands on its own; `tidy` looks (`mf::whole`) and takes that mark away when it is not true.
+- Some hardware encoders take every picture and give none back, or never answer (a processor and a card of AMD together): `card_encodes` tries them first, and never waits for more than 6 seconds. It starts with the options of a recording (`record::get_ready`), or the first one would begin a second late.
 - A hardware encoder may be busy: a picture is then left out (`Convert::sample` gives None).
 - A tray menu closes on a click elsewhere only if the window is in front.
+- A screen may change while the windows of the frozen screen are being made: `over::open` then closes those it made, since `close` did not know them yet.
+- Two threads may save in the same second: `files::write_new` gives each its own name.
 
 ## Looks wrong but is right
 

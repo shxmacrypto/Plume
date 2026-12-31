@@ -16,6 +16,7 @@ mod engine;
 mod i18n;
 #[rustfmt::skip]
 mod i18n_more;
+mod lock;
 mod settings;
 mod sys;
 #[cfg(feature = "test-hook")]

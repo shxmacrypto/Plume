@@ -47,6 +47,11 @@ pub enum Before {
         ac: bool,
         old: u32,
     },
+    /// Windows 11's power mode, plugged in or on battery (one of [`guids::MODES`]).
+    Mode {
+        ac: bool,
+        old: String,
+    },
     Service {
         name: String,
         old: u32,
@@ -111,6 +116,7 @@ impl Before {
             Before::DxFlag { name, .. } => format!("dx|{}", name.to_lowercase()),
             Before::Plan { .. } => "plan".into(),
             Before::Power { plan, setting, ac, .. } => format!("power|{plan}|{setting}|{ac}"),
+            Before::Mode { ac, .. } => format!("mode|{ac}"),
             Before::Service { name, .. } => format!("svc|{}", name.to_lowercase()),
             Before::Gpu { card, .. } => format!("gpu|{card}"),
             Before::Attrib { setting, .. } => format!("attrib|{setting}"),
@@ -129,8 +135,9 @@ impl Before {
             Before::DxFlag { name, old, .. } => format!("DirectX {name} ← {}", old.clone().unwrap_or(none.into())),
             Before::Plan { old, .. } => format!("{} ← {old}", crate::i18n::tr("Power plan")),
             Before::Power { setting, ac, old, .. } => {
-                format!("{} ({}) ← {old}", setting_name(setting), if *ac { crate::i18n::tr("plugged in") } else { crate::i18n::tr("on battery") })
+                format!("{} ({}) ← {old}", setting_name(setting), supply_name(*ac))
             }
+            Before::Mode { ac, old } => format!("{} ({}) ← {}", mode_title(), supply_name(*ac), mode_name(old)),
             Before::Service { name, old } => format!("{} {name} ← {}", crate::i18n::tr("Service"), start_name(*old)),
             Before::Gpu { card, old } => format!("{card} ← {}", old.describe()),
             Before::Attrib { setting, old } => format!(
@@ -223,6 +230,7 @@ impl Before {
                 is_guid(old) && created.as_deref().is_none_or(|c| is_guid(c) && !builtin.iter().any(|b| b.eq_ignore_ascii_case(c)))
             }
             Before::Power { plan, setting, .. } => is_guid(plan) && managed_power(setting, false),
+            Before::Mode { old, .. } => crate::backend::known_mode(old).is_some(),
             Before::Service { name, old } => managed_service(name) && managed_start(*old),
             // the card's own ranges are applied when it is put back
             Before::Gpu { .. } => true,
@@ -238,6 +246,26 @@ impl UndoLog {
         self.entries = ok;
         bad
     }
+}
+
+/// Windows 11's power mode, named so that it is not taken for the power plan.
+pub fn mode_title() -> &'static str {
+    crate::i18n::tf("Windows 11 power mode", "Mode d'alimentation de Windows 11")
+}
+
+/// The words of Windows' own Settings.
+pub fn mode_name(guid: &str) -> &'static str {
+    use crate::i18n::tf;
+    match crate::backend::known_mode(guid) {
+        Some(guids::MODE_EFFICIENCY) => tf("Best power efficiency", "Meilleure efficacité énergétique"),
+        Some(guids::MODE_PERFORMANCE) => tf("Best performance", "Meilleures performances"),
+        Some(_) => tf("Balanced", "Équilibré"),
+        None => crate::i18n::tr("unknown"),
+    }
+}
+
+pub fn supply_name(ac: bool) -> &'static str {
+    if ac { crate::i18n::tr("plugged in") } else { crate::i18n::tr("on battery") }
 }
 
 pub fn setting_name(guid: &str) -> &'static str {
@@ -639,6 +667,7 @@ impl Engine {
                 self.be.active_plan().as_ref() == Some(old) && created.as_ref().is_none_or(|c| !self.be.plans().iter().any(|p| &p.guid == c))
             }
             Before::Power { plan, setting, ac, old } => self.be.power_get(plan, guids::SUB_PROCESSOR, setting, *ac) == Some(*old),
+            Before::Mode { ac, old } => self.be.power_mode(*ac) == Some(old.as_str()),
             Before::Service { name, old } => self.be.service_start(name) == Some(*old),
             Before::Gpu { card, old } => self.be.gpu_get(card).as_ref() == Some(old),
             Before::Attrib { setting, old } => self.be.power_attrib(guids::SUB_PROCESSOR, setting) == Some(*old),
@@ -748,6 +777,16 @@ impl Engine {
             }
             done.push((s, cur));
         }
+        Ok(())
+    }
+
+    /// Windows 11's power mode, chosen on the Processor page (kept in the log as "cpu").
+    pub fn set_mode(&mut self, ac: bool, mode: &'static str) -> Res {
+        let old = self.be.power_mode(ac).ok_or(Fail::Missing)?;
+        if old == mode {
+            return Ok(());
+        }
+        self.change_logged("cpu", Before::Mode { ac, old: old.into() }, |be| be.set_power_mode(ac, mode))?;
         Ok(())
     }
 
@@ -897,6 +936,7 @@ impl Engine {
                 }
                 be.power_set(plan, guids::SUB_PROCESSOR, setting, *ac, *old)
             }
+            Before::Mode { ac, old } => be.set_power_mode(*ac, old),
             Before::Service { name, old } => be.set_service_start(name, *old),
             Before::Gpu { card, old } => {
                 // never beyond what the card's driver allows, whatever the log says
@@ -1128,8 +1168,25 @@ impl Engine {
     /// The log of a snapshot that was restored completely replaces this one (the PC is as it was then).
     pub fn replace_log(&mut self, mut log: UndoLog) {
         self.refused.extend(log.take_untrusted());
-        self.log = log;
+        let gone = std::mem::replace(&mut self.log, log).entries;
+        self.clear_made_keys(&gone);
         let _ = self.save();
+    }
+
+    /// A snapshot that was restored took away values that were not there then, not the keys Plume Boost had made for
+    /// them: only the list of now (`mine`, about to be forgotten) knows those. Each one goes while it is empty.
+    fn clear_made_keys(&self, mine: &[Entry]) {
+        for b in mine.iter().rev().map(|e| &e.before).filter(|b| b.trusted()) {
+            let (hive, path, name, made) = match b {
+                Before::Reg { hive, path, name, old: None, made: Some(m) } => (*hive, path.as_str(), name.as_str(), m),
+                Before::DxFlag { whole: Whole::Absent { made: Some(m) }, .. } => (Hive::User, DX_PATH, DX_NAME, m),
+                _ => continue,
+            };
+            if self.old_reg(hive, path, name) == Ok(None) {
+                // (an empty key does nothing: one that can't be removed is no failure to tell)
+                let _ = self.remove_made_keys(hive, path, made);
+            }
+        }
     }
 
     /// The log of a snapshot that was restored only in part. Its entries come first (they are the older ones), then those
@@ -1141,6 +1198,7 @@ impl Engine {
         let made = |b: &Before| matches!(b, Before::Plan { created: Some(c), .. } if plans.iter().any(|p| p.guid.eq_ignore_ascii_case(c)));
         let known: HashSet<String> = log.entries.iter().map(|e| e.before.key()).collect();
         let mine = std::mem::replace(&mut self.log.entries, log.entries);
+        self.clear_made_keys(&mine);
         self.log.entries.extend(mine.into_iter().filter(|e| !known.contains(&e.before.key()) || made(&e.before)));
         let mut seen = HashSet::new();
         let back: HashSet<String> = self
@@ -1267,6 +1325,41 @@ mod tests {
         let s = fake.snapshot();
         assert_eq!(s.active, guids::BALANCED);
         assert_eq!(s.plans.len(), 2, "the copy is deleted again");
+    }
+
+    /// Windows 11's power mode: the first value is the one Undo puts back, each supply on its own, and only the three
+    /// modes Microsoft documents are ever written.
+    #[test]
+    fn the_power_mode_is_logged_and_put_back() {
+        let (mut e, fake) = engine(false);
+        fake.set_power_mode(false, guids::MODE_EFFICIENCY).unwrap();
+        let start = fake.snapshot().modes;
+        e.set_mode(true, guids::MODE_EFFICIENCY).unwrap();
+        e.set_mode(true, guids::MODE_PERFORMANCE).unwrap();
+        e.set_mode(false, guids::MODE_BALANCED).unwrap();
+        e.set_mode(false, guids::MODE_BALANCED).unwrap();
+        assert_eq!(fake.snapshot().modes, [guids::MODE_PERFORMANCE, guids::MODE_BALANCED]);
+        assert_eq!(
+            e.log.entries.iter().map(|e| (e.tweak.as_str(), e.before.key())).collect::<Vec<_>>(),
+            [("cpu", "mode|true".into()), ("cpu", "mode|false".into())]
+        );
+        assert!(!e.undo_needs_admin());
+        assert!(e.undo("cpu").is_empty() && e.log.entries.is_empty());
+        assert_eq!(fake.snapshot().modes, start);
+
+        // refused by Windows: nothing changed, nothing logged
+        fake.poke(|s| s.fail = vec!["mode ac".into()]);
+        assert!(e.set_mode(true, guids::MODE_PERFORMANCE).is_err() && e.log.entries.is_empty());
+        assert_eq!(fake.snapshot().modes, start);
+
+        // an entry somebody wrote into the log with another scheme
+        let odd = Before::Mode { ac: true, old: guids::HIGH.into() };
+        assert!(!odd.trusted() && e.restore(&odd).is_err());
+
+        // Windows 10
+        fake.test_event("no_modes");
+        assert_eq!(e.set_mode(false, guids::MODE_PERFORMANCE), Err(Fail::Missing));
+        assert!(e.log.entries.is_empty());
     }
 
     #[test]

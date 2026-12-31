@@ -1,6 +1,6 @@
 [package]
 name = "plume-replay"
-version = "1.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "1.1.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Replay: keeps the last moments of a game, and saves them as a clip with one key."

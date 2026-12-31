@@ -48,7 +48,7 @@ Only from `Upd::Available(tag)`, not while `busy`, with the installer turn. `upd
 3. `Upd::Installing`; `plume_update::install_apps(file, keys)` = `PlumeSetup-<v>.exe --update [keys]`, waits, through `outcome::after`: it worked when Plume Suite itself is in place, even if an app was not written (the card says which).
 4. Only if it worked: the kept installer's bytes, read before anything ran, are kept as the version before
    (`repair_core::keep_previous`, failure ignored; the installer does the same itself since 2.3.1). See [internals-repair.md](internals-repair.md).
-5. Ok: `Upd::Done`, `refresh()`, and if `running_installed()`, `restart`: `apps::relaunch_after_close(&["--updated"])`
+5. Ok: `Upd::Done`, `refresh()`, and if `running_installed()`, `restart`: `reopen`: `apps::relaunch_after_close(&["--updated"], in front?)` (`--behind` is added when it is not)
    and the window closes. When the window's loop has ended (the window destroyed), `main` calls `apps::relaunch()`,
    which starts `<install>\plume-suite.exe --updated` directly (no shell). Since the old window no longer exists, the
    new program cannot find it and hand itself over to it; this holds whatever the new program's version. The new hub opens with `--updated`: no feather, `Upd::Done`, and its what's new screen at once

@@ -255,5 +255,6 @@
  "253": "Rosa",
  "254": "Schwarz",
  "255": "Weiß",
- "256": "Die Aufnahme bleibt im Verlauf."
+ "256": "Die Aufnahme bleibt im Verlauf.",
+ "257": "Die Aufnahme war kurz unterbrochen und lief von selbst weiter. Sie besteht aus {} Dateien."
 }

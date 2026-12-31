@@ -43,7 +43,7 @@ photo = os.path.join(WORK, "grey.png")
 img = Image.new("RGB", (800, 600), (128, 128, 128))
 ImageDraw.Draw(img).rectangle([100, 100, 199, 199], fill=(0, 0, 0))
 img.save(photo)
-a = App(EXE, port=47831, data=os.path.join(WORK, "data"), env={"PLUME_SUITE_THEME": "dark", "PLUME_SUITE_LANG": "en"})
+a = App(EXE, port=48218, data=os.path.join(WORK, "data"), env={"PLUME_SUITE_THEME": "dark", "PLUME_SUITE_LANG": "en"})
 try:
     time.sleep(1.0)
     a("open", path=photo)

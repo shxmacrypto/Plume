@@ -1,6 +1,6 @@
 [package]
 name = "plume-launcher"
-version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.1.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Launcher: Alt+Space to open any app, file, setting or calculation instantly."
@@ -29,6 +29,8 @@ windows = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
     "Win32_System_LibraryLoader",
     "Win32_System_Ole",
     "Win32_System_Power",

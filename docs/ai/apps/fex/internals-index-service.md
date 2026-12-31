@@ -17,7 +17,7 @@ Read this when you change how Plume FEx builds, keeps, saves, sleeps or queries 
 
 ## Shared object `SearchIndex`
 
-`index: RwLock<Index>`, `ready`, `progress` (`Progress`, shown in the status bar while building), `cancel`, `version` (incremented on every change: displayed results may be stale), `service` (join handle), `used` (last time a search needed it), `asleep`, `wanted`. Methods: `is_ready`, `sleeping`, `touch` (marks use; if asleep, sets `wanted`), `shutdown`.
+`index: RwLock<Index>`, `ready`, `progress` (`Progress`, shown in the status bar while building), `cancel`, `version` (incremented on every change: displayed results may be stale), `service` (join handle), `used` (last time a search needed it), `asleep`, `wanted`, `bell` (wakes the service while asleep), `bare` (drives without a journal), `look` (their folders to read again). Methods: `is_ready`, `sleeping`, `touch` (marks use; if asleep, sets `wanted` and rings), `is_bare`, `look_again`, `shutdown`.
 
 ## Which drives
 
@@ -36,15 +36,16 @@ Extra drives and `unfollowed` ones: added with `Index::add_root` when they appea
 3. `open`:
    - Load `index.bin`. Accepted only if its saved volume names equal the current followed roots, in order, and deleted items are less than 1/5 of the items. Then publish it at once (`publish` → `App::on_index_ready`), and catch each volume up from its saved journal position (`catch_up`). A volume with no position, or `usn::Read::Lost`, makes the index "not current".
    - Not current (or no file): note each volume's journal position, `index::build` all fixed drives (`unfollowed` included), `compute_rank`, publish, catch up from the noted positions (what changed during the walk), save.
-4. Main loop, every 100 ms, until cancel:
-   - asleep: if `wanted`, plan and `open` again (about half a second from the saved file), re-adopt extras, wake up;
+4. Main loop, every 100 ms, until cancel (asleep, it waits for the bell: no wake at all):
+   - asleep: once `wanted`, plan and `open` again (about half a second from the saved file), re-adopt extras, wake up;
    - every 10 s: `follow_extras`;
+   - `look`: the folders given to `look_again` are listed again at once (drives without a journal only): after a rename made here, and when `App::drop_gone` finds that a result is no longer there (asked after every search and after every return to the window);
    - every 1.5 s: `catch_up` each volume that has a position. `Ok(None)` (journal recreated) drops that volume's position: it is not followed until the next `open`;
    - save when changed and `SAVE_EVERY` elapsed;
    - unused for `IDLE`: save first if an extra drive brought something since the last save (no journal would give it back; if the save fails, those drives are read again at the next opening), clear `wanted`, `ready = false`, `asleep = true`, replace the index by an empty one (memory freed).
 5. On exit: save if changed, awake, and the last save is older than 120 s.
 
-`catch_up(volume, from)`: `usn::read` collects parent ids; keeps those known (`Index::dir_by_id`, asked for each root of this volume: an id says something on its own volume only); then loops in batches of `SYNC_BATCH`: paths read under a read lock, folders listed with no lock, `Index::deny` + `Index::sync_dirs` under a write lock; new folders are appended as fresh. Increments `version` if anything changed.
+`catch_up(volume, from)`: `usn::read` collects parent ids; keeps those known (`Index::dir_by_id`, asked for each root of this volume: an id says something on its own volume only); then loops in batches of `SYNC_BATCH`: paths read under a read lock, folders listed with no lock, `Index::deny` + `Index::sync_dirs` under a write lock; new folders are appended as fresh (`sync`, shared with `look`). Increments `version` if anything changed.
 
 `save`: writes volumes as `(root, journal or 0, next or -1)`, creates the folder, `Index::save` under a read lock. Errors ignored (the journal catches up next time).
 

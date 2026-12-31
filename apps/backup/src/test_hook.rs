@@ -10,13 +10,15 @@
 //!   {"cmd":"wheel","x":600,"y":400,"dy":-3}      the mouse wheel
 //!   {"cmd":"leave"}                              the mouse leaves the window (no hover left in a screenshot)
 //!   {"cmd":"env","key":"PLUME_TEST_FOLDER","value":"…"}   what the next folder dialog answers
-//!   {"cmd":"wait","timeout":30}                  waits until no backup runs or waits (and no restore)
+//!   {"cmd":"wait","timeout":30}                  waits until no backup runs or waits (nor a restore, nor a password)
 //!   {"cmd":"schedules","read":true}              checks the schedules now (read false: as when nobody looks at the window)
 //!   {"cmd":"devices"}                            as if a drive was plugged in
+//!   {"cmd":"shot","file":"C:/a.bmp"}             a picture of the window, taken where it is drawn (nothing on the screen
+//!                                                is needed); the file is there once it is whole
 //!   {"cmd":"quit"}                               quits for good (as "Quit" in the icon's menu)
 
 use crate::{sys, ui::App};
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -29,6 +31,23 @@ use std::{
 
 thread_local! {
     static QUIT: std::cell::RefCell<Option<Rc<Cell<bool>>>> = const { std::cell::RefCell::new(None) };
+    static SHOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
 }
 
 pub fn start(win: Window, quitting: Rc<Cell<bool>>) {
@@ -104,7 +123,7 @@ fn run(sender: &Sender, line: &str) -> String {
             let start = Instant::now();
             loop {
                 // a repaint in between, so the hits follow what changed
-                let busy = on_ui(sender, |app, _| json!(app.running.is_some() || !app.queue.is_empty() || app.restoring.is_some()));
+                let busy = on_ui(sender, |app, _| json!(app.running.is_some() || !app.queue.is_empty() || app.restoring.is_some() || app.unlocking));
                 if busy == json!(false) {
                     break json!({ "ok": true, "secs": start.elapsed().as_secs_f64() });
                 }
@@ -166,6 +185,11 @@ fn run(sender: &Sender, line: &str) -> String {
                 app.event(Event::Devices, cx);
                 json!({ "ok": true })
             }
+            "shot" => {
+                SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+                cx.repaint();
+                json!({ "ok": true })
+            }
             "quit" => {
                 QUIT.with(|q| {
                     if let Some(q) = q.borrow().as_ref() {
@@ -206,8 +230,10 @@ fn state(app: &mut App) -> Value {
                 "excludes": p.excludes,
                 "skip_temp": p.skip_temp,
                 "verify": p.verify,
+                "cloud": p.cloud,
                 "paused": p.paused,
                 "make_room": p.make_room,
+                "encrypted": p.lock.is_some(),
                 "present": app.present.get(&p.id),
                 "busy": app.busy(p.id),
                 "last_ok": st.last_ok,
@@ -229,12 +255,16 @@ fn state(app: &mut App) -> Value {
             "schedule": format!("{:?}", d.plan.schedule),
             "excludes": d.excludes,
             "keep_versions": d.plan.keep_versions,
+            "encrypt": d.encrypt,
         })),
+        "recovery": app.recovery.as_ref().map(|r| r.text.as_str()),
         "field": app.field.map(|f| format!("{f:?}")),
         "edit_open": app.win.edit_visible(),
         "confirm_delete": app.confirm_delete,
         "restore": {
             "plan": app.rplan,
+            "other": app.other,
+            "others": app.others.iter().map(|o| &o.0).collect::<Vec<_>>(),
             "browse": format!("{:?}", app.browse),
             "snaps": app.snaps.iter().map(|s| json!({ "stamp": s.stamp, "kind": format!("{:?}", s.kind), "time": s.time, "files": s.files, "path": s.path })).collect::<Vec<_>>(),
             "snap": app.snap,
@@ -251,9 +281,12 @@ fn state(app: &mut App) -> Value {
             "from": app.from().map(|s| s.stamp.clone()),
             // where "Restore to its place" would put the selection (shown under the list before the click)
             "place": app.restore_place(),
+            // the password is asked
+            "closed": app.closed().is_some(),
         },
         "states": (0..app.store.plans.len()).map(|i| format!("{:?}", app.plan_state(i, crate::engine::now()))).collect::<Vec<_>>(),
-        "errors_open": app.errors_of.is_some(),
+        "errors_open": app.errors_open(),
+        "not_back": app.not_back,
         "menu": app.menu.map(|m| format!("{:?}", m.kind)),
         "toast": app.toast.as_ref().map(|(t, _)| t.clone()),
         "autostart": app.autostart,

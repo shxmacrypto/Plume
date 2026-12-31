@@ -321,17 +321,19 @@ impl Board {
         });
     }
 
-    /// A key while typing. False: not one for the text.
-    pub fn type_key(&mut self, vk: u16, shift: bool) -> bool {
+    /// A key while typing. False: not one for the text. `ctrl`: the arrows go by words, the letters are not for it.
+    pub fn type_key(&mut self, vk: u16, shift: bool, ctrl: bool) -> bool {
         const BACK: u16 = 0x08;
         const RETURN: u16 = 0x0D;
         const ESCAPE: u16 = 0x1B;
         const END: u16 = 0x23;
         const HOME: u16 = 0x24;
         const LEFT: u16 = 0x25;
+        const UP: u16 = 0x26;
         const RIGHT: u16 = 0x27;
+        const DOWN: u16 = 0x28;
         const DELETE: u16 = 0x2E;
-        if self.typing.is_none() {
+        if self.typing.is_none() || ctrl && !(END..=DOWN).contains(&vk) {
             return false;
         }
         match vk {
@@ -350,8 +352,10 @@ impl Board {
                     t.remove(byte_at(t, *at));
                 }
             }),
+            LEFT | RIGHT if ctrl => self.edit_text(|t, at| *at = other_word(t, *at, vk == RIGHT)),
             LEFT => self.edit_text(|_, at| *at = at.saturating_sub(1)),
             RIGHT => self.edit_text(|t, at| *at = (*at + 1).min(t.chars().count())),
+            UP | DOWN => self.edit_text(|t, at| *at = other_line(t, *at, vk == DOWN)),
             HOME => self.edit_text(|_, at| *at = 0),
             END => self.edit_text(|t, at| *at = t.chars().count()),
             _ => return false,
@@ -414,6 +418,41 @@ fn fit(gfx: &Gfx, n: &mut model::Note) {
     }
 }
 
+/// The caret at `at`, one line lower or higher: as many letters from the start of the line, or its end. On the last line
+/// and on the first one: the end and the start of the text.
+fn other_line(s: &str, at: usize, down: bool) -> usize {
+    let mut starts = vec![0];
+    starts.extend(s.chars().enumerate().filter(|(_, c)| *c == '\n').map(|(i, _)| i + 1));
+    let all = s.chars().count();
+    let line = starts.iter().rposition(|b| *b <= at).unwrap_or(0);
+    let to = if down { line + 1 } else { line.wrapping_sub(1) };
+    let Some(start) = starts.get(to) else { return if down { all } else { 0 } };
+    let end = starts.get(to + 1).map_or(all, |n| n - 1);
+    (start + at - starts[line]).min(end)
+}
+
+/// The caret one word to the left or to the right.
+fn other_word(s: &str, at: usize, right: bool) -> usize {
+    let c: Vec<char> = s.chars().collect();
+    let mut at = at.min(c.len());
+    if right {
+        while at < c.len() && !c[at].is_whitespace() {
+            at += 1;
+        }
+        while at < c.len() && c[at].is_whitespace() {
+            at += 1;
+        }
+    } else {
+        while at > 0 && c[at - 1].is_whitespace() {
+            at -= 1;
+        }
+        while at > 0 && !c[at - 1].is_whitespace() {
+            at -= 1;
+        }
+    }
+    at
+}
+
 fn byte_at(s: &str, chars: usize) -> usize {
     s.char_indices().nth(chars).map_or(s.len(), |(i, _)| i)
 }
@@ -469,15 +508,15 @@ mod tests {
         for c in ["B", "o", "é", "n"] {
             b.type_text(c);
         }
-        assert!(b.type_key(0x25, false) && b.type_key(0x08, false), "left, backspace");
-        assert!(b.type_key(0x0D, true) && !b.type_key(0x70, false));
+        assert!(b.type_key(0x25, false, false) && b.type_key(0x08, false, false), "left, backspace");
+        assert!(b.type_key(0x0D, true, false) && !b.type_key(0x70, false, false) && !b.type_key(0x08, false, true));
         let text = |b: &Board| match &b.doc().notes[0].shape {
             Shape::Text { text, .. } => text.clone(),
             _ => String::new(),
         };
         assert_eq!(text(&b), "Bo\nn");
         assert!(b.caret().is_some());
-        assert!(b.type_key(0x0D, false) && b.typing.is_none());
+        assert!(b.type_key(0x0D, false, false) && b.typing.is_none());
         // the whole text is one step back
         assert!(b.undo());
         assert!(b.doc().notes.is_empty());
@@ -486,6 +525,17 @@ mod tests {
         b.end_typing();
         assert!(b.doc().notes.is_empty());
         assert_eq!(b.work.can(), (false, true));
+    }
+
+    #[test]
+    fn the_caret_by_lines_and_words() {
+        let s = "one two\n\nthrée";
+        let line = |at, down| other_line(s, at, down);
+        assert_eq!([line(6, false), line(6, true), line(8, true), line(8, false)], [0, 8, 9, 0]);
+        assert_eq!([line(12, false), line(12, true), line(14, true)], [8, 14, 14]);
+        let word = |at, right| other_word(s, at, right);
+        assert_eq!([word(0, true), word(4, true), word(14, true)], [4, 9, 14]);
+        assert_eq!([word(14, false), word(9, false), word(4, false), word(0, false)], [9, 4, 0, 0]);
     }
 
     #[test]

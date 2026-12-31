@@ -301,7 +301,9 @@ if "focus" in PARTS:
     try:
         x.add_account(server, 1)
         h = window_of(x.p.pid)
-        scale = U32.GetDpiForWindow(h) / 96.0
+        client = wintypes.RECT(); U32.GetClientRect(h, ctypes.byref(client))
+        # (a unit of the layout as this program sees the window: 1 when Windows scales for it, the scale of the screen if not)
+        scale = client.right / x.state()["lay"]["w"]
 
         def focus():
             x.state()   # (the messages before it are read)

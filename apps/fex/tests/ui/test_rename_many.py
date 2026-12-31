@@ -63,6 +63,23 @@ try:
     s = x.state()
     check("one file: no box", s["sheet"] is None and s["edit"].startswith("Rename"), s["edit"])
     x.editkey(VK["ESC"])
+    # the message is about the last thing done: something else done while it shows takes its button away
+    pick(["IMG_1.jpg", "img_2.jpg"])
+    x.key(VK["F2"])
+    x.wait(lambda s: s["sheet"], what="the box")
+    time.sleep(0.3)
+    x.click("BatchWay(0)")
+    x.edit("Two")
+    x.click("SheetOk")
+    x.wait(lambda s: s["toast_undo"], what="the message of the two files")
+    x.wait(lambda s: "Two 1.jpg" in s["visible"], what="the two names")
+    n = x.state()["undo"]
+    pick(["a1.txt"])
+    x.key(VK["F2"])
+    x.edit("one")
+    x.editkey(VK["ENTER"])
+    s = x.wait(lambda s: s["undo"] == n + 1, what="the other rename")
+    check("the button of the message can not undo something else", not s["toast_undo"], s["toast"])
 finally:
     x.close()
 check.done()

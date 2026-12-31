@@ -465,7 +465,7 @@ impl Stage {
         const DELETE: u16 = 0x2E;
         self.words = None;
         self.caret = true;
-        if !m.ctrl && self.board.type_key(vk, m.shift) {
+        if self.board.type_key(vk, m.shift, m.ctrl) {
             return (true, None);
         }
         let there = self.ready();
@@ -945,6 +945,37 @@ mod tests {
         s.key(&v[0], 0x0D, NONE);
         assert!(s.board.typing.is_none());
         assert!(matches!(&s.board.doc().notes[0].shape, Shape::Text { text, .. } if text == "Bonjour"));
+    }
+
+    /// The arrows are the text's while it is typed: the area does not move under it.
+    #[test]
+    fn the_arrows_stay_in_the_text() {
+        let (mut s, v) = stage();
+        s.choose(px(100, 100, 400, 300));
+        s.key(&v[0], b'T' as u16, NONE);
+        let sh = Shown::default();
+        s.down(&v[0], &sh, pt(150.0, 160.0), Button::Left, 1);
+        s.up(&v[0], &sh, pt(150.0, 160.0));
+        let shift = Mods { ctrl: false, shift: true, alt: false };
+        for c in "first".chars() {
+            s.typed(c);
+        }
+        s.key(&v[0], 0x0D, shift);
+        for c in "ab".chars() {
+            s.typed(c);
+        }
+        for (vk, m) in [(0x26, NONE), (0x28, NONE), (0x26, NONE), (0x25, CTRL), (0x27, CTRL), (0x26, shift)] {
+            assert_eq!(s.key(&v[0], vk, m), (true, None));
+        }
+        assert_eq!(s.area, Some(px(100, 100, 400, 300)));
+        // (up from the end of the second line, down, up, one word back, one forward, up again from the first line)
+        s.typed('>');
+        s.key(&v[0], 0x28, NONE);
+        s.typed('!');
+        s.key(&v[0], 0x0D, NONE);
+        assert!(matches!(&s.board.doc().notes[0].shape, Shape::Text { text, .. } if text == ">first\na!b"), "{:?}", s.board.doc().notes[0].shape);
+        s.key(&v[0], 0x26, NONE);
+        assert_eq!(s.area, Some(px(100, 99, 400, 300)), "typed: the arrows are the area's again");
     }
 
     #[test]

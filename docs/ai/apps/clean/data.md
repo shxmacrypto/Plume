@@ -16,6 +16,7 @@ Only `settings.json` in `settings::data_dir()` = `PLUME_CLEAN_DIR`, else `%LOCAL
 | `old_days` | u32 | 90 | `OLD_DAYS` = 30, 90, 180, 365 | age of an old download |
 | `large_mb` | u64 | 500 | `LARGE_MB` = 100, 500, 1000, 4000 | MB (×1,000,000 bytes) from which a file is large |
 | `dup_mb` | u64 | 10 | `DUP_MB` = 1, 10, 100, 1000 | MB from which files are compared for duplicates |
+| `never` | list of strings | empty | full paths | files and folders never suggested (`clean::Alone`), nor what is in them |
 
 A file with only some keys keeps the defaults for the rest (test `defaults_and_partial_files`). The `set` test command can store any value, including one outside the arrays.
 

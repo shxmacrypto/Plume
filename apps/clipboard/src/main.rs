@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod clip;
+mod color;
 mod crypto;
 mod detect;
 mod hotkey;
@@ -19,6 +20,7 @@ mod input;
 mod model;
 mod ocr;
 mod origin;
+mod page;
 mod settings;
 mod store;
 mod sys;

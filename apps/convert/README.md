@@ -14,15 +14,17 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
   - **For phone**: MP4, H.264 + AAC, at most 1080p, fast start.
   - **For Discord**: stays under 10, 20 or 50 MB. Two passes at a bitrate worked out from the length; if the result
     is still too big, it tries again a little smaller.
-  - **Smaller file**: H.264 at a lower constant quality, at most 1080p.
+  - **Smaller file**: H.264 at a lower constant quality, at most 1080p; a file that is already light still gets lighter.
   - **Audio only**: MP3, M4A, WAV, FLAC or OGG.
   - **GIF**: from a video (10, 15 or 24 fps, 320 to 800 px, with its own palette) or from photos. One photo makes
     a still GIF. Several photos make one animated GIF (a slideshow in name order, "photo 2" before "photo 10"), each
     shown 0.5 to 5 s, in a loop or once, centred on black at the size of the largest. "One GIF each" makes a still
     GIF of every photo instead.
-  - **Images**: WebP, JPEG, PNG, BMP, TIFF or ICO, with a quality and a longest side.
+  - **Images**: WebP, JPEG, PNG, BMP, TIFF or ICO, with a quality and a longest side. HEIC photos of an iPhone are read even when
+    Windows has no codec for them (by FFmpeg).
   - **Extract frames**: every frame, 10 a second, 1 a second, every 5 or 10 s, as PNG or JPEG, in a new folder.
-  - **Trim**: start and end typed as `1:23` or seconds; exact (encodes again) or fast (copies).
+  - **Trim**: the film is shown, with two handles to drag and the pictures where the cut starts and ends; the times can also be
+    typed, as `1:23` or seconds; exact (encodes again) or fast (copies).
   - **Mute**, **Rotate** (90° right, 180°, 90° left).
   - **Advanced**: container (MP4, MKV, WebM, MOV), video codec (H.264, H.265, VP9, AV1, copy), audio codec (AAC,
     MP3, Opus, FLAC, copy, none), resolution, frame rate, quality or bitrate, audio bitrate, sample rate.
@@ -30,11 +32,12 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
   the card's encoder fails, the same job runs again on the processor by itself.
 - **Folders**: the videos, sounds and pictures of a dropped folder and its sub-folders are added (at most 5,000); in a
   chosen results folder they keep the same sub-folders.
-- HDR films are brought to ordinary colours when they are encoded again; the cover of a song follows to MP3, M4A and
-  FLAC; the PC does not fall asleep during a conversion, and closing the window meanwhile asks first.
+- HDR films are brought to ordinary colours when they are encoded again; films with wide pixels (DVD, DV) keep the shape seen
+  on the screen; the cover of a song follows to MP3, M4A and FLAC; the PC does not fall asleep during a conversion, and closing the window meanwhile asks first.
 - **Output**: next to the original, or in a chosen folder, named `name (converted).ext`. Nothing is ever
   overwritten: the name is taken by creating the file first, and `(converted 2)`, `(converted 3)`… follow. A
   cancelled or failed job removes only what it created.
+- The results can have the dates of the originals instead of today's (in the settings).
 - Videos and sounds: metadata kept (or stripped, in the settings). Pictures are written without their metadata
   (EXIF, GPS), turned upright from their EXIF orientation.
 - **Explorer menu** (optional, in the settings): "Convert with Plume" on a right-click, for the current user only
@@ -46,9 +49,9 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
 
 - Videos and sounds: FFmpeg and ffprobe run as hidden child processes (`CREATE_NO_WINDOW`) at below-normal priority,
   with `-progress pipe:1` read for the progress bar.
-- Pictures: WIC (Windows Imaging Component) reads anything Windows can read (HEIC when its codec is installed) and
+- Pictures: WIC (Windows Imaging Component) reads anything Windows can read (the rest goes through FFmpeg) and
   writes PNG, JPEG, BMP, TIFF and ICO (PNG-compressed sizes 16 to 256). WebP is written by FFmpeg from a PNG.
-- Photos to GIF: WIC reads each photo (turned upright, so HEIC works too when its codec is installed) into PNG
+- Photos to GIF: WIC reads each photo (turned upright, HEIC too) into PNG
   frames of one size in a temporary folder; FFmpeg makes the GIF with one palette per frame, then the folder is
   removed.
 - Files: `ffmpeg.rs` (probe, command lines of every preset, size-target math, progress, hardware), `image.rs` (WIC),
@@ -59,8 +62,8 @@ Drop a file, get it in the format you need. A light native Windows app (Rust, Di
 
 Only the FFmpeg download: right after Plume Convert is installed from Plume Suite (Plume Suite runs
 `plume-convert.exe --install-tools`, this app's own download below; on a metered connection only after a second
-click there; an install by PlumeSetup.exe, winget or an update downloads nothing), otherwise the first time a video or
-a sound is converted (or with "Download now" in the settings):
+click there; an install by PlumeSetup.exe, winget or an update downloads nothing), otherwise the first time a video, a
+sound or a photo that Windows cannot read is converted (or with "Download now" in the settings):
 gyan.dev's FFmpeg 9.1 "essentials" build, pinned in `tools.rs` to
 `https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip` (about 115 MB) and to
 its published SHA-256: the archive is checked in memory and refused (nothing written) when it differs. From it `ffmpeg.exe` and
@@ -74,7 +77,7 @@ and codes are in `crates/plume-update/src/tools.rs`.
 
 ## Data
 
-`%LOCALAPPDATA%\Plume\Convert\settings.json`: theme, language, output folder, metadata, graphics card, the last
+`%LOCALAPPDATA%\Plume\Convert\settings.json`: theme, language, output folder, metadata, dates, graphics card, the last
 preset and its choices.
 
 ## Tests

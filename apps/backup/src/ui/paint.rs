@@ -30,7 +30,7 @@ const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-backup-256.pn
 /// Inside a card.
 pub const PAD: f32 = 18.0;
 /// A row of a settings card.
-const ROW: f32 = 60.0;
+pub const ROW: f32 = 60.0;
 /// The widest a page gets.
 const WIDE: f32 = 920.0;
 
@@ -186,7 +186,7 @@ impl App {
     }
 
     /// Row `i` of a settings card with a switch.
-    fn switch_row(&mut self, c: &mut Canvas, card: Rect, (i, row): (usize, f32), (title, sub): (&str, &str), on: bool, id: Id) {
+    pub(super) fn switch_row(&mut self, c: &mut Canvas, card: Rect, (i, row): (usize, f32), (title, sub): (&str, &str), on: bool, id: Id) {
         let r = c.setting(card, i, row, title, sub, parts::TOGGLE_W);
         c.toggle(r, title, self.st(id).on(on), &id);
         // (the whole row answers)
@@ -226,14 +226,17 @@ impl App {
                 let text = self.field_text(f);
                 let select = Some((0, text.encode_utf16().count()));
                 let bg = t.fill.over(on);
-                let st = EditStyle { fg: t.t1, bg, size: 13.0, select, placeholder: placeholder.to_string(), password: false, multiline: false };
+                let st = EditStyle { fg: t.t1, bg, size: 13.0, select, placeholder: placeholder.to_string(), password: f.secret(), multiline: false };
                 self.win.edit_show(inner, &text, &st);
                 self.win.edit_focus();
             } else {
                 self.win.edit_place(inner);
             }
         } else {
-            let text = self.field_text(f);
+            let mut text = self.field_text(f);
+            if f.secret() {
+                text = "\u{25CF}".repeat(text.chars().count());
+            }
             let (words, ink) = if text.is_empty() { (placeholder, t.t3) } else { (text.as_str(), t.t1) };
             c.text(words, inner, Font::Body, ink, Align::Left);
         }
@@ -264,8 +267,11 @@ impl App {
             self.hits.add(r, id);
         }
         self.paint_menu(c, cx);
-        if self.errors_of.is_some() {
+        if self.errors_open() {
             self.paint_errors(c, cx);
+        }
+        if self.recovery.is_some() {
+            self.paint_recovery(c, cx);
         }
         if self.confirm_delete {
             let name = self.draft.as_ref().map(|d| d.plan.name.clone()).unwrap_or_default();
@@ -399,8 +405,14 @@ impl App {
         let mut help: Vec<(Btn, Id)> = Vec::new();
         match state {
             State::Skipped(_) => help.push((Btn::new(tr("See them")), Id::Errors(i))),
+            State::Cloud(_) => {
+                help.push((Btn::new(tr("Download and back up")), Id::CloudYes(i)));
+                help.push((Btn::new(tr("Leave them out")), Id::CloudNo(i)));
+            }
             State::Failed(f) => {
-                if !matches!(f, Fail::DestMissing | Fail::Io(_) | Fail::OtherPc) {
+                if *f == Fail::Locked {
+                    help.push((Btn::new(tr("Type the password")), Id::Open(i)));
+                } else if !matches!(f, Fail::DestMissing | Fail::Io(_) | Fail::OtherPc) {
                     help.push((Btn::new(tr("Edit the plan")), Id::Fix(i)));
                 }
                 // (the buttons go from right to left: the remedy comes first)
@@ -432,7 +444,7 @@ impl App {
         let col = match state {
             State::Running | State::Fresh => t.accent,
             State::Failed(_) => t.red,
-            State::Skipped(_) | State::Away | State::Old(_) => t.orange,
+            State::Changed | State::Skipped(_) | State::Cloud(_) | State::Away | State::Old(_) => t.orange,
             _ => t.t3,
         };
         let disc = rect(x, card.y + PAD, 44.0, 44.0);
@@ -670,18 +682,24 @@ impl App {
         }
         y += h + 24.0;
 
+        y = self.paint_encryption(c, x, y, w, under);
+
         // leave out
         y = c.group_title(x, y, w, tr("Leave out"));
         let fh = 16.0 + parts::FIELD_H + 4.0;
-        c.card(rect(x, y, w, fh + 2.0 * ROW));
+        c.card(rect(x, y, w, fh + 3.0 * ROW));
         self.field(c, rect(ix, y + 16.0, iw, parts::FIELD_H), Field::Excludes, tr("Patterns, for example *.iso, node_modules, Videos/Raw"), under);
-        let rows = rect(x, y + fh, w, 2.0 * ROW);
+        let rows = rect(x, y + fh, w, 3.0 * ROW);
         let temp = (tr("Skip temporary files"), tr("*.tmp, ~$ files of Office, Thumbs.db, unfinished downloads…"));
         self.switch_row(c, rows, (0, ROW), temp, plan.skip_temp, Id::SkipTemp);
         c.hline(ix, rows.y + ROW, iw, t.sep);
+        let cloud =
+            (tr("Back up files that are only in the cloud"), tr("OneDrive and others can keep a file online only. Backing it up downloads it to this PC."));
+        self.switch_row(c, rows, (1, ROW), cloud, plan.cloud == Some(true), Id::Cloud);
+        c.hline(ix, rows.y + 2.0 * ROW, iw, t.sep);
         let check = (tr("Check each copy"), tr("Reads every copied file back and compares it with the original. Slower."));
-        self.switch_row(c, rows, (1, ROW), check, plan.verify, Id::Verify);
-        y += fh + 2.0 * ROW + 24.0;
+        self.switch_row(c, rows, (2, ROW), check, plan.verify, Id::Verify);
+        y += fh + 3.0 * ROW + 24.0;
 
         // pause
         let card = c.rows_card(x, y, w, 1, ROW);
@@ -762,7 +780,7 @@ impl App {
         let now = engine::now();
         let (labels, ticked): (Vec<String>, usize) = match menu.kind {
             MenuKind::Lang => (lang_choices().iter().map(|l| l.1.to_string()).collect(), lang_index(&self.set.lang)),
-            MenuKind::Plans => (self.store.plans.iter().map(|p| p.name.clone()).collect(), self.rplan),
+            MenuKind::Plans => (self.shown_names(), self.other.map_or(self.rplan, |k| self.store.plans.len() + k)),
             MenuKind::History => {
                 let cur = self.selected_version().and_then(|v| self.history.iter().position(|h| h == v));
                 (self.history.iter().map(|h| format!("{}  ·  {}", i18n::when(h.2, now), i18n::size(h.1))).collect(), cur.unwrap_or(usize::MAX))
@@ -772,7 +790,7 @@ impl App {
         let ids: Vec<Id> = (0..items.len())
             .map(|k| match menu.kind {
                 MenuKind::Lang => Id::Lang(k as u8),
-                MenuKind::Plans => Id::RPlan(k),
+                MenuKind::Plans => self.shown_id(k),
                 MenuKind::History => Id::Hist(k),
             })
             .collect();
@@ -784,23 +802,32 @@ impl App {
         }
     }
 
-    /// The files the last backup of a plan had to leave out, and why.
+    /// The files the last backup of a plan had to leave out, and why; or those a restore could not put back.
     fn paint_errors(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let t = self.theme.clone();
-        let Some(id) = self.errors_of else { return };
-        let list = self.store.state(id).last.map(|l| l.report.errors).unwrap_or_default();
+        let (list, title, sub) = match self.errors_of {
+            Some(id) => (
+                self.store.state(id).last.map(|l| l.report.errors).unwrap_or_default(),
+                tr("Files left out of the last backup"),
+                tr("They were open in another program, or could not be read. Their previous copy, if there was one, is kept."),
+            ),
+            None => (
+                self.not_back.clone(),
+                tr("Files that could not be restored"),
+                tr("They could not be read from the backup, or written where they go. The backup still holds what it held."),
+            ),
+        };
         let veil = c.veil(cx.w, cx.h, &"errors");
         self.hits.clear();
         self.hits.add(rect(0.0, 0.0, cx.w, cx.h), Id::Inert);
         let w = (cx.w - 80.0).min(680.0);
         let row = 46.0;
-        let sub = tr("They were open in another program, or could not be read. Their previous copy, if there was one, is kept.");
         let sh = c.text_height(sub, w - 48.0, Font::Body);
         let top = 24.0 + 26.0 + 6.0 + sh + 16.0;
         let foot = 16.0 + parts::BTN_H + 24.0;
         let h = (top + list.len() as f32 * row + foot).min(cx.h - 80.0);
         let b = c.sheet_at(rect(((cx.w - w) / 2.0).round(), ((cx.h - h) / 2.0).round(), w, h), veil);
-        c.text(tr("Files left out of the last backup"), rect(b.x + 24.0, b.y + 24.0, w - 48.0, 26.0), Font::Large, t.t1, Align::Left);
+        c.text(title, rect(b.x + 24.0, b.y + 24.0, w - 48.0, 26.0), Font::Large, t.t1, Align::Left);
         c.text_block(sub, rect(b.x + 24.0, b.y + 56.0, w - 48.0, sh), Font::Body, t.t2);
         let area = rect(b.x + 12.0, b.y + top, w - 24.0, h - top - foot);
         let mut y = self.begin_zone(c, Zone::Errors, area);
@@ -808,7 +835,7 @@ impl App {
             if y + row > area.y && y < area.bottom() {
                 let path = fit_middle(c, &engine::shown(path), Font::Body, area.w - 40.0);
                 c.text(&path, rect(area.x + 12.0, y + 4.0, area.w - 30.0, 20.0), Font::Body, t.t1, Align::Left);
-                let why = if why == engine::TOO_BIG { tr(engine::TOO_BIG).into() } else { engine::shown(why) };
+                let why = engine::REASONS.iter().find(|r| *r == why).map_or_else(|| engine::shown(why), |r| tr(r).into());
                 c.text(&why, rect(area.x + 12.0, y + 23.0, area.w - 30.0, 18.0), Font::Small, t.t3, Align::Left);
             }
             y += row;
@@ -821,7 +848,7 @@ impl App {
     }
 
     /// Over a dialog the window's own buttons stay.
-    fn caption_hits(&mut self, cx: &PaintCx) {
+    pub(super) fn caption_hits(&mut self, cx: &PaintCx) {
         for (k, id) in [Id::Min, Id::Max, Id::Close].into_iter().enumerate() {
             self.hits.add(rect(cx.w - (3 - k) as f32 * parts::CAPTION_W, 0.0, parts::CAPTION_W, parts::CAPTION_H), id);
         }

@@ -67,6 +67,7 @@
       <button data-a="kbd" data-i-title="t_kbd" title="Keyboard"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9"/></svg></button>
       <button data-a="keys" data-i-title="t_keys" title="More keys"><b>Ctrl</b></button>
       <button id="clipbtn" data-a="clip" data-i-title="t_clip" title="Clipboard" hidden><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 14h5"/></svg></button>
+      <button id="filesbtn" data-a="files" data-i-title="t_files" title="Files" hidden><svg viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4M12 17.5v-6M9.5 13.5l2.5-2.5 2.5 2.5"/></svg></button>
       <button id="screens" data-a="screen" data-i-title="t_screen" title="Next screen" hidden><b>1/2</b></button>
       <button data-a="rclick" data-i-title="t_rclick" title="Next tap is a right-click"><svg viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 3v7M12 10h5.5"/></svg></button>
       <button id="full" data-a="fs" data-i-title="t_fs" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -74,5 +75,20 @@
     </nav>
   </div>
 </section>
+
+<div id="files" class="clip files" role="dialog" aria-label="Files" data-i-aria="t_files" hidden>
+  <p class="filetitle" data-i="t_files">Files</p>
+  <p id="filesay" class="clipsay" role="status" aria-live="polite"></p>
+  <progress id="filebar" max="100" value="0" aria-label="Files" data-i-aria="t_files" hidden></progress>
+  <ul id="filelist" class="filelist" hidden></ul>
+  <div class="cliprow">
+    <button id="filestop" data-f="stop" data-i="f_stop" hidden>Stop</button>
+    <button id="fileno" data-f="no" data-i="f_no" hidden>No, thanks</button>
+    <button id="filetake" data-f="take" class="main" data-i="f_take" hidden>Receive</button>
+    <button id="filesend" data-f="pick" class="main" data-i="f_pick">Send files to the PC</button>
+  </div>
+  <input id="filepick" type="file" multiple hidden>
+  <button data-f="close" class="x" data-i-title="c_close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
 </body>
 </html>

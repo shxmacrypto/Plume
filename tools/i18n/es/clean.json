@@ -156,5 +156,13 @@
  "153": "Los programas guardan aquí sus ajustes y datos: alguno podría perder los suyos.",
  "154": "OneDrive también lo elimina de tus otros dispositivos.",
  "155": "¿Enviar a la papelera de reciclaje?",
- "156": "Enviar"
+ "156": "Enviar",
+ "158": "OneDrive también elimina sus archivos de tus otros dispositivos.",
+ "159": "Los archivos se eliminan definitivamente: la papelera de reciclaje de esta cuenta no es la tuya.",
+ "160": "Esta ventana tiene los permisos de otra cuenta: solo limpia los archivos propios de Windows. Para limpiar los tuyos, ciérrala y vuelve a abrir Plume Clean.",
+ "161": "No sugerirlo nunca",
+ "162": "No sugerir nunca su carpeta",
+ "163": "Nunca sugeridos",
+ "164": "Volver a sugerir",
+ "165": "«{name}» no se volverá a sugerir. La lista está en Configuración."
 }

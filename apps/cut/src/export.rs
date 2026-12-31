@@ -153,6 +153,27 @@ pub fn run(p: &Project, spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> 
     }
 }
 
+/// One frame of the project as a picture beside the videos exported, as large as they are. Returns its file.
+pub fn picture(p: &Project, spec: &Spec, frame: i64) -> Result<PathBuf, String> {
+    let (w, h) = render::out_size(spec.aspect.unwrap_or(p.aspect), spec.short);
+    let out = reserve(&spec.dir, &p.name, "png").map_err(|e| e.to_string())?;
+    for m in p.media.iter().filter(|m| !m.missing) {
+        let _ = source::look(&m.path);
+    }
+    let plan = render::plan_range(p, frame, frame + 1, w, h, &Target::Picture { path: out.clone() });
+    let made = go(&plan, &Ctl::default(), &mut |_| {}).and_then(|_| match fs::metadata(&out) {
+        Ok(m) if m.len() > 0 => Ok(()),
+        _ => Err("FFmpeg stopped with an error".into()),
+    });
+    match made {
+        Ok(()) => Ok(out),
+        Err(e) => {
+            let _ = fs::remove_file(&out);
+            Err(e)
+        }
+    }
+}
+
 /// Makes the whole film into `out`, with one encoder. `at` gets the part done, 0..1.
 fn make(p: &Project, (w, h): (u32, u32), out: &Path, (codec, hw): (Codec, Option<Hw>), ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> {
     let parts = render::parts(p);

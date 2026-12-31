@@ -1,7 +1,7 @@
 //! What happens between a game, the key and a clip: a game comes to the front and its last moments are kept; the key is
 //! pressed and they are written; the game goes and the memory is given back.
 
-use super::{App, Do, Making, Part, State, Where, trouble};
+use super::{App, Do, Making, Part, State, Then, Where, trouble};
 use crate::{
     chime,
     cost::Meter,
@@ -331,7 +331,7 @@ impl App {
         }
         let (target, pid) = match &self.flow.game {
             #[cfg(feature = "test-hook")]
-            Some(g) if g.hwnd == 0 => (self.screen(engine::main_screen()), None),
+            Some(g) if g.hwnd == 0 || std::env::var_os("PLUME_REPLAY_MADE_UP").is_some() => (self.screen(engine::main_screen()), None),
             Some(g) => (Target::Window(g.hwnd), Some(g.pid)),
             None if self.flow.desktop => (self.screen(engine::main_screen()), None),
             None => {
@@ -900,15 +900,16 @@ impl App {
                 }
             }
             Do::Try => self.try_it(),
-            Do::Part { id, part } => self.make(id, part, Make::Part, false),
+            Do::Part { id, part } => self.make(id, part, Make::Part, Then::Clip),
+            Do::Trim { id, part } => self.make(id, part, Make::Part, Then::Place),
             Do::Copy { id, part: None } => ops::copy(&mut self.core, &[id]),
-            Do::Copy { id, part } => self.make(id, part, Make::Part, true),
-            Do::Tall { id, part, at } => self.make(id, part, Make::Tall { at }, false),
+            Do::Copy { id, part } => self.make(id, part, Make::Part, Then::Copy),
+            Do::Tall { id, part, at } => self.make(id, part, Make::Tall { at }, Then::Clip),
             Do::Small { id, part } => {
                 let limit = self.core.set.small_mb as u64 * 1_000_000;
                 match self.core.library.get(id) {
                     Some(c) if part.is_none() && c.size <= limit => ops::copy(&mut self.core, &[id]),
-                    _ => self.make(id, part, Make::Under(limit), true),
+                    _ => self.make(id, part, Make::Under(limit), Then::Copy),
                 }
             }
             Do::StopMaking => self.core.making = None,
@@ -939,7 +940,7 @@ impl App {
                 self.core.live.trying = None;
                 self.tried(r, cx);
             }
-            Msg::Made(n, r) => self.made(n, r),
+            Msg::Made(n, r) => self.made(n, r, cx),
             _ => {}
         }
         self.tick(cx);
@@ -968,7 +969,8 @@ impl App {
         });
     }
 
-    fn make(&mut self, id: u64, part: Option<(f64, f64)>, make: Make, copy: bool) {
+    fn make(&mut self, id: u64, part: Option<(f64, f64)>, make: Make, then: Then) {
+        let copy = then == Then::Copy;
         if self.core.making.is_some() {
             return self.core.complain(tr("Another clip is still being made."));
         }
@@ -988,16 +990,17 @@ impl App {
         let job = Job { file: c.path.clone(), from, until, make, to: files::free_path(&dir, &stem, "mp4"), title: c.title.clone() };
         self.flow.jobs += 1;
         let n = self.flow.jobs;
-        self.core.making = Some(Making { id, work: Work::start(job, move |r| msg::post(Msg::Made(n, r))), copy });
+        self.core.making = Some(Making { id, work: Work::start(job, move |r| msg::post(Msg::Made(n, r))), then });
     }
 
-    fn made(&mut self, n: u64, r: Result<PathBuf, Fail>) {
+    fn made(&mut self, n: u64, r: Result<PathBuf, Fail>, cx: &mut Cx) {
         if n != self.flow.jobs {
             return;
         }
         let Some(m) = self.core.making.take() else { return };
         match r {
-            Ok(p) if m.copy => {
+            Ok(p) if m.then == Then::Place => self.trimmed(m.id, &p, cx),
+            Ok(p) if m.then == Then::Copy => {
                 let size = std::fs::metadata(&p).map_or(0, |m| m.len());
                 if ops::copy_files(&self.core, &[p]) {
                     self.core.say(fill(tr("Copied, {}: paste it where you want."), &[&mb(size)]));
@@ -1016,6 +1019,16 @@ impl App {
                 Fail::TooLong => tr("Too long for that size: keep a shorter part."),
                 _ => tr("The disk refused the new file. Is it full?"),
             }),
+        }
+    }
+
+    /// The part takes the place of its clip. The page that shows the clip lets go of the file, then shows what is there now.
+    fn trimmed(&mut self, id: u64, new: &Path, cx: &mut Cx) {
+        let was = (self.at == Where::Clip(id)).then(|| self.clip.put_down(&mut self.core, cx));
+        let now = ops::trim(&mut self.core, id, new);
+        if let Some(was) = was {
+            self.at = Where::Clip(now.unwrap_or(id));
+            self.clip.come_back(now, was, &mut self.core, cx);
         }
     }
 

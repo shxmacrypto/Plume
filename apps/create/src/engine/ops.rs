@@ -2,7 +2,7 @@
 //! snapping of a moved layer to the canvas, the other layers and the grid.
 
 use super::{
-    doc::{Doc, Id, Kind, Layer, Xf},
+    doc::{Doc, Id, Kind, Layer, Xf, norm_deg},
     project::MAX_CANVAS,
 };
 
@@ -61,6 +61,51 @@ pub fn onto_canvas(layers: &mut [Layer], w: u32, h: u32) {
     for l in layers {
         l.translate(dx, dy);
     }
+}
+
+/// The shift of layers about to move, brought to whole pixels when there is a photo at its own size among them (the
+/// first one counts): moved by a part of a pixel, it would be softened all over.
+pub fn sharp<'a>(layers: impl IntoIterator<Item = &'a Layer>, dx: f32, dy: f32) -> (f32, f32) {
+    fn photo(l: &Layer) -> Option<(f32, f32)> {
+        match &l.kind {
+            Kind::Group(c) => c.iter().find_map(photo),
+            Kind::Image(i) => {
+                let own = (l.xf.w - i.px.w as f32).abs() < 0.01 && (l.xf.h - i.px.h as f32).abs() < 0.01;
+                let straight = (l.xf.rot / 90.0 - (l.xf.rot / 90.0).round()).abs() < 1e-4;
+                let b = l.xf.bounds(0.0);
+                (own && straight).then_some((b.0, b.1))
+            }
+            _ => None,
+        }
+    }
+    match layers.into_iter().find_map(photo) {
+        Some((x, y)) => ((x + dx).round() - x, (y + dy).round() - y),
+        None => (dx, dy),
+    }
+}
+
+/// Turns the whole picture by a quarter turn (`right`: clockwise), the canvas with it. Nothing is drawn again: every
+/// layer keeps its pixels, and four turns give back the same document.
+pub fn quarter_turn(doc: &mut Doc, right: bool) {
+    fn turn(l: &mut Layer, w: f32, h: f32, right: bool) {
+        (l.xf.cx, l.xf.cy) = turned((l.xf.cx, l.xf.cy), w, h, right);
+        l.xf.rot = norm_deg(l.xf.rot + if right { 90.0 } else { -90.0 });
+        if let Kind::Group(c) = &mut l.kind {
+            for x in c {
+                turn(x, w, h, right);
+            }
+        }
+    }
+    let (w, h) = (doc.w, doc.h);
+    for l in &mut doc.layers {
+        turn(l, w as f32, h as f32, right);
+    }
+    (doc.w, doc.h) = (h, w);
+}
+
+/// Where a point of a `w` × `h` canvas goes with a quarter turn.
+pub fn turned(p: (f32, f32), w: f32, h: f32, right: bool) -> (f32, f32) {
+    if right { (h - p.1, p.0) } else { (p.1, w - p.0) }
 }
 
 /// Moves a layer one place up (towards the top, `up`) or down in its list. False if it cannot.
@@ -194,6 +239,7 @@ pub fn align(doc: &mut Doc, ids: &[Id], to: AlignTo) {
     } else {
         boxes.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |a, (_, b)| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
     };
+    let across = matches!(to, AlignTo::Left | AlignTo::HCenter | AlignTo::Right);
     for (id, b) in boxes {
         let (dx, dy) = match to {
             AlignTo::Left => (target.0 - b.0, 0.0),
@@ -204,7 +250,8 @@ pub fn align(doc: &mut Doc, ids: &[Id], to: AlignTo) {
             AlignTo::VCenter => (0.0, (target.1 + target.3) / 2.0 - (b.1 + b.3) / 2.0),
         };
         if let Some(l) = doc.find_mut(id).filter(|l| !l.locked) {
-            l.translate(dx, dy);
+            let to = sharp([&*l], dx, dy);
+            l.translate(if across { to.0 } else { 0.0 }, if across { 0.0 } else { to.1 });
         }
     }
 }
@@ -228,9 +275,9 @@ pub fn distribute(doc: &mut Doc, ids: &[Id], horizontal: bool) {
         let d = at - lo(&b);
         if let Some(l) = doc.find_mut(id).filter(|l| !l.locked) {
             if horizontal {
-                l.translate(d, 0.0);
+                l.translate(sharp([&*l], d, 0.0).0, 0.0);
             } else {
-                l.translate(0.0, d);
+                l.translate(0.0, sharp([&*l], 0.0, d).1);
             }
         }
         at += size(&b) + gap;
@@ -432,6 +479,94 @@ mod tests {
             let back = crate::engine::project::from_str(&crate::engine::project::to_string(&d)).unwrap();
             assert_eq!((back.w, back.h), (MAX_CANVAS, MAX_CANVAS));
         }
+    }
+
+    /// A photo at its own size stays on whole pixels, wherever it is moved, centred or spread; the others go anywhere.
+    #[test]
+    fn a_photo_moves_by_whole_pixels() {
+        use crate::engine::{doc::ImageL, img::Img};
+        let photo = |x: f32, y: f32, w: f32, rot: f32| {
+            let px = std::sync::Arc::new(Img::filled(51, 31, [1, 2, 3, 255]));
+            let mut xf = Xf::new(x + w / 2.0, y + 15.5 * w / 51.0, w, 31.0 * w / 51.0);
+            xf.rot = rot;
+            Layer::new(9, "p", xf, Kind::Image(ImageL { px, key: 0 }))
+        };
+        assert_eq!(sharp([&photo(10.0, 20.0, 51.0, 0.0)], 3.4, -7.6), (3.0, -8.0));
+        // on its side its corner was between two pixels: brought back
+        let mut side = photo(10.0, 20.0, 51.0, 90.0);
+        let d = sharp([&side], 0.2, 0.0);
+        side.translate(d.0, d.1);
+        let b = side.xf.bounds(0.0);
+        assert!((b.0 - b.0.round()).abs() < 1e-3 && (b.1 - b.1.round()).abs() < 1e-3, "{b:?}");
+        // enlarged or leaning: there is nothing to keep
+        assert_eq!(sharp([&photo(10.0, 20.0, 80.0, 0.0)], 3.4, 1.2), (3.4, 1.2));
+        assert_eq!(sharp([&photo(10.0, 20.0, 51.0, 12.0)], 3.4, 1.2), (3.4, 1.2));
+        // in a group, and with other layers beside it
+        let mut d = Doc::new(200, 100);
+        let s = sq(&mut d, 5.5, 5.5, 10.0);
+        d.layers.push(photo(0.0, 0.0, 51.0, 0.0));
+        let g = group(&mut d, &[9], "g").unwrap();
+        assert_eq!(sharp([d.find(s).unwrap(), d.find(g).unwrap()], 0.4, 0.6), (0.0, 1.0));
+        align(&mut d, &[g], AlignTo::HCenter);
+        align(&mut d, &[g], AlignTo::VCenter);
+        let l = d.find(9).unwrap();
+        assert_eq!((l.xf.bounds(0.0).0.fract(), l.xf.bounds(0.0).1.fract()), (0.0, 0.0), "{:?}", l.xf);
+        assert!((l.xf.cx - 100.0).abs() <= 0.5 && (l.xf.cy - 50.0).abs() <= 0.5);
+    }
+
+    /// A group is lined up by what is in it, not by the room its shadows and smooth edges take.
+    #[test]
+    fn a_group_touches_the_edge_it_is_lined_up_on() {
+        use crate::engine::doc::TextL;
+        let mut d = Doc::new(200, 100);
+        sq(&mut d, 50.0, 50.0, 20.0);
+        let t = TextL { shadow: Some((crate::engine::doc::Rgba::BLACK, 0.0, 8.0, 12.0)), ..TextL::default() };
+        d.layers.push(Layer::new(7, "t", Xf::new(100.0, 60.0, 40.0, 20.0), Kind::Text(t)));
+        let g = group(&mut d, &[1, 7], "g").unwrap();
+        let f = d.find(g).unwrap().frame();
+        assert_eq!((f.cx, f.cy, f.w, f.h), (85.0, 60.0, 70.0, 20.0));
+        align(&mut d, &[g], AlignTo::Left);
+        align(&mut d, &[g], AlignTo::Bottom);
+        assert_eq!((d.find(1).unwrap().xf.cx, d.find(1).unwrap().xf.cy, d.find(7).unwrap().xf.cx), (10.0, 90.0, 50.0));
+    }
+
+    #[test]
+    fn a_quarter_turn_takes_the_canvas_with_it() {
+        use crate::engine::{
+            doc::ImageL,
+            img::{IRect, Img},
+            render::{NoText, Renderer},
+        };
+        let mut img = Img::new(400, 300);
+        let mut seed = 3u32;
+        for v in img.data.as_chunks_mut::<4>().0 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            *v = [(seed >> 16) as u8, (seed >> 8) as u8, (seed >> 24) as u8, 255];
+        }
+        let px = std::sync::Arc::new(img.clone());
+        let mut d = Doc::new(400, 300);
+        d.layers.push(Layer::new(1, "photo", Xf::new(200.0, 150.0, 400.0, 300.0), Kind::Image(ImageL { px, key: 0 })));
+        d.next_id = 2;
+        let a = sq(&mut d, 0.0, 0.0, 10.0);
+        group(&mut d, &[a], "g").unwrap();
+        d.find_mut(a).unwrap().visible = false;
+        let was = d.clone();
+        quarter_turn(&mut d, true);
+        assert_eq!((d.w, d.h), (300, 400));
+        // the top left corner is now the top right one
+        assert_eq!((d.find(a).unwrap().xf.cx, d.find(a).unwrap().xf.cy), (295.0, 5.0));
+        let out = Renderer::new(Box::new(NoText)).render(&d, 1.0, IRect::new(0, 0, 300, 400)).to_img();
+        for y in 0..400 {
+            for x in 0..300 {
+                assert_eq!(out.get(x, y), img.get(y, 299 - x), "{x},{y}");
+            }
+        }
+        quarter_turn(&mut d, false);
+        assert_eq!((d.w, d.h, &d.layers), (400, 300, &was.layers));
+        for _ in 0..4 {
+            quarter_turn(&mut d, false);
+        }
+        assert_eq!((d.w, d.h, &d.layers), (400, 300, &was.layers));
     }
 
     #[test]

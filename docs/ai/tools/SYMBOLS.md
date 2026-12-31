@@ -23,8 +23,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 303: def main():
 
 ## tools/discord-release.ps1
-20: function Notes($file)
-32: function Embed($notes, $title, $links, $foot)
+23: function Notes($file)
+35: function Embed($notes, $title, $links, $foot)
 
 ## tools/i18n/check.py
 12: def width(t):

@@ -2,7 +2,10 @@
 //! KeePass and KeePassXC, LastPass, 1Password, Dashlane, Proton Pass, NordPass, Plume Web. The columns are found by their
 //! names, whatever their order; what a column holds that has no place here goes to the notes, under its name.
 
-use crate::vault::{Entry, Kind};
+use crate::{
+    i18n::tr,
+    vault::{Entry, Kind},
+};
 use windows::Win32::Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar};
 use zeroize::Zeroizing;
 
@@ -43,10 +46,10 @@ pub fn text_of(bytes: &[u8], page: u32) -> Option<Zeroizing<String>> {
     String::from_utf16(&units).ok().map(Zeroizing::new)
 }
 
-/// The rows and cells of a CSV text (quotes, doubled quotes, commas and line breaks inside quotes). `backslash`: inside
-/// quotes, `\"` is a quote and `\\` a backslash. None: the text ends inside quotes, so its last cells are not to be
-/// trusted.
-fn rows(s: &str, backslash: bool) -> Option<Vec<Vec<String>>> {
+/// The rows and cells of a CSV text (quotes, doubled quotes, separators and line breaks inside quotes). `sep`: what is
+/// between two cells. `backslash`: inside quotes, `\"` is a quote and `\\` a backslash. None: the text ends inside quotes,
+/// so its last cells are not to be trusted.
+fn rows(s: &str, sep: char, backslash: bool) -> Option<Vec<Vec<String>>> {
     let (mut rows, mut row, mut cell, mut quoted) = (vec![], vec![], String::new(), false);
     let mut it = s.trim_start_matches('\u{feff}').chars().peekable();
     while let Some(c) = it.next() {
@@ -60,7 +63,7 @@ fn rows(s: &str, backslash: bool) -> Option<Vec<Vec<String>>> {
             (true, c) => cell.push(c),
             // (a quote opens a cell; further in, it is a character of the cell)
             (false, '"') if cell.trim().is_empty() => quoted = true,
-            (false, ',') => row.push(std::mem::take(&mut cell)),
+            (false, c) if c == sep => row.push(std::mem::take(&mut cell)),
             (false, '\r') => {}
             (false, '\n') => {
                 row.push(std::mem::take(&mut cell));
@@ -80,9 +83,16 @@ fn rows(s: &str, backslash: bool) -> Option<Vec<Vec<String>>> {
     Some(rows)
 }
 
+/// What is between the cells: a comma, or what a spreadsheet puts when it saves the file again (a semicolon where the comma
+/// is in the numbers, as in French or German; a tab). The first line, the names of the columns, tells.
+fn separator(text: &str) -> char {
+    let head = text.lines().next().unwrap_or_default();
+    [',', ';', '\t'].into_iter().find(|c| head.contains(*c)).unwrap_or(',')
+}
+
 /// KeePass writes a quote as `\"` and a backslash as `\\`, unlike every other program: its file is known by its columns.
 fn is_keepass(text: &str) -> bool {
-    let head = rows(text.lines().next().unwrap_or_default(), false).and_then(|mut r| r.pop()).unwrap_or_default();
+    let head = rows(text.lines().next().unwrap_or_default(), ',', false).and_then(|mut r| r.pop()).unwrap_or_default();
     ["Account", "Login Name", "Password", "Web Site"].iter().all(|n| head.iter().any(|h| h == n))
 }
 
@@ -137,7 +147,7 @@ pub enum Refused {
 
 /// The entries of a password CSV.
 pub fn parse(text: &str) -> Result<Imported, Refused> {
-    let rows = rows(text, is_keepass(text)).ok_or(Refused::Damaged)?;
+    let rows = rows(text, separator(text), is_keepass(text)).ok_or(Refused::Damaged)?;
     let head: Vec<String> = rows.first().ok_or(Refused::Columns)?.iter().map(|h| h.trim().to_ascii_lowercase()).collect();
     // (the first name of the list that the file has)
     let col = |names: &[&str]| names.iter().find_map(|n| head.iter().position(|h| h == n));
@@ -152,13 +162,14 @@ pub fn parse(text: &str) -> Result<Imported, Refused> {
     let c_folder = col(&["folder", "grouping", "group", "category", "vault"]);
     let c_fav = col(&["favorite", "fav"]);
     let c_type = col(&["type"]);
+    let c_tags = col(&["tags"]);
     // Bitwarden's custom fields ("PIN: 1234", one per line): kept in the notes, never dropped
     let c_fields = col(&["fields"]);
     // Bitwarden and Proton Pass put all the addresses of a login in this one cell, separated by commas (a browser's "url"
     // holds one)
     let several_urls = c_url.is_some_and(|i| head[i] == "login_uri") || head.iter().any(|h| h == "vault");
     // what is left has no place of its own here
-    let known = [c_url, c_user, c_email, c_pw, c_name, c_note, c_totp, c_folder, c_fav, c_type, c_fields];
+    let known = [c_url, c_user, c_email, c_pw, c_name, c_note, c_totp, c_folder, c_fav, c_type, c_tags, c_fields];
     let others: Vec<usize> =
         (0..head.len()).filter(|i| !known.contains(&Some(*i)) && !head[*i].is_empty() && !TECHNICAL.contains(&head[*i].as_str())).collect();
     // a password column, or Bitwarden's layout (which also holds notes)
@@ -207,6 +218,7 @@ pub fn parse(text: &str) -> Result<Imported, Refused> {
         e.totp = get(r, c_totp);
         e.folder = get(r, c_folder);
         e.favorite = matches!(get(r, c_fav).as_str(), "1" | "true" | "yes");
+        e.tags = get(r, c_tags).split([',', ';']).map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect();
         e.title = get(r, c_name);
         if e.title.is_empty() {
             e.title = host_of(&e.url);
@@ -255,6 +267,45 @@ pub fn parse(text: &str) -> Result<Imported, Refused> {
         out.entries.push(e);
     }
     Ok(out)
+}
+
+/// These items as a CSV file, to move to another program: the columns browsers write and read (name, url, username, password,
+/// note), then what other password managers know. What a card holds is written in its note.
+pub fn write(entries: &[Entry]) -> Zeroizing<String> {
+    let mut out = Zeroizing::new(String::from("name,url,username,password,note,totp,folder,tags,favorite,type\r\n"));
+    for e in entries {
+        let mut note = Zeroizing::new(String::new());
+        for (label, v) in
+            [(tr("Cardholder"), &e.card_holder), (tr("Card number"), &e.card_number), (tr("Expires"), &e.card_expiry), (tr("Security code"), &e.card_cvv)]
+        {
+            if e.kind == Kind::Card && !v.is_empty() {
+                for s in [label, ": ", v, "\n"] {
+                    note.push_str(s);
+                }
+            }
+        }
+        note.push_str(&e.notes);
+        let tags = e.tags.join(",");
+        let kind = match e.kind {
+            Kind::Login | Kind::Totp => "login",
+            Kind::Note => "note",
+            Kind::Card => "card",
+        };
+        let cells: [&str; 10] =
+            [&e.title, &e.url, &e.username, &e.password, note.trim_end(), &e.totp, &e.folder, &tags, if e.favorite { "1" } else { "" }, kind];
+        for (k, cell) in cells.into_iter().enumerate() {
+            out.push_str(if k == 0 { "\"" } else { ",\"" });
+            for c in cell.chars() {
+                out.push(c);
+                if c == '"' {
+                    out.push(c);
+                }
+            }
+            out.push('"');
+        }
+        *out += "\r\n";
+    }
+    out
 }
 
 /// Is this entry already in the vault: same address host, same user name, same password? Without an address the names
@@ -399,7 +450,7 @@ mod tests {
         assert_eq!((r.entries[1].kind, r.entries[1].url.as_str(), r.entries[1].notes.as_str()), (Kind::Note, "", "the code"));
         // 1Password
         let e = one("Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nShop,https://s.test,me,pw,,true,false,home;money,n\n");
-        assert!(e.favorite && e.notes == "n\n\nTags: home;money", "{}", e.notes);
+        assert!(e.favorite && e.notes == "n" && e.tags == ["home", "money"], "{} {:?}", e.notes, e.tags);
         // Dashlane, with a second user name
         let e = one(
             "username,username2,username3,title,password,note,url,category,otpUrl\nme,me@s.test,,Shop,pw,n,https://s.test,Shopping,otpauth://totp/x?secret=GEZDGNBV\n",
@@ -489,6 +540,69 @@ mod tests {
         let got: Vec<(&str, &str)> = r.entries.iter().map(|e| (e.totp.as_str(), e.notes.as_str())).collect();
         let (five, hotp) = (format!("login_totp: {five}"), format!("login_totp: {hotp}"));
         assert_eq!(got, [("", "mine\n\nlogin_totp: steam://GEZDGNBV"), ("", five.as_str()), ("", hotp.as_str()), ("GEZDGNBV", "")]);
+    }
+
+    /// Excel in French or German puts semicolons between the cells when it saves the file again; "Text" files have tabs.
+    #[test]
+    fn a_file_saved_again_by_a_spreadsheet() {
+        for sep in [";", "\t"] {
+            let t = ["name;url;username;password;note", "Shop;https://s.test/a,b;me;\"p;\tw,1\";n", "Mail;https://m.test;me;x;"]
+                .join("\r\n")
+                .replace(';', if sep == ";" { ";" } else { "\u{1}" });
+            // (the password keeps its own semicolon and tab)
+            let t = t.replace("\"p\u{1}", "\"p;").replace('\u{1}', sep);
+            let r = parse(&t).unwrap();
+            let got: Vec<(&str, &str, &str)> = r.entries.iter().map(|e| (e.title.as_str(), e.url.as_str(), e.password.as_str())).collect();
+            assert_eq!(got, [("Shop", "https://s.test/a,b", "p;\tw,1"), ("Mail", "https://m.test", "x")]);
+        }
+        // a comma in the first line: a semicolon is a character like the others
+        let r = parse("name,url,username,password\nA;B,https://a.test,me,p;w\n").unwrap();
+        assert_eq!((r.entries[0].title.as_str(), r.entries[0].password.as_str()), ("A;B", "p;w"));
+    }
+
+    /// What is written is read back as it was, whatever the characters, and browsers find their columns.
+    #[test]
+    fn what_is_written_is_read_back() {
+        let hard = ["p,a\"ss", " spaces ", "\"", "two\nlines", "=1+1", "a\\b;c\td", "é€漢"];
+        let mut all: Vec<Entry> = hard
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Entry {
+                title: format!("Site \"{i}\", {p}").trim().into(),
+                url: format!("https://s{i}.test/?a=1,2"),
+                username: "me@s.test".into(),
+                password: p.to_string(),
+                notes: format!("first\n{p}\nlast"),
+                totp: "otpauth://totp/x?secret=GEZDGNBV&period=60".into(),
+                folder: "Work, home".into(),
+                tags: vec!["one".into(), "two words".into()],
+                favorite: i % 2 == 0,
+                ..Entry::new(Kind::Login)
+            })
+            .collect();
+        all.push(Entry { title: "Wifi".into(), notes: "on the router".into(), ..Entry::new(Kind::Note) });
+        all.push(Entry {
+            title: "Card".into(),
+            card_holder: "Test Person".into(),
+            card_number: "4242 4242".into(),
+            card_expiry: "01/30".into(),
+            card_cvv: "123".into(),
+            notes: "in the drawer".into(),
+            ..Entry::new(Kind::Card)
+        });
+        let text = write(&all);
+        assert!(text.starts_with("name,url,username,password,note,"));
+        let r = parse(&text).unwrap();
+        assert_eq!((r.entries.len(), r.skipped), (all.len(), 0));
+        for (a, b) in all.iter().zip(&r.entries).take(hard.len() + 1) {
+            let same = Entry { id: a.id.clone(), created: a.created, modified: a.modified, ..b.clone() };
+            assert_eq!(&same, a);
+        }
+        let card = r.entries.last().unwrap();
+        assert_eq!(card.kind, Kind::Card);
+        for part in ["Test Person", "4242 4242", "01/30", "123", "in the drawer"] {
+            assert!(card.notes.contains(part), "{part} is not in {}", card.notes);
+        }
     }
 
     /// The same file twice adds nothing, cards included; two cards of one name with two numbers are two cards.

@@ -669,7 +669,12 @@ impl Hub {
 
     /// Relance la nouvelle version une fois cette fenêtre fermée (`apps::relaunch`, à la fin de `main`).
     pub fn restart(&mut self, cx: &mut Cx) {
-        apps::relaunch_after_close(&["--updated"]);
+        self.reopen(&["--updated"], cx);
+    }
+
+    /// Closes this window and opens Plume Suite again: in its place, or behind what the person went on to do meanwhile.
+    pub fn reopen(&mut self, args: &[&'static str], cx: &mut Cx) {
+        apps::relaunch_after_close(args, startup::in_front(self.win.hwnd));
         cx.after(|w| w.close());
     }
 
@@ -700,7 +705,11 @@ impl Hub {
         let key = ALL[i].key();
         let sender = self.win.sender();
         std::thread::spawn(move || {
-            let Some(_hold) = apps::must_finish() else { return };
+            // a removal goes on without this window, and may be waiting for an answer: closing the window does not wait for it
+            let _hold = match install.then(apps::must_finish) {
+                Some(None) => return,
+                held => held,
+            };
             // (3: installed, without its shortcut or its entry in Windows' settings)
             let r = apps::run_setup(&[if install { "--install" } else { "--uninstall" }, key])
                 .map(|c| if install && c == plume_update::EXIT_REGISTRATION { 0 } else { c });

@@ -7,7 +7,8 @@ Part of Plume Suite: install it from the Plume Suite app.
 - Folders open in a few milliseconds; the list stays current while files change.
 - Instant search as you type, in the open folder or everywhere, with Everything's search syntax: words,
   phrases, wildcards, regular expressions, types of files, sizes, dates, duplicates, empty folders.
-- Search inside files too (`content:` or *Search inside files* in the filters): text, code, documents.
+- Search inside files too (`content:` or *Search inside files* in the filters): text, code, and the words of Word, Excel,
+  PowerPoint, OpenDocument (LibreOffice) and PDF files. Everything is read on this PC.
 - No administrator rights: the index follows the NTFS change journal. USB sticks, memory cards and network
   drives are indexed when they appear and read again from time to time.
 - A preview pane (Alt+P) for pictures, videos, PDF files, text and folders (a file that is only online is not downloaded), and Explorer's icon sizes with real thumbnails: extra

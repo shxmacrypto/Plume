@@ -1,6 +1,6 @@
 [package]
 name = "plume-passwords"
-version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.1.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Passwords: an encrypted password vault with 2FA codes and auto-type."
@@ -27,7 +27,6 @@ hmac = "0.12"
 zeroize = "1"
 rqrr = { version = "0.9", default-features = false }
 windows-future = "0.2"
-windows-numerics = "0.2"
 windows = { version = "0.61", features = [
     "Foundation",
     "Security_Credentials_UI",
@@ -47,6 +46,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Win32_System_Time",
     "Win32_System_WinRT",
     "Win32_UI_Accessibility",

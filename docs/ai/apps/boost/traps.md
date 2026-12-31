@@ -25,6 +25,7 @@ Read this when a change touches the engine, the undo log, snapshots, GPU writes 
 - `game_mode` and `fast_startup_on` are usually already "On" and Apply logs nothing: their `absent` (or default) value already matches.
 - `Op::Plan` and `Op::Power` never need admin, while HKLM and services do (`Op::needs_admin`).
 - A plan tweak counts as "On" when the active plan merely has the same name as the template (`plan_is_active`): Boost's copy of a hidden plan has a new GUID.
+- **Power mode and power plan are two things.** The mode (Windows 11, `guids::MODES`, formerly "overlays") only counts with a Balanced plan, and brings its own EPP and core parking over the plan's. `NO_SUBGROUP`/`PERSONALITY` tells the kind of a plan. In French the plan is "mode d'alimentation", so the other is always "Mode d'alimentation de Windows 11".
 - `Before::Plan` uses the single key `plan`: all plan changes share it.
 - `Whole` keeps the full DirectX value so Undo writes back exactly the old string (even an empty one or another type), not a rebuilt one.
 - `reg_key_exists` answers "exists" when it cannot tell: a key is never wrongly taken as one Boost made (then deleted).

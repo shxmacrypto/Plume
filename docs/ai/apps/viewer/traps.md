@@ -17,6 +17,8 @@ Read this when a change touches pairing, the relay, sessions or the window's vis
 - **Only the relay's own 403 changes the ID** (`relay::TAKEN` equals the text in `worker.js`): a filter's 403 must never make a PC unreachable by its ID.
 - **An ID is never replaced because its file could not be read** (`Store::held`).
 - **The clipboard needs a yes**, and a text marked private never leaves, whatever was allowed.
+- **A file needs a yes at the PC, is never opened and never replaces another**; its name is cleaned (`files::clean`), what comes beyond the announced size stops the transfer. Files leave the PC only from its own window.
+- **The files channel is opened by the page, only after `can.files`**: the PC shows nothing of files before it, so an older page and an older app each keep working.
 - **A ticket is worth its session**: random, in memory, given over the encrypted link, dead when someone ends the session or after 3 minutes, counted from the cut or from the first return, never again from a return that did not link. A changed password ends the ticket of a device that came in with the old one.
 - **Keys and buttons held by the viewer are released** when the session ends (`Injector::release_all`).
 

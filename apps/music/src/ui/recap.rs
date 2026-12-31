@@ -39,15 +39,15 @@ struct Listening {
 
 pub struct RecapState {
     /// Read from its file the first time it is needed.
-    history: Option<History>,
+    pub(super) history: Option<History>,
     pub period: Period,
     listening: Option<Listening>,
     /// The Recap shown: for which period, history length and hour.
-    made: Option<(Period, usize, u64, Recap)>,
+    pub(super) made: Option<(Period, usize, u64, Recap)>,
     /// What "For you" learns from the history: for which length and day.
-    heard: Option<(usize, u64, Heard)>,
+    pub(super) heard: Option<(usize, u64, Heard)>,
     /// The genres learned for "For you", when "For you" has not read them itself.
-    genres: Option<Genres>,
+    pub(super) genres: Option<Genres>,
     /// The last picture saved (for "Show in folder").
     pub saved: Option<PathBuf>,
     /// "Erase" asks a second click within a few seconds.
@@ -83,7 +83,7 @@ fn locale() -> &'static str {
 }
 
 /// A local date written by Windows with a picture like "MMMM yyyy" or "dddd", first letter up.
-fn date_text(days: i64, picture: &str) -> String {
+pub(super) fn date_text(days: i64, picture: &str) -> String {
     use windows::{Win32::Foundation::SYSTEMTIME, Win32::Globalization::GetDateFormatEx, core::HSTRING};
     let (y, m, d) = recap::civil_from_days(days);
     let st = SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDay: d as u16, wDayOfWeek: ((recap::weekday(days) + 1) % 7) as u16, ..Default::default() };
@@ -118,12 +118,12 @@ pub fn duration_text(secs: u64) -> String {
     if h > 0 { filled("{h} h {m} min", &[&h.to_string(), &m.to_string()]) } else { fill(tr("{m} min"), &[&m.to_string()]) }
 }
 
-fn plays_text(n: usize) -> String {
+pub(super) fn plays_text(n: usize) -> String {
     if n == 1 { tr("1 play").to_string() } else { fill(tr("{n} plays"), &[&n.to_string()]) }
 }
 
 /// Today, as local days since 1970.
-fn local_today() -> i64 {
+pub(super) fn local_today() -> i64 {
     let n = now();
     (n as i64 + history::local_offset(n)).div_euclid(86_400)
 }
@@ -147,7 +147,7 @@ fn pictures() -> PathBuf {
 }
 
 impl App {
-    fn history(&mut self) -> &mut History {
+    pub(super) fn history(&mut self) -> &mut History {
         let known = self.lib.tracks.keys();
         self.recap.history.get_or_insert_with(|| {
             let mut h = History::load();
@@ -164,7 +164,7 @@ impl App {
         if !same {
             self.recap_finish();
             if let Some((id, key)) = cur
-                && self.set.history
+                && (self.set.history || self.acc_sends())
             {
                 let t = self.lib.tracks.get(&key);
                 self.recap.listening = Some(Listening {
@@ -193,6 +193,7 @@ impl App {
     /// The song heard so far goes into the history (from a second heard; nothing when the history is off).
     pub fn recap_finish(&mut self) {
         let Some(l) = self.recap.listening.take() else { return };
+        self.acc_heard(l.at, l.heard, &l.key, &l.title, &l.artist);
         if !self.set.history || l.heard < 1.0 {
             return;
         }
@@ -266,21 +267,25 @@ impl App {
         r
     }
 
-    /// The top songs of the Recap (what its rows play). A song the library forgot comes back for display.
+    /// The top songs of the Recap (what its rows play).
     pub fn recap_keys(&mut self) -> Vec<String> {
         if !self.set.history {
             return Vec::new();
         }
         let r = self.recap_now();
         for s in &r.top_songs {
-            if !self.lib.tracks.contains_key(&s.key) {
-                let yt = s.key.strip_prefix("yt:").map(String::from);
-                self.lib
-                    .tracks
-                    .insert(s.key.clone(), Track { key: s.key.clone(), title: s.title.clone(), artist: s.artist.clone(), yt, added: 0, ..Default::default() });
-            }
+            self.recap_known(&s.key, &s.title, &s.artist);
         }
-        r.top_songs.iter().map(|s| s.key.clone()).collect()
+        // (then those of the day chosen in the calendar)
+        r.top_songs.iter().map(|s| s.key.clone()).chain(self.calendar_keys()).collect()
+    }
+
+    /// A song of the history that the library forgot comes back for display.
+    pub(super) fn recap_known(&mut self, key: &str, title: &str, artist: &str) {
+        if !self.lib.tracks.contains_key(key) {
+            let yt = key.strip_prefix("yt:").map(String::from);
+            self.lib.tracks.insert(key.into(), Track { key: key.into(), title: title.into(), artist: artist.into(), yt, added: 0, ..Default::default() });
+        }
     }
 
     fn cover_of(&self, key: &str) -> Option<String> {
@@ -317,6 +322,7 @@ impl App {
                 self.rows_for = None;
             }
             "save" => self.recap_save(cx),
+            "before" | "after" | "play_day" => self.calendar_act(a, cx),
             "show" => {
                 if let Some(p) = &self.recap.saved {
                     plume_ui::folder::show(p);
@@ -338,9 +344,12 @@ impl App {
                         self.say(tr("The listening history could not be erased: another program is using it."), cx);
                         return;
                     }
+                    // (the account forgets what this PC had sent; what the others sent does not come back here)
+                    self.me_erased();
                     self.recap.listening = None;
                     self.recap.made = None;
                     self.recap.heard = None;
+                    self.calendar = Default::default();
                     self.rows_for = None;
                     self.say(tr("Listening history erased"), cx);
                 } else {
@@ -530,8 +539,11 @@ impl App {
         y = self.cards_grid(c, x, y, w, page, artists, true, true);
         // the top songs (a click plays them)
         y = self.section(c, x, y, w, tr("Top songs"));
-        let keys = self.recap_keys();
+        self.refresh_rows();
+        let top = r.top_songs.len().min(self.rows.len());
+        let keys = self.rows[..top].to_vec();
         y = self.track_rows(c, x, y, w, page, &keys, 0, true) + 16.0;
+        y = self.paint_calendar(c, x, y, w, page, tint, top) + 6.0;
         // the genres
         y = self.section(c, x, y, w, tr("Top genres"));
         if r.genres.is_empty() {
@@ -561,7 +573,17 @@ impl App {
         [
             SetRow::new(
                 tr("Listening history"),
-                tr("The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere."),
+                if self.me_shares() && self.acc_sends() {
+                    tr("The songs you listen to, for your Recap and For you. Your Plume account and ListenBrainz have them too: you switched that on.")
+                } else if self.me_shares() {
+                    tr("The songs you listen to, for your Recap and For you. Your Plume account has them too: you switched that on there.")
+                } else if self.acc_sends() {
+                    tr(
+                        "The songs you listen to, for your Recap and For you. It stays on this PC. ListenBrainz gets each song too: you switched that on in Accounts.",
+                    )
+                } else {
+                    tr("The songs you listen to, for your Recap and For you. It stays on this PC and is never sent anywhere.")
+                },
                 Ctl::Toggle(Hit::Recap("history"), self.set.history),
             ),
             SetRow::new(tr("Erase the listening history"), sub, Ctl::Buttons(vec![erase])),
@@ -582,12 +604,16 @@ pub fn hook(app: &mut App, cmd: &serde_json::Value, cx: &mut Cx) -> serde_json::
         app.recap.made = None;
         app.recap.heard = None;
         app.recap.genres = None;
+        app.calendar = Default::default();
     }
     if let Some(p) = cmd["period"].as_str().and_then(Period::parse) {
         app.recap.period = p;
         app.rows_for = None;
     }
     cx.repaint();
+    if !cmd["calendar"].is_null() {
+        return super::calendar::hook(app, &cmd["calendar"], cx);
+    }
     if let Some(path) = cmd["card"].as_str() {
         let t0 = Instant::now();
         let ok = app.recap_card_to(Path::new(path));

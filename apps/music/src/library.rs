@@ -1,7 +1,12 @@
 //! The library: every song Plume Music knows (files on this PC, YouTube Music songs, SoundCloud tracks), the
 //! playlists, likes and play counts. Kept in %LOCALAPPDATA%\Plume\Music\library.json (PLUME_MUSIC_DIR for tests).
 
-use crate::{art, jam::bridge, there};
+use crate::{
+    art,
+    jam::bridge,
+    there,
+    uploads::{self, Upload},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -27,7 +32,8 @@ pub fn data_dir() -> PathBuf {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Track {
-    /// "f:<path>", "yt:<video id>" or "sc:<page url>".
+    /// "f:<path>", "yt:<video id>", "sc:<page url>", or "in:<...>" for a song brought from an account or a file and
+    /// not found yet (accounts/take.rs).
     pub key: String,
     pub title: String,
     pub artist: String,
@@ -53,9 +59,27 @@ pub struct Track {
     /// The correction to the level every song plays at, in dB, once known (YouTube's own figure, or measured: loud.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<f32>,
+    /// The tempo (beats a minute) and the key (`beat::key_name`) estimated from its sound, once its shape was made.
+    #[serde(skip_serializing_if = "no_tempo")]
+    pub bpm: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tone: Option<u8>,
     pub explicit: bool,
     /// When its other version (explicit or clean) was last looked for (0: never).
     pub checked: u64,
+    /// Somebody's upload of something that never came out: what it is, and what its uploader wrote (uploads.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upload: Option<Box<Upload>>,
+    /// Its name in the Plume account, when its key does not say it (account/tie.rs): its tags as they were the first time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A file of it is on another device of the person's Plume account.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub away: bool,
+}
+
+fn no_tempo(b: &f32) -> bool {
+    *b <= 0.0
 }
 
 impl Track {
@@ -96,6 +120,16 @@ pub struct Playlist {
     pub cover: Option<String>,
     pub created: u64,
     pub pinned: bool,
+    /// The rules that fill it (a smart playlist): `tracks` is what they gave last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smart: Option<crate::smart::Smart>,
+    /// Its name in the Plume account.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sync: Option<String>,
+}
+
+fn none(n: &u64) -> bool {
+    *n == 0
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -112,6 +146,9 @@ pub struct Library {
     pub searches: Vec<String>,
     /// Songs replaced by their other version (explicit or clean), to undo it.
     pub swaps: Vec<Swap>,
+    /// The number of the last exchange with the Plume account that this library holds.
+    #[serde(skip_serializing_if = "none")]
+    pub synced: u64,
     #[serde(skip)]
     pub dirty: bool,
     /// library.json was there but could not be read (another program held it): this session never writes over it.
@@ -221,8 +258,59 @@ impl Library {
             // (the queue goes on where it was: most songs of a radio or a mix were not heard yet)
             .chain(queued(&path.with_file_name("queue.json")))
             .collect();
-        lib.tracks.retain(|k, t| t.added != 0 || t.plays > 0 || t.liked || keep.contains(k) || !t.left() && t.local());
+        lib.tracks.retain(|k, t| t.added != 0 || t.away || t.plays > 0 || t.liked || keep.contains(k) || !t.left() && t.local());
+        lib.recognise();
         lib
+    }
+
+    /// The songs that are other people's uploads of something that never came out: their artist and their title are
+    /// read in what the uploader wrote, which is kept with them. Only artists the library has other songs of (from an
+    /// album, or files).
+    pub fn recognise(&mut self) {
+        let todo: Vec<String> = self
+            .tracks
+            .values()
+            .filter(|t| t.upload.is_none() && t.album.is_empty() && t.key.starts_with("yt:") && uploads::asked(&t.title))
+            .map(|t| t.key.clone())
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        let mut names: std::collections::BTreeMap<String, String> = Default::default();
+        for t in self.tracks.values().filter(|t| !t.album.is_empty() || t.key.starts_with("f:")) {
+            for n in [t.artist.as_str()].into_iter().chain(t.artist.split(", ")).chain(t.artist.split(" & ")) {
+                let known = names.entry(uploads::norm(n)).or_insert_with(|| n.to_string());
+                if n < known.as_str() {
+                    *known = n.to_string();
+                }
+            }
+        }
+        let names: Vec<(String, String)> = names.into_iter().collect();
+        for k in todo {
+            let Some(t) = self.tracks.get_mut(&k) else { continue };
+            if let Some((artist, title, up)) = uploads::tell(&t.title, &t.artist, &names) {
+                (t.artist, t.title, t.upload) = (artist, title, Some(Box::new(up)));
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// An upload whose names were read (a search, an artist's page): known by them from now on, a song the person has
+    /// under its uploader's title too. A name the person changed stays.
+    pub fn settle(&mut self, t: Track) -> String {
+        let key = t.key.clone();
+        match self.tracks.get_mut(&key) {
+            Some(o) => {
+                if o.upload.is_none() && o.album.is_empty() && t.upload.as_ref().is_some_and(|u| u.said == o.title) {
+                    (o.title, o.artist, o.upload) = (t.title, t.artist, t.upload);
+                    self.dirty |= o.added != 0;
+                }
+            }
+            None => {
+                self.tracks.insert(key.clone(), Track { added: 0, ..t });
+            }
+        }
+        key
     }
 
     pub fn save(&mut self) {
@@ -255,12 +343,18 @@ impl Library {
                 let moved = t.path.is_some() && (t.path != old.path || t.gain != old.gain || t.dur > 0.0 && (t.dur - old.dur).abs() > 0.05);
                 if t.level.is_some() || moved || t.yt.is_some() && t.yt != old.yt {
                     old.level = t.level;
+                    (old.bpm, old.tone) = (t.bpm, t.tone);
                 }
-                if !t.title.is_empty() {
+                // (an upload known by its real names: its uploader's title does not come back)
+                let theirs = t.upload.is_none() && old.upload.as_ref().is_some_and(|u| u.said == t.title);
+                if !t.title.is_empty() && !theirs {
                     old.title = t.title;
                 }
-                if !t.artist.is_empty() {
+                if !t.artist.is_empty() && !theirs {
                     old.artist = t.artist;
+                }
+                if t.upload.is_some() {
+                    old.upload = t.upload;
                 }
                 if !t.album.is_empty() {
                     old.album = t.album;
@@ -335,11 +429,43 @@ impl Library {
         self.dirty = true;
     }
 
+    /// The smart playlists filled again from the library (`genre`: a song's broad genre, when known). True when one of
+    /// them changed.
+    pub fn fill_smart<'g>(&mut self, genre: &impl Fn(&Track) -> Option<&'g str>, now: u64) -> bool {
+        if !self.playlists.iter().any(|p| p.smart.is_some()) {
+            return false;
+        }
+        let found: Vec<Option<Vec<String>>> = {
+            let mine = self.mine();
+            self.playlists.iter().map(|p| p.smart.as_ref().map(|s| s.pick(mine.iter().copied(), genre, now))).collect()
+        };
+        let mut any = false;
+        for (p, new) in self.playlists.iter_mut().zip(found) {
+            if let Some(new) = new.filter(|n| *n != p.tracks) {
+                p.tracks = new;
+                any = true;
+            }
+        }
+        self.dirty |= any;
+        any
+    }
+
+    /// What a smart playlist chooses from: the songs of the library view, and those listened to without being kept.
+    pub fn mine(&self) -> Vec<&Track> {
+        // (not what another smart playlist holds: a song would stay in one because it is in the other)
+        let listed: HashSet<&str> = self.playlists.iter().filter(|p| p.smart.is_none()).flat_map(|p| p.tracks.iter().map(String::as_str)).collect();
+        let known = |t: &Track| !crate::jam::bridge::only_named(&t.key) && (t.path.is_some() || t.yt.is_some() || t.url.is_some());
+        self.tracks
+            .values()
+            .filter(|t| known(t) && !t.left() && (t.liked || t.plays > 0 || listed.contains(t.key.as_str()) || t.added > 0 && t.path.is_some()))
+            .collect()
+    }
+
     /// Songs of the library view: files and downloads, liked songs, and songs saved to a playlist.
     pub fn songs(&self) -> Vec<&Track> {
         // (the songs of every playlist at once: each song used to look through every playlist, songs × playlist songs)
         let listed = self.listed();
-        let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.liked || listed.contains(t.key.as_str()) || !t.left() && t.local()).collect();
+        let mut v: Vec<&Track> = self.tracks.values().filter(|t| t.liked || t.away || listed.contains(t.key.as_str()) || !t.left() && t.local()).collect();
         v.sort_by(|a, b| {
             a.artist
                 .to_lowercase()
@@ -661,8 +787,13 @@ impl Library {
                 n.last = n.last.max(o.last);
                 n.added = if n.added == 0 || o.added == 0 { n.added.max(o.added) } else { n.added.min(o.added) };
                 n.level = n.level.or(o.level);
+                if n.bpm <= 0.0 {
+                    (n.bpm, n.tone) = (o.bpm, o.tone);
+                }
                 n.checked = n.checked.max(o.checked);
                 n.explicit |= o.explicit;
+                n.away |= o.away;
+                n.name = n.name.take().or(o.name);
             }
             None => {
                 o.key.clone_from(&new.key);
@@ -672,6 +803,36 @@ impl Library {
         }
         self.dirty = true;
         true
+    }
+
+    /// Songs brought from elsewhere were found on YouTube Music (their passing key, what was found): each gets its real
+    /// key and its sound, and keeps the names and the cover its service gave. Returns the keys that changed.
+    pub fn found(&mut self, done: Vec<(String, Track)>) -> Vec<(String, String)> {
+        let mut moved = Vec::new();
+        for (old, t) in done {
+            let Some(o) = self.tracks.get_mut(&old) else { continue };
+            let unnamed = o.title.starts_with(crate::accounts::take::UNNAMED);
+            if o.album.is_empty() || unnamed {
+                o.album.clone_from(&t.album);
+            }
+            if unnamed {
+                (o.title, o.artist) = (t.title.clone(), t.artist.clone());
+            }
+            if t.dur > 0.0 {
+                o.dur = t.dur;
+            }
+            if o.cover.is_none() {
+                o.cover.clone_from(&t.cover);
+            }
+            (o.year, o.no) = (o.year.max(t.year), o.no.max(t.no));
+            (o.yt, o.url, o.explicit) = (t.yt.clone(), t.url.clone(), o.explicit || t.explicit);
+            self.dirty = true;
+            if t.key != old && self.join(&old, &t) {
+                moved.push((old, t.key));
+            }
+        }
+        self.rename(&moved);
+        moved
     }
 
     /// These songs have another key (old, new): in the playlists, the recent songs and the versions replaced.
@@ -733,6 +894,7 @@ impl Library {
             // (another sound: its loudness is to be found again)
             if t.gain != o.gain || t.dur > 0.0 && (t.dur - o.dur).abs() > 0.05 {
                 o.level = None;
+                (o.bpm, o.tone) = (0.0, None);
             }
             if file || !t.artist.is_empty() {
                 o.artist.clone_from(&t.artist);
@@ -1413,6 +1575,28 @@ mod tests {
             assert_eq!(again.artists(), artists);
             assert_eq!(again.songs().iter().map(|t| t.key.clone()).collect::<Vec<_>>(), songs);
         }
+    }
+
+    /// Songs brought from an account take their real keys: their places, their hearts and their names stay.
+    #[test]
+    fn songs_found_take_their_real_key() {
+        let mut l = Library::default();
+        let t = |key: &str, title: &str| Track { key: key.into(), title: title.into(), artist: "Ana".into(), added: 10, ..Default::default() };
+        for k in ["in:1", "in:2", "in:3"] {
+            l.upsert(Track { liked: k != "in:3", cover: Some("https://c".into()), ..t(k, &format!("Song {k}")) });
+        }
+        l.upsert(Track { yt: Some("b".into()), plays: 4, ..t("yt:b", "Known") });
+        let id = l.new_playlist("Mix");
+        l.playlist_mut(&id).unwrap().tracks = ["in:3", "in:1", "yt:b", "in:2"].map(String::from).into();
+        let got = |id: &str| Track { yt: Some(id.into()), cover: Some("https://other".into()), dur: 200.0, ..t(&format!("yt:{id}"), "As YouTube says") };
+        let moved = l.found(vec![("in:1".into(), got("a")), ("in:2".into(), got("b")), ("in:9".into(), got("z"))]);
+        assert_eq!(moved, [("in:1".to_string(), "yt:a".to_string()), ("in:2".to_string(), "yt:b".to_string())]);
+        assert_eq!(l.playlists[0].tracks, ["in:3", "yt:a", "yt:b"]);
+        let a = &l.tracks["yt:a"];
+        assert_eq!((a.title.as_str(), a.cover.as_deref(), a.dur, a.liked, a.playable()), ("Song in:1", Some("https://c"), 200.0, true, true));
+        let b = &l.tracks["yt:b"];
+        assert_eq!((b.title.as_str(), b.plays, b.liked), ("Known", 4, true));
+        assert!(!l.tracks.contains_key("in:1") && l.tracks.contains_key("in:3") && !l.tracks.contains_key("yt:z"));
     }
 
     #[test]

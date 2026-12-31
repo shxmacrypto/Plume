@@ -1,0 +1,554 @@
+{
+ "pkce": {
+  "verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+  "challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+ },
+ "batch": {
+  "records": [
+   {
+    "k": "song",
+    "n": "y:dQw4w9WgXcQ",
+    "f": {
+     "i": [
+      115565570000,
+      [
+       "Blue Kettle",
+       "Nova Quill",
+       "Tin Boats",
+       213000,
+       2021,
+       4,
+       0
+      ]
+     ],
+     "l": [
+      115565570001,
+      true
+     ],
+     "a": [
+      115565570001,
+      1849078125
+     ]
+    }
+   },
+   {
+    "k": "song",
+    "n": "m:étoile lente\u001fnova quill\u001ftin boats",
+    "f": {
+     "i": [
+      115565570000,
+      [
+       "Étoile  Lente",
+       "Nova Quill",
+       "Tin Boats",
+       187500,
+       2021,
+       5,
+       0
+      ]
+     ],
+     "y": [
+      115565570009,
+      "AAAAAAAAAAA"
+     ],
+     "f0a1b2c3d": [
+      115565570000,
+      true
+     ]
+    }
+   },
+   {
+    "k": "song",
+    "n": "s:https://soundcloud.com/nova/lamp",
+    "f": {
+     "i": [
+      115565570000,
+      [
+       "Lamp 😀",
+       "Nova",
+       "",
+       61000,
+       0,
+       0,
+       1
+      ]
+     ],
+     "l": [
+      115565570003,
+      false
+     ],
+     "c": [
+      115565570000,
+      "https://i1.sndcdn.com/a.jpg"
+     ]
+    }
+   },
+   {
+    "k": "list",
+    "n": "a1b2c3d4e5f60718",
+    "f": {
+     "n": [
+      115565570002,
+      "Evening"
+     ],
+     "a": [
+      115565570002,
+      1849078126
+     ],
+     "o": [
+      115565570002,
+      "UzzzzAB"
+     ],
+     "x": [
+      115565570002,
+      false
+     ]
+    }
+   },
+   {
+    "k": "list",
+    "n": "00000000000000ff",
+    "f": {
+     "n": [
+      115565570004,
+      "Loud"
+     ],
+     "s": [
+      115565570004,
+      [
+       0,
+       50,
+       "added",
+       [
+        [
+         "artist",
+         0,
+         "nova"
+        ],
+        [
+         "year",
+         1,
+         "2020"
+        ]
+       ]
+      ]
+     ]
+    }
+   },
+   {
+    "k": "item",
+    "n": "a1b2c3d4e5f60718\ny:dQw4w9WgXcQ\n0",
+    "f": {
+     "o": [
+      115565570005,
+      "UzzzzAB1V"
+     ]
+    }
+   },
+   {
+    "k": "item",
+    "n": "a1b2c3d4e5f60718\ny:dQw4w9WgXcQ\n1",
+    "f": {
+     "o": [
+      115565570005,
+      "UzzzzAB2V"
+     ],
+     "x": [
+      115565570007,
+      true
+     ]
+    }
+   },
+   {
+    "k": "item",
+    "n": "a1b2c3d4e5f60718\ny:notinthisba\n0",
+    "f": {
+     "o": [
+      115565570006,
+      "UzzzzCDV"
+     ]
+    }
+   },
+   {
+    "k": "plays",
+    "n": "0a1b2c3d\n20280804\n0",
+    "f": {
+     "p": [
+      115565570008,
+      [
+       [
+        1849078125,
+        200,
+        "y:dQw4w9WgXcQ",
+        "Blue Kettle",
+        "Nova Quill"
+       ]
+      ]
+     ]
+    }
+   },
+   {
+    "k": "later",
+    "n": "a kind of a later version",
+    "f": {
+     "zz9": [
+      115565570000,
+      [
+       1,
+       [
+        "x",
+        null,
+        true
+       ]
+      ]
+     ]
+    }
+   }
+  ],
+  "text": "{\"v\":1,\"t\":[[\"song\",[\"s:https://soundcloud.com/nova/lamp\",\"y:dQw4w9WgXcQ\",\"m:étoile lente\\u001fnova quill\\u001ftin boats\"],{\"i\":[0,[115565570000,0,0],[2,[[0,[\"Lamp 😀\",\"Blue Kettle\",\"Étoile  Lente\"]],[0,[\"Nova\",\"Nova Quill\",\"Nova Quill\"]],[0,[\"\",\"Tin Boats\",\"Tin Boats\"]],[1,[61000,152000,-25500]],[1,[0,2021,0]],[1,[0,4,1]],[1,[1,-1,0]]]]],\"l\":[[0,1],[115565570003,-2],[0,[false,true]]],\"c\":[[0],[115565570000],[0,[\"https://i1.sndcdn.com/a.jpg\"]]],\"a\":[[1],[115565570001],[1,[1849078125]]],\"y\":[[2],[115565570009],[0,[\"AAAAAAAAAAA\"]]],\"f0a1b2c3d\":[[2],[115565570000],[0,[true]]]}],[\"list\",[\"00000000000000ff\",\"a1b2c3d4e5f60718\"],{\"n\":[0,[115565570004,-2],[0,[\"Loud\",\"Evening\"]]],\"s\":[[0],[115565570004],[2,[[1,[0]],[1,[50]],[0,[\"added\"]],[2,[[2,[[0,[\"artist\"]],[1,[0]],[0,[\"nova\"]]]],[2,[[0,[\"year\"]],[1,[1]],[0,[\"2020\"]]]]]]]]],\"a\":[[1],[115565570002],[1,[1849078126]]],\"o\":[[1],[115565570002],[0,[\"UzzzzAB\"]]],\"x\":[[1],[115565570002],[0,[false]]]}],[\"item\",[[1,1,1],[1,1,\"y:notinthisba\"],[0,1,0]],{\"o\":[0,[115565570005,0,1],[0,[\"UzzzzAB1V\",\"UzzzzAB2V\",\"UzzzzCDV\"]]],\"x\":[[1],[115565570007],[0,[true]]]}],[\"later\",[\"a kind of a later version\"],{\"zz9\":[0,[115565570000],[2,[[1,[1]],[2,[[0,[\"x\"]],[0,[null]],[0,[true]]]]]]]}],[\"plays\",[\"0a1b2c3d\\n20280804\\n0\"],{\"p\":[0,[115565570008],[2,[[2,[[1,[1849078125]],[1,[200]],[0,[\"y:dQw4w9WgXcQ\"]],[0,[\"Blue Kettle\"]],[0,[\"Nova Quill\"]]]]]]]}]]}",
+  "packed": "AXVUS27bMBC9ijDrSTxkJH+0S9quGhQI0KYFFC0Yi0rY0qRrUU7soEC3vUF3XfccuVCPUJCiHCtxtBE/bziP8x7nAdaQMwQHeVFAY80NYAFNfuvcsslHo8a2pppr21bHc7sYGbsWIy0WS0DY5NXFXXo3+3zzZX4BCIv88a+zSstES+PkVUvEah+QfG+V1t3cKZNcW+EaKPEBFOQFYcFYlo2zbEJEhIRUYsGx8DtwLhbL5N+f3z8B4Uy3MnkvndMSEB5/dcmSc58NyhJDwAe7FoDhl1z4vMNJDwOEj8okZ4HK/tgDGBZj5rmwjPvfEc8yorhDyIkzfJqmyOKY4VHYKMsSQfuKErJycL8TPOIdhVroRqJbtTLA5wE+BFMk24uh2HFjqnllghbi+OvyBkKw8MHPMrHIaZrOaDJlPAvIjUfyIXIW05w+fd2xNQl2zecn1YGgyC3y/1FiAVo1zruHBl9dA0I8J5VZPaYJmwb1zQv101114Ny2FSC8W0ujTLxmc6BGaTSLlyLKkFGvsqgqWQVJPaT3lFg5z7QXsAd7q0LQbofcSLHqcazHceIUcFHoQ8Xnz4o/Dkj7CtKf+mm73W5Pz7qL3r8ODLbpK66cXEC4POuMhsy/S2OdMu5WNdcCQlRn14dAYFjxDDuL7lFgl4D9mO/Gb95evs5tcsAMwsmVd4NIvilTJbZORBIWk7VcNcqa4IHtdvayBzxJyvbVuO9fr2m1Lgcpyz7tUotNE0wYLXdlOPEpTSm9MhRSLl8knO4Z5NmTCTJy2plk2PT61f3OtN+Idk0nEix//Ac="
+ },
+ "bad": [
+  "{\"v\":2,\"t\":[]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"y:a\"],{\"l\":[0,[1.5],[0,[true]]]}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"y:a\"],{\"l\":[0,[5],[0,[true,false]]]}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"y:a\"],{\"l\":[[3],[5],[0,[true]]]}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"y:a\"],{\"l\":[0,[0],[0,[true]]]}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"\"],{}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"y:a\"],{\"L\":[0,[5],[0,[true]]]}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"y:a\"],{\"l\":[0,[5],[0,[{\"a\":1}]]]}]]}",
+  "{\"v\":1,\"t\":[[\"item\",[[0],[0],[0]],{}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"y:a\"],{\"l\":[0,[9007199254740992],[0,[true]]]}]]}",
+  "{\"v\":1,\"t\":[[\"song\",[\"\\ud800\"],{}]]}"
+ ],
+ "merges": [
+  {
+   "what": "each field on its own",
+   "a": {
+    "l": [
+     115565570000,
+     true
+    ],
+    "i": [
+     115565570000,
+     [
+      "A"
+     ]
+    ]
+   },
+   "b": {
+    "l": [
+     115565570005,
+     false
+    ],
+    "c": [
+     115565570000,
+     "https://x/y.jpg"
+    ]
+   },
+   "out": {
+    "l": [
+     115565570005,
+     false
+    ],
+    "i": [
+     115565570000,
+     [
+      "A"
+     ]
+    ],
+    "c": [
+     115565570000,
+     "https://x/y.jpg"
+    ]
+   }
+  },
+  {
+   "what": "the newest",
+   "a": {
+    "n": [
+     115565570009,
+     "Evening"
+    ]
+   },
+   "b": {
+    "n": [
+     115565570008,
+     "Morning"
+    ]
+   },
+   "out": {
+    "n": [
+     115565570009,
+     "Evening"
+    ]
+   }
+  },
+  {
+   "what": "same moment: the greater value",
+   "a": {
+    "l": [
+     115565570000,
+     false
+    ],
+    "n": [
+     115565570000,
+     "a"
+    ],
+    "o": [
+     115565570000,
+     "zz"
+    ]
+   },
+   "b": {
+    "l": [
+     115565570000,
+     true
+    ],
+    "n": [
+     115565570000,
+     "😀"
+    ],
+    "o": [
+     115565570000,
+     null
+    ]
+   },
+   "out": {
+    "l": [
+     115565570000,
+     true
+    ],
+    "n": [
+     115565570000,
+     "😀"
+    ],
+    "o": [
+     115565570000,
+     "zz"
+    ]
+   }
+  },
+  {
+   "what": "same moment, texts by UTF-8 bytes",
+   "a": {
+    "n": [
+     115565570000,
+     "�"
+    ]
+   },
+   "b": {
+    "n": [
+     115565570000,
+     "😀"
+    ]
+   },
+   "out": {
+    "n": [
+     115565570000,
+     "😀"
+    ]
+   }
+  },
+  {
+   "what": "same moment, lists",
+   "a": {
+    "i": [
+     115565570000,
+     [
+      "A",
+      2
+     ]
+    ]
+   },
+   "b": {
+    "i": [
+     115565570000,
+     [
+      "A",
+      2,
+      0
+     ]
+    ]
+   },
+   "out": {
+    "i": [
+     115565570000,
+     [
+      "A",
+      2,
+      0
+     ]
+    ]
+   }
+  },
+  {
+   "what": "a field of a later version stays",
+   "a": {
+    "zz9": [
+     115565570000,
+     [
+      1,
+      [
+       "x"
+      ]
+     ]
+    ]
+   },
+   "b": {
+    "l": [
+     115565570000,
+     true
+    ]
+   },
+   "out": {
+    "zz9": [
+     115565570000,
+     [
+      1,
+      [
+       "x"
+      ]
+     ]
+    ],
+    "l": [
+     115565570000,
+     true
+    ]
+   }
+  }
+ ],
+ "clock": [
+  {
+   "last": 0,
+   "now": 1849049125000,
+   "next": 115565570312
+  },
+  {
+   "last": 115565570100,
+   "now": 1849049125000,
+   "next": 115565570312
+  },
+  {
+   "last": 115565570000,
+   "now": 1000,
+   "next": 115565570001
+  },
+  {
+   "last": 9007199254740991,
+   "now": 1000,
+   "next": 9007199254740991
+  }
+ ],
+ "folds": [
+  [
+   "  Étoile  FILANTE 　(Live) ",
+   "étoile filante (live)"
+  ],
+  [
+   "Étoile",
+   "étoile"
+  ],
+  [
+   "ΟΔΟΣ",
+   "οδος"
+  ],
+  [
+   "İstanbul",
+   "i̇stanbul"
+  ],
+  [
+   "A\u0000B\tC",
+   "a b c"
+  ],
+  [
+   "東京 ナイト",
+   "東京 ナイト"
+  ]
+ ],
+ "tags": [
+  "Blue  Kettle",
+  "Nova Quill",
+  "",
+  "m:blue kettle\u001fnova quill\u001f"
+ ],
+ "betweens": [
+  [
+   "",
+   null,
+   "V"
+  ],
+  [
+   "",
+   "V",
+   "F"
+  ],
+  [
+   "V",
+   null,
+   "k"
+  ],
+  [
+   "V",
+   "W",
+   "VV"
+  ],
+  [
+   "V",
+   "V1",
+   "V0V"
+  ],
+  [
+   "",
+   "01",
+   "00V"
+  ],
+  [
+   "zz",
+   null,
+   "zzV"
+  ],
+  [
+   "Az",
+   "B",
+   "AzV"
+  ]
+ ],
+ "runs": [
+  [
+   "",
+   null,
+   1,
+   [
+    "V00007I"
+   ]
+  ],
+  [
+   "UzzzzAB",
+   null,
+   3,
+   [
+    "V00zz7I1V",
+    "V00zz7I2V",
+    "V00zz7I3V"
+   ]
+  ],
+  [
+   "V",
+   "W",
+   2,
+   [
+    "VV7I1V",
+    "VV7I2V"
+   ]
+  ],
+  [
+   "zzzzzz",
+   null,
+   1,
+   [
+    "zzzzzzV7I"
+   ]
+  ]
+ ]
+}

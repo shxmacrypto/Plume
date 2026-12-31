@@ -15,8 +15,12 @@ const DRIVE_REMOTE: u32 = 4;
 /// The endings that make a word with a dot an address rather than a file name.
 const ENDINGS: &[&str] = &[
     "com", "org", "net", "io", "dev", "app", "edu", "gov", "info", "tv", "fr", "de", "es", "it", "pt", "nl", "pl", "jp", "cn", "uk", "us", "ca", "ch", "be",
-    "eu", "ai", "gg", "br", "mx", "at", "co", "me", "xyz",
+    "eu", "ai", "gg", "br", "mx", "at", "co", "me", "xyz", "tr", "au", "nz", "ie", "se", "no", "dk", "fi", "cz", "gr", "hu", "ro", "ua", "in", "kr", "tw",
+    "hk", "ar", "cl", "lu", "online", "shop", "store", "site", "cloud", "blog",
 ];
+
+/// The endings of the names people give to the devices of their home: they are on no web server of the world.
+const AT_HOME: &[&str] = &["local", "lan"];
 
 pub fn place(q: &str, set: &Settings) -> Option<Item> {
     if set.files
@@ -29,6 +33,13 @@ pub fn place(q: &str, set: &Settings) -> Option<Item> {
 
 fn web(q: &str, target: String) -> Item {
     Item { kind: Kind::Web, title: fill(tr("Open {q}"), &[q]), sub: target.clone(), target, icon: String::new() }
+}
+
+/// "yt cats": the words after the short name of a site, searched there.
+pub fn site(q: &str, set: &Settings) -> Option<Item> {
+    let (s, address) = set.searched(q).filter(|_| set.web)?;
+    let words = q.trim().split_once(char::is_whitespace)?.1.trim();
+    Some(Item { kind: Kind::Web, title: format!("{} \u{b7} {words}", s.name), sub: tr("Web search").into(), target: address, icon: String::new() })
 }
 
 /// Is this web result a search (not an address typed)?
@@ -50,9 +61,11 @@ fn address(q: &str) -> Option<String> {
     let host = host.split_once(':').map_or(host, |(h, port)| if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) { h } else { "" });
     let labels: Vec<&str> = host.split('.').collect();
     let clean = labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'));
-    let ok = clean && (host == "localhost" || labels.len() >= 2 && (whole || ENDINGS.contains(labels.last()?)));
-    // (a server of this PC has rarely a certificate)
-    let scheme = if host == "localhost" { "http" } else { "https" };
+    // four numbers up to 255: the box of the Internet provider, a printer
+    let device = labels.len() == 4 && labels.iter().all(|l| l.len() <= 3 && l.parse::<u8>().is_ok()) || labels.len() == 2 && AT_HOME.contains(&labels[1]);
+    let ok = clean && (host == "localhost" || device || labels.len() >= 2 && (whole || ENDINGS.contains(labels.last()?)));
+    // (a server of this PC or of the house has rarely a certificate)
+    let scheme = if host == "localhost" || device { "http" } else { "https" };
     ok.then(|| if whole { q.to_string() } else { format!("{scheme}://{q}") })
 }
 
@@ -73,7 +86,9 @@ fn folder(q: &str) -> Option<Item> {
     if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
         return None;
     }
-    let path = path.replace('/', "\\");
+    let mut path = path.replace('/', "\\");
+    // (with or without its last bar, it is the same folder, remembered once)
+    path.truncate(path.trim_end_matches(['\\', ' ']).len().max(3));
     if unsafe { GetDriveTypeW(&HSTRING::from(&path[..3])) } == DRIVE_REMOTE {
         return None;
     }
@@ -95,6 +110,12 @@ mod tests {
         assert_eq!(a("www.example.fr/Page?a=1"), "https://www.example.fr/Page?a=1");
         assert_eq!(a("http://example.test:8080/x"), "http://example.test:8080/x");
         assert_eq!(a("localhost:3000"), "http://localhost:3000");
+        assert_eq!(a("magasin.com.tr"), "https://magasin.com.tr");
+        // a device of the house
+        assert_eq!(a("192.168.1.1"), "http://192.168.1.1");
+        assert_eq!(a("192.168.1.20:8080/admin"), "http://192.168.1.20:8080/admin");
+        assert_eq!(a("https://192.168.1.1"), "https://192.168.1.1");
+        assert_eq!(a("nas.local"), "http://nas.local");
         // file names, words, numbers, mail addresses and half an address are searched as before
         for q in [
             "notes.txt",
@@ -109,6 +130,9 @@ mod tests {
             ".com",
             "https://",
             "a..com",
+            "192.168.1",
+            "1.2.3.456",
+            "10.0.19041.5",
             "c:\\x",
         ] {
             assert_eq!(a(q), "", "{q}");
@@ -124,6 +148,9 @@ mod tests {
         let set = Settings::default();
         let d = place(&dir.display().to_string(), &set).unwrap();
         assert_eq!((d.kind, d.target.as_str()), (Kind::Folder, dir.display().to_string().as_str()));
+        // the same folder, its last bar typed or not
+        assert_eq!(place(&format!("{}\\", dir.display()), &set).unwrap(), d);
+        assert_eq!(place("%SystemDrive%\\", &set).unwrap().target.len(), 3);
         let f = place(&format!("\"{}\"", file.display()), &set).unwrap();
         assert_eq!((f.kind, f.title.as_str()), (Kind::File, "a note.txt"));
         assert_eq!(place("%WINDIR%", &set).unwrap().kind, Kind::Folder);

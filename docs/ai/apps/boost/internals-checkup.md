@@ -4,7 +4,7 @@ Read this when you change what the page looks for, a threshold, how something is
 
 ## Flow
 
-`App::check_now` (`src/ui/slow_view.rs`) → worker thread (COM MTA) → `checkup::look(&be)` = `Backend::facts` + `rates` + battery + the active plan (plugged in, every kind of core) → `checkup::judge` → `Report { found, know, fine, unread }` → `App.report`. The words are made at paint (`words`), so a change of language needs no new check. Nothing is written, nothing goes online.
+`App::check_now` (`src/ui/slow_view.rs`) → worker thread (COM MTA) → `checkup::look(&be)` = `Backend::facts` + `rates` + battery + the active plan (plugged in, every kind of core), Windows 11's power mode and what starts with Windows → `checkup::judge` → `Report { found, know, fine, unread }` → `App.report`. The words are made at paint (`words`), so a change of language needs no new check. Nothing is written, nothing goes online.
 
 ## Reads (`src/checkup_read.rs`), no administrator rights
 
@@ -18,6 +18,9 @@ Read this when you change what the page looks for, a threshold, how something is
 | `limit` | PDH `% Performance Limit` of `_Total`, the lowest of 6 readings |
 | `firmware_limits` | System log, Kernel-Processor-Power event 37, 7 days; Windows writes one per logical processor, so those less than a minute apart count once |
 | `plugged`, `drain_mw` | `GetSystemPowerStatus`, `CallNtPowerInformation(SystemBatteryState)` |
+| `energy_saver` | `PowerSettingRegisterNotification` on GUID_ENERGY_SAVER_STATUS, which answers at once (`told`: 0 off, 1 standard, 2 high savings), taken off again; else `SystemStatusFlag` of `GetSystemPowerStatus` (on 24H2 and later that flag says nothing of the standard kind) |
+| `saving_mode` | `look`: `Backend::power_mode(plugged in)` is Best power efficiency, only when `plan_has_modes` |
+| `starting` | `look`: Run keys of this account and of the PC (64 and 32 bits) through the backend, plus `startup_files` (Startup folders), without those marked off in `StartupApproved` (odd first byte). Store apps and scheduled tasks are not counted |
 | `free_pct`, `ssd` | `GetDiskFreeSpaceExW`; seek penalty (`IOCTL_STORAGE_QUERY_PROPERTY`) |
 | `encrypted` | shell property `System.Volume.BitLockerProtection` |
 | `antivirus` | `IWSCProductList`, products that are on |
@@ -26,7 +29,7 @@ Read this when you change what the page looks for, a threshold, how something is
 
 ## Thresholds (`src/checkup.rs`)
 
-A program: 15 % of the whole processor. Memory: 90 %. Free disk: under 5 %. `% Performance Limit` under 95, or 3 slowdowns by the firmware in a week. Battery that empties while plugged in: 2 W. On battery, the plan and the limits are not judged (saving is normal). A limit the plan asks for is said once. Microsoft Defender next to another antivirus is not "two".
+A program: 15 % of the whole processor. Memory: 90 %. Free disk: under 5 %. `% Performance Limit` under 95, or 3 slowdowns by the firmware in a week. Battery that empties while plugged in: 2 W. From 8 programs that start with Windows (`STARTUP_MANY`), "worth knowing". On battery, the plan, the power mode, the energy saver and the limits are not judged (saving is normal). A limit the plan asks for is said once. Microsoft Defender next to another antivirus is not "two".
 
 ## Numbers shown
 

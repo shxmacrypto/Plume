@@ -6,7 +6,7 @@ Code: `src/image.rs`. WIC = Windows Imaging Component (`CoCreateInstance(CLSID_W
 
 ## Inputs
 
-`ffmpeg::is_picture` decides by extension: `png jpg jpeg jpe jfif bmp dib tif tiff webp heic heif avif ico jxr wdp dds`. Animated GIF is NOT a picture here: it goes to FFmpeg as a video. Reading is whatever WIC decodes (HEIC/AVIF/WebP need their Windows codecs); a failure gives `"Windows cannot read this picture (its codec may be missing)"`.
+`ffmpeg::is_picture` decides by extension: `png jpg jpeg jpe jfif bmp dib tif tiff webp heic heif hif avif ico jxr wdp dds`. Animated GIF is NOT a picture here: it goes to FFmpeg as a video. Reading is whatever WIC decodes ; what it cannot read goes through FFmpeg (`image::read`, `queue::to_png`): a PNG in `%TEMP%`, with the colour profile and upright, the tiles of a phone's HEIC put together (FFmpeg 9), read by WIC in turn. HEIC, HEIF, HIF and AVIF (`ffmpeg::may_need_codec`) while FFmpeg is not there: the job ends with `queue::NEEDS_FFMPEG`, the window fetches FFmpeg and makes the photo then. When neither can: `"Windows cannot read this picture (its codec may be missing)"`.
 
 ## Loading (`image::load`)
 

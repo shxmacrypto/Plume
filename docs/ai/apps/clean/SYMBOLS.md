@@ -7,87 +7,113 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 3: fn main()
 
 ## apps/clean/src/clean.rs
-18: pub enum Browser
-26: Browser::pub fn name(self) -> &'static str
-34: Browser::pub fn exe(self) -> &'static str
-45: pub enum Kind
-60: pub const ALL: [Kind; 15] = [
-79: Kind::pub fn key(self) -> &'static str
-99: Kind::pub fn title(self) -> &'static str — The title, in English (the interface translates it).
-118: Kind::pub fn explain(self) -> &'static str
-136: Kind::pub fn needs_admin(self) -> bool
-140: Kind::pub fn review(self) -> bool — The user picks the files one by one.
-144: Kind::pub fn scan_based(self) -> bool — Found from the last scan.
-151: pub struct Places — Where things are.
-161: fn env_path(k: &str) -> Option<PathBuf>
-165: fn downloads_folder() -> PathBuf
-181: Places::pub fn real() -> Places
-191: Places::pub fn sandbox(dir: &Path) -> Places
-202: Places::pub fn current() -> Places — The sandbox when PLUME_CLEAN_SANDBOX is set, the real places otherwise.
-210: Places::pub fn guarded(&self) -> Vec<PathBuf> — Folders the temp folder may never be, nor hold: the profile, the known folders, Windows and the program folders (in the sandbox, t
-226: Places::pub fn system(&self) -> Vec<PathBuf> — Folders whose content is never offered from a scan, whatever folder the scan started at: Windows, the program folders, ProgramData
-236: Places::pub fn fake_bin(&self) -> Option<PathBuf> — The stand-in for the Recycle Bin in the sandbox.
-241: Places::pub fn folders(&self, kind: Kind) -> Vec<PathBuf> — Folders whose content a suggestion removes (the folders themselves stay).
-272: Places::pub fn files(&self, kind: Kind) -> Vec<PathBuf> — Single files a suggestion removes.
-296: fn known_folders() -> Vec<PathBuf> — The user's known folders (profile, Desktop, Documents…), as Windows reports them.
-339: fn norm(p: &Path) -> String — Lowercase, `/` as `\`, no trailing `\`: for comparing paths the way Windows does.
-344: fn plain_path(p: &Path) -> PathBuf — A path as `canonicalize` gives it (`\\?\C:\…`, `\\?\UNC\server\…`) written the usual way.
-359: pub type FileId = (u32, u64); — Which file or folder a path names right now: its volume and file index, the last part of the path not followed when it is a link o
-361: pub fn file_id(path: &Path) -> Option<FileId>
-378: pub fn temp_folder_ok(temp: &Path, guarded: &[PathBuf]) -> bool — Whether `temp` (TMP/TEMP) is clearly a temporary folder whose whole content may go: not a drive or share root, not one of the `gua
-399: fn subdirs(p: &Path) -> Vec<PathBuf>
-407: fn browser_folders(local: &Path, b: Browser) -> Vec<PathBuf> — The cache folders of a browser, in every profile it has.
-429: pub struct Item — One thing a suggestion would remove.
-442: pub type Target = (PathBuf, u64, Option<FileId>); — What a cleanup removes: the path, its size when listed, the file it was then.
-445: pub enum Blocked
-455: pub struct Suggestion
-468: Suggestion::pub fn selected_size(&self) -> u64 — What a cleanup would free now.
-474: Suggestion::pub fn to_remove(&self) -> Vec<Target>
-483: pub fn now_filetime() -> u64 — Now, as a FILETIME.
-488: pub fn filetime_of(t: SystemTime) -> u64
-495: pub fn protected(path: &Path, root: &Path) -> bool — Folders that belong to Windows or to apps, or are hidden on purpose (".git"…): never offered as empty folders, large files or dupl
-516: fn contents(folders: &[PathBuf]) -> Vec<Item> — Entries directly inside `folders`, with their sizes.
-534: fn old_temp(folders: &[PathBuf], now: u64) -> Vec<Item> — What the temp folders hold that nothing touched for a day: an installer at work, a document opened from a mail or an unpacked arch
-551: fn temp_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) — The size of a thing in a temp folder, and the last time something happened to it: written, or put there (what comes out of an arch
-558: pub fn running() -> Vec<String> — Names of the programs running now (lowercase).
-586: pub fn elevated() -> bool — Running with administrator rights.
-594: pub fn bin_size(places: &Places) -> (u64, u64) — The Recycle Bin's size and item count, as Windows reports them (all drives).
-607: pub struct Rules — What the suggestion rules need besides the places.
-616: pub fn suggest(kind: Kind, places: &Places, tree: Option<&Tree>, rules: &Rules) -> Suggestion — One suggestion, measured now.
-659: pub fn with_duplicates(groups: &[crate::dupes::Group]) -> Suggestion — Duplicates from the groups found by [`crate::dupes::find`]: every copy listed, none ticked.
-673: pub fn keep_oldest(items: &mut [Item]) — Ticks every copy but the oldest of each group.
-681: pub fn old_downloads(dir: &Path, days: u32, now: u64) -> Vec<Item> — Top-level things in Downloads whose newest file is older than `days`.
-704: fn download_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) — The size of a thing in Downloads and its newest date: for a file, written or put there (a copy keeps the date of the original);
-715: fn written_or_put(meta: &std::fs::Metadata) -> u64 — When a file was last written, or put where it is if that came later.
-720: fn download_unchanged(i: &Item) -> bool — Whether an old download is still as it was when listed: same size, same newest date (nothing saved in it since).
-727: pub fn root_protected(root: &Path, places: &Places) -> bool — Whether a scan started at `root` lies inside a folder the app never offers from (Windows, the program folders, ProgramData, AppDat
-733: pub fn large_files(tree: &Tree, min: u64, places: &Places) -> Vec<Item>
-754: pub fn duplicate_candidates(tree: &Tree, min: u64, places: &Places) -> Vec<(PathBuf, u64, u64)> — Files of the scan worth comparing for duplicates (path, size, mtime).
-766: pub fn empty_folders(tree: &Tree, places: &Places) -> Vec<Item>
-781: pub struct Outcome
-791: Outcome::pub fn add(&mut self, o: &Outcome)
-801: pub fn allowed(path: &Path, places: &Places) -> bool — Paths the app never removes, whatever a list says: drive roots, Windows, the user folder itself, and in the sandbox anything outsi
-819: fn named_exactly(path: &Path) -> bool — Whether Windows reads `path` as written.
-832: fn still(path: &Path, id: Option<FileId>) -> bool — Whether `path` still names the file or folder `id` it was when listed (see [`file_id`]).
-840: pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome — Removes `paths` (path, size and file known before), to the Recycle Bin when `recycle`.
-886: fn delete(paths: &[&Path], recycle: bool, only_bin: bool) -> bool — One operation of Windows on `paths`, to the Recycle Bin when `recycle`.
-919: pub fn to_clean(sugg: &[Suggestion]) -> Vec<Suggestion> — The ticked suggestions "Clean selected" works on: those whose content is picked one by one when at least one item is ticked, whate
-932: pub fn place_after(old: &[Suggestion], was: usize, new: &[Suggestion]) -> Option<usize> — Where the list looked at (`was`, its place in `old`) is once everything is measured again: the places change with what each one ho
-938: pub fn ticked_count(s: &Suggestion) -> u64 — How many items are ticked in a suggestion picked one by one (its whole count otherwise).
-943: pub fn ready(sugg: &[Suggestion]) -> bool — "Clean selected" has something to do (the Recycle Bin counts even when Windows reports it empty).
-948: pub fn confirm_lines(sugg: &[Suggestion], recycle: bool, sandbox: bool) -> Vec<String> — The lines of the "Clean now?" confirmation: what each ticked suggestion removes, then where it goes.
-982: pub fn clean(s: &Suggestion, recycle: bool, places: &Places) -> Outcome — The cleanup of one ticked suggestion (what "Clean selected" runs, on a worker thread).
-1024: pub enum Binned — What became of a file or folder the user chose in the map.
-1039: pub fn removable(path: &Path, places: &Places) -> bool — Whether the map may offer to remove `path`: not Windows nor the programs, whatever they hold, not the user's own folders (Document
-1079: pub fn to_bin(path: &Path, id: Option<FileId>, places: &Places) -> Binned — Moves one file or folder of the map to the Recycle Bin, or leaves it as it is: never deleted for good.
-1094: pub fn synced(path: &Path) -> bool — Whether `path` is in a folder OneDrive keeps the same on the user's other devices.
-1104: pub fn programs_data(path: &Path, places: &Places) -> bool — Whether `path` is in the folder where programs keep their settings and their data.
-1114: fn unchanged(i: &Item) -> bool — Whether a file listed from the scan is still as it was then: a file, same size, same date.
-1121: pub fn duplicates_to_remove(items: &[Item]) -> Vec<Target> — The ticked copies of each duplicate group that are still as they were when compared (same size and date), minus one when no untick
-1145: fn empty_tree(p: &Path) -> Option<Vec<PathBuf>> — Every folder of `p`, parents before children, when nothing but folders lies anywhere inside (no file, no link, no junction);
-1166: fn remove_empty(paths: &[Target], places: &Places) -> Outcome — Removes "empty folders": each is read again right now and skipped (counted as failed) unless it still holds nothing but empty fold
-1187: pub fn empty_bin(places: &Places) -> Outcome — Empties the Recycle Bin (the sandbox's stand-in when testing: the real one is never touched there).
-1200: pub fn human(bytes: u64) -> String — "1.2 GB", "340 MB", "12 KB", "0 B" (decimal units, like Windows' drive bars).
+20: pub enum Browser
+28: Browser::pub fn name(self) -> &'static str
+36: Browser::pub fn exe(self) -> &'static str
+47: pub enum Kind
+62: pub const ALL: [Kind; 15] = [
+81: Kind::pub fn key(self) -> &'static str
+101: Kind::pub fn title(self) -> &'static str — The title, in English (the interface translates it).
+120: Kind::pub fn explain(self) -> &'static str
+138: Kind::pub fn needs_admin(self) -> bool
+142: Kind::pub fn review(self) -> bool — The user picks the files one by one.
+146: Kind::pub fn scan_based(self) -> bool — Found from the last scan.
+153: pub struct Places — Where things are.
+166: static OTHER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+170: pub fn asked_by(home: &Path) — Started as administrator by the copy of the person whose profile is `home`.
+175: pub fn own_home() -> Option<PathBuf> — The profile folder of the account this program runs as.
+179: fn same_folder(a: &Path, b: &Path) -> bool
+184: pub fn kinds(places: &Places) -> Vec<Kind> — The suggestions made: all, or only Windows' own files for a window that runs as another account.
+188: fn env_path(k: &str) -> Option<PathBuf>
+193: fn known(id: &windows::core::GUID) -> Option<PathBuf> — A folder Windows knows by its number (None: this account has none).
+206: fn downloads_folder() -> PathBuf
+211: Places::pub fn real() -> Places
+222: Places::pub fn sandbox(dir: &Path) -> Places
+234: Places::pub fn current() -> Places — The sandbox when PLUME_CLEAN_SANDBOX is set, the real places otherwise.
+242: Places::pub fn guarded(&self) -> Vec<PathBuf> — Folders the temp folder may never be, nor hold: the profile, the known folders, Windows and the program folders (in the sandbox, t
+258: Places::pub fn system(&self) -> Vec<PathBuf> — Folders whose content is never offered from a scan, whatever folder the scan started at: Windows, the program folders, ProgramData
+268: Places::pub fn fake_bin(&self) -> Option<PathBuf> — The stand-in for the Recycle Bin in the sandbox.
+273: Places::pub fn folders(&self, kind: Kind) -> Vec<PathBuf> — Folders whose content a suggestion removes (the folders themselves stay).
+304: Places::pub fn files(&self, kind: Kind) -> Vec<PathBuf> — Single files a suggestion removes.
+328: fn known_folders() -> Vec<PathBuf> — The user's known folders (profile, Desktop, Documents…), as Windows reports them.
+359: fn made_by_windows() -> Vec<PathBuf> — The folders Windows makes in every profile for the user's things: Windows and the programs look for them there, so an empty one is
+388: struct Users — What tells the files of the other users of this PC: the folder of all profiles, this user's own, and the shared one.
+395: Users::fn of(places: &Places) -> Option<Users>
+404: Users::fn other(&self, path: &Path) -> bool — Whether `path` is in the profile of somebody else.
+411: fn holds(a: &str, b: &str) -> bool — Whether the folder `a` is `b` or holds it (both as [`norm`] writes them).
+416: fn norm(p: &Path) -> String — Lowercase, `/` as `\`, no trailing `\`: for comparing paths the way Windows does.
+421: fn plain_path(p: &Path) -> PathBuf — A path as `canonicalize` gives it (`\\?\C:\…`, `\\?\UNC\server\…`) written the usual way.
+436: pub type FileId = (u32, u64); — Which file or folder a path names right now: its volume and file index, the last part of the path not followed when it is a link o
+438: pub fn file_id(path: &Path) -> Option<FileId>
+444: fn open_itself(path: &Path, access: u32, share: u32) -> std::io::Result<std::fs::File> — Opens a file or a folder with these rights, sharing it this way;
+453: fn in_use(dir: &Path) -> bool — Whether something works in the folder `dir`: a file of it is open or running, or a program's current folder is in it.
+487: pub fn temp_folder_ok(temp: &Path, guarded: &[PathBuf]) -> bool — Whether `temp` (TMP/TEMP) is clearly a temporary folder whose whole content may go: not a drive or share root, not one of the `gua
+508: fn subdirs(p: &Path) -> Vec<PathBuf>
+516: fn browser_folders(local: &Path, b: Browser) -> Vec<PathBuf> — The cache folders of a browser, in every profile it has.
+538: pub struct Item — One thing a suggestion would remove.
+551: pub type Target = (PathBuf, u64, Option<FileId>); — What a cleanup removes: the path, its size when listed, the file it was then.
+554: pub enum Blocked
+564: pub struct Suggestion
+577: Suggestion::pub fn selected_size(&self) -> u64 — What a cleanup would free now.
+583: Suggestion::pub fn to_remove(&self) -> Vec<Target>
+592: pub fn now_filetime() -> u64 — Now, as a FILETIME.
+597: pub fn filetime_of(t: SystemTime) -> u64
+604: pub fn protected(path: &Path, root: &Path) -> bool — Folders that belong to Windows or to apps, or are hidden on purpose (".git"…): never offered as empty folders, large files or dupl
+625: fn contents(folders: &[PathBuf]) -> Vec<Item> — Entries directly inside `folders`, with their sizes.
+643: fn old_temp(folders: &[PathBuf], now: u64) -> Vec<Item> — What the temp folders hold that nothing touched for a day: an installer at work, a document opened from a mail or an unpacked arch
+660: pub fn running() -> Vec<String> — Names of the programs running now (lowercase).
+688: pub fn elevated() -> bool — Running with administrator rights.
+696: pub fn bin_size(places: &Places) -> (u64, u64) — The Recycle Bin's size and item count, as Windows reports them (all drives).
+710: pub struct Alone(Vec<String>); — The files and folders the user asked never to be suggested (as [`norm`] writes them).
+713: Alone::pub fn new(paths: &[String]) -> Alone
+717: Alone::pub fn is(&self, path: &Path) -> bool — `path` is one of them.
+721: Alone::pub fn holds(&self, path: &Path) -> bool — `path` is one of them or in one of them.
+728: Alone::pub fn keeps(&self, path: &Path) -> bool — `path` stays: one of them, in one of them, or a folder that has one in it.
+735: Alone::pub fn leave(&self, s: &mut Suggestion) — They leave a suggestion already made (a group of duplicates of which one copy is left is no group any more).
+756: pub struct Rules — What the suggestion rules need besides the places.
+766: pub fn suggest(kind: Kind, places: &Places, tree: Option<&Tree>, rules: &Rules) -> Suggestion — One suggestion, measured now.
+810: pub fn with_duplicates(groups: &[crate::dupes::Group]) -> Suggestion — Duplicates from the groups found by [`crate::dupes::find`]: every copy listed, none ticked.
+824: pub fn keep_oldest(items: &mut [Item]) — Ticks every copy but the oldest of each group.
+832: pub fn old_downloads(dir: &Path, days: u32, now: u64) -> Vec<Item> — Top-level things in Downloads whose newest file is older than `days`.
+856: fn last_touched(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) — The size of a thing in Downloads or in a temp folder, and the last time something happened to it: written, or put there (a copy, a
+866: fn written_or_put(meta: &std::fs::Metadata) -> u64 — When a file or folder was last written, or put where it is if that came later.
+871: fn download_unchanged(i: &Item) -> bool — Whether an old download is still as it was when listed: same size, same newest date (nothing saved in it since).
+878: pub fn root_protected(root: &Path, places: &Places) -> bool — Whether a scan started at `root` lies inside a folder the app never offers from (Windows, the program folders, ProgramData, AppDat
+884: pub fn large_files(tree: &Tree, min: u64, places: &Places, alone: &Alone) -> Vec<Item>
+906: pub fn duplicate_candidates(tree: &Tree, min: u64, places: &Places, alone: &Alone) -> Vec<(PathBuf, u64, u64)> — Files of the scan worth comparing for duplicates (path, size, mtime).
+919: pub fn empty_folders(tree: &Tree, places: &Places, alone: &Alone) -> Vec<Item>
+942: pub struct Outcome
+952: Outcome::pub fn add(&mut self, o: &Outcome)
+962: pub fn allowed(path: &Path, places: &Places) -> bool — Paths the app never removes, whatever a list says: drive roots, Windows, the user folder itself, and in the sandbox anything outsi
+980: fn named_exactly(path: &Path) -> bool — Whether Windows reads `path` as written.
+993: fn still(path: &Path, id: Option<FileId>) -> bool — Whether `path` still names the file or folder `id` it was when listed (see [`file_id`]).
+1002: pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome — Removes `paths` (path, size and file known before), to the Recycle Bin when `recycle`.
+1049: fn delete(paths: &[&Path], recycle: bool, only_bin: bool) -> bool — One operation of Windows on `paths`, to the Recycle Bin when `recycle`.
+1082: pub fn to_clean(sugg: &[Suggestion]) -> Vec<Suggestion> — The ticked suggestions "Clean selected" works on: those whose content is picked one by one when at least one item is ticked, whate
+1089: pub fn gone(jobs: &[Suggestion], tree: &Tree) -> Vec<u32> — What a cleanup of `jobs` has removed, as nodes of the scan.
+1094: fn will_clean(s: &Suggestion) -> bool
+1099: pub fn drive_of(path: &Path) -> PathBuf — The root of the drive `path` is on ("D:\\").
+1107: pub fn main_drive(sugg: &[Suggestion], places: &Places) -> (PathBuf, u64) — The drive most of what is ticked is on, and how much of it: that drive's free space is the one shown.
+1128: pub fn place_after(old: &[Suggestion], was: usize, new: &[Suggestion]) -> Option<usize> — Where the list looked at (`was`, its place in `old`) is once everything is measured again: the places change with what each one ho
+1134: pub fn ticked_count(s: &Suggestion) -> u64 — How many items are ticked in a suggestion picked one by one (its whole count otherwise).
+1139: pub fn ready(sugg: &[Suggestion]) -> bool — "Clean selected" has something to do (the Recycle Bin counts even when Windows reports it empty).
+1145: pub enum Goes — Where what is cleaned goes.
+1155: pub fn goes(recycle: bool, places: &Places) -> Goes
+1165: pub fn confirm_lines(sugg: &[Suggestion], goes: Goes) -> Vec<String> — The lines of the "Clean now?" confirmation: what each ticked suggestion removes, then where it goes.
+1212: pub fn clean(s: &Suggestion, recycle: bool, places: &Places) -> Outcome — The cleanup of one ticked suggestion (what "Clean selected" runs, on a worker thread).
+1254: pub enum Binned — What became of a file or folder the user chose in the map.
+1269: pub fn removable(path: &Path, places: &Places) -> bool — Whether the map may offer to remove `path`: not Windows nor the programs, whatever they hold, not the user's own folders (Document
+1307: pub fn to_bin(path: &Path, id: Option<FileId>, places: &Places) -> Binned — Moves one file or folder of the map to the Recycle Bin, or leaves it as it is: never deleted for good.
+1322: fn onedrives() -> Vec<String> — The folders OneDrive keeps the same on the user's other devices.
+1327: pub fn synced(path: &Path) -> bool — Whether `path` is in one of them.
+1333: pub fn programs_data(path: &Path, places: &Places) -> bool — Whether `path` is in the folder where programs keep their settings and their data.
+1343: fn unchanged(i: &Item) -> bool — Whether a file listed from the scan is still as it was then: a file, same size, same date.
+1350: pub fn duplicates_to_remove(items: &[Item]) -> Vec<Target> — The ticked copies of each duplicate group that are still as they were when compared (same size and date), minus one when no untick
+1374: fn empty_tree(p: &Path) -> Option<Vec<PathBuf>> — Every folder of `p`, parents before children, when nothing but folders lies anywhere inside (no file, no link, no junction);
+1394: fn remove_empty(paths: &[Target], places: &Places) -> Outcome — Removes "empty folders": each is read again right now and skipped (counted as failed) unless it still holds nothing but empty fold
+1415: pub fn empty_bin(places: &Places) -> Outcome — Empties the Recycle Bin (the sandbox's stand-in when testing: the real one is never touched there).
+1428: pub fn size_in(bytes: u64, files: u64) -> String — The size of a folder and how many files make it ("4 MB in 12 files");
+1433: pub fn human(bytes: u64) -> String — "1.2 GB", "340 MB", "12 KB", "0 B" (decimal units, like Windows' drive bars).
 
 ## apps/clean/src/drives.rs
 10: pub struct Drive
@@ -126,10 +152,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 95: pub fn tr(en: &'static str) -> &'static str
 
 ## apps/clean/src/main.rs
-34: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-clean-256.png");
-35: const MARK: &str = "PlumeCleanWindow";
-39: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
-43: fn main()
+35: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-clean-256.png");
+36: const MARK: &str = "PlumeCleanWindow";
+40: pub fn system_dark() -> bool — Dark or not when the app's own setting says "system": Plume Suite's choice (Settings > Appearance), else Plume Web's, else Windows
+44: fn main()
 
 ## apps/clean/src/scan.rs
 21: pub const DIR: u8 = 1;
@@ -153,7 +179,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 96: Tree::pub fn children(&self, i: u32) -> std::ops::Range<u32>
 100: Tree::pub fn path(&self, i: u32) -> PathBuf
 114: Tree::pub fn chain(&self, i: u32) -> Vec<u32> — The chain of folders from the root down to `i` (both included).
-125: Tree::pub fn find(&self, path: &Path) -> Option<u32>
+125: Tree::pub fn find(&self, path: &Path) -> Option<u32> — The node of `path` (None: it is not in this scan).
 134: Tree::pub fn sorted_children(&self, i: u32, by: Order, desc: bool) -> Vec<u32>
 139: Tree::pub fn sort(&self, v: &mut [u32], by: Order, desc: bool)
 150: Tree::pub fn files_under(&self, under: u32, mut f: impl FnMut(u32)) — Every file under `under`, folder by folder.
@@ -177,10 +203,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 14: pub const LARGE_MB: [u64; 4] = [100, 500, 1000, 4000];
 15: pub const DUP_MB: [u64; 4] = [1, 10, 100, 1000];
 19: pub struct Settings
-35: Settings::fn default() -> Self
-41: Settings::fn file() -> PathBuf
-44: Settings::pub fn load() -> Settings
-47: Settings::pub fn save(&self)
+37: Settings::fn default() -> Self
+43: Settings::fn file() -> PathBuf
+46: Settings::pub fn load() -> Settings
+49: Settings::pub fn save(&self)
 
 ## apps/clean/src/test_hook.rs
 30: pub fn shoot(c: &mut Canvas) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
@@ -195,11 +221,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 37: pub fn groups(sugg: &[crate::clean::Suggestion]) -> (Vec<usize>, Vec<usize>, Vec<usize>) — How the page shows its suggestions: what is safe to clean, what is to be looked at first, and what holds nothing (indices of `sugg
 54: pub fn safe_rows(sugg: &[crate::clean::Suggestion]) -> Vec<usize> — The rows "Tick all" ticks: safe, and not blocked.
 59: App::pub fn paint_cleanup(&mut self, c: &mut Canvas, page: Rect)
-123: App::fn paint_total(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — What is ticked, counted as it grows, what the drive has now and would have after, and the button.
-169: App::fn paint_result(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The last cleanup: what it gave, and the drive's free space before and after.
-216: App::fn row_action(&self, i: usize) -> Option<(&'static str, Hit)> — The button of a row: what to do about it before it can be ticked, or its list.
-228: App::fn paint_rows(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, rows: &[usize], safe: bool) -> f32 — One card of rows.
-315: App::fn paint_review(&mut self, c: &mut Canvas, page: Rect, i: usize)
+129: App::fn paint_total(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — What is ticked, counted as it grows, what the drive has now and would have after, and the button.
+178: App::fn space_of(&self, drive: &Path) -> (u64, u64) — The size and the free space of a drive: the profile's, or one of the others ((0, 0): not a drive of this PC).
+187: App::fn drive_name(&self, drive: &Path) -> String — "D:  ·  " before the space of a drive that is not the profile's.
+195: App::fn paint_result(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The last cleanup: what it gave, and the drive's free space before and after.
+243: App::fn row_action(&self, i: usize) -> Option<(&'static str, Hit)> — The button of a row: what to do about it before it can be ticked, or its list.
+255: App::fn paint_rows(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, rows: &[usize], safe: bool) -> f32 — One card of rows.
+342: App::fn paint_review(&mut self, c: &mut Canvas, page: Rect, i: usize)
 
 ## apps/clean/src/ui/map.rs
 17: fn worst(row: &[f64], sum: f64, side: f64) -> f64
@@ -212,72 +240,81 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/clean/src/ui/mod.rs
 34: pub const TICK: usize = 1;
-36: pub const ROW_H: f32 = 40.0; — A row of the map's list.
-40: pub enum Bar — The scroll bars: of a page (Cleanup, Settings), of the review list, of the map's list.
-47: pub enum View
-55: pub enum ListMode
-61: pub enum Hit
-114: pub enum MenuAct
-126: pub struct Menu
-137: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
-142: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
-148: pub enum Modal
-159: pub struct Chosen — A file or folder of the map the user wants to remove: what it is now, not at the time of the scan.
-169: pub const LIME: u32 = 0x84cc16; — The icon's lime: Plume Clean's accent.
-173: pub struct Pal — The colors of the window: Plume's theme (plume_ui::Theme), with the icon's lime as the accent.
-196: Pal::pub fn new(dark: bool) -> Pal
-222: pub enum Dups — Where the duplicate check stands.
-228: pub struct App
-293: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-297: pub fn dark_for(theme: &str) -> bool
-306: App::pub fn new(win: Window, gfx: Rc<Gfx>) -> App
-370: App::pub fn note(&mut self, s: String)
-377: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-383: App::pub fn go(&mut self, v: View, cx: &mut Cx)
-401: App::pub fn start_scan(&mut self, path: PathBuf, cx: &mut Cx)
-431: App::fn scan_done(&mut self, tree: Tree, prog: &Arc<scan::Progress>, cx: &mut Cx)
-454: App::pub fn cancel_scan(&mut self, cx: &mut Cx)
-461: App::pub fn refresh_rows(&mut self)
-479: App::pub fn enter(&mut self, id: u32, cx: &mut Cx)
-489: App::pub fn up(&mut self, cx: &mut Cx)
-502: App::fn rules(&self) -> Rules
-514: App::pub fn measure(&mut self, cx: &mut Cx) — Measures every suggestion again (on another thread).
-538: App::fn measured(&mut self, mut list: Vec<Suggestion>, cx: &mut Cx)
-573: App::fn drop_dupes(&mut self) — The duplicates found, or being looked for, are those of another scan or another size: forgotten.
-580: App::pub fn find_dupes(&mut self, cx: &mut Cx)
-620: App::pub fn selected_total(&self) -> u64
-625: App::pub fn to_bin(&self) -> bool — What is ticked goes to the Recycle Bin: its space is free only once the bin is emptied.
-631: App::pub fn start_clean(&mut self, cx: &mut Cx)
-682: App::pub fn ask_bin(&mut self, node: u32, cx: &mut Cx) — Something of the map to the Recycle Bin: first what it is and weighs now (on another thread), then the question.
-713: App::fn start_bin(&mut self, what: Chosen, cx: &mut Cx)
-731: App::fn binned(&mut self, what: &Chosen, done: clean::Binned, of: Arc<Tree>, cx: &mut Cx)
-770: App::pub fn elevate(&mut self, cx: &mut Cx) — Restarts the app with administrator rights, after the user said yes.
-805: App::pub fn open_path(&mut self, p: &Path, cx: &mut Cx) — Opens a path with Windows (a file with its app, a folder in Explorer).
-816: App::pub fn show_in_explorer(&mut self, p: &Path, _cx: &mut Cx) — Shows a file or folder in Explorer (selected in its folder).
-825: App::pub fn open_in_fex(&mut self, p: &Path, cx: &mut Cx) — Opens a folder in Plume FEx (installed with the suite, or next to this program).
-841: App::pub fn copy_path(&mut self, p: &Path, cx: &mut Cx)
-846: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-856: App::pub fn act(&mut self, h: Hit, p: Pt, cx: &mut Cx)
-1038: App::fn open_review(&mut self, i: usize)
-1044: App::fn scroll_of(&mut self, b: Bar) -> &mut f32
-1055: App::fn list_step(vk: u16, cur: Option<usize>, n: usize, row: f32, area: Rect, scroll: f32) -> Option<(usize, f32)> — The arrow keys, Page Up and Down, Home and End in a list of `n` rows `row` high shown in `area`: the row they lead to from `cur`,
-1072: App::fn choose(&mut self, key: &str, i: usize, cx: &mut Cx)
-1092: App::pub fn node_menu(&mut self, id: u32, p: Pt) — The menu of a file or folder of the map.
-1109: App::pub fn item_menu(&mut self, k: usize, p: Pt)
-1125: App::fn busy(&self) -> bool
-1129: App::fn tick(&mut self, cx: &mut Cx)
-1141: App::fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx)
-1158: App::pub fn lang_menu(&mut self) — The menu of languages, under the Language setting's button, the current one ticked.
-1166: App::fn on_row(&self, row: impl Fn(&Hit) -> bool) -> bool — The keyboard's ring is on a row of a list, or nowhere: Space and Enter are for the list.
-1172: App::fn open_node(&mut self, id: u32, cx: &mut Cx) — A folder is entered, a file is shown in Explorer.
-1177: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-1278: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-1402: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1408: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1415: App::fn area(&self, p: Pt) -> Area
-1425: App::fn cursor(&self, p: Pt) -> Cursor
-1432: App::fn as_any(&mut self) -> &mut dyn Any
-1438: pub fn blocked_text(b: &Blocked) -> String — A note on what blocks a suggestion, for the card.
+36: pub const OTHER_ACCOUNT: &str = — Said by a window that has another account's rights ([`Places::other`]).
+39: pub const ROW_H: f32 = 40.0; — A row of the map's list.
+43: pub enum Bar — The scroll bars: of a page (Cleanup, Settings), of the review list, of the map's list.
+50: pub enum View
+58: pub enum ListMode
+64: pub enum Hit
+119: pub enum MenuAct
+134: pub struct Menu
+145: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+150: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
+156: pub enum Modal
+167: pub struct Chosen — A file or folder of the map the user wants to remove: what it is now, not at the time of the scan.
+177: pub const LIME: u32 = 0x84cc16; — The icon's lime: Plume Clean's accent.
+181: pub struct Pal — The colors of the window: Plume's theme (plume_ui::Theme), with the icon's lime as the accent.
+204: Pal::pub fn new(dark: bool) -> Pal
+230: pub struct Gain — What the last cleanup gave to a drive.
+239: pub enum Dups — Where the duplicate check stands.
+245: pub struct App
+310: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+314: pub fn dark_for(theme: &str) -> bool
+323: App::pub fn new(win: Window, gfx: Rc<Gfx>) -> App
+387: App::pub fn note(&mut self, s: String)
+394: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+400: App::pub fn go(&mut self, v: View, cx: &mut Cx)
+418: App::pub fn start_scan(&mut self, path: PathBuf, cx: &mut Cx)
+448: App::fn scan_done(&mut self, tree: Tree, prog: &Arc<scan::Progress>, cx: &mut Cx)
+469: App::pub fn cancel_scan(&mut self, cx: &mut Cx)
+476: App::pub fn refresh_rows(&mut self)
+494: App::pub fn enter(&mut self, id: u32, cx: &mut Cx)
+504: App::pub fn up(&mut self, cx: &mut Cx)
+517: App::fn rules(&self) -> Rules
+528: App::fn alone(&self) -> Alone
+533: App::fn never(&mut self, path: &Path, cx: &mut Cx) — `path` (and what is in it) is never suggested any more.
+549: App::fn again(&mut self, path: &Path, cx: &mut Cx) — Suggested again, like the rest.
+561: App::fn follow(&mut self, cx: &mut Cx) — Something the suggestions depend on changed: they are measured again, if they were asked for.
+569: App::pub fn measure(&mut self, cx: &mut Cx) — Measures every suggestion again (on another thread).
+593: App::fn measured(&mut self, mut list: Vec<Suggestion>, cx: &mut Cx)
+628: App::fn drop_dupes(&mut self) — The duplicates found, or being looked for, are those of another scan or another size: forgotten.
+635: App::pub fn find_dupes(&mut self, cx: &mut Cx)
+677: App::pub fn selected_total(&self) -> u64
+682: App::pub fn goes(&self) -> Goes — Where what is cleaned goes.
+687: App::pub fn to_bin(&self) -> bool — What is ticked goes to the Recycle Bin: its space is free only once the bin is emptied.
+691: App::pub fn start_clean(&mut self, cx: &mut Cx)
+748: App::pub fn ask_bin(&mut self, node: u32, cx: &mut Cx) — Something of the map to the Recycle Bin: first what it is and weighs now (on another thread), then the question.
+783: App::fn start_bin(&mut self, what: Chosen, cx: &mut Cx)
+801: App::fn binned(&mut self, what: &Chosen, done: clean::Binned, of: Arc<Tree>, cx: &mut Cx)
+825: App::fn forget(&mut self, nodes: &[u32], of: Arc<Tree>) — Files and folders of the scan `of` that have left the disk leave the map, when it is still the one shown.
+845: App::pub fn elevate(&mut self, cx: &mut Cx) — Restarts the app with administrator rights, after the user said yes.
+882: App::pub fn open_path(&mut self, p: &Path, cx: &mut Cx) — Opens a path with Windows (a file with its app, a folder in Explorer).
+893: App::pub fn show_in_explorer(&mut self, p: &Path, _cx: &mut Cx) — Shows a file or folder in Explorer (selected in its folder).
+902: App::pub fn open_in_fex(&mut self, p: &Path, cx: &mut Cx) — Opens a folder in Plume FEx (installed with the suite, or next to this program).
+918: App::pub fn copy_path(&mut self, p: &Path, cx: &mut Cx)
+923: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+933: App::pub fn act(&mut self, h: Hit, p: Pt, cx: &mut Cx)
+1122: App::fn open_review(&mut self, i: usize)
+1129: App::fn close_review(&mut self) — A list left with nothing picked is not ticked.
+1135: App::fn scroll_of(&mut self, b: Bar) -> &mut f32
+1146: App::fn list_step(vk: u16, cur: Option<usize>, n: usize, row: f32, area: Rect, scroll: f32) -> Option<(usize, f32)> — The arrow keys, Page Up and Down, Home and End in a list of `n` rows `row` high shown in `area`: the row they lead to from `cur`,
+1163: App::fn choose(&mut self, key: &str, i: usize, cx: &mut Cx)
+1183: App::pub fn node_menu(&mut self, id: u32, p: Pt) — The menu of a file or folder of the map.
+1207: App::pub fn item_menu(&mut self, k: usize, p: Pt)
+1224: App::fn busy(&self) -> bool
+1228: App::fn tick(&mut self, cx: &mut Cx)
+1240: App::fn wheel(&mut self, p: Pt, dy: f32, cx: &mut Cx)
+1257: App::pub fn lang_menu(&mut self) — The menu of languages, under the Language setting's button, the current one ticked.
+1265: App::fn on_row(&self, row: impl Fn(&Hit) -> bool) -> bool — The keyboard's ring is on a row of a list, or nowhere: Space and Enter are for the list.
+1271: App::fn open_node(&mut self, id: u32, cx: &mut Cx) — A folder is entered, a file is shown in Explorer.
+1276: App::fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+1387: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+1511: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1517: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1524: App::fn area(&self, p: Pt) -> Area
+1534: App::fn cursor(&self, p: Pt) -> Cursor
+1541: App::fn as_any(&mut self) -> &mut dyn Any
+1547: pub fn blocked_text(b: &Blocked) -> String — A note on what blocks a suggestion, for the card.
 
 ## apps/clean/src/ui/paint.rs
 49: pub fn decode_png(wic: &IWICImagingFactory, bytes: &[u8], px: u32) -> Option<IWICBitmapSource>
@@ -296,7 +333,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 191: App::pub fn space_bar(&mut self, c: &mut Canvas, r: Rect, used: f32, freed: f32, id: &impl std::fmt::Debug) — A drive's space: what is used, and at its end what a cleanup would give back (`freed`, a part of the drive).
 215: App::fn paint_drives(&mut self, c: &mut Canvas, page: Rect)
 259: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32)
-284: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32)
+286: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32)
 
 ## apps/clean/src/ui/settings_view.rs
 16: const ROW: f32 = 60.0;
@@ -307,14 +344,25 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 19: def check(what, ok, more=""):
 27: def put_there(path, t):
 37: def put(rel, size, days=0, fill=None):
-57: def run(lang, theme, body):
-101: def main(cmd, until, shot):
-102: def rows():
-105: def bin_of(name):
-176: def questions(cmd, until, shot):
-181: def rows():
-184: def scans():
-215: def place(kind):
-218: def measured():
-254: def picture(name):
-255: def body(cmd, until, shot):
+57: def run(lang, theme, body, **more):
+125: def main(cmd, until, shot):
+126: def rows():
+129: def bin_of(name):
+200: def questions(cmd, until, shot):
+205: def rows():
+208: def scans():
+239: def place(kind):
+242: def measured():
+278: def after_a_cleanup(cmd, until, shot):
+294: def kind(k):
+297: def names(k):
+300: def measured():
+339: def left_alone(cmd, until, shot):
+347: def kind(k):
+350: def names(k):
+353: def pick(label):
+358: def quiet(what):
+412: def other_account(cmd, until, shot):
+438: def another_drive(cmd, until, shot):
+456: def picture(name):
+457: def body(cmd, until, shot):

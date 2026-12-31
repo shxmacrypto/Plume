@@ -36,7 +36,7 @@ impl App {
         y = card.bottom() + GAP;
 
         y = c.group_title(x, y, w, tr("Converting"));
-        let card = c.rows_card(x, y, w, 4, ROW);
+        let card = c.rows_card(x, y, w, 5, ROW);
         let dest = match &self.set.out_dir {
             Some(d) => d.display().to_string(),
             None => tr("Next to the original").to_string(),
@@ -52,6 +52,9 @@ impl App {
         let label = tr("Keep metadata");
         let q = c.setting(card, 1, ROW, label, tr("Title, date, place and chapters of videos and sounds."), parts::TOGGLE_W);
         self.switch(c, q, label, self.set.keep_meta, "keep_meta");
+        let label = tr("Keep the file's date");
+        let q = c.setting(card, 2, ROW, label, tr("The result has the date of the original, not today's."), parts::TOGGLE_W);
+        self.switch(c, q, label, self.set.keep_date, "keep_date");
         let sub = if !self.set.hw {
             tr("Off: the processor does everything.").to_string()
         } else if self.hw_checking {
@@ -64,10 +67,10 @@ impl App {
             }
         };
         let label = tr("Graphics card encoding");
-        let q = c.setting(card, 2, ROW, label, &sub, parts::TOGGLE_W);
+        let q = c.setting(card, 3, ROW, label, &sub, parts::TOGGLE_W);
         self.switch(c, q, label, self.set.hw, "hw");
         let label = tr("Explorer menu");
-        let q = c.setting(card, 3, ROW, label, tr("Adds \"Convert with Plume\" when you right-click a file."), parts::TOGGLE_W);
+        let q = c.setting(card, 4, ROW, label, tr("Adds \"Convert with Plume\" when you right-click a file."), parts::TOGGLE_W);
         self.switch(c, q, label, self.menu_on, "context_menu");
         y = card.bottom() + GAP;
 

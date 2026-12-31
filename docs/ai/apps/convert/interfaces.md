@@ -45,7 +45,7 @@ One JSON line in, one out, on `127.0.0.1:<PLUME_CONVERT_TEST_PORT>`; runs on the
 
 | `cmd` | Fields | Effect |
 |---|---|---|
-| `state` | – | view, preset key, opts, settings, tools, hw, menu_on, running id, trim_text, edit_for, toast, dark, ask (the close question), awake, items (id, src, sub, state, error, frac, note, out, out_size, preset), log, hwnd |
+| `state` | – | view, preset key, opts, settings, tools, hw, menu_on, running id, trim_text, edit_for, toast, dark, ask (the close question), awake, preview (film, nothing, long, at: left and width of the line, line and sides: the colour in the middle of each picture as blue green red, of: the times shown in ms, reading, held), items (id, src, sub, state, error, frac, note, out, out_size, preset), log, hwnd |
 | `ui_lang` | – | language in use |
 | `hits` | – | clickable `{id, rect}` (`Debug` of `Hit`, e.g. `Preset(Gif)`) |
 | `click` | `id` | click at the hit's centre |
@@ -62,5 +62,6 @@ One JSON line in, one out, on `127.0.0.1:<PLUME_CONVERT_TEST_PORT>`; runs on the
 | `go` | `view` (`settings`/`main`) | switch view |
 | `type` | `text` | text into the edit box (`EditChanged`) |
 | `scroll` | `y` (queue) or `left` | scroll |
+| `mouse` | `do` (`down`, `move`, `up`), `x`, `y` | the mouse, in the window's own units |
 | `shot` | `file` | a .bmp of the window, taken where it is drawn (`test_hook::shoot`): also on a desktop that no screen shows |
 | `repaint` | – | – |

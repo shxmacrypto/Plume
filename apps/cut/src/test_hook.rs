@@ -20,19 +20,21 @@
 //!   {"cmd":"project","set":{"duck":true}}             fields of the project
 //!   {"cmd":"transition","id":12,"kind":"crossfade","len":20}
 //!   {"cmd":"undo"} {"cmd":"redo"} {"cmd":"save"} {"cmd":"play"} {"cmd":"stop"} {"cmd":"cancel_export"}
-//!   {"cmd":"key","vk":83,"ctrl":false,"shift":false}
+//!   {"cmd":"key","vk":83,"ctrl":false,"shift":false,"repeat":false}
 //!   {"cmd":"export","res":1080,"aspect":"9:16","codec":"h264","hw":false}
 //!   {"cmd":"dialog","name":"export"|"help"|"settings"|null}  {"cmd":"tab","bin":"text"}  {"cmd":"prop_tab","i":1}
 //!   {"cmd":"setting","key":"theme","value":"light"}  {"cmd":"repaint"}  {"cmd":"zoom","fit":true}
 //!   {"cmd":"srt","path":"…"}                          captions as if their file was dropped
 //!   {"cmd":"close"}                                   asks to close, as the cross does: {"asks":true} when it stays open
 //!   {"cmd":"wheel","id":"TrackArea","dy":3}           the mouse wheel over an element (up: dy > 0)
+//!   {"cmd":"shot","file":"C:/a.bmp"}                  a picture of the window, taken where it is drawn (nothing on the screen
+//!                                                   is needed: it works on a hidden desktop)
 
 use crate::{
     model::{TextStyle, TransKind, Transition},
     ui::{App, BinTab, Dialog, ExportState, Look, Screen},
 };
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -41,6 +43,24 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+
+thread_local! { static SHOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
 
 pub fn start(win: Window) {
     let Some(port) = std::env::var("PLUME_CUT_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
@@ -326,7 +346,7 @@ fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
         }
         "key" => {
             let mods = Mods { ctrl: cmd["ctrl"].as_bool().unwrap_or(false), shift: cmd["shift"].as_bool().unwrap_or(false), alt: false };
-            app.event(Event::Key { vk: cmd["vk"].as_u64().unwrap_or(0) as u16, mods, repeat: false }, cx);
+            app.event(Event::Key { vk: cmd["vk"].as_u64().unwrap_or(0) as u16, mods, repeat: cmd["repeat"].as_bool().unwrap_or(false) }, cx);
             ok
         }
         "export" => {
@@ -399,6 +419,10 @@ fn command(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
             }
             ok
         }
+        "shot" => {
+            SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+            ok
+        }
         "repaint" => ok,
         _ => json!({ "error": "unknown command" }),
     }
@@ -444,6 +468,8 @@ fn state(app: &mut App) -> Value {
         "menu": app.menu.map(|m| format!("{m:?}")),
         "learned": app.set.learned,
         "zoom": app.zoom,
+        "scroll": app.tl_scroll,
+        "lanes": app.lanes_w(),
         "log": app.log,
         "hwnd": app.win.hwnd.0 as isize,
     })

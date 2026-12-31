@@ -568,6 +568,8 @@ impl Inner {
             d.fresh = false;
         }
         self.tickets.retain(|_, t| t.device != id);
+        // (a file that waits for its next byte would not notice for a minute: its connection is closed)
+        self.halves.iter().filter(|h| h.device == id).filter_map(|h| h.live.as_ref()).for_each(close_now);
         // (its files that still wait for the disk do not begin)
         self.asking.values_mut().filter(|(d, _, _)| d == id).for_each(|(_, _, cancelled)| *cancelled = true);
         self.bump();

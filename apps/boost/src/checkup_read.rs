@@ -3,22 +3,27 @@
 //! thread.
 
 use crate::checkup::{Facts, Hog, sticks_of};
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::HashMap,
+    ffi::c_void,
+    sync::{Condvar, Mutex},
+    time::Duration,
+};
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS},
     Win32::{
         Devices::{DeviceAndDriverInstallation as cm, Display as dc},
-        Foundation::{CloseHandle, HMODULE, PROPERTYKEY},
+        Foundation::{CloseHandle, HANDLE, HMODULE, PROPERTYKEY},
         Graphics::{Direct3D as d3d, Direct3D11 as d3d11, Dxgi as dxgi},
         NetworkManagement::{IpHelper as ip, Ndis},
         Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW, OPEN_EXISTING},
         System::{Com, IO::DeviceIoControl, Ioctl, Performance as pdh, Power, ProcessStatus, SecurityCenter as wsc},
         UI::{
             Shell::{IShellItem2, PropertiesSystem::PSGetPropertyKeyFromName, SHCreateItemFromParsingName},
-            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
+            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, REGISTER_NOTIFICATION_FLAGS},
         },
     },
-    core::{HSTRING, PCWSTR, w},
+    core::{GUID, HSTRING, PCWSTR, w},
 };
 
 /// Everything but what the plan, the rates and the event log say (`Real::facts` adds them).
@@ -39,14 +44,29 @@ pub fn read() -> Facts {
         limit,
         plugged,
         drain_mw,
+        energy_saver: energy_saver(),
         free_pct: free_pct(),
         ssd: is_ssd(),
         antivirus: antivirus(),
         cables: cables(),
         integrity: integrity(),
         encrypted: encrypted(),
+        startup_files: startup_files(),
         ..Default::default()
     }
+}
+
+/// The files of the Startup folders, this account's and everybody's. (Run for another account, Plume Boost does not know
+/// where that one's folder is: only everybody's.)
+fn startup_files() -> Vec<(bool, String)> {
+    let mine = std::env::var_os("APPDATA").filter(|_| !crate::backend::real::for_other_user());
+    let mut out = Vec::new();
+    for (common, base) in [(false, mine), (true, std::env::var_os("ProgramData"))] {
+        let Some(dir) = base.map(|b| std::path::PathBuf::from(b).join(r"Microsoft\Windows\Start Menu\Programs\Startup")) else { continue };
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|f| f.file_type().is_ok_and(|t| t.is_file()));
+        out.extend(files.map(|f| (common, f.file_name().to_string_lossy().into_owned())).filter(|f| !f.1.eq_ignore_ascii_case("desktop.ini")).take(200));
+    }
+    out
 }
 
 /// The disk of Windows: "C:".
@@ -185,6 +205,55 @@ fn power() -> (Option<bool>, Option<u32>) {
     let rate = b.Rate as i32;
     let drain = (ok && b.BatteryPresent && b.AcOnLine && b.Discharging && rate < 0 && rate != i32::MIN).then_some(rate.unsigned_abs());
     (plugged, drain)
+}
+
+/// GUID_ENERGY_SAVER_STATUS: 0 off, 1 the standard energy saver, 2 the high savings one.
+const ENERGY_SAVER_STATUS: GUID = GUID::from_u128(0x550e8400_e29b_41d4_a716_446655440000);
+
+/// Windows' energy saver is on. Windows 11 24H2 tells its standard kind (the one of a PC that is plugged in) only
+/// through its own setting; before that there is only the battery saver.
+fn energy_saver() -> Option<bool> {
+    let mut s = Power::SYSTEM_POWER_STATUS::default();
+    let old = unsafe { Power::GetSystemPowerStatus(&mut s) }.ok().map(|_| s.SystemStatusFlag == 1);
+    match told(&ENERGY_SAVER_STATUS) {
+        Some(v) => Some(v != 0 || old == Some(true)),
+        None => old,
+    }
+}
+
+/// The value of a power setting now, as Windows tells it to whoever asks to be told of its changes (at once, on
+/// another thread). None: it does not know this setting.
+fn told(setting: &GUID) -> Option<u32> {
+    // (never freed, unlike something of this call: Windows may still be speaking when this has stopped listening)
+    static SAID: Mutex<Vec<(GUID, u32)>> = Mutex::new(Vec::new());
+    static NEWS: Condvar = Condvar::new();
+    unsafe extern "system" fn say(_ctx: *const c_void, _kind: u32, data: *const c_void) -> u32 {
+        // POWERBROADCAST_SETTING: the setting, the size of its value, its value
+        let b = data as *const Power::POWERBROADCAST_SETTING;
+        unsafe {
+            if (*b).DataLength == 4 {
+                let v = std::ptr::read_unaligned(std::ptr::addr_of!((*b).Data) as *const u32);
+                SAID.lock().unwrap_or_else(|e| e.into_inner()).push(((*b).PowerSetting, v));
+                NEWS.notify_all();
+            }
+        }
+        0
+    }
+    let mut to = Power::DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback: Some(say), Context: std::ptr::null_mut() };
+    let mut at: *mut c_void = std::ptr::null_mut();
+    unsafe {
+        let how = REGISTER_NOTIFICATION_FLAGS(2); // DEVICE_NOTIFY_CALLBACK
+        if Power::PowerSettingRegisterNotification(setting, how, HANDLE(&mut to as *mut _ as *mut c_void), &mut at).0 != 0 {
+            return None;
+        }
+    }
+    let list = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut list, _) = NEWS.wait_timeout_while(list, Duration::from_millis(500), |l| !l.iter().any(|s| s.0 == *setting)).unwrap_or_else(|e| e.into_inner());
+    let v = list.iter().rev().find(|s| s.0 == *setting).map(|s| s.1);
+    list.retain(|s| s.0 != *setting);
+    drop(list);
+    let _ = unsafe { Power::PowerSettingUnregisterNotification(Power::HPOWERNOTIFY(at as isize)) };
+    v
 }
 
 // ── graphics ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -445,6 +514,16 @@ fn cables() -> Option<Vec<(String, u32)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows answers for a setting it knows, and nothing is made up for one it does not.
+    #[test]
+    fn windows_tells_the_value_of_a_power_setting() {
+        // (plugged in, on battery, or a UPS: always known)
+        let source = GUID::from_u128(0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548);
+        assert!(told(&source).is_some_and(|v| v <= 2), "{:?}", told(&source));
+        assert_eq!(told(&GUID::from_u128(0x11111111_2222_3333_4444_555555555555)), None);
+        assert!(energy_saver().is_some());
+    }
 
     /// Reads this PC (never writes), and says what it found: `cargo test -p plume-boost this_pc_is_read -- --nocapture`.
     #[test]

@@ -1,5 +1,6 @@
 """The Apps page in a sandbox: installs asked one after the other wait for each other, "Install all", a failure gives up
-the ones waiting, the menu of an app (dots, right click), the search, the closed section of the apps without updates. The installer is a stand-in (fake_setup.rs) and the
+the ones waiting, the menu of an app (dots, right click), the search, the closed section of the apps without updates, closing
+the window while an app is being removed or installed. The installer is a stand-in (fake_setup.rs) and the
 "programs" it writes are text files that cannot run.
 
     python test_apps_page.py <plume-suite.exe, test-hook build>      (rustc must be in PATH)
@@ -182,6 +183,60 @@ try:
     check("Install all installs all the others but Plume Viewer and the apps without updates", left == [VIEWER, MEDIA, TASK, CALENDAR, NOTEPAD], left)
     asked = calls()[n:]
     check("each asked once", len(asked) == len(set(asked)) and not {"--install %s" % k for k in ("viewer", "media", "task", "calendar", "notepad")} & set(asked), asked)
+
+    # the window closed while a removal waits for an answer: Plume Suite ends at once, and the removal goes on
+    asks, clip = os.path.join(DIR, "fake-asks.txt"), os.path.join(DIR, "plume-clipboard.exe")
+    open(asks, "w").close()
+    h("tab", tab="apps")
+    press("More(%d)" % CLIP, CLIP)
+    hits()
+    h("click", id="Remove(%d)" % CLIP)
+    hits()
+    h("click", id="DialogOk")
+    time.sleep(2)
+    s = h("state")
+    check("the removal waits for its answer", s["busy"] == {"app": CLIP, "install": False} and os.path.isfile(clip), s["busy"])
+    h("close")
+    try:
+        hub.wait(4)
+    except subprocess.TimeoutExpired:
+        pass
+    check("closed meanwhile, Plume Suite ends without waiting for it", hub.poll() == 0, hub.poll())
+    os.remove(asks)
+    end = time.time() + 6
+    while os.path.isfile(clip) and time.time() < end:
+        time.sleep(0.1)
+    check("the removal still reaches its end", not os.path.isfile(clip))
+    if hub.poll() is None:
+        hub.wait(10)
+
+    # opened again: the app is gone from the page; an installation, on the contrary, is waited for
+    try:
+        f.close()
+    except OSError:
+        pass
+    hub = subprocess.Popen([HUB], env=env, cwd=ROOT)
+    for _ in range(120):
+        try:
+            so = socket.create_connection(("127.0.0.1", PORT), 20)
+            break
+        except OSError:
+            time.sleep(0.25)
+    f = so.makefile("rw", encoding="utf-8", newline="\n")
+    s = h("state")
+    check("opened again, the removed app is among those to install", not s["installed"][CLIP] and s["installed"][CONVERT], s["installed"])
+    if s["screen"]:
+        h("key", vk=0x1B)
+    h("tab", tab="apps")
+    press("Install(%d)" % CLIP, CLIP)
+    time.sleep(0.3)
+    h("close")
+    hub.wait(10)
+    check("closed during an installation, it ends once the app is there", os.path.isfile(clip))
+    try:
+        f.close()
+    except OSError:
+        pass
 finally:
     try:
         h("close")

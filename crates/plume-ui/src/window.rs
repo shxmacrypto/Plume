@@ -478,6 +478,34 @@ impl Window {
             st.asleep.set(true);
         }
     }
+    /// Pictures the app drew and does without now: forgotten at once, even while the window is minimized (it then draws no
+    /// image in which to forget them).
+    pub fn forget_images(&self, keys: &[u64]) {
+        if let Some(st) = state(self.hwnd)
+            && let Ok(mut c) = st.canvas.try_borrow_mut()
+        {
+            keys.iter().for_each(|k| c.forget_image(*k));
+            self.let_go(&c);
+        }
+    }
+    /// What was just released is given back to Windows, which waits for the next image: an empty one if nobody sees the
+    /// window, else the usual one.
+    fn let_go(&self, c: &Canvas) {
+        if unsafe { IsIconic(self.hwnd).as_bool() || !IsWindowVisible(self.hwnd).as_bool() } {
+            c.empty_image();
+        } else {
+            self.repaint();
+        }
+    }
+    /// No glass is shown any more, for a while at least: what it was drawn with is given back (`Canvas::glass`).
+    pub fn glass_rest(&self) {
+        if let Some(st) = state(self.hwnd)
+            && let Ok(mut c) = st.canvas.try_borrow_mut()
+        {
+            c.glass_rest();
+            self.let_go(&c);
+        }
+    }
     /// Takes the ring away: the app itself moved the keyboard elsewhere (Ctrl+F opened a search field).
     pub fn ring_off(&self) {
         if let Some(s) = state(self.hwnd) {
@@ -919,6 +947,11 @@ fn run_waiting(hwnd: HWND) {
 fn paint(hwnd: HWND, st: &State) {
     unsafe {
         let _ = ValidateRect(Some(hwnd), None);
+        // (minimized, Windows still asks for images, of the size of a title: no page can be laid out in that, and
+        // nobody would see it. WM_SIZE draws the window when it comes back)
+        if IsIconic(hwnd).as_bool() {
+            return;
+        }
     }
     let (animate, shown, news) = {
         let (Ok(mut h), Ok(mut c)) = (st.handler.try_borrow_mut(), st.canvas.try_borrow_mut()) else { return };
@@ -2015,6 +2048,8 @@ pub(crate) mod tests {
         static LOST: Cell<usize> = const { Cell::new(0) };
         /// Fields the windows of this thread were told have the keyboard again.
         static BACK: Cell<usize> = const { Cell::new(0) };
+        /// Images asked of the applications of this thread.
+        static IMAGES: Cell<usize> = const { Cell::new(0) };
     }
 
     type On = Box<dyn FnMut(&Event, &mut Cx)>;
@@ -2029,6 +2064,7 @@ pub(crate) mod tests {
 
     impl Handler for Probe {
         fn paint(&mut self, _c: &mut Canvas, _cx: &mut PaintCx) {
+            IMAGES.with(|n| n.set(n.get() + 1));
             if self.closed.get() {
                 self.late_paints.set(self.late_paints.get() + 1);
             }
@@ -2427,6 +2463,10 @@ pub(crate) mod tests {
         };
         draw();
         let before = has();
+        // (pictures and glass given back: the surface stays)
+        Window { hwnd }.forget_images(&[1, 2]);
+        Window { hwnd }.glass_rest();
+        assert!(!before || has());
         Window { hwnd }.rest();
         unsafe { SendMessageW(hwnd, WM_SIZE, None, None) };
         let away = has();
@@ -2437,6 +2477,32 @@ pub(crate) mod tests {
             let _ = DestroyWindow(hwnd);
         }
         assert_eq!((before, away, back), (true, false, true));
+    }
+
+    /// A minimized window has no room for a page: nothing is drawn until it is back, then it is, at once.
+    #[test]
+    fn a_minimized_window_is_not_drawn() {
+        let (hwnd, _) = hidden(|_, _| {});
+        // (a few times: another test may be having Windows refuse the surfaces)
+        let images = |msg, wp| {
+            IMAGES.with(|n| n.set(0));
+            for _ in 0..20 {
+                unsafe { SendMessageW(hwnd, msg, Some(WPARAM(wp as usize)), None) };
+            }
+            IMAGES.with(Cell::get)
+        };
+        let before = images(WM_PAINT, 0);
+        // (what Windows sets when it minimizes a window: this one is never shown)
+        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
+        unsafe { SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_MINIMIZE.0 as isize) };
+        let away = (images(WM_SIZE, SIZE_MINIMIZED), images(WM_PAINT, 0));
+        unsafe { SetWindowLongPtrW(hwnd, GWL_STYLE, style) };
+        let back = images(WM_SIZE, SIZE_RESTORED);
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        assert!(before > 0 && back > 0, "drawn {before} times before, {back} after");
+        assert_eq!(away, (0, 0), "drawn while minimized");
     }
 
     /// The end of the session and a new taskbar reach the application; a cancelled sign out does not.

@@ -19,7 +19,9 @@ Paths start at `apps/create/src/`.
 
 ## Threads
 
-- UI thread: everything (document, rendering for screen and export, file IO, clipboard, background remover). No worker thread holds state.
+- UI thread: the document, rendering for the screen, opening files, clipboard, background remover. No worker thread holds state.
+- One thread each, on a clone of the document (its pictures are shared): saving a project (`App::save`), an export (`App::export_now`), the recovery copy (`Keeper::keep`), the small pictures of the start page.
+- `png::strips`: scoped threads (half of the processor, 1..8) shrink a project's pictures.
 - `img::par_rows`: scoped threads (`available_parallelism`, clamped 1..16) split rows in bands of `rows / (threads*2)` for the compositor, blur, shapes; below 32 rows it runs inline.
 - Test hook: one listener thread on `127.0.0.1:<PLUME_CREATE_TEST_PORT>`; each command is sent to the UI thread with `Sender::send` and waited for (60 s).
 
@@ -66,7 +68,7 @@ Animation: `cx.animate` while a selection or marquee/lasso exists (ants step 0.4
 
 ## Results back to the window
 
-Everything is synchronous on the UI thread; long work (background remover, export, big paste) blocks the window. Messages from other processes arrive as `Event::Opened(line)`; drops via the hook and `Sender`.
+`App::save` gives the document to a thread and waits 150 ms: a small project is saved when it returns, a large one says "Saving…" and goes on without the window (`App::saving`). The end comes through `Sender` to `App::written`: name, path, recent list; `dirty` goes only if `ver` is still the one written, name and path only if the document is still that one (`doc_no`). What was asked for with "Save" in the unsaved question waits in `Saving::then`. `App::saved` waits for the end: before another save, before the unsaved question (so Ctrl+S then Alt+F4 closes without asking), at `Event::Close` and `EndSession`. Other long work (background remover, big paste) blocks the window. Messages from other processes arrive as `Event::Opened(line)`; drops via the hook and `Sender`.
 
 ## Shutdown
 

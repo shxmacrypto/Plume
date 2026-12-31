@@ -9,6 +9,7 @@ Read this when you call Plume Suite from another program, change what it starts 
 | (none) | the person | the window (or the open one comes forward) |
 | `--update-now` | `plume_update::open_suite_update` (an app's Update button) | the window, which checks and updates at once |
 | `--updated` | the hub itself after an update | no feather, "Done", what's new of the new version |
+| `--behind` | the hub itself after an update or a go-back, when its window was not the one in front (minimized, or the person went on to something else) | no feather; the window opens under the one in front, without the keyboard |
 | `--startup` | the Run value at sign-in | [internals-startup.md](internals-startup.md); exit codes 0 nothing new, 2 off, 3 metered, 4 waited, 5 already there, 6 not now, 7 offline, 8 stopped, 9 the update was installed by itself |
 | `--register [--desktop]` | the installer after every install/update | shortcuts, uninstall entry, start-up value; exit 0/1 |
 | `--unregister` | the installer's uninstall of the whole suite | removes them; exit 0 |

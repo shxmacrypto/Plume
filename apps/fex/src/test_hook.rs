@@ -26,6 +26,37 @@ static READING: AtomicUsize = AtomicUsize::new(0);
 static MOST_READING: AtomicUsize = AtomicUsize::new(0);
 static PREVIEWS: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! { static SHOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// « shot »: the picture asked for is written once the window is drawn. It is read where it is drawn: no screen shows it.
+pub fn painted(c: &mut plume_ui::Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
+
+/// The window takes this size (in its own units), without coming to the front.
+fn resize(win: &Window, w: f32, h: f32) {
+    use windows::Win32::UI::{
+        HiDpi::GetDpiForWindow,
+        WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos},
+    };
+    // SAFETY: the window of this thread
+    unsafe {
+        let k = GetDpiForWindow(win.hwnd) as f32 / 96.0;
+        let _ = SetWindowPos(win.hwnd, None, 0, 0, (w * k) as i32, (h * k) as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 /// PLUME_FEX_TEST_SLOW names a text file of lines « milliseconds|path »: the disk takes that long to answer about this path
 /// and what it contains, like a server that is far away or switched off. The file is read at each call.
 pub fn slow(p: &Path) {
@@ -192,6 +223,8 @@ fn state(app: &App) -> Value {
         "asc": tab.asc,
         "edit": app.edit.as_ref().map(|e| format!("{e:?}")),
         "edit_text": app.win.edit_text(),
+        "edit_rect": r4(app.edit_rect),
+        "row_h": ROW_H,
         "first_row": first,
         "visible": visible,
         "nav": app.nav_rows.iter().map(|n| n.label.clone()).collect::<Vec<_>>(),
@@ -352,6 +385,27 @@ fn exec(app: &mut App, cmd: &Value, cx: &mut Cx) -> Value {
             return json!({ "taken": app.remote_drop(Some(&paths)) });
         }
         "last_drag" => return crate::shell::dnd::LAST_DRAG.with(|d| json!(d.borrow().iter().map(|p| p.display().to_string()).collect::<Vec<_>>())),
+        // the place of a row's tile, in an icon view
+        "tile" => {
+            let r = app.tile_rect(cmd.get("row").and_then(Value::as_u64).unwrap_or(0) as usize);
+            return json!([r.x, r.y, r.w, r.h]);
+        }
+        "size" => {
+            let n = |k: &str| cmd.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            let (w, h) = (n("w"), n("h"));
+            cx.after(move |win| resize(win, w, h));
+        }
+        "shot" => SHOT.with(|s| *s.borrow_mut() = Some(PathBuf::from(text("file")))),
+        // where the last menu would have opened, in the window's own units
+        "menu_at" => {
+            let (at, zero, one) = (
+                crate::shell::menu::test::TEST.with(|t| t.borrow().at),
+                app.win.to_screen(crate::ui::pt(0.0, 0.0)),
+                app.win.to_screen(crate::ui::pt(100.0, 0.0)),
+            );
+            let k = (one.0 - zero.0) as f32 / 100.0;
+            return json!([(at.0 - zero.0) as f32 / k, (at.1 - zero.1) as f32 / k]);
+        }
         "menu_last" => return crate::shell::menu::test::TEST.with(|t| json!(t.borrow().last)),
         "shell_labels" => return json!(crate::shell::menu::shell_menu_labels(&app.win, &app.tab().selected_paths())),
         "close" => cx.after(|w| w.close()),

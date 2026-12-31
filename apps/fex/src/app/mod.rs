@@ -400,7 +400,7 @@ pub struct App {
     pub lay: Lay,
     pub edit: Option<EditKind>,
     /// Rectangle du champ de saisie ouvert (pour le replacer si la fenêtre change).
-    edit_rect: Rect,
+    pub(crate) edit_rect: Rect,
     pub drag: Drag,
     /// Ligne déjà sélectionnée sur laquelle on a cliqué : au relâchement, elle reste seule sélectionnée.
     collapse_on_up: Option<usize>,
@@ -451,6 +451,12 @@ pub struct App {
     pub nav_h: f32,
     /// Largeur des onglets à la dernière image (pour savoir où va un onglet tiré).
     tab_w: f32,
+    /// The row of tabs: where it shows, how far it has scrolled (more tabs than room), and how far it can.
+    tab_row: Rect,
+    tab_scroll: f32,
+    tab_max: f32,
+    /// The active tab and the room there was, when the row last moved to show it.
+    tab_shown: (u64, usize, f32),
 }
 
 /// L'ordre des résultats de recherche pour la colonne de tri choisie.
@@ -520,6 +526,10 @@ impl App {
             nav_scroll: 0.0,
             nav_h: 0.0,
             tab_w: 0.0,
+            tab_row: Rect::default(),
+            tab_scroll: 0.0,
+            tab_max: 0.0,
+            tab_shown: (0, 0, 0.0),
             set,
         };
         app.reload_places();
@@ -641,8 +651,9 @@ impl App {
             return;
         }
         match tab.loc {
-            // (found inside files: that search is not run again by itself, but what is gone leaves the list)
-            Location::Search { .. } if follow && tab.in_contents => self.drop_gone(i),
+            // (found inside files, that search is not run again by itself; on a drive without a journal, the index does not
+            // know: what is gone leaves the list all the same)
+            Location::Search { .. } if follow => self.drop_gone(i),
             Location::Search { .. } | Location::Remote { .. } => {}
             Location::ThisPc | Location::Path(_) => {
                 if tab.quiet.start(follow) {
@@ -655,15 +666,19 @@ impl App {
     /// Takes out of the results of tab `i` the files that are no longer there (looked at on another thread).
     fn drop_gone(&mut self, i: usize) {
         let sender = self.win.sender();
+        let ix = self.ix.clone();
         let tab = &mut self.tabs[i];
-        if !tab.quiet.start(true) {
+        // (by name, on drives with a journal, the index will say so itself)
+        let paths: Vec<PathBuf> = (0..tab.rows()).filter_map(|r| tab.path_of(r)).filter(|p| tab.in_contents || ix.is_bare(p)).collect();
+        if paths.is_empty() || !tab.quiet.start(true) {
             return;
         }
-        let (id, generation) = (tab.id, tab.generation);
-        let paths: Vec<PathBuf> = (0..tab.rows()).filter_map(|r| tab.path_of(r)).collect();
+        let (id, generation, cancel) = (tab.id, tab.generation, tab.cancel.clone());
         std::thread::spawn(move || {
-            let missing = |p: &PathBuf| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+            let missing =
+                |p: &PathBuf| !cancel.load(Ordering::Relaxed) && std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
             let gone: HashSet<PathBuf> = paths.into_iter().filter(missing).collect();
+            ix.look_again(gone.iter().filter_map(|p| p.parent().map(PathBuf::from)));
             sender.send(move |h, cx| {
                 if let Some(app) = h.as_any().downcast_mut::<App>() {
                     app.on_gone(id, generation, gone, cx);
@@ -903,6 +918,9 @@ impl App {
             }
         }
         tab.recount();
+        if !tab.in_contents {
+            self.drop_gone(i);
+        }
         cx.repaint();
     }
 
@@ -1338,7 +1356,7 @@ impl App {
         };
         let step = if self.tab_w > 0.0 { self.tab_w } else { m::TAB_W } + 4.0;
         // la place dont le milieu est le plus proche du milieu de l'onglet tiré
-        let middle = x - grab + (step - 4.0) / 2.0 - PAD;
+        let middle = x - grab + (step - 4.0) / 2.0 - PAD + self.tab_scroll;
         let slot = (middle / step).floor().clamp(0.0, (self.tabs.len() - 1) as f32) as usize;
         self.move_tab(from, slot);
         self.win.repaint();
@@ -1861,7 +1879,8 @@ impl App {
                         self.activate_tab(i);
                         // tiré, l'onglet changera de place
                         if let Some(tab) = self.tabs.get(i) {
-                            let left = self.hits.rect_of(|h| *h == Id::Tab(i)).map_or(p.x, |r| r.x);
+                            // (its real edge, even when the row has scrolled and cuts it)
+                            let left = PAD + i as f32 * (self.tab_w + 4.0) - self.tab_scroll;
                             self.drag = Drag::TabWait { start: p, id: tab.id, grab: p.x - left };
                         }
                     }
@@ -2241,6 +2260,11 @@ impl App {
         if self.lay.nav.contains(p) {
             return self.nav_wheel(dy);
         }
+        // more tabs than room: the wheel moves their row
+        if self.tab_max > 0.0 && self.tab_row.contains(p) {
+            self.tab_scroll = (self.tab_scroll - dy * 2.0 * m::TAB_MIN_W).clamp(0.0, self.tab_max);
+            return cx.repaint();
+        }
         // Ctrl+molette, comme dans l'Explorateur : vers le haut, des icônes plus grandes ; tout en bas, les détails
         if ctrl && self.lay.list.contains(p) {
             let now = if self.set.thumbs { self.set.icon_size as i32 } else { 4 };
@@ -2403,6 +2427,8 @@ impl Handler for App {
         let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
         self.paint_all(c, cx, dt);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::painted(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

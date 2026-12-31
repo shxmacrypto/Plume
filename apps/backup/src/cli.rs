@@ -124,7 +124,10 @@ pub fn ensure_known(store: &mut Store, a: &Ensure) -> Result<Option<(u64, bool)>
         // the safety rules hold for the destination the plan really has (perhaps moved by the user)
         engine::check_paths(&plan, &plan.dest).map_err(|f| fail_text(&f))?;
         let changed = plan != store.plans[i];
-        store.plans[i] = plan;
+        if changed {
+            store.states.entry(plan.id).or_default().edited(&store.plans[i], &plan);
+            store.plans[i] = plan;
+        }
         return Ok(Some((store.plans[i].id, changed)));
     }
     Ok(None)
@@ -152,7 +155,7 @@ pub fn new_plan(a: &Ensure, new_id: u64, taken: &[String]) -> Result<Plan, Strin
         Err(f) => return Err(fail_text(&f)),
     }
     let base = engine::safe_name(&plan.name);
-    plan.folder = engine::free_folder(&plan.dest, &base, &plan.sources, &engine::machine(), |f| taken.iter().any(|t| t.eq_ignore_ascii_case(f)));
+    plan.folder = engine::free_folder(&plan.dest, &base, None, &plan.sources, &engine::machine(), |f| taken.iter().any(|t| t.eq_ignore_ascii_case(f)));
     plan.dest_serial = sys::serial_of(&plan.dest);
     Ok(plan)
 }

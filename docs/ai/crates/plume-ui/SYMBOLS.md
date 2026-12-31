@@ -89,36 +89,38 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 194: Canvas::pub fn snap(&self, v: f32) -> f32 — Aligne une coordonnée sur un pixel réel.
 198: Canvas::pub fn begin(&mut self)
 207: Canvas::pub fn rest(&mut self) — Gives back the surface and all that belongs to it.
-215: Canvas::pub fn has_surface(&self) -> bool
-221: Canvas::pub fn end(&mut self) -> bool — Termine l'image.
-229: Canvas::fn brush(&mut self, col: Color) -> ID2D1SolidColorBrush
-238: Canvas::fn shared_fill(&mut self, q: Rect, radius: f32, col: Color) -> bool — Under shared glass, a mark of the glass theme is not painted as a colour: the soft background or a pane of glass takes its place.
-251: Canvas::pub fn clear(&mut self, col: Color)
-259: Canvas::pub fn fill(&mut self, q: Rect, col: Color)
-270: Canvas::pub fn fill_round(&mut self, q: Rect, radius: f32, col: Color)
-284: Canvas::pub fn soft_shadow(&mut self, q: Rect, radius: f32, spread: f32, strength: f32) — The soft shadow under a menu, a sheet or a card: `spread` is how far it reaches, `strength` its darkness against the edge (0 to 1)
-292: Canvas::pub fn stroke_round(&mut self, q: Rect, radius: f32, col: Color, width: f32) — Contour arrondi tracé à l'intérieur du rectangle (liseré des surfaces de Plume).
-303: Canvas::pub fn hline(&mut self, x: f32, y: f32, w: f32, col: Color) — Filet horizontal d'un pixel réel.
-310: Canvas::pub fn vline(&mut self, x: f32, y: f32, h: f32, col: Color) — Filet vertical d'un pixel réel.
-316: Canvas::fn fill_aliased(&mut self, q: Rect, col: Color)
-327: Canvas::pub fn gradient_v(&mut self, q: Rect, top: Color, bottom: Color) — Dégradé vertical (en-tête de Plume).
-345: Canvas::pub fn clip(&mut self, q: Rect) — Limite le dessin à un rectangle, jusqu'à `unclip`.
-350: Canvas::pub fn unclip(&mut self)
-356: Canvas::pub fn text(&mut self, s: &str, q: Rect, font: Font, col: Color, align: Align) — Texte sur une ligne, centré en hauteur dans `q`, terminé par « … » s'il dépasse.
-377: Canvas::fn layout(&mut self, s: &str, w: f32, font: Font) -> Option<IDWriteTextLayout> — La mise en page d'un texte sur plusieurs lignes, coupé aux mots dans la largeur `w`.
-393: Canvas::pub fn text_height(&mut self, s: &str, w: f32, font: Font) -> f32 — Hauteur d'un texte une fois coupé aux mots dans la largeur `w` (un paragraphe vide : une ligne).
-406: Canvas::pub fn text_block(&mut self, s: &str, q: Rect, font: Font, col: Color) — Texte sur plusieurs lignes, coupé aux mots, à partir du coin haut gauche de `q` (dont seule la largeur compte).
-411: Canvas::pub fn text_center(&mut self, s: &str, q: Rect, font: Font, col: Color) — The same, each line centred in the width of `q`.
-415: Canvas::fn block(&mut self, s: &str, q: Rect, font: Font, col: Color, center: bool)
-434: Canvas::pub fn text_width(&mut self, s: &str, font: Font) -> f32 — Largeur d'un texte, gardée en mémoire (les mêmes libellés reviennent à chaque image).
-463: Canvas::pub fn icon(&mut self, ic: &Icon, q: Rect, col: Color) — Icône vectorielle au trait (1,9 unité pour une icône de 16), comme dans Plume.
-467: Canvas::pub fn icon_stroke(&mut self, ic: &Icon, q: Rect, col: Color, weight: f32)
-480: Canvas::pub fn icon_fill(&mut self, ic: &Icon, q: Rect, col: Color) — Icône pleine (étoile d'un favori, par exemple).
-493: Canvas::pub fn glyph(&mut self, ch: char, q: Rect, col: Color) — Symbole de la police d'icônes de Windows (boutons de fenêtre), centré dans `q`.
-500: Canvas::pub fn image(&mut self, key: u64, q: Rect, opacity: f32, make: impl FnOnce() -> Option<IWICBitmapSource>) — Dessine l'image `key` dans `q`.
-512: Canvas::pub fn forget_image(&mut self, key: u64) — Oublie une image (elle sera redemandée au prochain dessin).
-517: Canvas::pub fn target(&mut self) -> windows::Win32::Graphics::Direct2D::ID2D1RenderTarget — Accès direct à la cible Direct2D, pour les dessins hors du commun.
-524: Canvas::pub fn picture(&mut self) -> Option<(u32, u32, Vec<u8>)> — What is drawn so far, read back from the graphics card: width, height, then the rows (blue, green, red, 255).
+218: Canvas::pub fn empty_image(&self) — Windows takes the memory of released pictures back at the next image of the window only: without one, it stays taken for as long a
+229: Canvas::pub fn glass_rest(&mut self) — The glass is not shown any more: its copies, its effects and what Direct2D kept to go faster are given back.
+236: Canvas::pub fn has_surface(&self) -> bool
+242: Canvas::pub fn end(&mut self) -> bool — Termine l'image.
+250: Canvas::fn brush(&mut self, col: Color) -> ID2D1SolidColorBrush
+259: Canvas::fn shared_fill(&mut self, q: Rect, radius: f32, col: Color) -> bool — Under shared glass, a mark of the glass theme is not painted as a colour: the soft background or a pane of glass takes its place.
+272: Canvas::pub fn clear(&mut self, col: Color)
+280: Canvas::pub fn fill(&mut self, q: Rect, col: Color)
+291: Canvas::pub fn fill_round(&mut self, q: Rect, radius: f32, col: Color)
+305: Canvas::pub fn soft_shadow(&mut self, q: Rect, radius: f32, spread: f32, strength: f32) — The soft shadow under a menu, a sheet or a card: `spread` is how far it reaches, `strength` its darkness against the edge (0 to 1)
+313: Canvas::pub fn stroke_round(&mut self, q: Rect, radius: f32, col: Color, width: f32) — Contour arrondi tracé à l'intérieur du rectangle (liseré des surfaces de Plume).
+324: Canvas::pub fn hline(&mut self, x: f32, y: f32, w: f32, col: Color) — Filet horizontal d'un pixel réel.
+331: Canvas::pub fn vline(&mut self, x: f32, y: f32, h: f32, col: Color) — Filet vertical d'un pixel réel.
+337: Canvas::fn fill_aliased(&mut self, q: Rect, col: Color)
+348: Canvas::pub fn gradient_v(&mut self, q: Rect, top: Color, bottom: Color) — Dégradé vertical (en-tête de Plume).
+366: Canvas::pub fn clip(&mut self, q: Rect) — Limite le dessin à un rectangle, jusqu'à `unclip`.
+371: Canvas::pub fn unclip(&mut self)
+377: Canvas::pub fn text(&mut self, s: &str, q: Rect, font: Font, col: Color, align: Align) — Texte sur une ligne, centré en hauteur dans `q`, terminé par « … » s'il dépasse.
+398: Canvas::fn layout(&mut self, s: &str, w: f32, font: Font) -> Option<IDWriteTextLayout> — La mise en page d'un texte sur plusieurs lignes, coupé aux mots dans la largeur `w`.
+414: Canvas::pub fn text_height(&mut self, s: &str, w: f32, font: Font) -> f32 — Hauteur d'un texte une fois coupé aux mots dans la largeur `w` (un paragraphe vide : une ligne).
+427: Canvas::pub fn text_block(&mut self, s: &str, q: Rect, font: Font, col: Color) — Texte sur plusieurs lignes, coupé aux mots, à partir du coin haut gauche de `q` (dont seule la largeur compte).
+432: Canvas::pub fn text_center(&mut self, s: &str, q: Rect, font: Font, col: Color) — The same, each line centred in the width of `q`.
+436: Canvas::fn block(&mut self, s: &str, q: Rect, font: Font, col: Color, center: bool)
+455: Canvas::pub fn text_width(&mut self, s: &str, font: Font) -> f32 — Largeur d'un texte, gardée en mémoire (les mêmes libellés reviennent à chaque image).
+484: Canvas::pub fn icon(&mut self, ic: &Icon, q: Rect, col: Color) — Icône vectorielle au trait (1,9 unité pour une icône de 16), comme dans Plume.
+488: Canvas::pub fn icon_stroke(&mut self, ic: &Icon, q: Rect, col: Color, weight: f32)
+501: Canvas::pub fn icon_fill(&mut self, ic: &Icon, q: Rect, col: Color) — Icône pleine (étoile d'un favori, par exemple).
+514: Canvas::pub fn glyph(&mut self, ch: char, q: Rect, col: Color) — Symbole de la police d'icônes de Windows (boutons de fenêtre), centré dans `q`.
+521: Canvas::pub fn image(&mut self, key: u64, q: Rect, opacity: f32, make: impl FnOnce() -> Option<IWICBitmapSource>) — Dessine l'image `key` dans `q`.
+533: Canvas::pub fn forget_image(&mut self, key: u64) — Oublie une image (elle sera redemandée au prochain dessin).
+538: Canvas::pub fn target(&mut self) -> windows::Win32::Graphics::Direct2D::ID2D1RenderTarget — Accès direct à la cible Direct2D, pour les dessins hors du commun.
+545: Canvas::pub fn picture(&mut self) -> Option<(u32, u32, Vec<u8>)> — What is drawn so far, read back from the graphics card: width, height, then the rows (blue, green, red, 255).
 
 ## crates/plume-ui/src/colour.rs
 17: const EXIF_SRGB: u32 = 1; — EXIF's colour spaces, as cameras write them.
@@ -309,26 +311,27 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 312: Chain::fn new(dc: &ID2D1DeviceContext) -> Option<Chain>
 363: pub struct State — What a canvas keeps for its glass (made the first time a pane is asked for;
 383: State::fn new(rt: &ID2D1RenderTarget) -> State
-404: State::pub fn new_frame(&mut self) — A new image begins: the copy of the last one is old, the effects can be used again.
-409: State::fn capture(&mut self, rt: &ID2D1RenderTarget, frost: &Frost) -> bool
-470: State::fn bitmap(rt: &ID2D1RenderTarget, w: u32, h: u32, dpi: f32, px: &[u8]) -> Option<ID2D1Bitmap>
-480: State::fn map(&mut self, rt: &ID2D1RenderTarget, w: u32, h: u32, radius: f32, bevel: f32, dpi: f32) -> Option<ID2D1Bitmap> — The edge map for a pane of this size (pixels), made once.
-495: State::fn picture(&mut self, rt: &ID2D1RenderTarget, q: Rect, radius: f32, look: &Look, scale: f32) -> Option<ID2D1Image> — The picture of a pane at `q` (window DIP), bent and frosted;
-550: State::fn stops(&mut self, rt: &ID2D1RenderTarget, list: &[(f32, Color)]) -> Option<ID2D1GradientStopCollection> — Gradient stops, kept (the same colors come back at every image).
-566: Canvas::fn glass_state(&mut self) -> (&mut State, ID2D1RenderTarget)
-574: Canvas::pub fn glass_source(&mut self, frost: &Frost) -> bool — Copies what is drawn so far and frosts it: the panes drawn after this bend that picture.
-582: Canvas::pub fn glass_capable(&mut self) -> bool — Direct2D 1.1 is there: panes can bend what is behind them.
-587: Canvas::pub fn glass(&mut self, q: Rect, radius: f32, look: &Look) — A glass pane at `q` with round corners, over what the last `glass_source` copied.
-695: static AMBIENT: [AtomicU32; 4] — The soft background of this app: dark or not, and its colour (set where the app builds its theme).
-697: pub fn set_ambient(dark: bool, accent: Color)
-704: fn ambient() -> (bool, Color)
-712: pub fn turn_hue(c: Color, deg: f32, top: f32) -> Color — `c` with its hue turned by `deg` degrees, at most as light as `top` (0..1).
-744: Canvas::pub fn shared_begin(&mut self) — Shared glass is chosen: draws the soft background of this image and copies it for the panes.
-796: Canvas::pub fn shared_under(&mut self, px: (u32, u32, u32, u32)) -> Option<Vec<Color>> — Shared glass: the colours drawn so far in `px` (pixels of the surface), one per column of pixels (the mean of a band through the m
-847: Canvas::pub fn shared_back(&mut self, q: Rect, radius: f32) — The soft background put back in `q` (what a background colour asks for under shared glass).
-865: Canvas::pub fn shared_pane(&mut self, q: Rect, radius: f32, tint: Color, raised: bool) — A pane of shared glass in `q`: the soft background frosted, the theme's surface colour (`tint`) over it, a sheen and a rim lit fro
-954: fn linear(rt: &ID2D1RenderTarget, a: (f32, f32), b: (f32, f32), coll: &ID2D1GradientStopCollection) -> Option<ID2D1Brush> — A linear gradient brush from `a` to `b`.
-960: fn radial(rt: &ID2D1RenderTarget, at: Pt, r: f32, coll: &ID2D1GradientStopCollection) -> Option<ID2D1Brush> — A round gradient brush around `at`.
+404: State::pub fn rest(self) — Given back, with the pictures Direct2D keeps between two images for the effects (a hundred megabytes and more).
+413: State::pub fn new_frame(&mut self) — A new image begins: the copy of the last one is old, the effects can be used again.
+418: State::fn capture(&mut self, rt: &ID2D1RenderTarget, frost: &Frost) -> bool
+479: State::fn bitmap(rt: &ID2D1RenderTarget, w: u32, h: u32, dpi: f32, px: &[u8]) -> Option<ID2D1Bitmap>
+489: State::fn map(&mut self, rt: &ID2D1RenderTarget, w: u32, h: u32, radius: f32, bevel: f32, dpi: f32) -> Option<ID2D1Bitmap> — The edge map for a pane of this size (pixels), made once.
+504: State::fn picture(&mut self, rt: &ID2D1RenderTarget, q: Rect, radius: f32, look: &Look, scale: f32) -> Option<ID2D1Image> — The picture of a pane at `q` (window DIP), bent and frosted;
+559: State::fn stops(&mut self, rt: &ID2D1RenderTarget, list: &[(f32, Color)]) -> Option<ID2D1GradientStopCollection> — Gradient stops, kept (the same colors come back at every image).
+575: Canvas::fn glass_state(&mut self) -> (&mut State, ID2D1RenderTarget)
+583: Canvas::pub fn glass_source(&mut self, frost: &Frost) -> bool — Copies what is drawn so far and frosts it: the panes drawn after this bend that picture.
+591: Canvas::pub fn glass_capable(&mut self) -> bool — Direct2D 1.1 is there: panes can bend what is behind them.
+596: Canvas::pub fn glass(&mut self, q: Rect, radius: f32, look: &Look) — A glass pane at `q` with round corners, over what the last `glass_source` copied.
+704: static AMBIENT: [AtomicU32; 4] — The soft background of this app: dark or not, and its colour (set where the app builds its theme).
+706: pub fn set_ambient(dark: bool, accent: Color)
+713: fn ambient() -> (bool, Color)
+721: pub fn turn_hue(c: Color, deg: f32, top: f32) -> Color — `c` with its hue turned by `deg` degrees, at most as light as `top` (0..1).
+753: Canvas::pub fn shared_begin(&mut self) — Shared glass is chosen: draws the soft background of this image and copies it for the panes.
+805: Canvas::pub fn shared_under(&mut self, px: (u32, u32, u32, u32)) -> Option<Vec<Color>> — Shared glass: the colours drawn so far in `px` (pixels of the surface), one per column of pixels (the mean of a band through the m
+856: Canvas::pub fn shared_back(&mut self, q: Rect, radius: f32) — The soft background put back in `q` (what a background colour asks for under shared glass).
+874: Canvas::pub fn shared_pane(&mut self, q: Rect, radius: f32, tint: Color, raised: bool) — A pane of shared glass in `q`: the soft background frosted, the theme's surface colour (`tint`) over it, a sheen and a rim lit fro
+963: fn linear(rt: &ID2D1RenderTarget, a: (f32, f32), b: (f32, f32), coll: &ID2D1GradientStopCollection) -> Option<ID2D1Brush> — A linear gradient brush from `a` to `b`.
+969: fn radial(rt: &ID2D1RenderTarget, at: Pt, r: f32, coll: &ID2D1GradientStopCollection) -> Option<ID2D1Brush> — A round gradient brush around `at`.
 
 ## crates/plume-ui/src/glass/shape.rs
 13: pub struct Maps — What a shape is made of, in pixels (blue, green, red, alpha).
@@ -700,79 +703,94 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 460: Window::pub fn repaint(&self)
 468: Window::pub fn ring(&self) -> Option<u64> — The control the keyboard is on ([`super::parts::key_of`] its id), while its ring shows: which of two lists the arrows are for, for
 473: Window::pub fn rest(&self) — The window is hidden, maybe for hours: its drawing surface and its pictures are given back to Windows.
-482: Window::pub fn ring_off(&self) — Takes the ring away: the app itself moved the keyboard elsewhere (Ctrl+F opened a search field).
-489: Window::pub fn is_maximized(&self) -> bool
-493: Window::pub fn minimize(&self)
-499: Window::pub fn toggle_maximize(&self)
-505: Window::pub fn close(&self)
-511: Window::pub fn set_title(&self, title: &str)
-519: Window::pub fn set_dark(&self, dark: bool) — Cadre et ombre de Windows en sombre ou en clair.
-527: Window::pub fn to_screen(&self, p: Pt) -> (i32, i32) — Point de la fenêtre (DIP) en coordonnées écran (pixels), pour placer un menu.
-536: Window::pub fn scale(&self) -> f32
-543: Window::pub fn rezoom(&self) — La taille de l'interface a changé ([`set_zoom`]) : la fenêtre redessine tout à la nouvelle taille, garde sa place à l'écran et gra
-572: Window::pub fn from_screen(&self, x: i32, y: i32) -> Pt — Point de l'écran (pixels) en coordonnées de la fenêtre (DIP).
-582: Window::pub fn placement(&self) -> Option<Placement> — Position à retrouver au prochain lancement.
-589: Window::pub fn is_active(&self) -> bool
-593: Window::pub fn is_minimized(&self) -> bool
-598: Window::pub fn timer(&self, id: usize, ms: Option<u32>) — Minuteur répétitif de la fenêtre (`None` l'arrête) ;
-612: Window::pub fn bring_to_front(&self) — Passe la fenêtre au premier plan (restaurée si elle était réduite).
-622: Window::pub fn edit_show(&self, r: Rect, text: &str, style: &EditStyle) — Ouvre le champ de saisie sur `r` (zone de texte, en DIP) et lui donne le clavier.
-638: Window::pub fn edit_place(&self, r: Rect) — Déplace le champ de saisie ouvert (la fenêtre a changé de taille).
-645: Window::pub fn edit_hide(&self) — Ferme le champ de saisie et rend le clavier à la fenêtre.
-656: Window::pub fn edit_visible(&self) -> bool
-661: Window::pub fn edit_text(&self) -> Option<String> — Texte du champ de saisie ouvert.
-666: Window::pub fn edit_mask(&self, on: bool) — Cache ou montre le texte du champ de saisie ouvert (mot de passe).
-673: Window::pub fn edit_focus(&self) — Redonne le clavier au champ de saisie ouvert.
-680: Window::pub fn edit_set_text(&self, text: &str) — Remplace le texte du champ de saisie ouvert, sans événement `EditChanged`.
-687: Window::pub fn copy_text(&self, text: &str) -> bool — Place un texte dans le presse-papiers.
-723: Window::pub fn open(&self, target: &str) -> bool — Ouvre un fichier ou une adresse web avec l'application que Windows lui associe.
-730: Window::pub fn mark(&self, id: &str) — Marque la fenêtre d'un nom, pour qu'un autre lancement du programme la retrouve ([`find`]).
-739: Window::pub fn unmark(&self, id: &str) — Takes that name off: this copy is about to start another one in its place (as administrator), which then waits for it to end inste
-747: Window::pub fn send_text(&self, text: &str) -> bool — Envoie un texte à cette fenêtre (d'un autre processus) : elle le reçoit par `Event::Opened`.
-752: Window::pub fn hand(&self, text: &str) -> Handed — [`Window::send_text`], and why it was not taken.
-756: Window::fn hand_within(&self, text: &str, ms: u32) -> Handed
-791: Window::pub fn set_hook(&self, hook: Option<Hook>) — Installe (ou retire) un regard sur les messages de la fenêtre.
-799: fn finish(hwnd: HWND, cx: Cx) -> bool — Applique ce que l'événement a demandé.
-832: fn release(hwnd: HWND) — Gives the mouse back: the drag is over, nothing is lost.
-843: fn drag_lost(hwnd: HWND) — The press that was going on, if any, will get no `MouseUp`: the app hears it.
-849: fn tell_soon(hwnd: HWND, st: &State, what: fn(&mut dyn Handler, &mut Cx)) — Tells the app now, or right after the event it is in the middle of (it opened a dialog).
-859: pub fn field_left(hwnd: HWND, to: HWND) — The text field `hwnd` holds has lost the keyboard to the window `to` (none: another program's).
-866: fn field_back(hwnd: HWND) -> bool — The window has the keyboard: if it left with its text field ([`field_left`]), the field takes it, and the app hears it.
-881: fn dispatch(hwnd: HWND, st: &State, ev: Event) -> bool
-885: fn tell(hwnd: HWND, st: &State, what: impl FnOnce(&mut dyn Handler, &mut Cx)) -> bool
-897: fn wake(hwnd: HWND, st: &State) — The application is free again: if tasks arrived meanwhile, one message (no task in it) has them run at the next turn of the messag
-906: fn run_waiting(hwnd: HWND) — Runs the waiting tasks, oldest first, as long as the application is free.
-919: fn paint(hwnd: HWND, st: &State)
-982: const RETRY_TIMER: usize = usize::MAX - 8;
-986: fn missed(hwnd: HWND, st: &State) — This image did not reach the screen: another one is asked for, a little later (the graphics card is coming back), for as long as i
-996: const TIP_TIMER: usize = usize::MAX - 7;
-999: fn over_the_app(st: &State, c: &mut Canvas, cx: &PaintCx) — What the window draws over the app: the ring of the keyboard, the tooltip.
-1040: fn tip_under(hwnd: HWND, st: &State, p: Option<Pt>) — The pointer is at `p` (None: it left, or a key or button was pressed): the tooltip of what it is over comes after a moment, at onc
-1066: fn controls(st: &State) -> (Vec<super::parts::Node>, usize) — The controls of the last image, and the first one that counts (those before are behind a dialog).
-1071: fn ring_on(hwnd: HWND, st: &State, key: u64) — Puts the ring on a control, and scrolls until it is seen.
-1080: fn in_sight(hwnd: HWND, key: u64) — Scrolls until a control is seen.
-1100: fn tab(hwnd: HWND, st: &State, back: bool) -> bool — Tab: the next control (the one before with Shift).
-1129: fn leave_field(hwnd: HWND, st: &State, px: (u32, u32, u32, u32), back: bool) — Tab in a text field: the keyboard goes back to the window, on the control after the field (`px`: where it is).
-1144: fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods, repeat: bool) -> bool — A key while the ring is shown: Enter and Space press its control, the arrows change a choice or a slider, the menu key opens its m
-1199: fn brought(hwnd: HWND, key: u64) -> Option<super::parts::Node> — The control `key`, scrolled where it can be pressed (elsewhere, the press would be for what is drawn there: the window's own butto
-1214: fn press(hwnd: HWND, key: u64) — Presses the control `key`, as a click in its middle would.
-1221: fn click(hwnd: HWND, p: Pt, button: Button) — A click at `p` without the mouse;
-1245: pub fn paint_note(line: &str) — Test builds only: one line per event of drawing in the file named by PLUME_PAINT_LOG ("paint <µs> <µs>" for each image: begin to t
-1260: fn maximized(wp: &WINDOWPLACEMENT) -> bool — Where Windows keeps a window: maximized, or minimized from there (it is maximized again when it comes back).
-1267: fn zoomed(r: RECT, frame: i32, bars: [bool; 4]) -> RECT — The client area of a maximized window: `r`, which Windows has already taken its left, right and bottom borders off.
-1273: fn hidden_bars(hwnd: HWND) -> [bool; 4] — The edges of the window's screen where a taskbar hides by itself: left, top, right, bottom.
-1298: unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
-1725: fn taskbar_created() -> u32 — The message Explorer sends to every window when it makes the taskbar (if Windows gave no number, one that is never sent).
-1735: pub struct Placement — Position d'une fenêtre : rectangle restauré (coordonnées de l'espace de travail, en pixels) et état agrandi.
-1743: pub struct Options
-1758: pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Crée une fenêtre.
-1764: pub fn create_hidden(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — The same window, neither shown nor drawn: for an app that starts near the clock.
-1768: fn create_as(gfx: &Rc<Gfx>, o: Options, shown: bool, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window>
-1820: pub struct Popup — A window without a frame that belongs over the others: a panel, a preview, a picture kept on the screen.
-1835: pub fn create_popup(gfx: &Rc<Gfx>, o: Popup, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Creates a [`Popup`], hidden: the app shows it (ShowWindow, SetWindowPos) once it has something to show.
-1856: fn make_window( — The window itself, hidden, with its state.
-1926: pub fn find(id: &str) -> Option<Window> — La fenêtre (de n'importe quel processus) marquée de ce nom par [`Window::mark`].
-1951: fn ours(hwnd: HWND) -> bool — A window of the kit in a program of this program's folder: another program's window carrying the same mark is not a Plume app (it
-1975: pub fn folder_key(program: &std::path::Path) -> Option<String> — The folder of a program, written the same way whatever the letter case and the form of the path.
-1980: fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool — Two programs in the same folder (letter case and the form of the path aside).
-1986: pub fn run() — Boucle de messages : rend la main quand la dernière fenêtre est fermée.
+483: Window::pub fn forget_images(&self, keys: &[u64]) — Pictures the app drew and does without now: forgotten at once, even while the window is minimized (it then draws no image in which
+493: Window::fn let_go(&self, c: &Canvas) — What was just released is given back to Windows, which waits for the next image: an empty one if nobody sees the window, else the
+501: Window::pub fn glass_rest(&self) — No glass is shown any more, for a while at least: what it was drawn with is given back (`Canvas::glass`).
+510: Window::pub fn ring_off(&self) — Takes the ring away: the app itself moved the keyboard elsewhere (Ctrl+F opened a search field).
+517: Window::pub fn is_maximized(&self) -> bool
+521: Window::pub fn minimize(&self)
+527: Window::pub fn toggle_maximize(&self)
+533: Window::pub fn close(&self)
+539: Window::pub fn set_title(&self, title: &str)
+547: Window::pub fn set_dark(&self, dark: bool) — Cadre et ombre de Windows en sombre ou en clair.
+555: Window::pub fn to_screen(&self, p: Pt) -> (i32, i32) — Point de la fenêtre (DIP) en coordonnées écran (pixels), pour placer un menu.
+564: Window::pub fn scale(&self) -> f32
+571: Window::pub fn rezoom(&self) — La taille de l'interface a changé ([`set_zoom`]) : la fenêtre redessine tout à la nouvelle taille, garde sa place à l'écran et gra
+600: Window::pub fn from_screen(&self, x: i32, y: i32) -> Pt — Point de l'écran (pixels) en coordonnées de la fenêtre (DIP).
+610: Window::pub fn placement(&self) -> Option<Placement> — Position à retrouver au prochain lancement.
+617: Window::pub fn is_active(&self) -> bool
+621: Window::pub fn is_minimized(&self) -> bool
+626: Window::pub fn timer(&self, id: usize, ms: Option<u32>) — Minuteur répétitif de la fenêtre (`None` l'arrête) ;
+640: Window::pub fn bring_to_front(&self) — Passe la fenêtre au premier plan (restaurée si elle était réduite).
+650: Window::pub fn edit_show(&self, r: Rect, text: &str, style: &EditStyle) — Ouvre le champ de saisie sur `r` (zone de texte, en DIP) et lui donne le clavier.
+666: Window::pub fn edit_place(&self, r: Rect) — Déplace le champ de saisie ouvert (la fenêtre a changé de taille).
+673: Window::pub fn edit_hide(&self) — Ferme le champ de saisie et rend le clavier à la fenêtre.
+684: Window::pub fn edit_visible(&self) -> bool
+689: Window::pub fn edit_text(&self) -> Option<String> — Texte du champ de saisie ouvert.
+694: Window::pub fn edit_mask(&self, on: bool) — Cache ou montre le texte du champ de saisie ouvert (mot de passe).
+701: Window::pub fn edit_focus(&self) — Redonne le clavier au champ de saisie ouvert.
+708: Window::pub fn edit_set_text(&self, text: &str) — Remplace le texte du champ de saisie ouvert, sans événement `EditChanged`.
+715: Window::pub fn copy_text(&self, text: &str) -> bool — Place un texte dans le presse-papiers.
+751: Window::pub fn open(&self, target: &str) -> bool — Ouvre un fichier ou une adresse web avec l'application que Windows lui associe.
+758: Window::pub fn mark(&self, id: &str) — Marque la fenêtre d'un nom, pour qu'un autre lancement du programme la retrouve ([`find`]).
+767: Window::pub fn unmark(&self, id: &str) — Takes that name off: this copy is about to start another one in its place (as administrator), which then waits for it to end inste
+775: Window::pub fn send_text(&self, text: &str) -> bool — Envoie un texte à cette fenêtre (d'un autre processus) : elle le reçoit par `Event::Opened`.
+780: Window::pub fn hand(&self, text: &str) -> Handed — [`Window::send_text`], and why it was not taken.
+784: Window::fn hand_within(&self, text: &str, ms: u32) -> Handed
+819: Window::pub fn set_hook(&self, hook: Option<Hook>) — Installe (ou retire) un regard sur les messages de la fenêtre.
+827: fn finish(hwnd: HWND, cx: Cx) -> bool — Applique ce que l'événement a demandé.
+860: fn release(hwnd: HWND) — Gives the mouse back: the drag is over, nothing is lost.
+871: fn drag_lost(hwnd: HWND) — The press that was going on, if any, will get no `MouseUp`: the app hears it.
+877: fn tell_soon(hwnd: HWND, st: &State, what: fn(&mut dyn Handler, &mut Cx)) — Tells the app now, or right after the event it is in the middle of (it opened a dialog).
+887: pub fn field_left(hwnd: HWND, to: HWND) — The text field `hwnd` holds has lost the keyboard to the window `to` (none: another program's).
+894: fn field_back(hwnd: HWND) -> bool — The window has the keyboard: if it left with its text field ([`field_left`]), the field takes it, and the app hears it.
+909: fn dispatch(hwnd: HWND, st: &State, ev: Event) -> bool
+913: fn tell(hwnd: HWND, st: &State, what: impl FnOnce(&mut dyn Handler, &mut Cx)) -> bool
+925: fn wake(hwnd: HWND, st: &State) — The application is free again: if tasks arrived meanwhile, one message (no task in it) has them run at the next turn of the messag
+934: fn run_waiting(hwnd: HWND) — Runs the waiting tasks, oldest first, as long as the application is free.
+947: fn paint(hwnd: HWND, st: &State)
+1015: const RETRY_TIMER: usize = usize::MAX - 8;
+1019: fn missed(hwnd: HWND, st: &State) — This image did not reach the screen: another one is asked for, a little later (the graphics card is coming back), for as long as i
+1029: const TIP_TIMER: usize = usize::MAX - 7;
+1032: fn over_the_app(st: &State, c: &mut Canvas, cx: &PaintCx) — What the window draws over the app: the ring of the keyboard, the tooltip.
+1073: fn tip_under(hwnd: HWND, st: &State, p: Option<Pt>) — The pointer is at `p` (None: it left, or a key or button was pressed): the tooltip of what it is over comes after a moment, at onc
+1099: fn controls(st: &State) -> (Vec<super::parts::Node>, usize) — The controls of the last image, and the first one that counts (those before are behind a dialog).
+1104: fn ring_on(hwnd: HWND, st: &State, key: u64) — Puts the ring on a control, and scrolls until it is seen.
+1113: fn in_sight(hwnd: HWND, key: u64) — Scrolls until a control is seen.
+1133: fn tab(hwnd: HWND, st: &State, back: bool) -> bool — Tab: the next control (the one before with Shift).
+1162: fn leave_field(hwnd: HWND, st: &State, px: (u32, u32, u32, u32), back: bool) — Tab in a text field: the keyboard goes back to the window, on the control after the field (`px`: where it is).
+1177: fn ring_key(hwnd: HWND, st: &State, vk: u16, m: Mods, repeat: bool) -> bool — A key while the ring is shown: Enter and Space press its control, the arrows change a choice or a slider, the menu key opens its m
+1232: fn brought(hwnd: HWND, key: u64) -> Option<super::parts::Node> — The control `key`, scrolled where it can be pressed (elsewhere, the press would be for what is drawn there: the window's own butto
+1247: fn press(hwnd: HWND, key: u64) — Presses the control `key`, as a click in its middle would.
+1254: fn click(hwnd: HWND, p: Pt, button: Button) — A click at `p` without the mouse;
+1278: pub fn paint_note(line: &str) — Test builds only: one line per event of drawing in the file named by PLUME_PAINT_LOG ("paint <µs> <µs>" for each image: begin to t
+1293: fn maximized(wp: &WINDOWPLACEMENT) -> bool — Where Windows keeps a window: maximized, or minimized from there (it is maximized again when it comes back).
+1300: fn zoomed(r: RECT, frame: i32, bars: [bool; 4]) -> RECT — The client area of a maximized window: `r`, which Windows has already taken its left, right and bottom borders off.
+1306: fn hidden_bars(hwnd: HWND) -> [bool; 4] — The edges of the window's screen where a taskbar hides by itself: left, top, right, bottom.
+1331: unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
+1758: fn taskbar_created() -> u32 — The message Explorer sends to every window when it makes the taskbar (if Windows gave no number, one that is never sent).
+1768: pub struct Placement — Position d'une fenêtre : rectangle restauré (coordonnées de l'espace de travail, en pixels) et état agrandi.
+1776: pub struct Options
+1791: pub fn create(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Crée une fenêtre.
+1797: pub fn create_hidden(gfx: &Rc<Gfx>, o: Options, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — The same window, neither shown nor drawn: for an app that starts near the clock.
+1801: fn create_as(gfx: &Rc<Gfx>, o: Options, shown: bool, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window>
+1853: pub struct Popup — A window without a frame that belongs over the others: a panel, a preview, a picture kept on the screen.
+1868: pub fn create_popup(gfx: &Rc<Gfx>, o: Popup, make: impl FnOnce(Window) -> Box<dyn Handler>) -> Result<Window> — Creates a [`Popup`], hidden: the app shows it (ShowWindow, SetWindowPos) once it has something to show.
+1889: fn make_window( — The window itself, hidden, with its state.
+1959: pub fn find(id: &str) -> Option<Window> — La fenêtre (de n'importe quel processus) marquée de ce nom par [`Window::mark`].
+1984: fn ours(hwnd: HWND) -> bool — A window of the kit in a program of this program's folder: another program's window carrying the same mark is not a Plume app (it
+2008: pub fn folder_key(program: &std::path::Path) -> Option<String> — The folder of a program, written the same way whatever the letter case and the form of the path.
+2013: fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool — Two programs in the same folder (letter case and the form of the path aside).
+2019: pub fn run() — Boucle de messages : rend la main quand la dernière fenêtre est fermée.
+
+## crates/plume-ui/tests/minimised.py
+30: class App:
+31: def __init__(self, key, exe, port):
+69: def ask(self, **cmd):
+77: def windows(self):
+93: def images(self):
+99: def alive(self):
+103: def end(self):
+112: def round_trip(app, h):
+131: def pages(app):
+140: def main():

@@ -25,7 +25,7 @@ def check(name, ok, info=""):
 def app(env=None):
     data = os.path.join(TMP, "data")
     shutil.rmtree(data, ignore_errors=True)
-    return ctl.App(EXE, port=47815, data=data, env={"PLUME_SUITE_LANG": "en", **(env or {})})
+    return ctl.App(EXE, port=48212, data=data, env={"PLUME_SUITE_LANG": "en", **(env or {})})
 
 
 def kill(a):
@@ -96,6 +96,7 @@ a("key", vk=RIGHT)
 ctrl(a, "Z")
 check("Ctrl+Z still works in the editor", a("state")["layers"][0]["xf"][0] == 400 and a("state")["history"] == [0, 1], a("state")["history"])
 ctrl(a, "S")
+a.saved()
 check("Ctrl+S too", os.path.exists(other) and not a("state")["dirty"])
 
 # --- "Don't save", then nothing opened ---

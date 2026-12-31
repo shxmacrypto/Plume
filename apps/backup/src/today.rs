@@ -69,7 +69,7 @@ pub(crate) fn next_run(plan: &Plan, st: &PlanState, now: i64) -> Option<i64> {
         return None;
     }
     let now_u = now.max(0) as u64;
-    let last_ok = past(st.last_ok, now_u);
+    let last_ok = if st.changed { 0 } else { past(st.last_ok, now_u) };
     let next = match plan.schedule {
         Schedule::Manual | Schedule::Plug => return None,
         Schedule::Hourly if last_ok > 0 => last_ok + 3600,
@@ -102,6 +102,7 @@ mod tests {
             last_ok: if ok { t as u64 } else { 0 },
             last_try: t as u64,
             last: Some(Last { time: t as u64, ok, ..Default::default() }),
+            ..Default::default()
         };
         s.states.insert(1, done(now - 600, true));
         s.states.insert(2, done(now - 60, false));

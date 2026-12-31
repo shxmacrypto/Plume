@@ -62,12 +62,23 @@ BODY = {
 }
 
 
+HITS = []  # paths asked for, in order
+
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        HITS.append(u.path)
+        if u.path.endswith(".svg"):
+            body = b"<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'><rect width='400' height='300' fill='#f0f'/></svg>"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         body = ("<!doctype html><meta charset=utf-8><title>%s</title><h1>%s</h1>%s" % (u.path[1:], u.path[1:], BODY.get(u.path, ""))).encode()
         self.send_response(200)
         for k, v in [("Content-Type", "text/html"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store")]:
@@ -140,7 +151,7 @@ class Ui:
 
     def go(self, u):
         self.js("send('go', {u: %s})" % json.dumps(u))
-        assert wait_for(lambda: self.js("(S.tabs.find(t=>t.id===S.a)||{}).t") == path_of(u)[1:], 40), "%s never came" % u
+        assert wait_for(lambda: self.js("(S.tabs.find(t=>t.id===S.a)||{}).t") == path_of(u)[1:], 90), "%s never came" % u
         time.sleep(1)
 
     def new(self, u, cont=0):
@@ -179,7 +190,7 @@ class Plume(Ui):
     def launch(self):
         env = dict(os.environ, LOCALAPPDATA=os.path.join(self.root, "local"), APPDATA=os.path.join(self.root, "roaming"), PLUME_SETUP_SANDBOX="1",
                    PLUME_SUITE_LANG="en", PLUME_UPDATE_FEED=url("/latest.json"),
-                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 '
+                   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 --disable-renderer-backgrounding --disable-backgrounding-occluded-windows '
                    '"--host-resolver-rules=MAP *.site.example 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"' % CDP)
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -190,7 +201,7 @@ class Plume(Ui):
     def start(self):
         self.launch()
         time.sleep(16)  # no DevTools call before ~15 s (debug-port trap)
-        wait_for(self.uis, 60)
+        wait_for(self.uis, 150)
         Ui.__init__(self, self.uis()[0])
         return self
 

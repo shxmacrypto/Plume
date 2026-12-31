@@ -200,6 +200,16 @@ impl App {
         rect(l.x + GPAD + col as f32 * t.w, l.y + LIST_TOP + line as f32 * t.h - self.tab().scroll, t.w, t.h)
     }
 
+    /// Where the field goes to give a new name to this item: under its picture, or beside it for the small icons.
+    pub(super) fn tile_name_rect(&self, row: usize) -> Rect {
+        let (r, t) = (self.tile_rect(row), self.tile());
+        if t.row {
+            let x = r.x + 8.0 + t.boxs + 8.0;
+            return rect(x, r.y + 2.0, (r.right() - x - 6.0).max(40.0), t.h - 4.0);
+        }
+        rect(r.x + 6.0, r.bottom() - 34.0, r.w - 12.0, 24.0)
+    }
+
     /// L'élément sous ce point de la grille.
     pub(super) fn tile_at(&self, x: f32, y_content: f32) -> Option<usize> {
         let (l, cols, t) = (self.lay.list, self.grid_cols(), self.tile());

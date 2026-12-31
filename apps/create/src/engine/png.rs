@@ -40,23 +40,101 @@ fn encode(w: u32, h: u32, channels: usize, data: &[u8]) -> Vec<u8> {
     ihdr.extend_from_slice(&h.to_be_bytes());
     ihdr.extend_from_slice(&[8, if channels == 4 { 6 } else { 0 }, 0, 0, 0]);
     chunk(&mut out, &t, b"IHDR", &ihdr);
-    // each row with the "up" filter (photos and flat areas both shrink well)
-    let stride = w as usize * channels;
-    let mut raw = Vec::with_capacity((stride + 1) * h as usize);
-    for y in 0..h as usize {
-        raw.push(2);
-        let row = &data[y * stride..(y + 1) * stride];
-        if y == 0 {
-            raw.extend_from_slice(row);
-        } else {
-            let prev = &data[(y - 1) * stride..y * stride];
-            raw.extend(row.iter().zip(prev).map(|(a, b)| a.wrapping_sub(*b)));
-        }
+    for z in strips(w as usize * channels, data, &t) {
+        out.extend_from_slice(&z);
     }
-    let z = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
-    chunk(&mut out, &t, b"IDAT", &z);
     chunk(&mut out, &t, b"IEND", &[]);
     out
+}
+
+/// About how many bytes of pixels go in one IDAT chunk.
+const STRIP: usize = 1 << 20;
+
+/// The IDAT chunks: the picture cut in strips of rows, each shrunk on its own, so that several threads share the work
+/// (a 24-megapixel photo takes seconds on one). End to end they are one zlib stream, as any PNG has.
+fn strips(stride: usize, data: &[u8], t: &[u32; 256]) -> Vec<Vec<u8>> {
+    use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, compress_to_output, create_comp_flags_from_zip_params};
+    let rows = data.len() / stride.max(1);
+    let per = (STRIP / stride.max(1)).max(1);
+    let n = rows.div_ceil(per).max(1);
+    // each row with the "up" filter (photos and flat areas both shrink well)
+    let strip = |k: usize| {
+        let (from, to) = (k * per, ((k + 1) * per).min(rows));
+        let mut raw = Vec::with_capacity((stride + 1) * (to - from));
+        for y in from..to {
+            raw.push(2);
+            let row = &data[y * stride..(y + 1) * stride];
+            if y == 0 {
+                raw.extend_from_slice(row);
+            } else {
+                let prev = &data[(y - 1) * stride..y * stride];
+                raw.extend(row.iter().zip(prev).map(|(a, b)| a.wrapping_sub(*b)));
+            }
+        }
+        // (the head of the zlib stream, then its parts: each ends on a whole byte, the last one closes it)
+        let mut z = if k == 0 { vec![0x78, 0x9c] } else { vec![] };
+        let mut c = CompressorOxide::new(create_comp_flags_from_zip_params(6, 0, 0));
+        let flush = if k + 1 == n { TDEFLFlush::Finish } else { TDEFLFlush::Sync };
+        compress_to_output(&mut c, &raw, flush, |b| {
+            z.extend_from_slice(b);
+            true
+        });
+        (z, adler(&raw), raw.len())
+    };
+    let done: Vec<std::sync::OnceLock<(Vec<u8>, u32, usize)>> = (0..n).map(|_| Default::default()).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        loop {
+            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(d) = done.get(k) else { return };
+            let _ = d.set(strip(k));
+        }
+    };
+    // (half of the processor: a copy is written while one goes on drawing)
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 8).min(n);
+    std::thread::scope(|s| {
+        for _ in 1..threads {
+            s.spawn(work);
+        }
+        work();
+    });
+    let mut sum = 1;
+    let mut out = Vec::with_capacity(n);
+    for (k, d) in done.into_iter().enumerate() {
+        let (mut z, a, len) = d.into_inner().unwrap_or_default();
+        sum = adler_join(sum, a, len);
+        if k + 1 == n {
+            z.extend_from_slice(&sum.to_be_bytes());
+        }
+        let mut c = Vec::with_capacity(z.len() + 12);
+        chunk(&mut c, t, b"IDAT", &z);
+        out.push(c);
+    }
+    out
+}
+
+/// The checksum at the end of a zlib stream (Adler-32).
+fn adler(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    // (5552: as many bytes as can be added before a sum outgrows 32 bits)
+    for part in data.chunks(5552) {
+        for v in part {
+            a += *v as u32;
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
+    }
+    b << 16 | a
+}
+
+/// The checksum of two pieces end to end, from theirs and the length of the second.
+fn adler_join(first: u32, second: u32, len: usize) -> u32 {
+    const M: u64 = 65521;
+    let (a1, b1, a2, b2) = ((first & 0xffff) as u64, (first >> 16) as u64, (second & 0xffff) as u64, (second >> 16) as u64);
+    let a = (a1 + a2 + M - 1) % M;
+    let b = (b1 + b2 + (a1 + M - 1) % M * (len as u64 % M)) % M;
+    (b << 16 | a) as u32
 }
 
 pub fn encode_rgba(img: &Img) -> Vec<u8> {
@@ -239,6 +317,39 @@ mod tests {
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert!(decode(b"not a png").is_none());
+    }
+
+    /// A picture shrunk in several strips is one whole zlib stream, checksum included, and Windows reads it too.
+    #[test]
+    fn a_large_picture_is_shrunk_in_strips() {
+        let (w, h) = (1100u32, 977u32);
+        let mut img = Img::new(w, h);
+        let mut seed = 7u32;
+        for (i, v) in img.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let x = i as u32 % w;
+            *v = [(x / 5) as u8, (i as u32 / w / 4) as u8, (seed >> 28) as u8, if x < 40 { 90 } else { 255 }];
+        }
+        let png = encode_rgba(&img);
+        let (mut at, mut z, mut parts) = (8, vec![], 0);
+        while at < png.len() {
+            let len = u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize;
+            if &png[at + 4..at + 8] == b"IDAT" {
+                z.extend_from_slice(&png[at + 8..at + 8 + len]);
+                parts += 1;
+            }
+            at += len + 12;
+        }
+        assert!(parts > 3, "{parts}");
+        // (this one checks the sum at the end, `decode` does not have to)
+        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&z).unwrap();
+        assert_eq!(raw.len(), (w as usize * 4 + 1) * h as usize);
+        assert_eq!(z[z.len() - 4..], adler(&raw).to_be_bytes());
+        assert_eq!(decode_rgba(&png).as_ref(), Some(&img));
+        assert_eq!(crate::wic::decode_bytes(&png, 8192).unwrap().data, img.data);
+        // hardly larger than in one piece
+        let whole = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6).len();
+        assert!(z.len() < whole + whole / 50, "{} {whole}", z.len());
     }
 
     fn png_of(ihdr: &[u8], raw: &[u8]) -> Vec<u8> {

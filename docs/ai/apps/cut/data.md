@@ -57,7 +57,7 @@ When:
 
 ## Exports
 
-`export::reserve` creates "Name.mp4", else "Name (2).mp4"… up to 9999 (never overwrites). FFmpeg then writes it with `-y`. On cancel, error, or window close during the export, the file is deleted. MP4 with H.264 (high profile) or H.265 (`hvc1` tag), AAC 192 kb/s 48 kHz, `+faststart`.
+A frame saved as a picture goes to the same folder ("Name.png", "Name (2).png"…). `export::reserve` creates "Name.mp4", else "Name (2).mp4"… up to 9999 (never overwrites). FFmpeg then writes it with `-y`. On cancel, error, or window close during the export, the file is deleted. MP4 with H.264 (high profile) or H.265 (`hvc1` tag), AAC 192 kb/s 48 kHz, `+faststart`.
 
 ## Temporary files
 

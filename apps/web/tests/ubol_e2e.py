@@ -192,7 +192,7 @@ class Plume:
         shutil.copy(os.path.join(os.path.dirname(self.exe), "WebView2Loader.dll"), app)
         wv = '"--host-resolver-rules=%s"' % RULES
         if cdp:
-            wv = "--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 " % CDP + wv
+            wv = "--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " % CDP + wv
         env = dict(os.environ, LOCALAPPDATA=os.path.join(self.root, "local"), APPDATA=os.path.join(self.root, "roaming"),
                    PLUME_SUITE_LANG="en", PLUME_UPDATE_FEED="http://127.0.0.1:%d/latest.json" % PPAGE,
                    PLUME_UBOL_URL="http://127.0.0.1:%d%s" % (port, url), PLUME_UBOL_SHA=sha or SHA.get(url, SHA["/ubol.zip"]),

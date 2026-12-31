@@ -6,20 +6,24 @@ Every host written in the code outside the tests (some are only links that the u
 | Host | Named in |
 |---|---|
 | `account.apple.com` | `crates/mail-core/src/providers.rs` |
+| `accounts.spotify.com` | `apps/music/src/accounts/spotify.rs` |
 | `aka.ms` | `tools/winget.ps1` |
 | `api-free.deepl.com` | `apps/music/src/translate.rs` |
 | `api.deepl.com` | `apps/music/src/translate.rs` |
 | `api.deezer.com` | `apps/music/src/import.rs` |
 | `api.frankfurter.app` | `apps/web/src/ui/feat_nav.js` |
 | `api.github.com` | `apps/convert/src/tools.rs`, `crates/plume-update/src/lib.rs`, `crates/plume-update/src/whatsnew.rs` |
+| `api.listenbrainz.org` | `apps/music/src/accounts/listenbrainz.rs` |
 | `api.mymemory.translated.net` | `apps/music/src/translate.rs` |
 | `api.open-meteo.com` | `apps/web/src/look07.rs` |
 | `api.pwnedpasswords.com` | `apps/web/src/pwgen.rs` |
+| `api.spotify.com` | `apps/music/src/accounts/spotify.rs` |
 | `app.fastmail.com` | `crates/mail-core/src/providers.rs` |
 | `av-comparatives.org` | `apps/boost/src/ui/slow_view.rs` |
 | `chromewebstore.google.com` | `apps/web/src/ui/settings.js` |
 | `clients2.google.com` | `apps/web/src/extupd.rs` |
 | `cloudflare-dns.com` | `apps/web/src/priv07.rs` |
+| `developer.spotify.com` | `apps/music/src/accounts/spotify.rs` |
 | `discord.gg` | `apps/suite/src/report.rs` |
 | `dns.google` | `apps/web/src/priv07.rs` |
 | `dns.nextdns.io` | `apps/web/src/priv07.rs` |
@@ -27,37 +31,45 @@ Every host written in the code outside the tests (some are only links that the u
 | `duckduckgo.com` | `apps/launcher/src/settings.rs`, `apps/web/src/search.rs`, `apps/web/src/ui/feat_nav.js` |
 | `exemple.fr` | `apps/web/src/site07.rs`, `apps/web/src/ui/pure07.js` |
 | `geocoding-api.open-meteo.com` | `apps/web/src/look07.rs` |
-| `github.com` | `apps/convert/src/tools.rs`, `apps/cut/src/tools.rs`, `apps/music/jam-server/src/page.js`, `apps/music/src/yt.rs`, `apps/snap/share-server/src/page.js`, `apps/suite/src/apps.rs` and 12 more |
+| `github.com` | `apps/convert/src/tools.rs`, `apps/cut/src/tools.rs`, `apps/launcher/src/settings.rs`, `apps/music/jam-server/src/page.js`, `apps/music/src/yt.rs`, `apps/snap/share-server/src/page.js` and 14 more |
 | `help.aol.com` | `crates/mail-core/src/providers.rs` |
-| `i.ytimg.com` | `apps/music/src/community.rs`, `apps/music/src/ui/jam.rs`, `apps/music/src/yt.rs` |
+| `i.ytimg.com` | `apps/music/src/account/tie.rs`, `apps/music/src/accounts/find.rs`, `apps/music/src/community.rs`, `apps/music/src/ui/jam.rs`, `apps/music/src/yt.rs` |
 | `itunes.apple.com` | `apps/music/src/art.rs`, `apps/music/src/taste.rs`, `apps/music/src/yt.rs` |
+| `learn.microsoft.com` | `apps/boost/src/ui/slow_view.rs` |
+| `listenbrainz.org` | `apps/music/src/accounts/listenbrainz.rs`, `apps/music/src/ui/accounts.rs` |
 | `login.microsoftonline.com` | `crates/mail-core/src/oauth.rs` |
 | `login.yahoo.com` | `crates/mail-core/src/providers.rs` |
 | `lrclib.net` | `apps/music/src/lyrics/lrclib.rs` |
+| `m.soundcloud.com` | `crates/plume-account/src/music.rs` |
 | `manager.infomaniak.com` | `crates/mail-core/src/providers.rs` |
 | `music.youtube.com` | `apps/music/src/m3u.rs`, `apps/music/src/ui/views.rs`, `apps/music/src/yt.rs` |
 | `myaccount.google.com` | `crates/mail-core/src/providers.rs` |
-| `open.spotify.com` | `apps/music/src/import.rs`, `apps/web/src/ui/feat_nav.js` |
+| `on.soundcloud.com` | `crates/plume-account/src/music.rs` |
+| `open.spotify.com` | `apps/music/src/import.rs`, `apps/music/src/ui/accounts.rs`, `apps/web/src/ui/feat_nav.js` |
 | `outlook.office.com` | `crates/mail-core/src/oauth.rs` |
 | `plume-music-jam.sxhmacrypto.workers.dev` | `apps/music/src/jam/mod.rs` |
 | `plume-snap.sxhmacrypto.workers.dev` | `apps/snap/src/share/mod.rs` |
 | `plume-viewer.sxhmacrypto.workers.dev` | `apps/viewer/src/store.rs` |
-| `plumeweb.netlify.app` | `apps/music/jam-server/src/link.js`, `apps/music/src/community.rs`, `apps/music/src/jam/discord.rs`, `apps/music/src/link/mod.rs`, `apps/snap/share-server/src/worker.js`, `apps/suite/src/report.rs` and 3 more |
+| `plumeweb.netlify.app` | `apps/music/jam-server/src/link.js`, `apps/music/jam-server/src/page.js`, `apps/music/src/community.rs`, `apps/music/src/jam/discord.rs`, `apps/music/src/link/mod.rs`, `apps/snap/share-server/src/worker.js` and 4 more |
+| `privacy.apple.com` | `apps/music/src/ui/accounts.rs` |
 | `proton.me` | `crates/mail-core/src/providers.rs` |
 | `raw.githubusercontent.com` | `apps/music/src/jam/discord.rs`, `crates/plume-update/src/whatsnew.rs` |
 | `reading.plume` | `apps/web/src/main.rs`, `apps/web/src/tools07.rs` |
 | `rtc.live.cloudflare.com` | `apps/viewer/relay/src/ice.js` |
 | `search.brave.com` | `apps/web/src/search.rs` |
-| `soundcloud.com` | `apps/music/src/jam/proto.rs`, `apps/music/src/yt.rs` |
+| `soundcloud.com` | `apps/music/src/jam/proto.rs`, `apps/music/src/yt.rs`, `crates/plume-account/src/music.rs` |
 | `stackoverflow.com` | `apps/web/src/ui/feat_nav.js` |
 | `support.gmx.com` | `crates/mail-core/src/providers.rs` |
 | `support.microsoft.com` | `apps/boost/src/ui/slow_view.rs` |
+| `takeout.google.com` | `apps/music/src/ui/accounts.rs` |
 | `translate.google.com` | `apps/web/src/main.rs` |
 | `www.bing.com` | `apps/launcher/src/settings.rs`, `apps/web/src/look07.rs`, `apps/web/src/search.rs`, `apps/web/src/ui/feat_nav.js` |
 | `www.club386.com` | `apps/boost/src/ui/slow_view.rs` |
 | `www.computerbase.de` | `apps/boost/src/ui/slow_view.rs` |
+| `www.deezer.com` | `apps/music/src/ui/accounts.rs` |
 | `www.ecosia.org` | `apps/launcher/src/settings.rs`, `apps/web/src/search.rs` |
 | `www.facebook.com` | `apps/web/src/ui/feat_nav.js` |
+| `www.github.com` | `apps/clipboard/src/page.rs` |
 | `www.google.com` | `apps/launcher/src/settings.rs`, `apps/web/src/search.rs`, `apps/web/src/ui/feat_nav.js` |
 | `www.gyan.dev` | `apps/convert/src/tools.rs` |
 | `www.howtogeek.com` | `apps/boost/src/ui/slow_view.rs` |
@@ -72,10 +84,11 @@ Every host written in the code outside the tests (some are only links that the u
 | `www.pcgameshardware.de` | `apps/boost/src/ui/slow_view.rs` |
 | `www.qwant.com` | `apps/web/src/search.rs` |
 | `www.reddit.com` | `apps/web/src/ui/feat_nav.js` |
+| `www.spotify.com` | `apps/music/src/ui/accounts.rs` |
 | `www.startpage.com` | `apps/web/src/search.rs` |
 | `www.tiktok.com` | `apps/web/src/ui/feat_nav.js` |
 | `www.tomshardware.com` | `apps/boost/src/ui/slow_view.rs` |
 | `www.twitch.tv` | `apps/web/src/ui/feat_nav.js` |
-| `www.youtube.com` | `apps/music/src/direct.rs`, `apps/music/src/lyrics/timing.rs`, `apps/music/src/yt.rs`, `apps/web/src/ui/feat_nav.js` |
+| `www.youtube.com` | `apps/launcher/src/settings.rs`, `apps/music/src/direct.rs`, `apps/music/src/lyrics/timing.rs`, `apps/music/src/yt.rs`, `apps/web/src/ui/feat_nav.js` |
 | `www.zoho.com` | `crates/mail-core/src/providers.rs` |
 | `x.com` | `apps/web/src/ui/feat_nav.js` |

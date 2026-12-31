@@ -116,42 +116,55 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 81: pub fn by_key(key: &str) -> Option<&'static Starter>
 
 ## crates/plume-update/src/tools.rs
-31: pub const EXIT_DONE: i32 = 0; — Everything the app needs is there.
-33: pub const EXIT_OTHER: i32 = 1; — Something else went wrong (an unknown argument...).
-35: pub const EXIT_NET: i32 = 2; — No connection, the server refused or the download was cut.
-37: pub const EXIT_CHECK: i32 = 3; — The file downloaded is not the expected one (its checksum): nothing was installed.
-39: pub const EXIT_DISK: i32 = 4; — It could not be written (disk full, folder not writable).
-41: pub const EXIT_STOPPED: i32 = 5; — Stopped because Plume Suite went away (`--hub`).
-43: pub const EXIT_MISSING: i32 = 10; — `--check`: something is missing.
-45: const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
-46: const GENERIC_WRITE: u32 = 0x4000_0000;
-47: const DELETE: u32 = 0x0001_0000;
-48: const ERROR_PATH_NOT_FOUND: i32 = 3;
-49: const ERROR_ACCESS_DENIED: i32 = 5;
-50: const ERROR_SHARING_VIOLATION: i32 = 32;
-51: const ERROR_LOCK_VIOLATION: i32 = 33;
-60: pub struct Lock — The lock of one tool, held until dropped.
-68: Lock::fn drop(&mut self)
-80: pub fn try_lock(dir: &Path, tool: &str) -> io::Result<Option<Lock>> — The lock of `tool` in `dir`, or None while another program (or another thread of this one) holds it.
-118: pub fn lock(dir: &Path, tool: &str, on_wait: &mut dyn FnMut()) -> io::Result<Lock> — The lock of `tool`, once the program that holds it lets it go (`on_wait` is called once if it has to wait).
-143: pub fn busy(dir: &Path, tool: &str) -> bool — Another program (or another thread of this one) is fetching `tool` now.
-151: static WRITING: Mutex<()> = Mutex::new(());
-154: pub fn writing() -> MutexGuard<'static, ()> — Held while a tool is being written into the folder: `--install-tools --hub` never stops in the middle.
-160: pub enum Fail — Why a tool could not be had.
-168: Fail::pub fn code(&self) -> i32
-176: Fail::pub fn kind(&self) -> &'static str
-184: Fail::pub fn message(&self) -> &str
-189: Fail::pub fn into_message(self) -> String
-197: pub fn disk(e: io::Error) -> Fail — A file that could not be written: the disk is full, or the folder refuses it.
-202: pub struct Tool<'a> — One tool an app needs, for `--install-tools`.
-214: pub type Fetch<'a> = dyn Fn(&mut dyn FnMut(f32)) -> Result<(), Fail> + 'a; — How a [`Tool`] is fetched: its argument reports the download's progress, 0..1.
-216: fn say(line: &str)
-224: fn one_line(s: &str) -> String — The words of a message on one line.
-230: pub fn command(args: &[String], dir: &Path, tools: &[Tool]) -> Option<i32> — `--install-tools [--check] [--hub]`: Some(exit code) when the command line asks for it (the app then exits with it, without openin
-238: fn run(dir: &Path, tools: &[Tool], check_only: bool, hub: bool) -> i32
-285: fn stop_when_stdin_closes() — Ends this program when its standard input closes (Plume Suite closed or ended), never while a tool is written.
-297: pub enum Line — One line of `--install-tools`, as Plume Suite reads it.
-306: pub fn parse(line: &str) -> Option<Line>
+35: pub const EXIT_DONE: i32 = 0; — Everything the app needs is there.
+37: pub const EXIT_OTHER: i32 = 1; — Something else went wrong (an unknown argument...).
+39: pub const EXIT_NET: i32 = 2; — No connection, the server refused or the download was cut.
+41: pub const EXIT_CHECK: i32 = 3; — The file downloaded is not the expected one (its checksum): nothing was installed.
+43: pub const EXIT_DISK: i32 = 4; — It could not be written (disk full, folder not writable).
+45: pub const EXIT_STOPPED: i32 = 5; — Stopped because Plume Suite went away (`--hub`).
+47: pub const EXIT_MISSING: i32 = 10; — `--check`: something is missing.
+49: const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+50: const GENERIC_WRITE: u32 = 0x4000_0000;
+51: const DELETE: u32 = 0x0001_0000;
+52: const ERROR_PATH_NOT_FOUND: i32 = 3;
+53: const ERROR_ACCESS_DENIED: i32 = 5;
+54: const ERROR_SHARING_VIOLATION: i32 = 32;
+55: const ERROR_LOCK_VIOLATION: i32 = 33;
+64: pub struct Lock — The lock of one tool, held until dropped.
+72: Lock::fn drop(&mut self)
+84: pub fn try_lock(dir: &Path, tool: &str) -> io::Result<Option<Lock>> — The lock of `tool` in `dir`, or None while another program (or another thread of this one) holds it.
+122: pub fn lock(dir: &Path, tool: &str, on_wait: &mut dyn FnMut()) -> io::Result<Lock> — The lock of `tool`, once the program that holds it lets it go (`on_wait` is called once if it has to wait).
+147: pub fn busy(dir: &Path, tool: &str) -> bool — Another program (or another thread of this one) is fetching `tool` now.
+155: static WRITING: Mutex<()> = Mutex::new(());
+158: pub fn writing() -> MutexGuard<'static, ()> — Held while a tool is being written into the folder: `--install-tools --hub` never stops in the middle.
+165: pub struct Pinned<'a> — Programs of the tools folder that come from one pinned download.
+183: pub const QUICKJS: Pinned<'static> = Pinned — The JavaScript runtime yt-dlp may need for YouTube (`--js-runtimes quickjs:<path>`): QuickJS-NG 0.19.0, MIT, one program of 2 MB.
+194: const AGAIN: Duration = Duration::from_secs(86_400); — A renewal that failed is not tried again before this (FFmpeg is 120 MB).
+196: const REACHED: Duration = Duration::from_secs(5); — A download that failed sooner than this reached nobody: tried again at the next occasion.
+200: Pinned::pub fn current(&self, dir: &Path) -> bool — The programs of `dir` are all there, and are the pinned ones.
+204: Pinned::fn later(&self, dir: &Path) -> bool — They are all there, and the mark says they are neither these nor older ones.
+208: Pinned::fn from(&self, dir: &Path) -> Option<String> — What the mark says, when they are all there.
+214: pub type Unpack<'a> = &'a dyn Fn(&[u8], &Path) -> Result<(), String>; — Writes the programs of a download in a folder.
+222: pub fn renew(dir: &Path, p: &Pinned, download: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>, unpack: Unpack) -> Result<bool, Fail> — Puts the pinned programs in `dir` when they are missing or came from elsewhere (an older Plume): downloaded, checked, run once, an
+261: fn runs(part: &Path, p: &Pinned) -> bool — All of them are there and the first one runs (the antivirus looks at it now, not at the first use).
+276: fn swap(dir: &Path, part: &Path, p: &Pinned) -> io::Result<()> — The programs of `part` take the place of those of `dir`, all or none.
+303: fn sweep(dir: &Path, p: &Pinned) — Deletes the older programs that stepped aside, those nobody runs any more.
+313: pub fn metered() -> bool — This PC is on a connection paid by the amount, over its plan, or roaming (not known: no).
+330: pub enum Fail — Why a tool could not be had.
+338: Fail::pub fn code(&self) -> i32
+346: Fail::pub fn kind(&self) -> &'static str
+354: Fail::pub fn message(&self) -> &str
+359: Fail::pub fn into_message(self) -> String
+367: pub fn disk(e: io::Error) -> Fail — A file that could not be written: the disk is full, or the folder refuses it.
+372: pub struct Tool<'a> — One tool an app needs, for `--install-tools`.
+384: pub type Fetch<'a> = dyn Fn(&mut dyn FnMut(f32)) -> Result<(), Fail> + 'a; — How a [`Tool`] is fetched: its argument reports the download's progress, 0..1.
+386: fn say(line: &str)
+394: fn one_line(s: &str) -> String — The words of a message on one line.
+400: pub fn command(args: &[String], dir: &Path, tools: &[Tool]) -> Option<i32> — `--install-tools [--check] [--hub]`: Some(exit code) when the command line asks for it (the app then exits with it, without openin
+408: fn run(dir: &Path, tools: &[Tool], check_only: bool, hub: bool) -> i32
+455: fn stop_when_stdin_closes() — Ends this program when its standard input closes (Plume Suite closed or ended), never while a tool is written.
+467: pub enum Line — One line of `--install-tools`, as Plume Suite reads it.
+476: pub fn parse(line: &str) -> Option<Line>
 
 ## crates/plume-update/src/whatsnew.rs
 18: pub const MANIFEST: &str = "whatsnew.json"; — Le manifeste, et sa taille maximale.

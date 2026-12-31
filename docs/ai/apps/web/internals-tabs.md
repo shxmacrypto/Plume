@@ -9,17 +9,17 @@ Key fields: `id` (global counter `App::next`, shared by all windows and by popup
 ## Creating (`App::new_tab(url, fg, private)`)
 
 - A private window only makes private tabs, except `chrome-extension://` pages (extensions live in the normal profile).
-- Position: after the active tab, never among pinned tabs.
+- Position: after the active tab, never among pinned tabs. Tabs opened behind keep the order they were opened in: `Tab.from` is the tab that was in front, and the next one goes after those with the same `from`.
 - Container: `cont_for(url)` = asked (`open_cont`, consumed) › site rule `contSites` › the space's container; never for private tabs.
 - Group: a tab opened with a web URL joins the active tab's group.
-- Background (`fg` false): the view is built at once, muted if `autoMuteBg`, then `sleep` (hidden + suspended). Foreground: `activate`.
-- `build_view(i)`: `WebViewBuilder` with the shared environment, `with_incognito(private)`, `with_profile_name("plume-c<n>")` for containers, no URL at build time, back/forward swipe, hidden, devtools, page.js as init script, title/load/new-window/ipc handlers, then `hook_tab`, `hook_audio`, `search::hook_menu`, for `https://reading.plume/` the folder mapping and `tools07::hook_reading`, page zoom, container extensions (`cont_exts`), then the configuration script (`add_doc_script`, its id kept in `Tab.cfg_js`), and only then `load_url` (not for `adopt_blank` views).
+- Background (`fg` false): the view is built at once, muted if `autoMuteBg`, then `sleep` (hidden; suspended once loaded). Foreground: `activate`.
+- `build_view(i)`: `WebViewBuilder` with the shared environment, `with_incognito(private)`, `with_profile_name("plume-c<n>")` for containers, no URL at build time, back/forward swipe, hidden, devtools, page.js as init script, title/load/new-window/ipc handlers, then `hook_tab`, `hook_audio`, `search::hook_menu`, for `https://reading.plume/` the folder mapping and `tools07::hook_reading`, page zoom, container extensions (`cont_exts`), then the configuration script (`add_doc_script`, its id kept in `Tab.cfg_js`), and only then `load_url` (not for `adopt_blank` views). WebView2 may refuse: `no_view` asks again ([internals-engine-recovery.md](internals-engine-recovery.md)), so after `build_view` the tab may have no view yet.
 
 ## Activating (`App::activate(i)`)
 
 Closes the extension popup, leaves page fullscreen, ends a split that does not contain the tab, auto-PiP and `sleep` for the previous tab (not in split), `pip_back`, unmute an `auto_muted` tab, builds the view if needed (not for `plume://` pages), memory level Normal, relayout, focus (the address bar for a blank tab), window title, DevTools retarget, push state and history.
 
-`sleep(i)` hides a tab; unless protected (`App::protected`: `sleepList` host, dirty form, call), in PiP or downloading, it sets memory level Low and `TrySuspend`. `discard_idle` (every minute) drops the view of tabs idle longer than `sleep` (or `battSleep` on battery saver) minutes; skipped: active, private, DevTools target, protected, PiP, split pair, downloading, playing audio (unless `sleepWl` on and `sleepAudio` off). Freed memory counts in stats (`ram` or 60 MiB estimate).
+`sleep(i)` hides a tab; unless protected (`App::protected`: `sleepList` host, dirty form, call), in PiP or downloading, it sets memory level Low and `TrySuspend` (`suspend`). A page still on its way (`Tab.way`: the number of its navigation, from its start to its end, `Ev::Way`) is only hidden: suspended then, it stayed without a title until its tab was chosen; `loaded_behind` suspends it 2 s after its end. `discard_idle` (every minute) drops the view of tabs idle longer than `sleep` (or `battSleep` on battery saver) minutes; skipped: active, private, DevTools target, protected, PiP, split pair, downloading, playing audio (unless `sleepWl` on and `sleepAudio` off). Freed memory counts in stats (`ram` or 60 MiB estimate).
 
 `activate` hides `tabs[active]`: code that changes `active` first must leave it right, or hide the page itself (`dup` puts the page in front away before it points `active` at the original).
 

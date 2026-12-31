@@ -98,6 +98,9 @@ pub struct PowerSave {
     pub active: String,
     pub plans: Vec<PlanSave>,
     pub attribs: BTreeMap<String, u32>,
+    /// Windows 11's power mode, plugged in and on battery (None: this Windows has none, or an older snapshot).
+    #[serde(default)]
+    pub modes: [Option<String>; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -224,6 +227,7 @@ fn write_in(be: &Shared, root: &Path, why: Why, detail: &str) -> std::io::Result
             power.attribs.insert(s.to_string(), a);
         }
     }
+    power.modes = [true, false].map(|ac| be.power_mode(ac).map(String::from));
     write_json(&tmp.join("power.json"), &power)?;
 
     // services
@@ -368,6 +372,11 @@ pub enum Change {
         setting: String,
         val: u32,
     },
+    /// Windows 11's power mode.
+    Mode {
+        ac: bool,
+        mode: String,
+    },
     Service {
         name: String,
         start: u32,
@@ -395,11 +404,10 @@ impl Change {
                 None => format!("{}\\{path}\\{name} {}", hive.short(), tf("removed", "supprimée")),
             },
             Change::Import { name, .. } => format!("{} \"{name}\"", tf("Power plan brought back:", "Mode d'alimentation recréé :")),
-            Change::Power { setting, ac, val, .. } => format!(
-                "{} ({}) = {val}",
-                crate::engine::setting_name(setting),
-                if *ac { crate::i18n::tr("plugged in") } else { crate::i18n::tr("on battery") }
-            ),
+            Change::Power { setting, ac, val, .. } => format!("{} ({}) = {val}", crate::engine::setting_name(setting), crate::engine::supply_name(*ac)),
+            Change::Mode { ac, mode } => {
+                format!("{} ({}) = {}", crate::engine::mode_title(), crate::engine::supply_name(*ac), crate::engine::mode_name(mode))
+            }
             Change::Active(g) => format!("{}: {g}", crate::i18n::tr("Active power plan")),
             Change::Remove { name, .. } => {
                 format!("{} \"{name}\"", tf("Power plan made by Plume Boost, removed:", "Mode d'alimentation créé par Plume Boost, supprimé :"))
@@ -479,6 +487,14 @@ pub fn plan(be: &Shared, dir: &Path, made: &[String]) -> Result<Vec<Change>, Str
                 out.push(Change::Attrib { setting: s.clone(), val: *a });
             }
         }
+        for (ac, want) in [true, false].into_iter().zip(&p.modes) {
+            // (a snapshot of another Windows: this one may have no power mode)
+            if let (Some(want), Some(now)) = (want, be.power_mode(ac))
+                && !want.eq_ignore_ascii_case(now)
+            {
+                out.push(Change::Mode { ac, mode: want.clone() });
+            }
+        }
     }
     if let Some(sv) = part::<BTreeMap<String, u32>>(dir, "services.json")? {
         for (n, v) in sv {
@@ -519,6 +535,7 @@ fn vet(c: Change) -> Change {
         Change::Active(g) => is_guid(g),
         Change::Remove { plan, .. } => is_guid(plan) && ![guids::BALANCED, guids::HIGH, guids::POWER_SAVER, guids::ULTIMATE].contains(&plan.as_str()),
         Change::Attrib { setting, val } => managed_power(setting, true) && *val <= 2,
+        Change::Mode { mode, .. } => crate::backend::known_mode(mode).is_some(),
         Change::Service { name, start } => managed_service(name) && managed_start(*start),
         Change::Gpu { .. } | Change::Refused(_) => true,
     };
@@ -553,6 +570,7 @@ pub fn apply(be: &Shared, changes: &[Change]) -> Vec<(Change, Fail)> {
             Change::Power { plan, setting, ac, val } => be.power_set(plan, guids::SUB_PROCESSOR, setting, *ac, *val),
             Change::Active(g) => be.set_active_plan(g),
             Change::Attrib { setting, val } => be.set_power_attrib(guids::SUB_PROCESSOR, setting, *val),
+            Change::Mode { ac, mode } => be.set_power_mode(*ac, mode),
             Change::Service { name, start } => be.set_service_start(name, *start),
             Change::Remove { plan, .. } => be.delete_plan(plan),
             Change::Gpu { card, tuning, .. } => {
@@ -581,7 +599,7 @@ pub fn saved_log(dir: &Path) -> Result<crate::engine::UndoLog, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::{fake::Fake, fake::State, fake::fake_gpu};
+    use crate::backend::{Backend, fake::Fake, fake::State, fake::fake_gpu};
     use crate::engine::Engine;
     use std::sync::Arc;
 
@@ -630,6 +648,36 @@ mod tests {
         let end = fake.snapshot();
         assert_eq!((end.active.clone(), end.reg.clone(), end.services.clone(), end.attribs.clone()), (start.active, start.reg, start.services, start.attribs));
         assert_eq!(end.gpus[0].now, start.gpus[0].now);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The power mode goes with the rest; a snapshot made before Plume Boost knew it says nothing of it, and one that
+    /// was edited cannot bring in another scheme.
+    #[test]
+    fn the_power_mode_is_restored() {
+        let fake = Arc::new(Fake::memory(State::default()));
+        let be: Shared = fake.clone();
+        let root = dir("modes");
+        be.set_power_mode(true, guids::MODE_PERFORMANCE).unwrap();
+        let snap = take_in(&be, &root, Why::Processor, "").unwrap();
+        be.set_power_mode(true, guids::MODE_EFFICIENCY).unwrap();
+        let changes = plan(&be, &snap, &[]).unwrap();
+        assert_eq!(changes, [Change::Mode { ac: true, mode: guids::MODE_PERFORMANCE.into() }]);
+        assert!(!changes[0].needs_admin() && changes[0].describe().contains("Best performance"));
+        assert_eq!(apply(&be, &changes), []);
+        assert_eq!(be.power_mode(true), Some(guids::MODE_PERFORMANCE));
+
+        let file = snap.join("power.json");
+        let mut power: serde_json::Value = read_json(&file).unwrap();
+        power["modes"][0] = guids::HIGH.into();
+        write_json(&file, &power).unwrap();
+        assert!(matches!(plan(&be, &snap, &[]).unwrap().as_slice(), [Change::Refused(_)]));
+        power.as_object_mut().unwrap().remove("modes");
+        write_json(&file, &power).unwrap();
+        assert_eq!(plan(&be, &snap, &[]).unwrap(), [], "a snapshot of before");
+        // a Windows without power modes has nothing to restore
+        fake.test_event("no_modes");
+        assert_eq!(plan(&be, &root.join(snap.file_name().unwrap()), &[]).unwrap(), []);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -737,6 +785,44 @@ mod tests {
         assert!(changes.iter().any(|c| matches!(c, Change::Refused(w) if w.contains("OverlayTestMode"))), "{changes:?}");
         assert!(!changes.iter().any(|c| matches!(c, Change::Reg { name, .. } if name == "OverlayTestMode")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A value that was not there when the snapshot was taken goes with the keys Plume Boost made for it, whether the
+    /// whole snapshot came back (its list replaces the one of now) or a part of it (the two are joined).
+    #[test]
+    fn the_keys_made_since_go() {
+        use crate::backend::fake::kkey;
+        use crate::backend::{Hive, Val};
+        let root = dir("made-keys");
+        let path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize";
+        for (whole, other) in [(true, false), (false, false), (true, true)] {
+            let fake = Arc::new(Fake::memory(State { admin: true, ..State::default() }));
+            let be: Shared = fake.clone();
+            let mut e = Engine::new(be.clone(), None);
+            let start = fake.snapshot().keys;
+            let snap = take_in(&be, &root, Why::Apply, "test").unwrap();
+            assert!(e.apply(&["startup_delay_off", "windowed_opt"]).failed.is_empty());
+            assert!(fake.snapshot().keys.contains(&kkey(Hive::User, path)));
+            if other {
+                be.reg_set(Hive::User, path, "Other", &Val::Dword(1)).unwrap();
+            }
+            assert!(apply(&be, &plan(&be, &snap, &[]).unwrap()).is_empty());
+            // (nothing was changed when it was taken: its list is empty)
+            let then = crate::engine::UndoLog::default();
+            if whole {
+                e.replace_log(then)
+            } else {
+                e.merge_log(then)
+            }
+            assert!(e.log.entries.is_empty(), "nothing left to undo");
+            let now = fake.snapshot().keys;
+            if other {
+                assert!(now.contains(&kkey(Hive::User, path)), "a key holding something else stays");
+            } else {
+                assert_eq!(now, start, "whole: {whole}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// Plume Boost made a copy of a hidden plan after the snapshot: restoring the snapshot takes it away, and only it.

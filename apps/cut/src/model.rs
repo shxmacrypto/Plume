@@ -398,6 +398,12 @@ fn halves(len: i64) -> (i64, i64) {
     (a, len - a)
 }
 
+/// The whole frames in a time worked out in seconds: 99.9999999 are 100 (else a clip cut in two loses its last frame when
+/// that edge is held, and a black one shows before the next clip).
+fn whole(frames: f64) -> i64 {
+    (frames + 1e-6).floor() as i64
+}
+
 impl Project {
     pub fn fps(&self) -> f64 {
         self.fps.max(1) as f64
@@ -464,7 +470,7 @@ impl Project {
     pub fn natural_len(&self, media: &Media) -> i64 {
         match media.kind {
             MediaKind::Image => 3 * self.fps as i64,
-            _ => ((media.duration * self.fps()).floor() as i64).max(1),
+            _ => whole(media.duration * self.fps()).max(1),
         }
     }
 
@@ -638,8 +644,8 @@ impl Project {
         let fps = self.fps();
         match self.media_of(c) {
             Some(m) if m.kind != MediaKind::Image && m.duration > 0.0 => {
-                let before = (c.src_in / c.speed * fps).floor() as i64;
-                let after = ((m.duration - c.src_in) / c.speed * fps).floor() as i64;
+                let before = whole(c.src_in / c.speed * fps);
+                let after = whole((m.duration - c.src_in) / c.speed * fps);
                 (c.start - before, c.start + after.max(1))
             }
             _ => (i64::MIN / 4, i64::MAX / 4),
@@ -727,6 +733,24 @@ impl Project {
         self.check_transitions();
     }
 
+    /// Takes a media out of the project, with its clips. Returns how many clips went with it.
+    pub fn remove_media(&mut self, media: Id) -> usize {
+        let ids = self.clips_of(media);
+        self.delete(&ids);
+        self.media.retain(|m| m.id != media);
+        ids.len()
+    }
+
+    /// The clips that show or play a media.
+    pub fn clips_of(&self, media: Id) -> Vec<Id> {
+        self.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.media == Some(media)).map(|c| c.id).collect()
+    }
+
+    /// The media used by a clip whose file was not found: a film would be made without them.
+    pub fn holes(&self) -> usize {
+        self.media.iter().filter(|m| m.missing && self.tracks.iter().any(|t| t.clips.iter().any(|c| c.media == Some(m.id)))).count()
+    }
+
     /// Deletes the clips and closes the gaps they leave on their tracks.
     pub fn ripple_delete(&mut self, ids: &[Id]) {
         for tr in &mut self.tracks {
@@ -741,6 +765,29 @@ impl Project {
             }
         }
         self.check_transitions();
+    }
+
+    /// Takes pieces out of a clip (`gaps`: from, to, in frames after its start, in order) and closes the holes: what
+    /// follows on its track comes nearer. Returns the clips that are left of it.
+    pub fn cut_out(&mut self, id: Id, gaps: &[(i64, i64)]) -> Vec<Id> {
+        let Some(start) = self.clip(id).map(|c| c.start) else { return Vec::new() };
+        let (mut left, mut gone, mut rest) = (Vec::new(), Vec::new(), Some(id));
+        for (from, to) in gaps {
+            let Some(cur) = rest else { break };
+            let cur = match self.split(start + from, Some(&[cur])).first() {
+                Some(right) => {
+                    left.push(cur);
+                    *right
+                }
+                // (it begins there)
+                None => cur,
+            };
+            rest = self.split(start + to, Some(&[cur])).first().copied();
+            gone.push(cur);
+        }
+        left.extend(rest);
+        self.ripple_delete(&gone);
+        left
     }
 
     /// Copies of clips (each with the track it came from) put back with the first at `at`, spaced as they were: on
@@ -1009,16 +1056,19 @@ impl Project {
                     tx.len = ((tx.len as f64 * new / old).round() as i64).max(2);
                 }
             }
-            // rounding may make neighbours touch differently: never overlap
+            // clips shorter than a frame of the new rate last one: what follows them gives way, never an overlap
             t.clips.sort_by_key(|c| c.start);
             for i in 1..t.clips.len() {
                 let prev_end = t.clips[i - 1].end();
-                if t.clips[i].start < prev_end {
-                    t.clips[i - 1].len = (t.clips[i].start - t.clips[i - 1].start).max(1);
+                let c = &mut t.clips[i];
+                if c.start < prev_end {
+                    c.len = (c.end() - prev_end).max(1);
+                    c.start = prev_end;
                 }
             }
         }
         self.fps = fps;
+        self.check_transitions();
     }
 
     pub fn ratio(&self) -> f64 {
@@ -1133,6 +1183,137 @@ pub mod tests {
         // overlap refused, wrong kind refused
         assert_eq!(p.add_media(100, main(&p), 100), Err(NO_ROOM));
         assert!(p.add_media(102, main(&p), 1000).is_err());
+    }
+
+    /// A file taken out of the project takes its clips, and the transitions that led to them, wherever they are; and a
+    /// file that is not found counts only when a clip uses it.
+    #[test]
+    fn a_file_leaves_with_its_clips() {
+        let mut p = sample();
+        let (a, b, c) = (p.append(100).unwrap(), p.append(101).unwrap(), p.append(100).unwrap());
+        p.set_transition(c, Some(Transition { kind: TransKind::Crossfade, len: 10 })).unwrap();
+        let over = p.first_track(TrackKind::Overlay).unwrap();
+        let d = p.add_media(100, over, 30).unwrap();
+        for m in &mut p.media {
+            m.missing = m.id != 101;
+        }
+        assert_eq!(p.holes(), 1, "the song is on no track");
+        assert_eq!(p.clips_of(100).len(), 3);
+        assert_eq!(p.remove_media(100), 3);
+        assert!(p.media(100).is_none() && [a, c, d].iter().all(|id| p.clip(*id).is_none()));
+        assert_eq!((p.clip(b).unwrap().start, p.holes()), (300, 0), "the others stay where they are");
+        assert_eq!(p.remove_media(102), 0);
+        assert_eq!(p.media.len(), 1);
+    }
+
+    /// The silences taken out of a clip: what is left keeps its pictures and its sound, the next clip follows, its
+    /// transition too, and the other tracks do not move.
+    #[test]
+    fn pieces_are_taken_out_of_a_clip() {
+        let mut p = sample();
+        let (a, b) = (p.append(100).unwrap(), p.append(101).unwrap());
+        p.set_transition(b, Some(Transition { kind: TransKind::Crossfade, len: 10 })).unwrap();
+        let text = p.add_text(200, TextStyle::default());
+        let c = p.clip_mut(a).unwrap();
+        (c.fade_in, c.fade_out, c.speed) = (0.5, 0.7, 2.0);
+        let (len, next) = (c.len, p.clip(b).unwrap().len);
+        // at its start, in the middle, and up to its end
+        let left = p.cut_out(a, &[(0, 20), (50, 80), (len - 40, len)]);
+        assert_eq!(left.len(), 2);
+        let of = |id: Id| p.clip(id).map(|c| (c.start, c.len, (c.src_in * 30.0).round() as i64)).unwrap();
+        assert_eq!(of(left[0]), (0, 30, 40), "20 frames at twice the speed are 40 of the file");
+        assert_eq!(of(left[1]), (30, len - 120, 160));
+        assert_eq!(of(b), (len - 90, next, 0));
+        assert!(p.clip(b).unwrap().trans.is_some(), "it still touches the one before");
+        assert_eq!(p.clip(text).unwrap().start, 200);
+        let mut p = sample();
+        let a = p.append(100).unwrap();
+        assert_eq!(p.cut_out(a, &[]), [a]);
+        assert!(p.cut_out(999, &[(0, 5)]).is_empty());
+    }
+
+    /// Thousands of edits in any order leave an edit that holds together: nothing overlaps, nothing is read outside its
+    /// file, transitions fit; and a clip that reaches the end of its file still does after a cut.
+    #[test]
+    fn any_order_of_edits_holds_together() {
+        for seed in 1..=300u64 {
+            let mut r = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut dice = move |n: i64| {
+                r ^= r << 13;
+                r ^= r >> 7;
+                r ^= r << 17;
+                (r >> 11) as i64 % n.max(1)
+            };
+            let mut p = sample();
+            let mut done = Vec::new();
+            for _ in 0..80 {
+                let ids = p.all_ids();
+                let id = ids.get(dice(ids.len() as i64) as usize).copied().unwrap_or(0);
+                let (at, what) = (dice(p.duration() + 60), dice(17));
+                done.push((what, id, at));
+                match what {
+                    0 | 1 => drop(p.append(100 + dice(3) as u64)),
+                    2 => drop(p.add_music(102, at)),
+                    3 => drop(p.add_text(at, TextStyle::default())),
+                    4 | 5 => drop(p.split(at, None)),
+                    6 => drop(p.trim_start(id, at)),
+                    7 => drop(p.trim_end(id, at)),
+                    8 => drop(p.move_clips(&[id], at - dice(200), dice(3) as i32 - 1)),
+                    9 => p.ripple_delete(&[id]),
+                    10 => drop(p.duplicate(&[id, ids.first().copied().unwrap_or(0)])),
+                    11 => drop(p.set_speed(id, [0.1, 0.5, 0.73, 1.0, 1.5, 3.0, 10.0][dice(7) as usize])),
+                    12 => {
+                        let kind = if dice(2) == 0 { TransKind::Crossfade } else { TransKind::Dip };
+                        let _ = p.set_transition(id, Some(Transition { kind, len: 2 + dice(60) }));
+                    }
+                    13 => p.set_fps([24, 25, 30, 60][dice(4) as usize]),
+                    14 => {
+                        let len = p.clip(id).map_or(0, |c| c.len);
+                        let a = dice(len);
+                        let b = (a + 1 + dice(20)).min(len);
+                        let c = (b + 1 + dice(20)).min(len);
+                        let gaps: Vec<_> = [(a, b), (c, len)].into_iter().filter(|(x, y)| x < y).collect();
+                        let left = p.cut_out(id, &gaps);
+                        assert!(left.iter().all(|id| p.clip(*id).is_some()));
+                    }
+                    15 => {
+                        let list: Vec<_> =
+                            ids.iter().take(3).filter_map(|id| Some((p.track_of(*id)?.id, p.track_of(*id)?.kind, p.clip(*id)?.clone()))).collect();
+                        p.paste(&list, at);
+                    }
+                    _ => {
+                        // cut in two, its end pulled as far as it goes: it was already there
+                        let Some(c) = p.clip(id).cloned() else { continue };
+                        let far = c.end() + 700;
+                        let end = p.trim_end(id, far).unwrap();
+                        let mid = c.start + 1 + dice(end - c.start - 1);
+                        if let Some(right) = p.split(mid, Some(&[id])).first() {
+                            assert_eq!(p.trim_end(*right, far), Some(end), "seed {seed}: {done:?}");
+                        }
+                    }
+                }
+                let mut seen = p.all_ids();
+                seen.sort_unstable();
+                seen.dedup();
+                assert_eq!(seen.len(), p.all_ids().len(), "seed {seed}: {done:?}");
+                for t in &p.tracks {
+                    for (i, c) in t.clips.iter().enumerate() {
+                        let before = i.checked_sub(1).map(|b| &t.clips[b]);
+                        assert!(c.start >= 0 && c.len > 0 && before.is_none_or(|b| b.end() <= c.start), "seed {seed}: overlap at {}: {done:?}", c.start);
+                        assert!(c.src_in >= 0.0, "seed {seed}: {done:?}");
+                        if let Some(m) = p.media_of(c).filter(|m| m.kind != MediaKind::Image) {
+                            // (each change of frame rate rounds to the nearest frame; the last picture is held 2 s)
+                            let over = (c.src_in + c.src_len(p.fps()) - m.duration) / c.speed;
+                            assert!(over <= 0.25, "seed {seed}: {over} s after the end of its file: {done:?}");
+                        }
+                        if let Some(tx) = c.trans {
+                            let b = before.filter(|b| b.end() == c.start).unwrap_or_else(|| panic!("seed {seed}: no clip before: {done:?}"));
+                            assert!(tx.len <= b.len.min(c.len).max(2), "seed {seed}: a transition of {} for {} and {}: {done:?}", tx.len, b.len, c.len);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1431,6 +1612,35 @@ pub mod tests {
         assert_eq!((p.clip(a).unwrap().len, p.clip(b).unwrap().start, p.clip(b).unwrap().len), (600, 600, 180));
         p.set_fps(25);
         assert_eq!((p.clip(a).unwrap().len, p.clip(b).unwrap().start), (250, 250));
+        // clips of one frame, and a transition as long as its clip
+        p.set_fps(60);
+        p.trim_end(a, 12);
+        p.move_clips(&[b], 12 - 600, 0).unwrap();
+        p.trim_end(b, 31);
+        p.set_transition(b, Some(Transition { kind: TransKind::Crossfade, len: 12 })).unwrap();
+        p.split(2, None);
+        p.split(1, None);
+        p.set_fps(24);
+        let main = &p.tracks[main(&p)].clips;
+        assert!(main.windows(2).all(|c| c[0].end() == c[1].start), "{main:?}");
+        assert!(main.iter().all(|c| c.trans.is_none_or(|t| t.len <= c.len.max(2))));
+    }
+
+    /// A clip cut anywhere, at any rate, still reaches the end of its file, and each half finds its other end again.
+    #[test]
+    fn a_cut_loses_no_frame() {
+        for fps in [24, 25, 30, 60] {
+            for cut in 1..10 * fps as i64 {
+                let mut p = sample();
+                p.set_fps(fps);
+                let a = p.append(100).unwrap();
+                let end = p.clip(a).unwrap().end();
+                let b = p.split(cut, None)[0];
+                assert_eq!(p.trim_end(b, end + 50), Some(end), "cut at {cut}, {fps} a second");
+                p.delete(&[a]);
+                assert_eq!(p.trim_start(b, 0), Some(0), "cut at {cut}, {fps} a second");
+            }
+        }
     }
 
     fn kinds(p: &Project) -> Vec<TrackKind> {

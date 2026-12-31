@@ -1,6 +1,6 @@
 [package]
 name = "plume-boost"
-version = "2.1.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.1.2"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Boost: Windows performance settings in one place, each one explained, all of them reversible."

@@ -245,6 +245,7 @@ pub enum Tg {
     StrokeOn,
     Gradient,
     MaskOn,
+    SeeMask,
     Grid,
     Rulers,
     Snap,
@@ -265,6 +266,8 @@ pub enum Sg {
     ExportSize,
     CloneMode,
     CutMode,
+    /// What the brush and the eraser paint: the layer or its mask.
+    PaintOn,
 }
 
 /// Text fields edited with the window's edit box.
@@ -313,6 +316,7 @@ pub enum Act {
     MaskAdd,
     MaskDelete,
     MaskInvert,
+    MaskPaint,
     RemoveBg,
     Align(AlignTo),
     Distribute(bool),
@@ -320,6 +324,8 @@ pub enum Act {
     FlipV,
     CropApply,
     CropCancel,
+    /// The whole picture turned by a quarter turn (true: to the right).
+    Turn(bool),
     Deselect,
     SelectAll,
     InvertSel,
@@ -462,6 +468,17 @@ pub enum Dialog {
     Recover(usize),
 }
 
+/// A project being written, away from the window: a large photo takes seconds.
+pub struct Saving {
+    path: PathBuf,
+    /// The document (`App::doc_no`) and its version when it was given to be written.
+    doc: u64,
+    ver: u64,
+    /// What was asked for before it had to be saved.
+    then: Option<Then>,
+    done: std::sync::mpsc::Receiver<Result<(), String>>,
+}
+
 /// What was asked for when the document had changes not saved: done once the question is answered
 /// (`Dialog::Unsaved`: save them, leave them, or stay).
 #[derive(Clone, Debug, PartialEq)]
@@ -482,6 +499,62 @@ pub struct CropState {
     pub angle: f32,
     /// 0 free, 1 original, 2 1:1, 3 4:5, 4 9:16, 5 16:9.
     pub ratio: usize,
+    /// The frame before a ratio or a turn made it smaller (cx, cy, w, h): the whole picture, or the one last made by
+    /// hand. Another ratio, or less of a turn, starts from it again.
+    pub base: (f32, f32, f32, f32),
+}
+
+impl CropState {
+    /// A frame around a whole `w` × `h` picture.
+    pub fn whole(w: f32, h: f32) -> CropState {
+        let base = (w / 2.0, h / 2.0, w, h);
+        CropState { cx: base.0, cy: base.1, w, h, angle: 0.0, ratio: 0, base }
+    }
+
+    /// Width over height of a ratio, on a `w` × `h` picture (None: free).
+    pub fn shape(ratio: usize, w: f32, h: f32) -> Option<f32> {
+        match ratio {
+            1 => Some(w / h),
+            2 => Some(1.0),
+            3 => Some(4.0 / 5.0),
+            4 => Some(9.0 / 16.0),
+            5 => Some(16.0 / 9.0),
+            _ => None,
+        }
+    }
+
+    /// The largest frame in the one kept in `base` that has the ratio chosen and, once turned, brings no empty corner
+    /// in (`w` × `h`: the picture). A frame made to go past the picture stays so.
+    pub fn settle(&mut self, w: f32, h: f32) {
+        let (cx, cy, bw, bh) = self.base;
+        (self.cx, self.cy) = (cx, cy);
+        (self.w, self.h) = match Self::shape(self.ratio, w, h) {
+            Some(r) if bw / bh > r => (bh * r, bh),
+            Some(r) => (bw, bw / r),
+            None => (bw, bh),
+        };
+        let past = cx - bw / 2.0 < -0.5 || cy - bh / 2.0 < -0.5 || cx + bw / 2.0 > w + 0.5 || cy + bh / 2.0 > h + 0.5;
+        if self.angle != 0.0 && !past {
+            // how far a corner of the turned frame is from its middle, and how far it may be
+            let (s, c) = self.angle.to_radians().sin_cos();
+            let (rx, ry) = ((self.w * c.abs() + self.h * s.abs()) / 2.0, (self.w * s.abs() + self.h * c.abs()) / 2.0);
+            let k = (cx.min(w - cx) / rx).min(cy.min(h - cy) / ry).min(1.0);
+            self.w = (self.w * k).max(1.0);
+            self.h = (self.h * k).max(1.0);
+        }
+    }
+
+    /// The frame on the picture turned by a quarter turn (`w` × `h`: before it).
+    pub fn quarter_turn(&mut self, w: f32, h: f32, right: bool) {
+        let c = ops::turned((self.base.0, self.base.1), w, h, right);
+        self.base = (c.0, c.1, self.base.3, self.base.2);
+        self.ratio = match self.ratio {
+            4 => 5,
+            5 => 4,
+            r => r,
+        };
+        self.settle(h, w);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -496,7 +569,7 @@ pub struct View {
 /// The canvas as last drawn: what it shows and the bitmap holding it.
 pub struct Frame {
     pub bmp: ID2D1Bitmap,
-    pub key: (u64, u32, IRect, bool),
+    pub key: (u64, u32, IRect, bool, Option<Id>),
     pub rt: usize,
 }
 
@@ -572,6 +645,10 @@ pub struct App {
     pub new_shape: ShapeKind,
     pub heal: bool,
     pub cut_restore: bool,
+    /// The brush and the eraser paint the mask of a layer that has one (show, hide), not the layer.
+    pub mask_paint: bool,
+    /// The parts a mask hides are drawn under a red veil.
+    pub see_mask: bool,
     pub fill_tol: f32,
     pub cut_tol: f32,
     pub colour: Rgba,
@@ -624,8 +701,14 @@ pub struct App {
     pub drag_dirty: bool,
     /// The copy of the document while its changes are not saved.
     pub keeper: Keeper,
+    /// The arrows moved these layers, the document was then at this version, at that moment: the same key pressed again
+    /// at once goes on with that undo step (held down, it would use them all up).
+    pub nudged: Option<(Vec<Id>, u64, Instant)>,
     /// The copies found at the start, not yet opened nor deleted.
     pub kept: Vec<recovery::Copy>,
+    /// The project being written, and how many documents were opened in this window (which one it was).
+    pub saving: Option<Saving>,
+    doc_no: u64,
     /// The exports going on, away from the window.
     pub exports: Vec<std::thread::JoinHandle<()>>,
 }
@@ -660,6 +743,8 @@ impl App {
             new_shape: ShapeKind::Rect,
             heal: false,
             cut_restore: false,
+            mask_paint: false,
+            see_mask: false,
             fill_tol: 0.15,
             cut_tol: 0.5,
             colour: Rgba::hex(0xdb2b9a),
@@ -703,7 +788,10 @@ impl App {
             closing: false,
             drag_dirty: false,
             keeper: Keeper::default(),
+            nudged: None,
             kept,
+            saving: None,
+            doc_no: 0,
             exports: vec![],
             set,
         }
@@ -746,11 +834,23 @@ impl App {
     /// Keeps the document as it was before a change made in several moves (a drag, typing), as one undo step; none
     /// when it is the same as before.
     pub fn commit(&mut self, before: Doc, label: &str) {
-        if (self.doc.w, self.doc.h) == (before.w, before.h) && self.doc.layers == before.layers {
+        let size = (before.w, before.h);
+        if (self.doc.w, self.doc.h) == size && self.doc.layers == before.layers {
             return;
         }
         self.hist.push(before, label);
         self.touch();
+        self.resized(size);
+    }
+
+    /// The canvas was `was` large: with another size now, a selection or a crop frame made on it no longer fits.
+    fn resized(&mut self, was: (u32, u32)) {
+        if (self.doc.w, self.doc.h) != was {
+            self.selection = None;
+            if self.crop.is_some() {
+                self.start_crop();
+            }
+        }
     }
 
     fn clean_sel(&mut self) {
@@ -762,16 +862,23 @@ impl App {
         self.sel.first().and_then(|id| self.doc.find(*id))
     }
 
+    /// The brush and the eraser paint the chosen layer's mask now.
+    pub fn on_mask(&self) -> bool {
+        self.mask_paint && self.primary().is_some_and(|l| l.mask.is_some())
+    }
+
     pub fn undo(&mut self, cx: &mut Cx) {
         // (the start page: the document left is no longer there to change)
         if !self.editing {
             return;
         }
         self.end_field();
+        let size = (self.doc.w, self.doc.h);
         if let Some(l) = self.hist.undo(&mut self.doc) {
             self.ver += 1;
             self.dirty = true;
             self.clean_sel();
+            self.resized(size);
             self.note(format!("undo {l}"));
             cx.repaint();
         }
@@ -782,10 +889,12 @@ impl App {
             return;
         }
         self.end_field();
+        let size = (self.doc.w, self.doc.h);
         if let Some(l) = self.hist.redo(&mut self.doc) {
             self.ver += 1;
             self.dirty = true;
             self.clean_sel();
+            self.resized(size);
             self.note(format!("redo {l}"));
             cx.repaint();
         }
@@ -796,6 +905,7 @@ impl App {
         self.keeper.forget();
         self.renderer.forget();
         self.doc = doc;
+        self.doc_no += 1;
         self.name = name;
         self.path = path;
         self.dirty = false;
@@ -803,6 +913,10 @@ impl App {
         self.sel.clear();
         self.selection = None;
         self.crop = None;
+        if self.tool == Tool::Crop {
+            // (its frame was on the document left)
+            self.tool = Tool::Move;
+        }
         self.clone_src = None;
         self.editing = true;
         self.fit_on_next = true;
@@ -917,6 +1031,12 @@ impl App {
         self.place_paths(&[p], None, cx) > 0
     }
 
+    /// Puts the files picked in as new layers.
+    fn place_files(&mut self, files: &[PathBuf], cx: &mut Cx) {
+        let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+        self.place_paths(&paths, None, cx);
+    }
+
     /// Puts photos in as new layers (one undo step), each fitted in the canvas and centred on `at` (a point of the
     /// document) or on the canvas. Returns how many went in; a picture that cannot be opened is said.
     pub fn place_paths(&mut self, paths: &[&Path], at: Option<(f32, f32)>, cx: &mut Cx) -> usize {
@@ -951,7 +1071,10 @@ impl App {
                 let (w, h) = (img.w as f32 * k, img.h as f32 * k);
                 let id = d.id();
                 let off = i as f32 * step;
-                d.layers.push(Layer::new(id, name, Xf::new(cx0 + off, cy0 + off, w, h), Kind::Image(ImageL { px: Arc::new(img), key: 0 })));
+                let mut l = Layer::new(id, name, Xf::new(cx0 + off, cy0 + off, w, h), Kind::Image(ImageL { px: Arc::new(img), key: 0 }));
+                let (dx, dy) = ops::sharp([&l], 0.0, 0.0);
+                l.translate(dx, dy);
+                d.layers.push(l);
                 ids.push(id);
             }
         });
@@ -1170,6 +1293,10 @@ impl App {
             return;
         }
         self.end_field();
+        if !as_new && self.saving.as_ref().is_some_and(|s| (s.doc, s.ver) == (self.doc_no, self.ver)) {
+            // (Ctrl+S again: it is being written)
+            return;
+        }
         let path = match (&self.path, as_new) {
             (Some(p), false) => Some(p.clone()),
             _ => plume_ui::dialogs::save_as(
@@ -1182,18 +1309,70 @@ impl App {
         };
         let Some(path) = path else { return };
         let path = if wic::ext(&path) == project::EXT { path } else { path.with_extension(project::EXT) };
-        match project::save(&self.doc, &path) {
+        // one at a time
+        self.saved(cx);
+        let (tx, done) = std::sync::mpsc::channel();
+        let (doc, to, s) = (self.doc.clone(), path.clone(), self.win.sender());
+        std::thread::spawn(move || {
+            let _ = tx.send(project::save(&doc, &to));
+            s.send(|h, cx| {
+                // (unless another one is being written by now: it says so itself)
+                if let Some(app) = with_app(h)
+                    && let Some(r) = app.saving.as_ref().and_then(|s| s.done.try_recv().ok())
+                {
+                    app.written(r, cx);
+                }
+            });
+        });
+        let quick = done.recv_timeout(std::time::Duration::from_millis(150));
+        self.saving = Some(Saving { path, doc: self.doc_no, ver: self.ver, then: None, done });
+        match quick {
+            Ok(r) => self.written(r, cx),
+            // a large one: one can go on meanwhile
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.say(tr("Saving…"), cx),
+            Err(_) => self.saved(cx),
+        }
+    }
+
+    /// Waits for the project being written, if there is one.
+    pub fn saved(&mut self, cx: &mut Cx) {
+        if let Some(s) = &self.saving {
+            let r = s.done.recv().unwrap_or_else(|e| Err(e.to_string()));
+            self.written(r, cx);
+        }
+    }
+
+    /// The project is written, or could not be.
+    fn written(&mut self, r: Result<(), String>, cx: &mut Cx) {
+        let Some(s) = self.saving.take() else { return };
+        // (another document may be there since)
+        let here = s.doc == self.doc_no;
+        match r {
             Ok(()) => {
-                self.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                self.path = Some(path.clone());
-                self.dirty = false;
-                self.keeper.forget();
-                self.set.add_recent(path);
+                if here {
+                    self.name = s.path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    self.path = Some(s.path.clone());
+                    // (changed meanwhile: that is still to be saved)
+                    if s.ver == self.ver {
+                        self.dirty = false;
+                        self.keeper.forget();
+                    }
+                    if self.editing {
+                        self.win.set_title(&format!("{} — Plume Create", self.name));
+                    }
+                }
+                self.set.add_recent(s.path);
                 self.set.save();
-                self.win.set_title(&format!("{} — Plume Create", self.name));
                 self.say(tr("Project saved"), cx);
             }
             Err(e) => self.say(fill(tr("Could not save: {a}"), &[&e]), cx),
+        }
+        // on with what was asked, or the question again when something is still not saved
+        if let Some(then) = s.then
+            && here
+            && !self.ask_unsaved(then.clone(), cx)
+        {
+            self.go_on(then, cx);
         }
     }
 
@@ -1208,6 +1387,11 @@ impl App {
             self.canvas_up(plume_ui::Mods::default(), cx);
         }
         self.take_field(cx);
+        // (what is being written may be all there is to save; what is asked now comes before what was then)
+        if let Some(s) = &mut self.saving {
+            s.then = None;
+        }
+        self.saved(cx);
         if !self.dirty {
             return false;
         }
@@ -1251,9 +1435,10 @@ impl App {
     }
 
     /// The minute has passed: a copy of the document if it has changes not saved. In the middle of a gesture, or with
-    /// the copy before still being written, tried again soon.
+    /// the copy before or the project itself still being written, tried again soon.
     pub fn keep_copy(&mut self) {
-        let done = !(self.editing && self.dirty) || self.drag.is_none() && self.keeper.keep(&self.doc, self.ver, &self.name, self.path.as_deref());
+        let free = self.drag.is_none() && self.saving.is_none();
+        let done = !(self.editing && self.dirty) || free && self.keeper.keep(&self.doc, self.ver, &self.name, self.path.as_deref());
         self.win.timer(KEEP_TIMER, Some(if done { KEEP_EVERY } else { 3000 }));
     }
 
@@ -1461,15 +1646,16 @@ impl App {
                     return;
                 }
                 let files = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Open a photo or a project"));
-                if let Some(f) = files.first() {
-                    self.open_path(f, cx);
+                // several: the first is the document, the others go in it (as when they are dropped)
+                if let Some((first, rest)) = files.split_first()
+                    && self.open_path(first, cx)
+                {
+                    self.place_files(rest, cx);
                 }
             }
             Act::Place => {
                 let files = plume_ui::dialogs::pick_files(self.win.hwnd, tr("Place a photo"));
-                if let Some(f) = files.first() {
-                    self.place_path(f, cx);
-                }
+                self.place_files(&files, cx);
             }
             Act::Save => self.save(false, cx),
             Act::SaveAs => self.save(true, cx),
@@ -1544,9 +1730,11 @@ impl App {
                 self.change("ungroup", |d| out = ops::ungroup(d, id));
                 self.sel = out;
             }
-            Act::MaskAdd => {
+            Act::MaskAdd | Act::SelToMask => {
                 let Some(l) = self.primary() else { return };
-                if l.is_group() || l.mask.is_some() {
+                // (from the selection: it takes the place of the mask there is, as one step)
+                let replace = a == Act::SelToMask && self.selection.is_some();
+                if l.is_group() || l.mask.is_some() && !replace {
                     return;
                 }
                 let (mw, mh) = mask_size(l);
@@ -1583,6 +1771,13 @@ impl App {
                     }
                 });
             }
+            Act::MaskPaint => {
+                self.mask_paint = true;
+                // (a new mask shows everything: there is only something to hide)
+                if !matches!(self.tool, Tool::Brush | Tool::Eraser) {
+                    self.set_tool(Tool::Eraser);
+                }
+            }
             Act::RemoveBg => self.remove_background(cx),
             Act::Align(to) => {
                 let ids = self.sel.clone();
@@ -1608,6 +1803,19 @@ impl App {
                 self.crop = None;
                 self.tool = Tool::Move;
             }
+            Act::Turn(right) => {
+                let size = (self.doc.w as f32, self.doc.h as f32);
+                let mut crop = self.crop;
+                self.change("turn", |d| ops::quarter_turn(d, right));
+                self.selection = None;
+                self.clone_src = None;
+                // a crop frame turns with the picture
+                if let Some(c) = &mut crop {
+                    c.quarter_turn(size.0, size.1, right);
+                }
+                self.crop = crop;
+                self.fit_on_next = true;
+            }
             Act::Deselect => self.selection = None,
             Act::SelectAll => {
                 self.selection =
@@ -1620,12 +1828,6 @@ impl App {
             }
             Act::FillSel | Act::ClearSel => self.fill_selection(a == Act::FillSel, cx),
             Act::SelToLayer => self.selection_to_layer(cx),
-            Act::SelToMask => {
-                if self.primary().is_some_and(|l| l.mask.is_some()) {
-                    self.act(Act::MaskDelete, cx);
-                }
-                self.act(Act::MaskAdd, cx);
-            }
             Act::CropToSel => {
                 let Some(s) = &self.selection else { return };
                 let (x0, y0, x1, y1) = s.bounds();
@@ -1696,6 +1898,12 @@ impl App {
             Act::SaveAndGo => {
                 let Some(Dialog::Unsaved(then)) = self.dialog.clone() else { return };
                 self.save(false, cx);
+                // still being written: on with it afterwards
+                if let Some(s) = &mut self.saving {
+                    s.then = Some(then);
+                    self.dialog = None;
+                    return;
+                }
                 // saved (not cancelled, no error): on with what was asked
                 if !self.dirty {
                     self.dialog = None;
@@ -1960,6 +2168,8 @@ impl Handler for App {
             self.ants = (self.ants + 0.4) % 8.0;
         }
         self.place_field(c);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

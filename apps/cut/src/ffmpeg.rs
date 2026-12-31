@@ -144,15 +144,22 @@ pub fn probe(file: &Path) -> Result<Media, String> {
     let mut m = parse_probe(&json, is_picture(file))?;
     m.path = file.to_path_buf();
     if m.kind == MediaKind::Video {
-        source::film(file, hdr_of(&json));
+        source::film(file, light(&json));
     }
     Ok(m)
 }
 
-/// How the light of a film is coded, from ffprobe's JSON.
-fn hdr_of(json: &str) -> Option<source::Hdr> {
-    let v: Value = serde_json::from_str(json).ok()?;
-    v["streams"].as_array()?.iter().find_map(|s| source::Hdr::from_transfer(s["color_transfer"].as_str()?))
+/// How the light and the colours of a film are written, from ffprobe's JSON (where HD begins is where players put it).
+pub fn light(json: &str) -> source::Light {
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    let all = v["streams"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+    let hdr = all.iter().find_map(|s| source::Hdr::from_transfer(s["color_transfer"].as_str()?));
+    let Some(s) = all.iter().find(|s| s["width"].as_u64().is_some_and(|w| w > 0)) else { return source::Light::default() };
+    let big = s["width"].as_u64() >= Some(1280) || s["height"].as_u64() > Some(576);
+    let (space, pixels) = (s["color_space"].as_str().unwrap_or("unknown"), s["pix_fmt"].as_str().unwrap_or(""));
+    let yuv = pixels.starts_with("yuv") || pixels.starts_with("nv") || pixels.starts_with("p01");
+    let clear = ["yuva", "gbrap", "rgba", "bgra", "argb", "abgr", "ya8", "ya16"].iter().any(|k| pixels.starts_with(k));
+    source::Light { hdr, hd: hdr.is_none() && big && yuv && space == "unknown", clear }
 }
 
 // ───────────────────────── frames ─────────────────────────
@@ -204,7 +211,18 @@ pub fn grab(file: &Path, secs: f64, w: u32, h: u32) -> Option<Frame> {
         .args(MEDIA)
         .arg("-i")
         .arg(source::input(file))
-        .args(["-frames:v", "1", "-an", "-vf", &format!("scale={w}:{h}:flags=bilinear{tone}"), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
+        .args([
+            "-frames:v",
+            "1",
+            "-an",
+            "-vf",
+            &format!("{}scale={w}:{h}:flags=bilinear{tone}", source::colours(file)),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "bgra",
+            "pipe:1",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
@@ -224,7 +242,7 @@ pub fn filmstrip(file: &Path, duration: f64, picture: bool, count: usize, (w, h)
         let every = (duration / count.max(1) as f64).max(0.05);
         format!("fps=1/{},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", crate::render::n(every))
     };
-    let vf = source::hdr(file).map_or(vf.clone(), |h| format!("{vf},{}", h.filter()));
+    let vf = source::colours(file).to_string() + &source::hdr(file).map_or(vf.clone(), |h| format!("{vf},{}", h.filter()));
     c.args(MEDIA).arg("-i").arg(source::input(file));
     c.args(["-an", "-vf", &vf, "-frames:v", &count.max(1).to_string(), "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"]);
     let made = |d: &[u8]| {
@@ -463,6 +481,19 @@ mod tests {
         let m = parse_probe(png, true).unwrap();
         assert_eq!((m.kind, m.duration, m.has_audio), (MediaKind::Image, 0.0, false));
         assert!(parse_probe(r#"{"streams":[],"format":{}}"#, false).is_err());
+    }
+
+    /// A film that does not say its colours is read as players do: BT.709 from HD on.
+    #[test]
+    fn the_light_and_the_colours_of_a_film() {
+        let of = |s: &str| light(&format!(r#"{{"streams":[{{"codec_type":"audio"}},{{"width":1920,"height":1080,{s}}}]}}"#));
+        assert!(of(r#""pix_fmt":"yuv420p""#).hd && of(r#""pix_fmt":"nv12","color_space":"unknown""#).hd);
+        assert!(!of(r#""pix_fmt":"yuv420p","color_space":"bt709""#).hd && !of(r#""pix_fmt":"gbrp""#).hd);
+        let hdr = of(r#""pix_fmt":"yuv420p10le","color_transfer":"smpte2084""#);
+        assert_eq!((hdr.hdr, hdr.hd, hdr.clear), (Some(source::Hdr::Pq), false, false));
+        assert!(of(r#""pix_fmt":"yuva444p12le","color_space":"bt709""#).clear);
+        assert!(!light(r#"{"streams":[{"width":720,"height":576,"pix_fmt":"yuv420p"}]}"#).hd);
+        assert_eq!((light("{}"), light("")), Default::default());
     }
 
     /// What a picture's clear parts hold is not seen: white that is wholly clear draws nothing.

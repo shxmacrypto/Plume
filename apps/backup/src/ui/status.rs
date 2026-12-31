@@ -5,12 +5,13 @@ use super::paint::{mode_text, schedule_text};
 use crate::{
     engine::{Fail, Held, Mode, Plan, Schedule, Snapshot},
     i18n::{self, fill, tr},
-    settings::{PlanState, fail_from, past},
+    settings::{Last, PlanState, fail_from, past},
     today,
 };
 
 /// A plan that has a schedule and no backup for this many days needs a look.
-const OLD_DAYS: u64 = 7;
+pub const OLD_DAYS: u64 = 7;
+const DAY: u64 = 86_400;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
@@ -20,8 +21,12 @@ pub enum State {
     /// Made, never run yet.
     Never,
     Fresh,
+    /// The plan has another destination, or more folders, since its last backup.
+    Changed,
     /// The last run left files out.
     Skipped(u64),
+    /// The last run left out files that are only in the cloud, and the person has not said what to do with them.
+    Cloud(u64),
     /// The person stopped it: it carries on at the next run.
     Stopped,
     Failed(Fail),
@@ -43,6 +48,10 @@ impl State {
         if plan.paused {
             return State::Paused;
         }
+        // (nothing was tried since)
+        if st.changed && st.last_try == 0 && here != Some(false) && st.last_ok > 0 {
+            return State::Changed;
+        }
         let waits = here == Some(false) && matches!(plan.schedule, Schedule::Hourly | Schedule::Daily);
         match &st.last {
             Some(l) if !l.ok => match fail_from(&l.fail) {
@@ -54,7 +63,9 @@ impl State {
             },
             _ if waits => return State::Away,
             None => return State::Never,
+            _ if st.changed && st.last_ok > 0 => return State::Changed,
             Some(l) if !l.report.errors.is_empty() => return State::Skipped(l.report.errors.len() as u64),
+            Some(l) if l.report.cloud > 0 && plan.cloud.is_none() => return State::Cloud(l.report.cloud),
             Some(_) => {}
         }
         // (made while the clock was ahead: a schedule does it again at the first moment)
@@ -62,13 +73,16 @@ impl State {
         if last_ok == 0 {
             return State::Never;
         }
+        if st.changed {
+            return State::Changed;
+        }
         let days = now.saturating_sub(last_ok) / 86_400;
         if plan.schedule != Schedule::Manual && days >= OLD_DAYS { State::Old(days) } else { State::Fresh }
     }
 
     /// Something is wrong, and it has a remedy.
     pub fn troubled(&self) -> bool {
-        matches!(self, State::Skipped(_) | State::Failed(_) | State::Away | State::Old(_))
+        matches!(self, State::Changed | State::Skipped(_) | State::Cloud(_) | State::Failed(_) | State::Away | State::Old(_))
     }
 
     pub fn label(&self) -> String {
@@ -78,7 +92,8 @@ impl State {
             State::Paused => tr("Paused").into(),
             State::Never => tr("Never backed up").into(),
             State::Fresh => tr("Up to date").into(),
-            State::Skipped(_) => tr("Files left out").into(),
+            State::Changed => tr("Not backed up yet").into(),
+            State::Skipped(_) | State::Cloud(_) => tr("Files left out").into(),
             State::Stopped => tr("Stopped").into(),
             State::Failed(_) => tr("Backup failed").into(),
             State::Away => tr("Destination missing").into(),
@@ -92,6 +107,8 @@ impl State {
         match self {
             State::Skipped(1) => Some(tr("One file could not be backed up. Close the program that uses it, then back up again.").into()),
             State::Skipped(n) => Some(fill(tr("{} files could not be backed up. Close the programs that use them, then back up again."), &[&i18n::count(*n)])),
+            State::Changed => Some(tr("The folders or the destination changed after the last backup, which does not cover them.").into()),
+            State::Cloud(n) => Some(cloud_text(*n)),
             State::Failed(f @ Fail::DestFull) => with(f, "Free some space there, or keep fewer versions."),
             State::Failed(f @ Fail::SourceMissing(_)) => with(f, "Put it back, or take it out of the plan."),
             State::Failed(f) => Some(super::App::fail_text(f)),
@@ -99,6 +116,37 @@ impl State {
             State::Old(_) => Some(tr("The schedule found no moment to run. Back up now, or choose another moment for this plan.").into()),
             _ => None,
         }
+    }
+}
+
+/// The days without a good backup of a plan whose destination is not there, when they are to be told: a week of them,
+/// then once a week. (Paused, or only when asked: the person knows.)
+pub fn days_to_tell(plan: &Plan, st: &PlanState, now: u64) -> Option<u64> {
+    if plan.paused || plan.schedule == Schedule::Manual {
+        return None;
+    }
+    // (never backed up: since the plan was made, which its number says)
+    let since = match past(st.last_ok, now) {
+        0 => Some(plan.id / 1_000_000_000).filter(|t| (1_600_000_000..=now).contains(t))?,
+        t => t,
+    };
+    let days = now.saturating_sub(since) / DAY;
+    (days >= OLD_DAYS && now.saturating_sub(past(st.told, now)) >= OLD_DAYS * DAY).then_some(days)
+}
+
+/// Is what went wrong in a run of a schedule told? The same trouble comes back at each try, every quarter of an hour (or
+/// at each run: a file that a program always holds): once a day is enough. `now`: how the run went, after `before`.
+pub fn to_tell(before: &PlanState, now: &Last) -> bool {
+    let files = |l: &Last| l.report.errors.iter().map(|e| e.0.clone()).collect::<Vec<_>>();
+    let again = before.last.as_ref().is_some_and(|l| l.ok == now.ok && l.fail == now.fail && files(l) == files(now));
+    !again || now.time.saturating_sub(past(before.told, now.time)) >= DAY
+}
+
+/// What a run left in the cloud.
+pub fn cloud_text(n: u64) -> String {
+    match n {
+        1 => tr("One file is only in the cloud (OneDrive or another): this backup does not hold it as it is now.").into(),
+        n => fill(tr("{} files are only in the cloud (OneDrive or another): this backup does not hold them as they are now."), &[&i18n::count(n)]),
     }
 }
 
@@ -145,6 +193,10 @@ impl Facts {
                 }
                 s
             };
+            // (left there because the plan says so: no problem, but it can be read)
+            if l.report.cloud > 0 {
+                last.tip = cloud_text(l.report.cloud);
+            }
         }
         let next = Fact { label: tr("Next backup"), value: next_text(plan, st, here, now), sub: schedule_text(plan), ..Default::default() };
         let held = info.map(|i| i.held).unwrap_or_default();
@@ -216,12 +268,12 @@ pub fn left_text(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{engine::Report, settings::Last, sys};
+    use crate::{engine::Report, sys};
     use std::path::PathBuf;
 
     fn ran(time: u64, ok: bool, fail: &str, errors: usize) -> PlanState {
         let report = Report { copied: 12, files: 40, errors: vec![("a".into(), "b".into()); errors], ..Default::default() };
-        PlanState { last_ok: if ok { time } else { 0 }, last_try: time, last: Some(Last { time, ok, report, fail: fail.into() }) }
+        PlanState { last_ok: if ok { time } else { 0 }, last_try: time, last: Some(Last { time, ok, report, fail: fail.into() }), ..Default::default() }
     }
 
     #[test]
@@ -256,10 +308,119 @@ mod tests {
         assert_eq!(State::of(&p, &good, None, false, true, now), State::Queued);
     }
 
+    /// Another destination, one more folder: the last backup does not cover them, whatever its date.
+    #[test]
+    fn a_plan_changed_since_its_backup_is_not_up_to_date() {
+        let now = 1_800_000_000;
+        let old = Plan {
+            schedule: Schedule::Manual,
+            sources: vec![PathBuf::from(r"C:\a")],
+            dest: PathBuf::from(r"E:\B"),
+            dest_serial: Some(1),
+            ..Default::default()
+        };
+        let after = |new: &Plan| {
+            let mut st = ran(now - 3600, true, "", 0);
+            st.edited(&old, new);
+            st
+        };
+        let of = |p: &Plan, st: &PlanState, here| State::of(p, st, here, false, false, now);
+        let same =
+            Plan { name: "x".into(), sources: vec![PathBuf::from("c:/A/")], dest: PathBuf::from(r"e:\b\"), dest_serial: None, keep_versions: 3, ..old.clone() };
+        assert_eq!(of(&same, &after(&same), Some(true)), State::Fresh);
+        let more = Plan { sources: vec![PathBuf::from(r"C:\a"), PathBuf::from(r"C:\b")], ..old.clone() };
+        let fewer = Plan { sources: more.sources[..1].to_vec(), ..more.clone() };
+        let moved = Plan { dest: PathBuf::from(r"F:\B"), ..old.clone() };
+        let replaced = Plan { dest_serial: Some(2), ..old.clone() };
+        for p in [&more, &moved, &replaced] {
+            let mut st = after(p);
+            assert_eq!(of(p, &st, Some(true)), State::Changed);
+            // a schedule does it at once, five minutes after the last run too
+            for schedule in [Schedule::Hourly, Schedule::Daily, Schedule::Plug] {
+                let p = Plan { schedule, ..p.clone() };
+                assert!(super::super::is_due(&p, &st, false, true, Some(true), now), "{schedule:?}");
+                assert_eq!(today::next_run(&p, &st, now as i64), None, "in a moment");
+                assert_eq!(of(&p, &st, Some(false)), if schedule == Schedule::Plug { State::Changed } else { State::Away });
+            }
+            // a failure, then what comes after it, are said as ever
+            st.record(now, now, &Err(Fail::DestFull));
+            assert_eq!(of(p, &st, Some(true)), State::Failed(Fail::DestFull));
+            st.record(now, now, &Err(Fail::DestMissing));
+            assert_eq!(of(p, &st, Some(true)), State::Changed, "the drive is back");
+            st.record(now, now, &Ok(Report::default()));
+            assert_eq!(of(p, &st, Some(true)), State::Fresh);
+        }
+        let mut st = ran(now - 3600, true, "", 0);
+        st.edited(&more, &fewer);
+        assert_eq!(of(&fewer, &st, Some(true)), State::Fresh, "a folder taken out leaves nothing to back up");
+        // never backed up is still said so
+        let mut st = PlanState::default();
+        st.edited(&old, &moved);
+        assert_eq!(of(&moved, &st, Some(true)), State::Never);
+    }
+
+    #[test]
+    fn a_week_without_a_backup_is_told_once_a_week() {
+        let now = 1_800_000_000;
+        let mut p = Plan { id: 5, schedule: Schedule::Daily, ..Default::default() };
+        let mut st = ran(now - 6 * DAY - 80_000, true, "", 0);
+        assert_eq!(days_to_tell(&p, &st, now), None);
+        st = ran(now - 9 * DAY, true, "", 0);
+        assert_eq!(days_to_tell(&p, &st, now), Some(9));
+        st.told = now - 6 * DAY;
+        assert_eq!(days_to_tell(&p, &st, now), None);
+        st.told = now - 7 * DAY;
+        assert_eq!(days_to_tell(&p, &st, now), Some(9));
+        for schedule in [Schedule::Hourly, Schedule::Plug] {
+            assert_eq!(days_to_tell(&Plan { schedule, ..p.clone() }, &st, now), Some(9));
+        }
+        assert_eq!(days_to_tell(&Plan { schedule: Schedule::Manual, ..p.clone() }, &st, now), None);
+        assert_eq!(days_to_tell(&Plan { paused: true, ..p.clone() }, &st, now), None);
+        // never backed up: from the day the plan was made, when it can be told
+        assert_eq!(days_to_tell(&p, &PlanState::default(), now), None);
+        p.id = (now - 8 * DAY) * 1_000_000_000;
+        assert_eq!(days_to_tell(&p, &PlanState::default(), now), Some(8));
+    }
+
+    #[test]
+    fn a_failure_that_comes_back_is_told_once_a_day() {
+        let now = 1_800_000_000;
+        let after = |ok, fail: &str, errors| ran(now, ok, fail, errors).last.unwrap();
+        assert!(to_tell(&ran(now - 900, true, "", 0), &after(false, "dest_full", 0)), "the first");
+        for (ok, fail, errors) in [(false, "dest_full", 0), (true, "", 2)] {
+            let mut st = ran(now - 900, ok, fail, errors);
+            st.told = now - 900;
+            assert!(!to_tell(&st, &after(ok, fail, errors)));
+            assert!(to_tell(&st, &after(false, "io:x", 0)), "another one");
+            assert!(to_tell(&st, &after(true, "", 1)), "other files");
+            st.told = now - DAY;
+            assert!(to_tell(&st, &after(ok, fail, errors)));
+        }
+    }
+
+    #[test]
+    fn files_left_in_the_cloud_are_asked_about_once() {
+        i18n::set("en");
+        let now = 1_800_000_000;
+        let mut st = ran(now - 60, true, "", 0);
+        st.last.as_mut().unwrap().report.cloud = 12;
+        let mut p = Plan { schedule: Schedule::Daily, ..Default::default() };
+        let of = |p: &Plan| State::of(p, &st, Some(true), false, false, now);
+        assert_eq!(of(&p), State::Cloud(12));
+        for said in [false, true] {
+            p.cloud = Some(said);
+            assert_eq!(of(&p), State::Fresh);
+        }
+        assert_eq!(Facts::of(&p, &st, Some(true), None, now)[0].tip, cloud_text(12));
+    }
+
     #[test]
     fn every_trouble_has_its_words() {
         i18n::set("en");
         for s in [
+            State::Changed,
+            State::Cloud(1),
+            State::Cloud(1200),
             State::Skipped(1),
             State::Skipped(4),
             State::Failed(Fail::SourceMissing(PathBuf::from(r"C:\x"))),

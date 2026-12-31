@@ -40,6 +40,8 @@ pub enum Target {
     File { path: PathBuf, codec: Codec, hw: Option<Hw> },
     /// The same without its sound: a part of a long export.
     Part { path: PathBuf, codec: Codec, hw: Option<Hw> },
+    /// One frame, as a PNG.
+    Picture { path: PathBuf },
     /// Raw BGRA frames on the standard output (the preview).
     Frames,
     /// Raw 48 kHz stereo 16-bit sound on the standard output (the preview).
@@ -145,6 +147,8 @@ struct Use {
     missing: f64,
     /// Seconds of the file before it.
     from: f64,
+    /// Seconds read before it, for its sound (`LEAD`): both its chains drop them.
+    lead: f64,
 }
 
 fn s(v: &str) -> String {
@@ -155,6 +159,9 @@ fn s(v: &str) -> String {
 fn sound_on(p: &Project, track: usize) -> bool {
     !p.tracks[track].muted
 }
+
+/// A volume that is none.
+const SILENT: f64 = 0.001;
 
 /// Fades of a text happen this many seconds later in its own chain: `fade` takes no time before 0, and one may begin there.
 const LATER: f64 = 60.0;
@@ -182,7 +189,11 @@ fn text_fades(st: &TextStyle, span: &Span, a: f64, b: f64, fps: f64) -> Vec<Stri
 /// Puts the pictures of a film at `speed`, each at its time in the file. The first is held from 0, as the paused preview
 /// shows it: it comes a moment later when the film begins later than its sound, and up to a frame later wherever the part
 /// read begins (as small as that, it is not looked at: `LATE`).
-fn paced(speed: f64, fps: &str) -> String {
+fn paced(speed: f64, fps: &str, lead: f64) -> String {
+    if lead > 0.0 {
+        let l = n(lead);
+        return format!("trim=start={},setpts='(PTS-if(lt(STARTT,{}),STARTPTS,{l}/TB))/{}',fps={fps}:start_time=0", n(lead - 0.001), n(lead + LATE), n(speed));
+    }
     format!("setpts='(PTS-if(lt(STARTT,{}),STARTPTS,0))/{}',fps={fps}:start_time=0", n(LATE), n(speed))
 }
 
@@ -191,10 +202,19 @@ const LATE: f64 = 0.05;
 
 /// Puts a sound at its time in the file, silence before it when it begins later than the picture. Where a part begins
 /// inside the file (`from`, in seconds), FFmpeg may give the sound a few hundredths of a second late: that hole would be
-/// heard at each cut, so the sound comes at once.
-fn heard(from: f64) -> String {
-    format!("asetpts='PTS-if(lt(STARTT,{}),STARTPTS,0)',{}", n(if from > 0.0 { 2.0 * LATE } else { LATE }), ffmpeg::ON_TIME)
+/// heard at each cut, so the sound comes at once. `lead`: what was read before it, dropped here.
+fn heard(from: f64, lead: f64) -> String {
+    let late = if from > 0.0 { 2.0 * LATE } else { LATE };
+    if lead > 0.0 {
+        let l = n(lead);
+        return format!("atrim=start={l},asetpts='PTS-if(lt(STARTT,{}),STARTPTS,{l}/TB)',{}", n(lead + late), ffmpeg::ON_TIME);
+    }
+    format!("asetpts='PTS-if(lt(STARTT,{}),STARTPTS,0)',{}", n(late), ffmpeg::ON_TIME)
 }
+
+/// Seconds a sound is read before the part that is used. AAC, MP3 and Opus say how each moment sounds with the help of the
+/// one before: begun in the middle, their first hundredths of a second are nearly silent, and that is heard at each cut.
+const LEAD: f64 = 0.2;
 
 /// How far a text moves while it comes in or goes out (parts of the frame).
 pub const RISE: f64 = 0.04;
@@ -279,6 +299,15 @@ impl std::fmt::Display for Num {
     }
 }
 
+/// The colours of the films made: those of every HD film (BT.709), and said in the file. Without it FFmpeg takes those of
+/// the first film it reads, or old television's when there are only photos and texts: players then show other colours, and
+/// the parts of a long film would not agree.
+const BT709: &str = "format=yuv420p:color_spaces=bt709:color_ranges=tv,setparams=color_primaries=bt709:color_trc=bt709";
+
+/// The end of the sound: a loud music over a loud film adds up to more than a file holds, and what is over would be cut
+/// off flat (it crackles). Those moments only are turned down; the rest comes out as it was, sample for sample.
+const CEILING: &str = "alimiter=limit=1:level=false:latency=true:attack=5:release=50";
+
 /// The plan of a whole project (or of `sub_range` of it) for `w` × `h` at the project's frame rate.
 pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
     let fps = p.fps();
@@ -287,7 +316,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
     let total = total_frames as f64 / fps;
     let (fw, fh) = (w as f64, h as f64);
     let want_video = !matches!(target, Target::Sound);
-    let want_sound = !matches!(target, Target::Frames | Target::Part { .. });
+    let want_sound = !matches!(target, Target::Frames | Target::Part { .. } | Target::Picture { .. });
 
     let mut inputs: Vec<Input> = Vec::new();
     let mut graph: Vec<String> = Vec::new();
@@ -309,15 +338,16 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
         if m.kind == MediaKind::Image {
             // read once: the graph repeats it
             inputs.push(Input { args: vec![s("-framerate"), fps_s.clone(), media[0].clone(), media[1].clone(), s("-i"), path] });
-            return Some(Use { input: inputs.len() - 1, span, at, len, missing: 0.0, from: 0.0 });
+            return Some(Use { input: inputs.len() - 1, span, at, len, missing: 0.0, from: 0.0, lead: 0.0 });
         }
         let pre = (c.start - span.from) as f64 / fps * c.speed;
         let src0 = c.src_in - pre;
         let missing_src = (-src0).max(0.0);
         let s0 = src0.max(0.0);
         let need = len * c.speed - missing_src + 0.5;
-        inputs.push(Input { args: vec![s("-ss"), n(s0), s("-t"), n(need.max(0.1)), media[0].clone(), media[1].clone(), s("-i"), path] });
-        Some(Use { input: inputs.len() - 1, span, at, len, missing: missing_src / c.speed, from: s0 })
+        let lead = if want_sound && m.has_audio && sound_on(p, t) && c.volume > SILENT { s0.min(LEAD) } else { 0.0 };
+        inputs.push(Input { args: vec![s("-ss"), n(s0 - lead), s("-t"), n(need.max(0.1) + lead), media[0].clone(), media[1].clone(), s("-i"), path] });
+        Some(Use { input: inputs.len() - 1, span, at, len, missing: missing_src / c.speed, from: s0, lead })
     };
 
     // ── pictures, bottom track first ──
@@ -367,7 +397,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                 let mut f: Vec<String> = Vec::new();
                 let picture = m.kind == MediaKind::Image;
                 if !picture {
-                    f.push(paced(c.speed, &fps_s));
+                    f.push(format!("{}{}", source::colours(&m.path), paced(c.speed, &fps_s, u.lead)));
                     if u.missing > 0.0 {
                         f.push(format!("tpad=start_duration={}:start_mode=clone", n(u.missing)));
                     }
@@ -402,7 +432,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                         n(c.contrast.clamp(0.0, 2.0)),
                         n(c.saturation.clamp(0.0, 3.0))
                     );
-                    if picture {
+                    if picture || source::clear(&m.path) {
                         // `eq` knows no transparency: that of the picture goes beside it
                         f.push(format!("format=rgba,split[c{k}][m{k}]"));
                         graph.push(format!("{from}{}", f.join(",")));
@@ -459,7 +489,8 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
         }
         let last = match target {
             Target::Frames => "format=bgra",
-            _ => "format=yuv420p",
+            Target::Picture { .. } => "format=rgb24",
+            _ => BT709,
         };
         graph.push(format!("[{cur}]{last}[vout]"));
     }
@@ -478,7 +509,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                 let c = &tr.clips[i];
                 k += 1;
                 let Some(m) = p.media_of(c) else { continue };
-                if !m.has_audio || m.kind == MediaKind::Image || c.volume <= 0.001 {
+                if !m.has_audio || m.kind == MediaKind::Image || c.volume <= SILENT {
                     continue;
                 }
                 // a video clip's sound reads the input its picture opened (when its track is shown)
@@ -489,7 +520,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
                         None => continue,
                     },
                 };
-                let mut f = vec![s("aformat=sample_rates=48000:channel_layouts=stereo"), heard(u.from)];
+                let mut f = vec![s("aformat=sample_rates=48000:channel_layouts=stereo"), heard(u.from, u.lead)];
                 f.extend(atempo(c.speed));
                 let start = u.at + u.missing;
                 f.push(format!("atrim=end={}", n((u.len - u.missing).max(0.01))));
@@ -547,7 +578,7 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
             }
         }
         graph.push(format!(
-            "{}amix=inputs={}:duration=first:normalize=0:dropout_transition=0,aformat=sample_rates=48000:channel_layouts=stereo[aout]",
+            "{}amix=inputs={}:duration=first:normalize=0:dropout_transition=0,{CEILING},aformat=sample_rates=48000:channel_layouts=stereo[aout]",
             parts.iter().map(|l| format!("[{l}]")).collect::<String>(),
             parts.len()
         ));
@@ -574,6 +605,11 @@ pub fn plan(p: &Project, w: u32, h: u32, target: &Target) -> Plan {
             args.extend([s("-map"), s("[vout]")]);
             venc(&mut args, *codec, *hw);
             args.extend([s("-r"), fps_s.clone(), s("-t"), n(total)]);
+            args.push(path.to_string_lossy().into_owned());
+        }
+        Target::Picture { path } => {
+            // (`-update`: its name is taken as it is, a "%" in it too)
+            args.extend([s("-y"), s("-map"), s("[vout]"), s("-t"), n(total), s("-frames:v"), s("1"), s("-f"), s("image2"), s("-update"), s("1")]);
             args.push(path.to_string_lossy().into_owned());
         }
         Target::Frames => {
@@ -757,12 +793,14 @@ mod tests {
         let p = with_paths(p);
         let plan = plan(&p, 1080, 1920, &file(Codec::H264, None));
         let g = &plan.graph;
-        // inputs: a (seeked to its in point), b (reads 10 frames early for the crossfade), the picture, the music
+        // inputs: a (seeked to its in point, a little before it for its sound: `LEAD`), b (reads 10 frames early for the crossfade), the picture, the music
         let joined = plan.args.join(" ");
         let as_media = format!(" {} -i", ffmpeg::MEDIA.join(" "));
         assert_eq!(joined.matches(&as_media).count(), 4, "each file of the person is read as a media: {joined}");
         let joined = joined.replace(&as_media, " -i");
-        assert!(joined.contains(r"-ss 2 -t 5.833333 -i C:\m\100.bin"), "{joined}");
+        assert!(joined.contains(r"-ss 1.8 -t 6.033333 -i C:\m\100.bin"), "{joined}");
+        assert!(g.contains("[0:v]trim=start=0.199,setpts='(PTS-if(lt(STARTT,0.25),STARTPTS,0.2/TB))/1'"), "{g}");
+        assert!(g.contains("atrim=start=0.2,asetpts='PTS-if(lt(STARTT,0.3),STARTPTS,0.2/TB)'"), "{g}");
         assert!(joined.contains(r"-ss 0 -t 10.5 -i C:\m\100.bin"), "{joined}");
         assert!(joined.contains(r"-framerate 30 -i C:\m\101.bin"), "{joined}");
         assert!(g.contains("loop=loop=-1:size=1:start=0,setpts=round(N/(30*TB)),trim=end_frame=90"), "{g}");
@@ -1371,6 +1409,185 @@ mod tests {
             }
             // under way: the corner never lights up
             assert!((78..112).all(|k| near(at(&all[k], w, 5, 5), below, 3)), "{motion:?}: the crossfade");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same for a film with transparent parts (ProRes 4444).
+    #[test]
+    fn a_transparent_film_stays_so_when_its_colours_change() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("clearfilm");
+        let vf = "format=rgba,geq=r=200:g=100:b=50:a='if(lt(X,160),255,0)'";
+        let film =
+            make(&dir, "logo.mov", &["-f", "lavfi", "-i", "color=c=white:s=320x180:r=30:d=1", "-vf", vf, "-c:v", "prores_ks", "-pix_fmt", "yuva444p10le"]);
+        let under = make(&dir, "under.png", &["-f", "lavfi", "-i", "color=c=0x204080:s=320x180", "-frames:v", "1"]);
+        let (mut p, _) = one(&under);
+        p.media.push(Media { id: 51, ..ffmpeg::probe(&film).unwrap() });
+        let c = p.add_media(51, p.first_track(TrackKind::Overlay).unwrap(), 0).unwrap();
+        for saturation in [1.0, 0.0] {
+            p.clip_mut(c).unwrap().saturation = saturation;
+            let f = &frames(&plan(&p, 320, 180, &Target::Frames), 320, 180)[15];
+            let (film, clear) = (at(f, 320, 60, 90), at(f, 320, 260, 90));
+            assert!(near(clear, [0x20, 0x40, 0x80], 4), "saturation {saturation}: what is under it shows: {clear:?}");
+            let grey = film[0].abs_diff(film[2]) < 8;
+            assert_eq!(grey, saturation == 0.0, "{film:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Photos alone, a film of old television's colours, and a part of a long film all come out in the colours of HD films,
+    /// and say so: a player shows the ones that were in the file.
+    #[test]
+    fn films_have_the_colours_of_their_photos_and_say_which() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("colours");
+        let red = make(&dir, "red.png", &["-f", "lavfi", "-i", "color=c=0xC82828:s=320x180", "-frames:v", "1"]);
+        let old = make(
+            &dir,
+            "old.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=0xC82828:s=320x180:r=30:d=1,scale=out_color_matrix=smpte170m,format=yuv420p,setparams=colorspace=smpte170m",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "4",
+            ],
+        );
+        // as many screen recorders do: HD, and nothing about its colours
+        let untold = make(
+            &dir,
+            "untold.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=0xC82828:s=1280x720:r=30:d=1,scale=out_color_matrix=bt709,format=yuv420p,setparams=colorspace=unknown:range=unknown",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "4",
+            ],
+        );
+        // red 200, green 40, blue 40, as BT.709 writes it (BT.601 would say 91, 104, 198)
+        let want = [80.0, 112.0, 198.0];
+        for (name, file) in [("photo", &red), ("old film", &old), ("film that says nothing", &untold)] {
+            let (p, _) = one(file);
+            for (kind, target) in [
+                ("whole", Target::File { path: dir.join("whole.mp4"), codec: Codec::H264, hw: None }),
+                ("part", Target::Part { path: dir.join("part.mp4"), codec: Codec::Hevc, hw: None }),
+            ] {
+                run(&plan(&p, 320, 180, &target)).unwrap();
+                let (Target::File { path, .. } | Target::Part { path, .. }) = &target else { unreachable!() };
+                let o = ffmpeg::command(&crate::tools::ffprobe())
+                    .args([
+                        "-v",
+                        "error",
+                        "-select_streams",
+                        "v",
+                        "-show_entries",
+                        "stream=color_range,color_space,color_transfer,color_primaries",
+                        "-of",
+                        "csv=p=0",
+                    ])
+                    .arg(path)
+                    .output()
+                    .unwrap();
+                assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "tv,bt709,bt709,bt709", "{name}, {kind}");
+                let o = ffmpeg::command(&crate::tools::ffmpeg())
+                    .args(["-v", "error", "-i"])
+                    .arg(path)
+                    .args(["-frames:v", "1", "-pix_fmt", "yuv444p", "-f", "rawvideo", "-"])
+                    .output()
+                    .unwrap();
+                let n = 320 * 180;
+                let got = [0, 1, 2].map(|k| o.stdout[k * n + n / 2 + 160] as f64);
+                assert!((0..3).all(|k| (got[k] - want[k]).abs() <= 4.0), "{name}, {kind}: {got:?}, not {want:?}");
+            }
+            // the paused preview shows them too
+            let px = &ffmpeg::grab(file, 0.0, 640, 360).unwrap().data[..3];
+            assert!([40, 40, 200].iter().zip(px).all(|(a, b)| (a - *b as i32).abs() <= 6), "{name}: shown as {px:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The frame shown saved as a picture: the one of the film at that moment, during a crossfade too, as large as the
+    /// videos, under a name that is free.
+    #[test]
+    fn a_frame_saved_is_the_one_of_the_film() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("frame");
+        let a = make(&dir, "a.mp4", &["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=3", "-c:v", "libx264", "-crf", "4", "-pix_fmt", "yuv420p"]);
+        let b = make(&dir, "b.png", &["-f", "lavfi", "-i", "mandelbrot=s=640x360", "-frames:v", "1"]);
+        let (mut p, _) = one(&a);
+        p.name = "50% off %d".into();
+        p.media.push(Media { id: 51, ..ffmpeg::probe(&b).unwrap() });
+        let next = p.append(51).unwrap();
+        p.set_transition(next, Some(Transition { kind: TransKind::Crossfade, len: 20 })).unwrap();
+        let (w, h) = (640u32, 360u32);
+        let all = frames(&plan(&p, w, h, &Target::Frames), w, h);
+        let spec = crate::export::Spec { short: 360, aspect: None, codec: Codec::H264, hw: false, dir: dir.join("out") };
+        for (k, at) in [0i64, 40, 92, p.duration() - 1].into_iter().enumerate() {
+            let file = crate::export::picture(&p, &spec, at).unwrap();
+            let name = if k == 0 { "50% off %d.png".to_string() } else { format!("50% off %d ({}).png", k + 1) };
+            assert_eq!(file.file_name().unwrap().to_string_lossy(), name);
+            let got = ffmpeg::grab(&file, 0.0, w, h).unwrap();
+            let want = &all[at as usize];
+            let far = got.data.iter().zip(want.iter()).map(|(a, b)| (*a as i32 - *b as i32).unsigned_abs() as u64).sum::<u64>() as f64 / want.len() as f64;
+            assert!(far < 1.0, "frame {at}: {far} levels away");
+        }
+        p.media[0].path = dir.join("gone.mp4");
+        assert!(crate::export::picture(&p, &spec, 5).is_err());
+        assert_eq!(std::fs::read_dir(&spec.dir).unwrap().count(), 4, "nothing is left of a failure");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two loud sounds at once are more than a file holds: they are turned down together, not cut off flat (that
+    /// crackles). What is not too loud is left exactly as it is.
+    #[test]
+    fn loud_sounds_together_do_not_crackle() {
+        if !ffmpeg_here() {
+            return;
+        }
+        let dir = folder("loud");
+        let tone = |name: &str, hz: u32, vol: f64| {
+            let src = format!("aevalsrc='{vol}*sin(2*PI*{hz}*t)|{vol}*sin(2*PI*{hz}*t)':s=48000:d=2");
+            make(&dir, name, &["-f", "lavfi", "-i", &src, "-c:a", "pcm_s16le"])
+        };
+        let (a, b) = (tone("a.wav", 440, 0.8), tone("b.wav", 660, 0.8));
+        let mut p = Project { duck: false, ..Project::default() };
+        for (id, f) in [(50, &a), (51, &b)] {
+            p.media.push(Media { id, ..ffmpeg::probe(f).unwrap() });
+        }
+        p.next_id = 200;
+        let first = p.add_media(50, p.first_track(TrackKind::Audio).unwrap(), 0).unwrap();
+        let second = p.add_media(51, p.first_track(TrackKind::Music).unwrap(), 0).unwrap();
+        let heard = |p: &Project| -> Vec<f64> {
+            let pcm = run(&plan(p, 16, 16, &Target::Sound)).unwrap();
+            pcm.as_chunks::<4>().0.iter().map(|s| i16::from_le_bytes([s[0], s[1]]) as f64 / 32768.0).collect()
+        };
+        let at = |k: usize, hz: f64| 0.8 * (2.0 * std::f64::consts::PI * hz * k as f64 / 48000.0).sin();
+        let loud = heard(&p);
+        let flat = loud.windows(2).filter(|w| w[0].abs() > 0.9999 && w[1].abs() > 0.9999).count();
+        assert!(flat < 20, "{flat} samples cut off flat of {}", loud.len());
+        assert!(loud.iter().fold(0.0f64, |m, v| m.max(v.abs())) > 0.9, "still loud");
+        for id in [first, second] {
+            p.clip_mut(id).unwrap().volume = 0.5;
+        }
+        let soft = heard(&p);
+        assert!(soft.len() >= 95_000);
+        for (k, v) in soft.iter().enumerate().take(95_000).skip(100) {
+            let want = 0.5 * (at(k, 440.0) + at(k, 660.0));
+            assert!((v - want).abs() < 2e-4, "sample {k}: {v}, not {want}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

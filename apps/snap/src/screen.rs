@@ -6,6 +6,7 @@
 
 use crate::{
     area::{Px, px},
+    light,
     pic::Bgra,
 };
 use windows::{
@@ -157,6 +158,17 @@ impl Surface {
         }
     }
 
+    /// Lays a picture of the same size over what is there.
+    fn lay(&self, b: &Bgra) {
+        if (b.w, b.h) == (self.w, self.h) && b.px.len() == self.w as usize * self.h as usize * 4 {
+            // SAFETY: as in `pixels`, and nothing else reads or writes there meanwhile
+            unsafe {
+                let _ = GdiFlush();
+                std::ptr::copy_nonoverlapping(b.px.as_ptr(), self.bits, b.px.len());
+            }
+        }
+    }
+
     fn pixels(&self) -> Bgra {
         // SAFETY: a DIB section of w × h pixels of 4 bytes, alive as long as `self`; GDI is done writing in it
         let raw = unsafe {
@@ -179,11 +191,16 @@ impl Drop for Surface {
     }
 }
 
-/// What is on the screens inside `r` now.
-pub fn grab(r: Px, pointer: bool) -> Option<Bgra> {
+/// What a screen shows now.
+pub fn grab(m: &Monitor, pointer: bool) -> Option<Bgra> {
+    let r = m.rect;
     #[cfg(feature = "test-hook")]
     if fake::on() {
-        return fake::picture(r);
+        let b = fake::picture(r)?;
+        return match light::white(m.handle) {
+            Some(w) => light::made::through(&b, w),
+            None => Some(b),
+        };
     }
     let s = Surface::new(r.w.max(0) as u32, r.h.max(0) as u32)?;
     let ok = unsafe {
@@ -194,6 +211,10 @@ pub fn grab(r: Px, pointer: bool) -> Option<Bgra> {
     };
     if !ok {
         return None;
+    }
+    // (GDI gives the colours of a screen in HDR pale and burnt out)
+    if let Some(b) = light::white(m.handle).and_then(|w| light::still(m, w)) {
+        s.lay(&b);
     }
     if pointer {
         draw_pointer(&s, r);
@@ -514,6 +535,19 @@ mod tests {
         }
         let p = s.pixels();
         assert_eq!((p.at(0, 0), p.at(3, 2)), (Some((255, 0, 0)), Some((0, 0, 0))));
+        // another picture laid over it, and GDI goes on drawing there
+        let mut over = Bgra::new(4, 3);
+        over.px.as_chunks_mut::<4>().0.fill([9, 8, 7, 255]);
+        s.lay(&over);
+        unsafe {
+            let b = CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x0000ff));
+            FillRect(s.dc, &RECT { left: 3, top: 2, right: 4, bottom: 3 }, b);
+            let _ = DeleteObject(b.into());
+        }
+        let p = s.pixels();
+        assert_eq!((p.at(0, 0), p.at(2, 2), p.at(3, 2)), (Some((7, 8, 9)), Some((7, 8, 9)), Some((255, 0, 0))));
+        s.lay(&Bgra::new(4, 2));
+        assert_eq!(s.pixels().at(0, 0), Some((7, 8, 9)), "another size: left out");
         assert!(Surface::new(0, 5).is_none());
     }
 }

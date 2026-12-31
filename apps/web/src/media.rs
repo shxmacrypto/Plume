@@ -39,7 +39,7 @@ const YTDLP_SUMS_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/d
 const FFMPEG_URL: &str = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
 const FFMPEG_SHA256: &str = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
 /// Written in the tools folder when ffmpeg.exe and ffprobe.exe came from the pinned archive (an older FFmpeg found
-/// there without it is left in place and used).
+/// there without it is used until `renew` replaced it).
 const FFMPEG_MARK: &str = "ffmpeg.pinned";
 /// The FFmpeg archive is not the pinned one (translated in i18n.rs).
 const BAD_DOWNLOAD: &str = "The downloaded file is not the expected one, so nothing was installed";
@@ -82,7 +82,7 @@ impl Drop for Group {
 }
 
 /// The person's Downloads folder, wherever they moved it (in the sandbox: its own).
-fn downloads_dir() -> PathBuf {
+pub fn downloads_dir() -> PathBuf {
     if let Some(d) = crate::setup::sandbox_downloads() {
         return d;
     }
@@ -228,7 +228,7 @@ fn install_ytdlp_from(exe_url: &str, sums_url: &str, dir: &Path) -> Result<(), S
 }
 
 /// FFmpeg épinglé : l'archive est vérifiée en mémoire avant que rien ne soit écrit ; seuls les programmes qui
-/// manquent en sont tirés (un FFmpeg déjà là, même plus ancien, reste et sert).
+/// manquent en sont tirés (un FFmpeg plus ancien déjà là sert en attendant `renew`).
 fn install_ffmpeg_from(url: &str, sha256: &str, dir: &Path) -> Result<(), String> {
     let data = fetch(url)?;
     if !plume_update::sha256_hex(&data).eq_ignore_ascii_case(sha256) {
@@ -278,9 +278,68 @@ fn cmd() -> Command {
     c
 }
 
+/// How yt-dlp may ask YouTube: as usual, by IPv4 only (whole ranges of IPv6 are refused), then with the script of its
+/// player run by QuickJS, another client (about 15 s more).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    Usual,
+    Ipv4,
+    Script,
+}
+
+/// The ways to try for `url`, in order. The next one only after a refusal (`refused`).
+fn ways(url: &str, script: bool) -> Vec<Way> {
+    let host = crate::import::host_of(url);
+    let youtube = ["youtube.com", "youtu.be", "youtube-nocookie.com"].iter().any(|d| host.strip_suffix(d).is_some_and(|r| r.is_empty() || r.ends_with('.')));
+    match (youtube, script) {
+        (false, _) => vec![Way::Usual],
+        (true, false) => vec![Way::Usual, Way::Ipv4],
+        (true, true) => vec![Way::Usual, Way::Ipv4, Way::Script],
+    }
+}
+
+/// The site refuses this PC or this way of asking, not the video.
+fn refused(err: &str) -> bool {
+    err.contains("HTTP Error 403") || err.contains("not a bot")
+}
+
+fn quickjs() -> PathBuf {
+    tools_dir().join(plume_update::tools::QUICKJS.names[0])
+}
+
+fn way_args(way: Way) -> Vec<std::ffi::OsString> {
+    match way {
+        Way::Usual => vec![],
+        Way::Ipv4 => vec!["--force-ipv4".into()],
+        Way::Script => {
+            let mut js = std::ffi::OsString::from("quickjs:");
+            js.push(quickjs());
+            vec!["--js-runtimes".into(), js, "--extractor-args".into(), "youtube:player_client=default,-visionos".into()]
+        }
+    }
+}
+
+/// `ask` with each way until one is not refused: the last answer.
+fn each_way<T>(url: &str, mut ask: impl FnMut(Way) -> T, refusal: impl Fn(&T) -> bool) -> T {
+    let mut l = ways(url, quickjs().is_file()).into_iter();
+    let mut last = ask(l.next().unwrap_or(Way::Usual));
+    for way in l {
+        if !refusal(&last) {
+            break;
+        }
+        last = ask(way);
+    }
+    last
+}
+
 /// Infos de la vidéo : titre, miniature, durée, liste complète des formats.
 pub fn probe(url: &str) -> Result<Value, String> {
-    let out = cmd().args(["-J", "--no-warnings", "--", url]).stdout(Stdio::piped()).stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
+    each_way(url, |way| probe_by(url, way), |r| r.as_ref().is_err_and(|e| refused(e)))
+}
+
+fn probe_by(url: &str, way: Way) -> Result<Value, String> {
+    let out =
+        cmd().args(way_args(way)).args(["-J", "--no-warnings", "--", url]).stdout(Stdio::piped()).stderr(Stdio::piped()).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let line = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp error");
@@ -422,24 +481,29 @@ pub fn start(url: String, kind: String, fmt: String, h: u64, title: String, priv
             Ok(d) => d,
             Err(e) => return send(json!({"id": id, "state": "fail", "err": e.to_string()})),
         };
-        let mut c = cmd();
-        c.args(format_args(&kind, &fmt, if h == 0 { 4320 } else { h }))
-            .args(["--newline", "--progress", "--quiet", "--no-warnings", "--no-mtime", "--windows-filenames", "--progress-template"])
-            .arg("download:P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s")
-            .args(["--print", "after_move:F|%(filepath)s"])
-            .args(place_args(&home, &part))
-            .arg("--")
-            .arg(&url);
-        run(id, c, label, send);
+        let by = |way| {
+            let mut c = cmd();
+            c.args(way_args(way))
+                .args(format_args(&kind, &fmt, if h == 0 { 4320 } else { h }))
+                .args(["--newline", "--progress", "--quiet", "--no-warnings", "--no-mtime", "--windows-filenames", "--progress-template"])
+                .arg("download:P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s")
+                .args(["--print", "after_move:F|%(filepath)s"])
+                .args(place_args(&home, &part))
+                .arg("--")
+                .arg(&url);
+            run(id, c, label.clone(), send.clone())
+        };
+        let end = each_way(&url, by, |v| v["state"] == "fail" && v["err"].as_str().is_some_and(refused));
+        send(end);
         part_close(&file, &part);
     });
 }
 
-/// Runs yt-dlp to its end (or until `cancel`), telling what it says of the download `id`.
-fn run(id: u32, mut c: Command, label: String, send: impl Fn(Value) + Clone + Send + 'static) {
+/// Runs yt-dlp to its end (or until `cancel`), telling what it says of the download `id`; gives how it ended.
+fn run(id: u32, mut c: Command, label: String, send: impl Fn(Value) + Clone + Send + 'static) -> Value {
     let mut child = match c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(ch) => ch,
-        Err(e) => return send(json!({"id": id, "state": "fail", "err": e.to_string()})),
+        Err(e) => return json!({"id": id, "state": "fail", "err": e.to_string()}),
     };
     let out = child.stdout.take();
     let err = child.stderr.take();
@@ -478,8 +542,8 @@ fn run(id: u32, mut c: Command, label: String, send: impl Fn(Value) + Clone + Se
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let name = Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned());
     let msg = if ok { Value::Null } else { json!(errt.join().ok().flatten().unwrap_or_else(|| "cancelled".into()).replace("ERROR: ", "")) };
-    send(json!({"id": id, "state": if ok && !path.is_empty() { "done" } else { "fail" },
-        "path": path, "name": name.unwrap_or(label), "recv": size, "total": size, "err": msg}));
+    json!({"id": id, "state": if ok && !path.is_empty() { "done" } else { "fail" },
+        "path": path, "name": name.unwrap_or(label), "recv": size, "total": size, "err": msg})
 }
 
 /// Annule un téléchargement média (renvoie false si ce n'en est pas un).
@@ -503,6 +567,35 @@ pub fn self_update() {
             let _ = Command::new(ytdlp()).creation_flags(NO_WINDOW).arg("-U").stdout(Stdio::null()).stderr(Stdio::null()).status();
         });
     }
+}
+
+/// The JavaScript runtime of yt-dlp when it is missing (2 MB), and the pinned FFmpeg in place of an older one: only for
+/// somebody who already has these tools, on a thread. Once a day at most, not on a metered connection (`tools::renew`).
+pub fn renew() {
+    use plume_update::tools;
+    let dir = tools_dir();
+    let ffmpeg = tools::Pinned {
+        tool: "ffmpeg",
+        names: &["ffmpeg.exe", "ffprobe.exe"],
+        check: &["-version"],
+        mark: FFMPEG_MARK,
+        url: FFMPEG_URL,
+        sha256: FFMPEG_SHA256,
+        older: &[],
+    };
+    let (js, ff) = (have_ytdlp() && !tools::QUICKJS.current(&dir), have_ffmpeg() && !ffmpeg.current(&dir));
+    if !js && !ff || crate::setup::sandbox_downloads().is_some() {
+        return; // (nothing to do, or a test: never GitHub from a test)
+    }
+    std::thread::spawn(move || {
+        if js {
+            let put = |b: &[u8], to: &Path| std::fs::write(to.join(tools::QUICKJS.names[0]), b).map_err(|e| e.to_string());
+            let _ = tools::renew(&dir, &tools::QUICKJS, &mut fetch, &put);
+        }
+        if ff {
+            let _ = tools::renew(&dir, &ffmpeg, &mut fetch, &|b, to| crate::ext::unzip_only(b, to, ffmpeg.names));
+        }
+    });
 }
 
 /// Whether a day has gone by since the date of the file `stamp`, which then becomes now. The time is written in it:
@@ -548,7 +641,8 @@ mod tests {
                 let send = move |v| {
                     let _ = tx.send(v);
                 };
-                run(id, c, "label".into(), send);
+                let end = run(id, c, "label".into(), send.clone());
+                send(end);
                 part_close(file, &part);
             });
             then(&part);
@@ -598,6 +692,34 @@ mod tests {
         assert_eq!(parts_list(&mine), [away.to_string_lossy()], "waits for its drive");
         assert_eq!(parts_list(&other), [running.to_string_lossy()]);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_refusal_of_youtube_is_asked_another_way() {
+        let yt = "https://www.youtube.com/watch?v=x";
+        assert_eq!(ways(yt, true), [Way::Usual, Way::Ipv4, Way::Script]);
+        assert_eq!(ways("https://youtu.be/x", false), [Way::Usual, Way::Ipv4], "without QuickJS");
+        for other in ["https://vimeo.com/1", "https://notyoutube.com/1", "https://youtube.com.example/1"] {
+            assert_eq!(ways(other, true), [Way::Usual], "{other}");
+        }
+        assert!(refused("ERROR: unable to download video data: HTTP Error 403: Forbidden") && refused("Sign in to confirm you're not a bot"));
+        assert!(!refused("cancelled") && !refused("Video unavailable") && !refused("HTTP Error 404: Not Found"));
+        // asked again only when refused
+        let asked = |url: &str, says: &[&'static str]| {
+            let mut n = 0;
+            let last = each_way(
+                url,
+                |_| {
+                    n += 1;
+                    says[n - 1]
+                },
+                |e| refused(e),
+            );
+            (n, last)
+        };
+        assert_eq!(asked(yt, &["HTTP Error 403", "fine"]), (2, "fine"));
+        assert_eq!(asked(yt, &["Video unavailable"]), (1, "Video unavailable"));
+        assert_eq!(asked("https://vimeo.com/1", &["HTTP Error 403"]), (1, "HTTP Error 403"));
     }
 
     #[test]

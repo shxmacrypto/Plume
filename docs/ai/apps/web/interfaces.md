@@ -31,7 +31,8 @@ Read this when you need the command line, how another launch or another app talk
 | `clients2.google.com/service/update2/crx?…` | Installing an extension from the Chrome Web Store | `ext::fetch` (`URLDownloadToFileW`) |
 | `clients2.google.com/service/update2/crx?response=updatecheck…` (ids and versions of the extensions installed from the store; then the same `crx` address) | "Check now" in Settings › Extensions, or once a day with `extUpd` | `extupd::check` |
 | `github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe` and `SHA2-256SUMS` | First media download | `media::install_ytdlp_from` |
-| `github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip` | First media download | `media::install_ffmpeg_from` |
+| `github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip` | First media download, and once in place of an older FFmpeg | `media::install_ffmpeg_from`, `media::renew` |
+| `github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe` | After a video was looked at, once, when the video tools are there | `media::renew` |
 | yt-dlp's own update (`yt-dlp -U`), at most daily | After a media probe | `media::self_update` |
 | `api.pwnedpasswords.com/range/<5 hex>` | `hibp` on | `pwgen::hibp_check` |
 | `geocoding-api.open-meteo.com`, `api.open-meteo.com` | Weather widget with a city | `look07::weather` |
@@ -58,13 +59,16 @@ Chromium flags disable background networking, component updates, sync, translate
 | `PLUME_FEX_CLASSES_ROOT` | `defbrowser::folder_app` | Test registry root for Plume FEx's folder verb |
 | `PLUME_UBOL_URL`, `PLUME_UBOL_SHA`, `PLUME_UBOL_VER`, `PLUME_UBOL_RETRY_S` | `ubol::pin`, `ubol::retry_after` | Only with feature `test-hook`; URL must start `http://127.0.0.1:` or `http://localhost:` |
 | `PLUME_EXT_STORE_URL` | `extupd::store` | Only with feature `test-hook`; must start `http://127.0.0.1:` |
+| `PLUME_TEST_CLIPBOARD`, `PLUME_TEST_PASTE` | `clip.rs` | Only with feature `test-hook`: file where copies are written; file that plays the clipboard |
+| `PLUME_TEST_MENU` | `menus::test_menu` | Only with feature `test-hook`: file where the lines of a right-click menu are written; the line named in `<file without extension>.pick` is chosen, no menu shows |
+| `PLUME_TEST_NOVIEW`, `PLUME_TEST_VIEWS` | `engine::refuse` | Only with feature `test-hook`: how many pages are refused first; file where each refusal of the engine, true or not, is written |
 | `PLUME_UPDATE_FEED`, `PLUME_SUITE_LANG` | crates plume-update / plume-ui | Used by the e2e tests (local update feed, language) |
 | `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` | WebView2 | Tests: `--remote-debugging-port=<p> --remote-debugging-address=127.0.0.1 --host-resolver-rules=…` |
 | `PLUME_RELEASE` (build time) | `inter_font` | Release builds never embed the repository font path |
 
 ## Cargo
 
-Package `plume`. Feature `test-hook` (test builds only: fake uBOL release, fake extension store). `build.rs` embeds the icon (`tools/icon_res.rs`, `assets/brand/plume-web.ico`) and writes deflated `ui.z` (the interface document assembled from `UI`), `page.z` and `adlist.z` into `OUT_DIR`.
+Package `plume`. Feature `test-hook` (test builds only: fake uBOL release, fake extension store, no real clipboard nor menu). `build.rs` embeds the icon (`tools/icon_res.rs`, `assets/brand/plume-web.ico`) and writes deflated `ui.z` (the interface document assembled from `UI`), `page.z` and `adlist.z` into `OUT_DIR`.
 
 ## wry: what Plume changed (`vendor/wry`, `vendor/wry/PLUME.md`)
 

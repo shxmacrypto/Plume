@@ -178,6 +178,8 @@ const BACKUP_EVERY: Duration = Duration::from_secs(12 * 3600);
 #[derive(Default)]
 struct Desk {
     next: Option<(PathBuf, Vec<u8>)>,
+    /// the small files of `later`
+    others: Vec<(PathBuf, Vec<u8>)>,
     last: Vec<u8>,
     copied: Option<Instant>,
     /// the next write goes into the copy too: something was erased on purpose, the copy must not keep it
@@ -200,6 +202,18 @@ pub fn save_state(p: &Path, data: Vec<u8>) {
         return;
     }
     d.next = Some((p.to_path_buf(), data));
+    wake(d);
+}
+
+/// Writes another file soon, on that same thread, after `plume.json`: for what nobody waits for.
+pub fn later(p: &Path, data: Vec<u8>) {
+    let mut d = desk();
+    d.others.retain(|o| o.0 != p);
+    d.others.push((p.to_path_buf(), data));
+    wake(d);
+}
+
+fn wake(mut d: std::sync::MutexGuard<Desk>) {
     if !d.running {
         d.running = true;
         std::thread::spawn(writer);
@@ -217,11 +231,11 @@ pub fn failing() -> bool {
     desk().failed && frozen().is_empty()
 }
 
-/// Waits for the last state to be on the disk, at most `limit`. False: it is not.
+/// Waits for the last state (and the files of `later`) to be on the disk, at most `limit`. False: it is not.
 pub fn flush(limit: Duration) -> bool {
     let end = Instant::now() + limit;
     let mut d = desk();
-    while d.next.is_some() || d.busy {
+    while d.next.is_some() || !d.others.is_empty() || d.busy {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return false;
@@ -235,6 +249,15 @@ fn writer() {
     let mut d = desk();
     loop {
         let Some((p, data)) = d.next.take() else {
+            if let Some((p, data)) = d.others.pop() {
+                d.busy = true;
+                drop(d);
+                write(&p, &data);
+                d = desk();
+                d.busy = false;
+                DESK.1.notify_all();
+                continue;
+            }
             d = DESK.1.wait(d).unwrap_or_else(|e| e.into_inner());
             continue;
         };
@@ -352,6 +375,14 @@ mod tests {
         assert!(flush(Duration::from_secs(10)));
         assert_eq!(fs::read_to_string(&p).unwrap(), r#"{"v":50}"#);
         assert_eq!(fs::read_to_string(backup_of(&p)).unwrap(), r#"{"v":0}"#, "the copy is what was there before");
+        // the other files: the last content of each
+        let q = d.join("stats.json");
+        for i in 1..=50 {
+            later(&q, i.to_string().into_bytes());
+            later(&d.join("other.json"), b"1".to_vec());
+        }
+        assert!(flush(Duration::from_secs(10)));
+        assert_eq!((fs::read_to_string(&q).unwrap(), fs::read_to_string(d.join("other.json")).unwrap()), ("50".into(), "1".into()));
         // erased on purpose: the copy does not keep it
         forget_backup();
         save_state(&p, br#"{"v":51}"#.to_vec());

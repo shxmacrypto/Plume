@@ -31,9 +31,9 @@ Read this when you need the start-up order, the threads and what each owns, or h
 |---|---|---|
 | UI | `App` | - |
 | scan (`start_scan`) | `scan::scan(path, threads(), progress)` with its own worker pool | `scan_done` (ignored if another scan started since, via `Arc::ptr_eq`) |
-| measure (`measure`) | COM MTA; `clean::suggest` for every `Kind` | `measured`; asked again meanwhile (a setting, a scan) → `measure_again`, once more |
+| measure (`measure`) | COM MTA; `clean::suggest` for every `Kind` | `measured`; asked again meanwhile (a setting, a scan: `follow`, also during the very first one, when the list is still empty) → `measure_again`, once more |
 | duplicates (`find_dupes`) | candidates, `dupes::find(.., 4, ..)`, `with_duplicates` | sets `Dups::Done` / `NotYet`; ignored if it was given up since (`drop_dupes`: a new scan, another size) |
-| cleanup (`start_clean`) | `clean::clean` per job (COM STA inside `remove`) | `result`, untick all, re-measure |
+| cleanup (`start_clean`) | `clean::clean` per job (COM STA inside `remove`) | `result`, `gain`, what is gone leaves the scan (`forget`), untick all, re-measure |
 | map removal (`ask_bin`, `start_bin`) | reads the size and id, then `clean::to_bin` | the question; `binned` |
 | test hook | TCP 127.0.0.1 | runs commands on the UI thread |
 
@@ -47,7 +47,7 @@ Scan → `App.tree: Option<Arc<Tree>>` (scan replaces it; duplicates reset; sugg
 
 ## Elevation
 
-`App::elevate` (after `Modal::Elevate`): `ShellExecuteW` verb `runas`, the same exe, argument `--cleanup`; on success this window closes. Refused in test-hook builds and in the sandbox.
+`App::elevate` (after `Modal::Elevate`): `ShellExecuteW` verb `runas`, the same exe, arguments `--cleanup --for "<profile>"`; on success this window closes. When the rights are another account's (its password was typed, or Administrator protection), that process sees the other account's temp folder, browsers, Downloads and Recycle Bin: `Places::other` then leaves only Windows' own files. Refused in test-hook builds and in the sandbox.
 
 ## Shutdown
 

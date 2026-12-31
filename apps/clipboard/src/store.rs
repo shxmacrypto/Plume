@@ -2,7 +2,7 @@
 //! %LOCALAPPDATA%\Plume\Clipboard (PLUME_CLIPBOARD_DIR for tests): `history.json`, or `history.dat` when the history
 //! is encrypted (sealed by Windows for this user, DPAPI), and the pictures in `images\`.
 
-use crate::{clip, crypto, detect::Secret};
+use crate::{clip, crypto, detect::Secret, page};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -40,6 +40,9 @@ pub struct Item {
     pub at: u64,
     /// The program it was copied from (its exe name).
     pub app: String,
+    /// The site of the web page it was copied from ("github.com"), never the rest of its address.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub site: String,
     /// Pinned: its place among the pins (kept forever).
     pub pin: Option<u32>,
     pub count: u32,
@@ -51,6 +54,9 @@ pub struct Item {
     /// On disk only: a sensitive item's text, sealed by DPAPI (hex), whatever the encryption setting.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub sealed: String,
+    /// On disk only: the site of a sensitive item, sealed the same way.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sealed_site: String,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -100,6 +106,41 @@ pub enum Together {
         text: String,
         secret: bool,
     },
+}
+
+/// What is kept, pinned items aside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    pub items: usize,
+    /// 0: no limit.
+    pub days: u32,
+    /// In bytes, 0: no limit.
+    pub room: u64,
+    pub secret_secs: u64,
+}
+
+/// What the limits count now: items that are not pinned, their room on the disk, when the oldest was copied.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Used {
+    pub items: usize,
+    pub room: u64,
+    pub oldest: Option<u64>,
+}
+
+/// Where copies come from: a program, or a site.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    App(String),
+    Site(String),
+}
+
+impl Source {
+    pub fn gave(&self, it: &Item) -> bool {
+        match self {
+            Source::App(a) => it.app == *a,
+            Source::Site(s) => it.site == *s,
+        }
+    }
 }
 
 /// A line of the panel.
@@ -239,7 +280,17 @@ impl Item {
         }
         let label = self.label();
         let text = label.as_deref().unwrap_or(&self.text);
-        words.iter().all(|w| contains_lower(text, w) || contains_lower(&self.app, w))
+        words.iter().all(|w| contains_lower(text, w) || contains_lower(&self.app, w) || contains_lower(&self.site, w))
+    }
+
+    /// The room it takes on the disk, near enough: its text and formatting, or its picture with the small one.
+    pub fn room(&self) -> u64 {
+        const AROUND: u64 = 300;
+        let small = if self.kind == Kind::Image { self.bytes.min(12 * 1024) } else { 0 };
+        let text = self.text.len() + self.html.as_ref().map_or(0, String::len) + self.rtf.as_ref().map_or(0, String::len);
+        // (the paths of files are written twice: in the text too)
+        let paths: usize = self.files.iter().map(String::len).sum();
+        AROUND + (text + paths) as u64 + self.bytes + small
     }
 
     /// When the short time of a sensitive item started.
@@ -437,10 +488,14 @@ impl Store {
     pub fn add(&mut self, mut it: Item, now: u64) -> (u64, bool) {
         if let Some(pos) = self.items.iter().position(|i| i.hash == it.hash && i.kind == it.kind) {
             let mut old = self.items.remove(pos);
+            // (some programs give what they copy, then write it for good: two changes for one copy)
+            if pos > 0 || now.saturating_sub(old.at) > 1 {
+                old.count += 1;
+            }
             old.at = now;
-            old.count += 1;
             if !it.app.is_empty() {
                 old.app = it.app;
+                old.site = it.site;
             }
             // the newest formatting wins (the same text copied from another app)
             if it.html.is_some() || it.rtf.is_some() {
@@ -468,26 +523,50 @@ impl Store {
         }
     }
 
-    /// Applies the limits: at most `max` items that are not pinned, none older than `days` (0: no limit), and
-    /// sensitive items for `secret_secs` only. Returns what was removed (their pictures are to be deleted).
-    pub fn prune(&mut self, max: usize, days: u32, secret_secs: u64, now: u64) -> Vec<Item> {
-        let mut removed = Vec::new();
-        let oldest = if days == 0 { 0 } else { now.saturating_sub(days as u64 * 86_400) };
-        let oldest_secret = now.saturating_sub(secret_secs);
-        let mut kept = 0usize;
-        let mut keep = Vec::with_capacity(self.items.len());
-        for it in std::mem::take(&mut self.items) {
+    /// Which items stay under these limits, from the newest: at most `items` that are not pinned, none older than
+    /// `days`, no more than `room` (the newest one always stays), and sensitive items for `secret_secs` only.
+    fn staying<'a>(items: &'a [Item], l: &'a Limits, now: u64) -> impl Iterator<Item = bool> + 'a {
+        let oldest = if l.days == 0 { 0 } else { now.saturating_sub(l.days as u64 * 86_400) };
+        let oldest_secret = now.saturating_sub(l.secret_secs);
+        let (mut kept, mut room, mut full) = (0usize, 0u64, false);
+        items.iter().map(move |it| {
             if it.pin.is_some() {
-                keep.push(it);
-            } else if kept < max && it.at >= oldest && (it.secret.is_none() || it.secret_from() >= oldest_secret) {
-                kept += 1;
-                keep.push(it);
-            } else {
-                removed.push(it);
+                return true;
             }
+            if full || kept >= l.items || it.at < oldest || it.secret.is_some() && it.secret_from() < oldest_secret {
+                return false;
+            }
+            room += it.room();
+            // (once there is no more room, everything older goes: not only what is large)
+            full = l.room > 0 && kept > 0 && room > l.room;
+            kept += !full as usize;
+            !full
+        })
+    }
+
+    /// Applies the limits. Returns what was removed (their pictures are to be deleted).
+    pub fn prune(&mut self, l: &Limits, now: u64) -> Vec<Item> {
+        let stay: Vec<bool> = Self::staying(&self.items, l, now).collect();
+        if stay.iter().all(|s| *s) {
+            return Vec::new();
         }
+        let mut stay = stay.into_iter();
+        let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|_| stay.next().unwrap_or(true));
         self.items = keep;
-        removed
+        gone
+    }
+
+    /// How many items these limits would remove.
+    pub fn over(&self, l: &Limits, now: u64) -> usize {
+        Self::staying(&self.items, l, now).filter(|s| !*s).count()
+    }
+
+    pub fn used(&self) -> Used {
+        self.items.iter().filter(|i| i.pin.is_none()).fold(Used::default(), |u, i| Used {
+            items: u.items + 1,
+            room: u.room + i.room(),
+            oldest: Some(u.oldest.map_or(i.at, |o| o.min(i.at))),
+        })
     }
 
     pub fn remove(&mut self, id: u64) -> Option<Item> {
@@ -706,8 +785,10 @@ impl Store {
             if it.sealed.is_empty() {
                 return it.secret.is_none() || !it.text.is_empty();
             }
-            match unhex(&it.sealed).and_then(|b| crypto::unprotect(&b)).and_then(|b| String::from_utf8(b).ok()) {
+            let open = |s: &str| unhex(s).and_then(|b| crypto::unprotect(&b)).and_then(|b| String::from_utf8(b).ok());
+            match open(&it.sealed) {
                 Some(text) => {
+                    it.site = open(&std::mem::take(&mut it.sealed_site)).unwrap_or_default();
                     it.hash = hash(it.kind, text.as_bytes());
                     it.text = text;
                     it.sealed.clear();
@@ -716,6 +797,15 @@ impl Store {
                 None => false,
             }
         });
+        // an older version kept the whole address of the page with the formatting: its site is enough
+        for it in &mut st.items {
+            if let Some(html) = it.html.take() {
+                if it.site.is_empty() {
+                    it.site = page::source_in_html(&html).and_then(page::site_of).unwrap_or_default();
+                }
+                it.html = page::without_address(&html);
+            }
+        }
         // pictures left by a crash (written at the copy, the history saved a moment later): deleted, but only when
         // the history was read and no other one is kept (set aside or held), whose pictures they may be
         if read && !hold && !set_aside(dir) {
@@ -734,6 +824,10 @@ impl Store {
             it.html = None;
             it.rtf = None;
             it.hash = 0;
+            if !it.site.is_empty() {
+                it.sealed_site = hex(&crypto::protect(it.site.as_bytes())?);
+                it.site.clear();
+            }
         }
         // (only the programs an item still comes from)
         let apps = self.apps.iter().filter(|(k, _)| items.iter().any(|i| i.app == **k)).map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -1093,6 +1187,10 @@ fn reseal_image(dir: &Path, id: u64, thumb: bool, encrypt: bool) -> Result<(), K
 mod tests {
     use super::*;
 
+    fn limits(items: usize, days: u32, secret_secs: u64) -> Limits {
+        Limits { items, days, room: 0, secret_secs }
+    }
+
     fn store_with(texts: &[&str]) -> Store {
         let mut s = Store::default();
         for (n, t) in texts.iter().enumerate() {
@@ -1142,11 +1240,11 @@ mod tests {
         let mut s = store_with(&["1", "2", "3", "4", "5"]);
         let oldest = s.items.last().unwrap().id;
         s.set_pin(oldest, true);
-        let removed = s.prune(2, 0, u64::MAX, 5000);
+        let removed = s.prune(&limits(2, 0, u64::MAX), 5000);
         assert_eq!(removed.len(), 2);
         assert_eq!(s.items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(), ["5", "4", "1"]);
         // days: all of them are old, only the pin stays
-        let removed = s.prune(100, 1, u64::MAX, 1000 + 2 * 86_400);
+        let removed = s.prune(&limits(100, 1, u64::MAX), 1000 + 2 * 86_400);
         assert_eq!(removed.len(), 2);
         assert_eq!(s.items.len(), 1);
         assert!(s.items[0].pin.is_some());
@@ -1156,6 +1254,77 @@ mod tests {
         assert_eq!(s.items.len(), 1);
     }
 
+    /// The room on the disk: the oldest go first, the newest always stays, pins never count.
+    #[test]
+    fn a_limit_of_room() {
+        let mut s = Store::default();
+        for n in 0..5u64 {
+            s.add(Item::image(10, 10, n + 1, 1 << 20), 1000 + n);
+        }
+        let pinned = s.items[4].id;
+        s.set_pin(pinned, true);
+        let used = s.used();
+        assert_eq!((used.items, used.oldest), (4, Some(1001)));
+        assert!((4 << 20..(4 << 20) + 100_000).contains(&used.room), "{}", used.room);
+        let room = |mb: u64| Limits { items: 100, days: 0, room: mb << 20, secret_secs: 3600 };
+        assert_eq!((s.over(&room(0), 2000), s.over(&room(5), 2000), s.over(&room(3), 2000)), (0, 0, 2));
+        // what was said is what goes, and it is the oldest
+        let gone = s.prune(&room(3), 2000);
+        assert_eq!(gone.iter().map(|i| i.at).collect::<Vec<_>>(), [1002, 1001]);
+        assert_eq!(s.items.iter().map(|i| i.at).collect::<Vec<_>>(), [1004, 1003, 1000]);
+        // one copy larger than the limit is still kept while it is the newest
+        s.add(Item::image(10, 10, 99, 50 << 20), 3000);
+        s.prune(&room(3), 3000);
+        assert_eq!(s.items.iter().map(|i| i.at).collect::<Vec<_>>(), [3000, 1000]);
+        assert_eq!(Store::default().used(), Used::default());
+    }
+
+    /// Where a copy comes from is kept and found, and the site of a sensitive one is never written in clear.
+    #[test]
+    fn sites_are_kept_and_sealed() {
+        let dir = std::env::temp_dir().join(format!("plume-clipboard-test-sites-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = Store::default();
+        let from = |site: &str, it: Item| Item { app: "chrome.exe".into(), site: site.into(), ..it };
+        s.add(from("github.com", Item::text("npm install", Kind::Text)), 1000);
+        s.add(from("bank.example", Item { secret: Some(Secret::Password), ..Item::text("Gx7#kLm2pQ!v", Kind::Text) }), 1001);
+        assert_eq!(s.search("github", Filter::All).len(), 1);
+        assert_eq!(s.search("chrome npm github.com", Filter::All).len(), 1);
+        assert!(Source::Site("github.com".into()).gave(&s.items[1]) && !Source::Site("github.com".into()).gave(&s.items[0]));
+        assert!(s.save_to(&dir, false));
+        let disk = std::fs::read_to_string(dir.join("history.json")).unwrap();
+        assert!(disk.contains("github.com") && !disk.contains("bank.example") && !disk.contains("Gx7#"), "{disk}");
+        let back = Store::load_from(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(back.items.iter().map(|i| (i.site.as_str(), i.sealed_site.as_str())).collect::<Vec<_>>(), [("bank.example", ""), ("github.com", "")]);
+    }
+
+    /// A history of an older version: it is read, its items have the site of the address that was kept with their
+    /// formatting, and that address is gone from the next save.
+    #[test]
+    fn old_addresses_are_forgotten() {
+        let dir = std::env::temp_dir().join(format!("plume-clipboard-test-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let head = |a: usize, b: usize| {
+            format!(
+                "Version:0.9\r\nStartHTML:{a:010}\r\nEndHTML:{b:010}\r\nStartFragment:{a:010}\r\nEndFragment:{b:010}\r\nSourceURL:https://www.shop.example/a?token=SECRETQUERY\r\n"
+            )
+        };
+        let n = head(0, 0).len();
+        let html = head(n, n + 8) + "<b>x</b>";
+        let old = serde_json::json!({ "items": [{ "id": 1, "kind": "text", "text": "x", "html": html, "at": 5, "app": "chrome.exe" }], "next_id": 1 });
+        std::fs::write(dir.join("history.json"), old.to_string()).unwrap();
+        let s = Store::load_from(&dir);
+        assert_eq!((s.items.len(), s.items[0].site.as_str()), (1, "shop.example"));
+        let html = s.items[0].html.clone().expect("the formatting stays");
+        assert!(html.ends_with("<b>x</b>") && !html.contains("SECRETQUERY"), "{html}");
+        assert!(s.save_to(&dir, false));
+        let disk = std::fs::read_to_string(dir.join("history.json")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!disk.contains("SECRETQUERY"));
+    }
+
     /// "Hide passwords" is switched on: what was copied hours ago is hidden, not deleted within the minute.
     #[test]
     fn hiding_an_old_copy_does_not_delete_it() {
@@ -1163,8 +1332,8 @@ mod tests {
         let mut s = store_with(&["Gx7#kLm2pQ!v", "plain words"]);
         let now = 1000 + 10 * hour;
         assert!(s.reclassify(now, |t| (!t.contains(' ')).then_some(Secret::Password)));
-        assert!(s.prune(100, 30, hour, now + 60).is_empty(), "an older copy was deleted when it was hidden");
-        assert_eq!(s.prune(100, 30, hour, now + hour + 1).len(), 1, "it goes once its short time is over");
+        assert!(s.prune(&limits(100, 30, hour), now + 60).is_empty(), "an older copy was deleted when it was hidden");
+        assert_eq!(s.prune(&limits(100, 30, hour), now + hour + 1).len(), 1, "it goes once its short time is over");
         assert_eq!(s.items[0].text, "plain words");
     }
 
@@ -1185,12 +1354,12 @@ mod tests {
         assert_eq!((s.items[0].id, s.items[0].at), (ids[2], now));
         s.unpin(ids[1], now);
         s.unpin(ids[0], now);
-        assert!(s.prune(500, 30, 3600, now + 60).is_empty(), "gone in the next minute");
+        assert!(s.prune(&limits(500, 30, 3600), now + 60).is_empty(), "gone in the next minute");
         assert_eq!(s.items.iter().map(|i| i.id).collect::<Vec<_>>(), [ids[0], ids[1], ids[2]]);
         // the sensitive one has its short time again, and the number of items does not count against it either
-        assert_eq!(s.prune(500, 30, 3600, now + 3601).iter().map(|i| i.id).collect::<Vec<_>>(), [ids[1]]);
-        assert_eq!(s.prune(1, 30, 3600, now + 3601).iter().map(|i| i.id).collect::<Vec<_>>(), [ids[2]]);
-        assert_eq!(s.prune(1, 30, 3600, now + 31 * day).len(), 1, "then it goes as any other");
+        assert_eq!(s.prune(&limits(500, 30, 3600), now + 3601).iter().map(|i| i.id).collect::<Vec<_>>(), [ids[1]]);
+        assert_eq!(s.prune(&limits(1, 30, 3600), now + 3601).iter().map(|i| i.id).collect::<Vec<_>>(), [ids[2]]);
+        assert_eq!(s.prune(&limits(1, 30, 3600), now + 31 * day).len(), 1, "then it goes as any other");
     }
 
     /// "Encrypt the history" switched on: every picture is sealed by the saver, and none is said to be while a clear file
@@ -1408,7 +1577,7 @@ mod tests {
             assert!(write_image(&dir, id, false, b"new", false));
         }
         // the new history drops everything: only its own pictures go
-        for it in s.prune(0, 0, u64::MAX, 100) {
+        for it in s.prune(&limits(0, 0, u64::MAX), 100) {
             delete_image(&dir, it.id);
         }
         for id in [1u64, 2] {
@@ -1475,7 +1644,7 @@ mod tests {
         let ip = s.items[0].id;
         s.set_pin(ip, true);
         // an hour later, with a one-hour limit: the password goes, the text and the pinned IP stay
-        let removed = s.prune(500, 30, 3600, 1000 + 3601);
+        let removed = s.prune(&limits(500, 30, 3600), 1000 + 3601);
         assert_eq!(removed.len(), 1);
         assert_eq!(removed[0].secret, Some(Secret::Password));
         assert_eq!(s.items.len(), 2);

@@ -14,7 +14,7 @@ Plume Web: a light browser on the system WebView2 engine. Program `plume.exe`, p
 | Tabs, windows, groups, spaces, split, peek, sessions, containers | `App::new_tab`, `activate`, `src/tabs07.rs`, `src/priv07.rs` | [internals-tabs.md](internals-tabs.md) |
 | Ad blocking, Lite mode, uBlock Origin Lite | `src/adblock.rs`, `hook_tab`, `src/ubol.rs` | [internals-adblock-ubol.md](internals-adblock-ubol.md) |
 | Extensions, their updates | `src/ext.rs`, `App::install_ext`, `src/extupd.rs` | [internals-extensions.md](internals-extensions.md) |
-| Search engines, address bar | `src/search.rs`, `to_url` | [internals-search.md](internals-search.md) |
+| Search engines, address bar, right-click menus, links without tracking codes | `src/search.rs`, `src/address.rs`, `src/menus.rs` | [internals-search.md](internals-search.md) |
 | Private windows, clear on exit, DoH | `src/priv07.rs` | [internals-private.md](internals-private.md) |
 | Site panel, permissions | `src/site07.rs`, `ui/feat_site.js` | [internals-site-panel.md](internals-site-panel.md) |
 | Passwords, Hello, generator | `src/vault.rs`, `App::pw_request`, `src/hello.rs`, `src/pwgen.rs` | [internals-vault.md](internals-vault.md) |

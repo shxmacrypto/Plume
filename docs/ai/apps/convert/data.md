@@ -12,6 +12,7 @@ Path: `settings::data_dir()` = `PLUME_CONVERT_DIR`, else `%LOCALAPPDATA%\Plume\C
 | `lang` | string | `"system"` | `system` or a code of `plume_ui::lang::ALL`; unknown = system |
 | `out_dir` | path or null | null | results folder; null (or a folder that no longer exists) = next to the original |
 | `keep_meta` | bool | `true` | videos and sounds keep title/date/GPS/chapters (`-map_metadata 0`), else stripped |
+| `keep_date` | bool | `false` | the file made gets the dates (made, last written) of the original, or of the first photo of a slideshow; not a folder of frames |
 | `hw` | bool | `true` | use NVENC/QSV/AMF when found |
 | `context_menu` | bool | `false` | mirror of the Explorer menu; the real state is read from the registry (`shell::installed`) |
 | `preset` | string | `"Phone"` | serde names of `Preset`: `Phone`, `Discord`, `Smaller`, `Audio`, `Gif`, `Images`, `Frames`, `Trim`, `Mute`, `Rotate`, `Custom` |
@@ -37,7 +38,7 @@ Path: `settings::data_dir()` = `PLUME_CONVERT_DIR`, else `%LOCALAPPDATA%\Plume\C
 | `trim_end` | 0.0 | typed field; 0 = to the end |
 | `trim_exact` | true | Exact / Fast, no re-encode |
 | `rotate` | 90 | 90° right, 180°, 90° left (270) |
-| `container` | `"mp4"` | mp4, mkv, webm, mov (choosing webm switches the codecs to vp9 and opus when needed) |
+| `container` | `"mp4"` | mp4, mkv, webm, mov (choosing webm switches the codecs to vp9 and opus when needed, choosing mov leaves vp9, av1, opus and flac for h264 and aac) |
 | `vcodec` | `"h264"` | h264, hevc, vp9, av1, copy |
 | `acodec` | `"aac"` | aac, mp3, opus, flac, copy, none |
 | `height` | 0 | Same, 2160 (4K), 1440, 1080, 720, 480, 360 (shorter side) |
@@ -45,7 +46,7 @@ Path: `settings::data_dir()` = `PLUME_CONVERT_DIR`, else `%LOCALAPPDATA%\Plume\C
 | `crf` | 23 | High 18, Good 23, Smaller 28, Smallest 32 |
 | `vbitrate` | 0 | 0 = quality mode; bitrate mode chips 1000, 2500, 5000, 8000, 16000 kbps (switching to bitrate sets 5000) |
 | `abitrate` | 160 | 96, 128, 160, 192, 256, 320 |
-| `sample_rate` | 0 | Same, 44100, 48000 |
+| `sample_rate` | 0 | Same, 44100, 48000 (nothing for Opus, always 48000) |
 
 A value written in the file that is not among the chips is still used by the command lines; the chip row then highlights its first (or default) chip. `opts::parse_time` accepts `75`, `1:15`, `1:02:03.5`, `0:07,5`; parts after the first must be < 60; at most 3 parts. `opts::typed_time`: an empty field is 0, a text that is not a time is None (not kept).
 
@@ -57,7 +58,8 @@ Next to the original or in `out_dir`: `"<stem> (converted).<ext>"`, `"<stem> (co
 
 - `plume-convert-<pid>-<n>-0.log`, `…-0.log.mbtree`: x264 two-pass logs, removed after the job (`clean_passlog`).
 - `plume-convert-<pid>-<n>.frames\frame_0001.png…`: photo-GIF frames, removed after the job.
-- `plume-convert-<pid>-webp-<n>.png`, `plume-convert-<pid>-ico-<n>.png`: picture intermediates, removed after use.
+- `plume-convert-<pid>-<n>.png`: the palette of a GIF between its two passes, removed after the job.
+- `plume-convert-<pid>-webp-<n>.png`, `…-ico-<n>.png`, `…-read-<n>.png`: picture intermediates, removed after use.
 
 ## Tools folder
 

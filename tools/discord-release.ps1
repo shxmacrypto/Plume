@@ -4,21 +4,24 @@
 #
 #   .\tools\discord-release.ps1 1.1.1            # post
 #   .\tools\discord-release.ps1 1.1.1 -DryRun    # print the messages, post nothing
+#   .\tools\discord-release.ps1 1.1.1 -Notes dir  # a short CHANGELOG.md and CHANGELOG.fr.md in dir: long notes are cut
 #
 # The webhook address is a secret: it lives in %USERPROFILE%\.plume\discord-releases-webhook.txt,
 # never in this repository. Always the same webhook ("Plume Releases").
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
+    [string]$Notes,
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
+$from = if ($Notes) { $Notes } else { $root }
 $repo = "shxmacrypto/Plume"
 $site = "https://plumeweb.netlify.app"
 $release = "https://github.com/$repo/releases/tag/v$Version"
 
 function Notes($file) {
-    $path = Join-Path $root $file
+    $path = Join-Path $from $file
     if (-not (Test-Path $path)) { return $null }
     $log = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
     $m = [regex]::Match($log, "(?ms)^## \[?$([regex]::Escape($Version))\]?[^\n]*\n(.*?)(?=^## |\z)")

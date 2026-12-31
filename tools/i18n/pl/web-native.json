@@ -46,5 +46,8 @@
  "47": "Plume Web nie mógł uruchomić silnika wyświetlającego strony (Microsoft Edge WebView2). Twoje karty i ulubione są bezpieczne.\n\nMoże Windows właśnie go aktualizuje albo inny program używa danych Plume Web. Jeśli to się powtórzy, uruchom ponownie komputer.",
  "48": "Silnik wyświetlający strony (Microsoft Edge WebView2) ciągle się zatrzymuje. Twoje karty i ulubione są bezpieczne.\n\nSpróbować ponownie czy zamknąć Plume Web?",
  "49": "Plume Web nie może odczytać swojego pliku danych (plume.json): używa go inny program.\n\nSpróbować ponownie czy kontynuować bez kart, ulubionych i ustawień? Pozostaną w pliku, a nic, co teraz zmienisz, nie zostanie zachowane.",
- "50": "W tym pliku nie ma ulubionych"
+ "50": "W tym pliku nie ma ulubionych",
+ "51": "Kopiuj czysty link",
+ "52": "Wklej i przejdź",
+ "53": "Silnik odrzucił to rozszerzenie. {error}"
 }

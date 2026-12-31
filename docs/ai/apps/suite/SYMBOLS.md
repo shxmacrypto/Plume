@@ -65,26 +65,28 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 414: pub fn defaults_explained() -> bool — L'explication de « Set as default » a été montrée une fois : elle ne revient plus.
 418: pub fn set_defaults_explained()
 426: static RELAUNCH: Mutex<Option<Vec<&'static str>>> = Mutex::new(None); — Plume Suite to start again once this window is gone (after an update, or after going back a version), with these arguments.
-429: pub fn relaunch_after_close(args: &[&'static str]) — Asks for [`relaunch`] (the window is then closed by the caller).
-434: fn relaunch_command(args: &[&str]) -> Command — The command that starts the installed Plume Suite again: the program itself, no shell in between.
-441: pub fn relaunch() — At the end of `main`, once the window is destroyed: starts Plume Suite again if it was asked for.
-449: pub fn open(app: App) -> bool — Ouvre une application installée.
-457: pub fn uninstall_key() -> String — Clé de l'entrée dans Paramètres › Applications.
-462: pub fn start_menu() -> PathBuf
-466: fn desktop() -> Option<PathBuf>
-479: fn shortcut(lnk: &Path, exe: &Path, description: &str) -> windows::core::Result<()>
-496: fn link_target(lnk: &Path) -> Option<String> — Where a shortcut points (None: not a shortcut, or unreadable).
-509: pub fn desktop_link(app: App) -> Option<PathBuf> — The app's shortcut on the desktop (the card's "Add to desktop"), named like its Start menu one.
-514: pub fn link_in(dir: &Path, app: App) -> PathBuf — The app's shortcut in a folder: "Plume Clipboard.lnk".
-518: pub fn on_desktop(app: App) -> bool
-523: pub fn set_on_desktop(app: App, on: bool) -> bool — Adds or removes the app's desktop shortcut (the same kind of shortcut as the Start menu's).
-535: fn clean_desktop(all: bool) — Desktop shortcuts to apps that are gone (`all`: to every app) are removed;
-545: pub fn reg_sz(key: &str, name: &str, value: &str) -> bool
-551: pub fn reg_text(key: &str, name: &str) -> Option<String> — Une valeur texte de HKCU.
-560: fn reg_dword(key: &str, name: &str, value: u32) -> bool
-564: fn dir_kb(dir: &Path) -> u32
-571: pub fn register(with_desktop: bool) -> bool — `plume-suite.exe --register [--desktop]` (lancé par PlumeSetup.exe après chaque installation) : raccourcis de la suite et des appl
-611: pub fn unregister() — `plume-suite.exe --unregister` (désinstallation de toute la suite) : raccourcis et entrée de Paramètres › Applications.
+429: pub const BEHIND: &str = "--behind"; — Says to the new window that the person was doing something else: it opens behind it, without the keyboard.
+433: pub fn relaunch_after_close(args: &[&'static str], in_front: bool) — Asks for [`relaunch`] (the window is then closed by the caller).
+438: fn relaunch_args(args: &[&'static str], in_front: bool) -> Vec<&'static str> — (a Plume Suite from before 2.4.0 does not look at [`BEHIND`])
+443: fn relaunch_command(args: &[&str]) -> Command — The command that starts the installed Plume Suite again: the program itself, no shell in between.
+450: pub fn relaunch() — At the end of `main`, once the window is destroyed: starts Plume Suite again if it was asked for.
+458: pub fn open(app: App) -> bool — Ouvre une application installée.
+466: pub fn uninstall_key() -> String — Clé de l'entrée dans Paramètres › Applications.
+471: pub fn start_menu() -> PathBuf
+475: fn desktop() -> Option<PathBuf>
+488: fn shortcut(lnk: &Path, exe: &Path, description: &str) -> windows::core::Result<()>
+505: fn link_target(lnk: &Path) -> Option<String> — Where a shortcut points (None: not a shortcut, or unreadable).
+518: pub fn desktop_link(app: App) -> Option<PathBuf> — The app's shortcut on the desktop (the card's "Add to desktop"), named like its Start menu one.
+523: pub fn link_in(dir: &Path, app: App) -> PathBuf — The app's shortcut in a folder: "Plume Clipboard.lnk".
+527: pub fn on_desktop(app: App) -> bool
+532: pub fn set_on_desktop(app: App, on: bool) -> bool — Adds or removes the app's desktop shortcut (the same kind of shortcut as the Start menu's).
+544: fn clean_desktop(all: bool) — Desktop shortcuts to apps that are gone (`all`: to every app) are removed;
+554: pub fn reg_sz(key: &str, name: &str, value: &str) -> bool
+560: pub fn reg_text(key: &str, name: &str) -> Option<String> — Une valeur texte de HKCU.
+569: fn reg_dword(key: &str, name: &str, value: u32) -> bool
+573: fn dir_kb(dir: &Path) -> u32
+580: pub fn register(with_desktop: bool) -> bool — `plume-suite.exe --register [--desktop]` (lancé par PlumeSetup.exe après chaque installation) : raccourcis de la suite et des appl
+620: pub fn unregister() — `plume-suite.exe --unregister` (désinstallation de toute la suite) : raccourcis et entrée de Paramètres › Applications.
 
 ## apps/suite/src/auto_update.rs
 12: pub const SETTING: &str = "auto_update"; — The choice, in Plume Suite's settings.
@@ -127,11 +129,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/suite/src/i18n.rs
 3: pub struct Strings
-88: const EN: Strings = Strings
-189: const FR: Strings = Strings
-291: pub fn french() -> bool — Langue choisie dans Plume (le navigateur, ou Plume Suite), sinon celle de Windows.
-297: pub fn strings(fr: bool) -> &'static Strings
-306: pub fn fill(s: &str, pairs: &[(&str, &str)]) -> String — Remplace {v}, {p}, {e}, {n} et {app}.
+85: const EN: Strings = Strings
+183: const FR: Strings = Strings
+282: pub fn french() -> bool — Langue choisie dans Plume (le navigateur, ou Plume Suite), sinon celle de Windows.
+288: pub fn strings(fr: bool) -> &'static Strings
+297: pub fn fill(s: &str, pairs: &[(&str, &str)]) -> String — Remplace {v}, {p}, {e}, {n} et {app}.
 
 ## apps/suite/src/list.rs
 26: pub const GROUPS: [(&str, &[usize]); 4] = — The groups of the page: their name and their apps (indexes of [`ALL`]).
@@ -344,7 +346,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 
 ## apps/suite/src/pages/i18n.rs
 8: pub fn tr(en: &'static str) -> &'static str — `en` in the language of the interface.
-587: pub fn fill(s: &str, vars: &[(&str, &str)]) -> String — `{name}` holes filled: `fill(tr("Open {app}"), &[("app", "Plume Music")])`.
+576: pub fn fill(s: &str, vars: &[(&str, &str)]) -> String — `{name}` holes filled: `fill(tr("Open {app}"), &[("app", "Plume Music")])`.
 
 ## apps/suite/src/pages/look.rs
 28: struct Seen — What the hub shows now (for the test hook).
@@ -456,37 +458,37 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 344: Moving::fn save(&mut self, hub: &mut Hub, cx: &mut Cx)
 373: Moving::fn run_save(&mut self, plans: Vec<Plan>, dest: PathBuf, password: Option<String>, hub: &mut Hub, cx: &mut Cx)
 401: Moving::fn saved(&mut self, r: Result<Saved, Error>, dest: PathBuf, hub: &mut Hub, cx: &mut Cx)
-415: Moving::fn pick_file(&mut self, hub: &mut Hub, cx: &mut Cx)
-442: Moving::fn open(&mut self, path: PathBuf, hub: &mut Hub, cx: &mut Cx)
-465: Moving::fn chosen(&self) -> Vec<usize> — The apps of the opened file that are chosen.
-469: Moving::fn chosen_apps(&self) -> Vec<App>
-474: Moving::fn record_apps(&self) -> Vec<App>
-479: Moving::fn apps_for(&self, then: Then) -> Vec<App> — The apps a save, a restore or an undo touches.
-494: Moving::fn go(&mut self, then: Then, hub: &mut Hub, cx: &mut Cx) — Save, restore or undo now if the apps it touches are closed;
-518: Moving::fn wait(&mut self, hub: &mut Hub, cx: &mut Cx) — Waits on a thread for the blocking apps to close, then goes on.
-544: Moving::fn restore(&mut self, hub: &mut Hub, cx: &mut Cx)
-575: Moving::fn restored(&mut self, r: Result<core::Restored, Error>, left: Vec<bool>, part: bool, hub: &mut Hub, cx: &mut Cx)
-615: Moving::fn undo(&mut self, hub: &mut Hub, cx: &mut Cx)
-640: Moving::fn forget(&mut self, hub: &mut Hub, cx: &mut Cx) — On a thread: thousands of files take seconds.
-659: Moving::fn para(c: &mut Canvas, s: &str, x: f32, y: f32, w: f32, font: Font, col: Color) -> f32 — A paragraph, wrapped;
-666: Moving::fn check(hub: &Hub, c: &mut Canvas, (x, y): (f32, f32), name: &str, on: bool, idle: bool, n: u16) — The tick box of a line, at the place `n` of the page.
-671: Moving::fn progress(&self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32, what: &str) -> f32 — A progress bar and its words, then Cancel;
-684: Moving::fn paint_blocked(&mut self, hub: &mut Hub, c: &mut Canvas, ix: f32, y: f32, iw: f32, why: &str) -> f32 — Which apps to close first (`why` names them as {apps}), then Wait and Cancel, or the wait itself.
-699: Moving::fn buttons(hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32, list: &[(&str, bool, Option<u16>)]) -> f32 — A row of buttons (label, primary, place or None when it cannot be clicked);
-714: Moving::fn field(&mut self, hub: &mut Hub, c: &mut Canvas, f: Field, x: f32, y: f32, w: f32) -> f32 — The password field (its box;
-738: Moving::fn paint_save(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
-857: Moving::fn paint_weekly(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The copy of the settings made every week: its switch, and the copies there are.
-881: Moving::fn paint_restore(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
-986: Moving::fn paint_go(&mut self, hub: &mut Hub, c: &mut Canvas, ix: f32, mut cy: f32, iw: f32, any: bool) -> f32 — Restore (or the wait for apps to close, or its progress).
-999: Moving::fn paint_kept(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
-1038: Moving::fn shown(&mut self, hub: &mut Hub, _cx: &mut Cx)
-1044: Moving::fn intro(&self) -> &'static str
-1048: Moving::fn paint(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
-1084: Moving::fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx)
-1174: Moving::fn event(&mut self, ev: &Event, hub: &mut Hub, cx: &mut Cx) -> bool
-1207: Moving::fn state(&self) -> Value
-1266: Moving::fn hidden(&mut self, hub: &mut Hub, _cx: &mut Cx) — Another tab is chosen: the password field does not stay floating over it.
-1270: Moving::fn as_any(&mut self) -> &mut dyn Any
+419: Moving::fn pick_file(&mut self, hub: &mut Hub, cx: &mut Cx)
+446: Moving::fn open(&mut self, path: PathBuf, hub: &mut Hub, cx: &mut Cx)
+469: Moving::fn chosen(&self) -> Vec<usize> — The apps of the opened file that are chosen.
+473: Moving::fn chosen_apps(&self) -> Vec<App>
+478: Moving::fn record_apps(&self) -> Vec<App>
+483: Moving::fn apps_for(&self, then: Then) -> Vec<App> — The apps a save, a restore or an undo touches.
+498: Moving::fn go(&mut self, then: Then, hub: &mut Hub, cx: &mut Cx) — Save, restore or undo now if the apps it touches are closed;
+522: Moving::fn wait(&mut self, hub: &mut Hub, cx: &mut Cx) — Waits on a thread for the blocking apps to close, then goes on.
+548: Moving::fn restore(&mut self, hub: &mut Hub, cx: &mut Cx)
+579: Moving::fn restored(&mut self, r: Result<core::Restored, Error>, left: Vec<bool>, part: bool, hub: &mut Hub, cx: &mut Cx)
+619: Moving::fn undo(&mut self, hub: &mut Hub, cx: &mut Cx)
+644: Moving::fn forget(&mut self, hub: &mut Hub, cx: &mut Cx) — On a thread: thousands of files take seconds.
+663: Moving::fn para(c: &mut Canvas, s: &str, x: f32, y: f32, w: f32, font: Font, col: Color) -> f32 — A paragraph, wrapped;
+670: Moving::fn check(hub: &Hub, c: &mut Canvas, (x, y): (f32, f32), name: &str, on: bool, idle: bool, n: u16) — The tick box of a line, at the place `n` of the page.
+675: Moving::fn progress(&self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32, what: &str) -> f32 — A progress bar and its words, then Cancel;
+688: Moving::fn paint_blocked(&mut self, hub: &mut Hub, c: &mut Canvas, ix: f32, y: f32, iw: f32, why: &str) -> f32 — Which apps to close first (`why` names them as {apps}), then Wait and Cancel, or the wait itself.
+703: Moving::fn buttons(hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32, list: &[(&str, bool, Option<u16>)]) -> f32 — A row of buttons (label, primary, place or None when it cannot be clicked);
+718: Moving::fn field(&mut self, hub: &mut Hub, c: &mut Canvas, f: Field, x: f32, y: f32, w: f32) -> f32 — The password field (its box;
+742: Moving::fn paint_save(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
+861: Moving::fn paint_weekly(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The copy of the settings made every week: its switch, and the copies there are.
+885: Moving::fn paint_restore(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
+990: Moving::fn paint_go(&mut self, hub: &mut Hub, c: &mut Canvas, ix: f32, mut cy: f32, iw: f32, any: bool) -> f32 — Restore (or the wait for apps to close, or its progress).
+1003: Moving::fn paint_kept(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
+1042: Moving::fn shown(&mut self, hub: &mut Hub, _cx: &mut Cx)
+1048: Moving::fn intro(&self) -> &'static str
+1052: Moving::fn paint(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
+1088: Moving::fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx)
+1178: Moving::fn event(&mut self, ev: &Event, hub: &mut Hub, cx: &mut Cx) -> bool
+1211: Moving::fn state(&self) -> Value
+1270: Moving::fn hidden(&mut self, hub: &mut Hub, _cx: &mut Cx) — Another tab is chosen: the password field does not stay floating over it.
+1274: Moving::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/suite/src/pages/moving_core.rs
 68: pub enum Scope — Where an app's files are looked for.
@@ -499,119 +501,119 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 129: const fn settings_only(key: &'static str, app: App, dir: &'static str, what: &'static str) -> AppData
 153: pub const NOTHING: &[App] = &[]; — Apps that keep nothing worth moving (each app of [`crate::apps::ALL`] is either here or in [`TABLE`]: a test checks it).
 156: pub const TABLE: &[AppData] = &[ — What each app keeps, decided from its own code (see each app's README and its `settings.rs` / `store.rs`).
-451: pub enum Class — Where a file of an app's folder stands.
-460: fn wild(p: &[char], s: &[char]) -> bool — `*` and `?` inside one name, without case.
-469: fn segs(p: &[&str], s: &[&str]) -> bool
-478: pub fn glob(pattern: &str, rel: &str) -> bool — A path relative to an app's folder (`/` between folders) against a pattern.
-483: fn any(patterns: &[&str], rel: &str) -> bool
-489: pub fn safe_rel(rel: &str) -> bool — A relative path that stays inside its folder on Windows: no `..`, no root or drive, no stream (`:`), no device name, no name Windo
-510: fn name_key(s: &str) -> Vec<u16> — A relative path as Windows' file system compares names: in its upper case, for every letter (É and é too, not only A to Z).
-526: fn under(base: &Path, rel: &str) -> PathBuf — Turns a checked relative path into a path under `base`.
-536: pub struct Found — One file found in an app's folder.
-544: pub struct Scan — What an app's folder holds now.
-553: Scan::pub fn size(&self, class: Class) -> u64
-557: Scan::pub fn taken(&self, extras: &[bool]) -> impl Iterator<Item = &Found> — The files that go into the file with these extras.
-564: Scan::pub fn has_data(&self) -> bool
-571: AppData::pub fn name(&self) -> &'static str — The display name.
-576: AppData::pub fn folder(&self, root: &Path) -> PathBuf — The app's folder under the Plume folder `root`.
-580: AppData::pub fn class(&self, rel: &str) -> Class
-599: AppData::pub fn allows(&self, rel: &str, extras: &[String]) -> bool — The file may be written back with these extras.
-607: AppData::pub fn scan(&self, root: &Path) -> Scan
-638: AppData::fn found(&self, rel: &str, size: u64, scan: &mut Scan)
-644: AppData::fn walk(&self, dir: &Path, rel: &str, scan: &mut Scan)
-672: pub fn entry(key: &str) -> Option<usize> — The line of the table for this key.
-679: pub enum Error
-698: Error::fn from(e: io::Error) -> Error
-705: pub const EXT: &str = "plumepack";
-706: const MAGIC: &[u8; 9] = b"PLUMEPACK";
-707: const END: &[u8; 8] = b"PLUMEEND";
-708: pub const FORMAT: u8 = 1;
-711: const PART: u8 = 2; — The format in the manifest of a file with a part of the apps' files: a Plume from before 2.0.0, which would set the whole of each
-712: const HEAD_PLAIN: usize = 12;
-713: const HEAD_SEALED: usize = HEAD_PLAIN + 12 + 16 + 7;
-714: const TRAILER: u64 = 8 + 8 + 32 + 8;
-716: const PIECE: u64 = 64 * 1024; — Plain text of one sealed piece.
-717: const TAG: u64 = 16;
-719: const DEFLATE_MAX: u64 = 8 << 20; — Files up to this size are tried with deflate (in memory);
-724: const MANIFEST_MAX: u64 = 256 << 20; — The largest manifest: about a million files (an entry is 150 to 300 bytes), far above a Plume folder with every message of a large
-726: const MANIFEST_MAX: u64 = 64 << 10;
-727: const BLOCK: usize = 1 << 20;
-731: pub const KDF: (u32, u32, u32) = (64 * 1024, 3, 1); — Argon2id (memory KiB, passes, lanes): Plume Passwords' setting.
-733: pub const KDF: (u32, u32, u32) = (1024, 1, 1);
-735: pub const MIN_PASSWORD: usize = 8; — The shortest password accepted.
-739: const KDF_MAX: (u32, u32, u32) = (256 * 1024, 8, 4); — The most a file may ask of Argon2id (memory KiB, passes, lanes): four times what Plume writes ([`KDF`]), so opening a crafted file
-741: fn derive(pw: &str, salt: &[u8], kdf: (u32, u32, u32)) -> Result<Zeroizing<[u8; 32]>, Error>
-752: fn stream(key: &[u8; 32], nonce: &[u8; 7]) -> StreamBE32<Aes256Gcm>
-757: struct Out — Writes the logical stream, sealed or not, and counts where it is.
-766: Out::fn new(f: fs::File, password: Option<&str>, kdf: (u32, u32, u32)) -> Result<Out, Error>
-787: Out::fn put(&mut self, data: &[u8]) -> Result<(), Error>
-806: Out::fn finish(mut self) -> Result<(), Error>
-818: struct In — Reads the logical stream at any place.
-827: In::fn piece(&mut self, i: u64) -> Result<&[u8], Error>
-843: In::fn read_at(&mut self, mut off: u64, mut buf: &mut [u8]) -> Result<(), Error>
-866: pub struct Info — Who made the file, and when.
-877: pub struct Plan — One app to save, and the extras chosen for it.
-884: pub struct Saved — What a save wrote: per app (line of the table, files, bytes, locked files left behind).
-889: fn hex(b: &[u8]) -> String
-893: fn unhex(s: &str) -> Option<[u8; 32]>
-905: pub fn part_of(dest: &Path) -> PathBuf — The file being written next to `dest` (renamed to `dest` once complete).
-913: pub fn save( — Writes the chosen apps of the Plume folder `root` into `dest`.
-938: fn write_pack(
-1037: pub struct PackFile — One file inside a pack.
-1050: pub struct PackApp — One app inside a pack.
-1060: PackApp::pub fn size(&self) -> u64
-1067: pub struct Pack — An opened `.plumepack`: what it holds, and what is needed to read it.
-1083: fn date(ms: u64) -> Option<SystemTime> — The date of a file, from the list of a pack: one that cannot be (0, tomorrow or later) is passed over.
-1089: type Head = (Vec<u8>, bool, (u32, u32, u32), [u8; 16], [u8; 7]); — The header of a file: (its length, sealed, KDF, salt, nonce).
-1091: fn read_head(f: &mut fs::File) -> Result<Head, Error>
-1117: pub fn sealed(path: &Path) -> Result<bool, Error> — The file asks for a password.
-1122: Pack::fn reader(&self) -> Result<In, Error>
-1143: Pack::pub fn open(path: &Path, password: Option<&str>) -> Result<Pack, Error> — Opens a file: refuses a foreign, damaged or newer one, and checks every name it holds.
-1267: Pack::fn extract(&self, r: &mut In, f: &PackFile, to: &Path, cancel: &AtomicBool, step: &mut dyn FnMut(u64)) -> Result<(), Error> — Writes one file of the pack to `to`, checking its size and SHA-256.
-1312: const STAGE: &str = ".restoring"; — The folder where a restore unpacks before anything is replaced.
-1316: pub fn tidy(root: &Path) — When Plume Suite opens: what a restore cut during its unpacking left (a power cut, a program ended) is deleted.
-1330: fn record_path(root: &Path) -> PathBuf
-1336: pub struct Record — What the last restore changed, for "Undo the last restore".
-1346: pub struct RecordApp
-1359: Record::pub fn load(root: &Path) -> Option<Record>
-1377: Record::fn save(&self, root: &Path) -> Result<(), Error>
-1391: Record::pub fn kept(&self, root: &Path) -> Vec<String> — Every kept folder that is still there (a plain name in the Plume folder).
-1397: fn write_record(root: &Path, bytes: &[u8]) -> Result<(), Error> — On the disk before anything moves: the files of the apps are found again through it.
-1408: struct Turn(windows::Win32::Foundation::HANDLE); — One restore or undo at a time in a Plume folder, whichever Plume Suite does it (one whose window is closed may still be finishing)
-1410: fn turn_name(root: &Path) -> windows::core::HSTRING
-1416: pub fn at_work(root: &Path) -> bool — A restore or an undo is at work in this Plume folder (or waits for its turn): its record says `unfinished` then, and nothing was i
-1426: Turn::fn take(root: &Path, cancel: &AtomicBool) -> Result<Turn, Error> — Waits for the turn, until `cancel`.
-1448: Turn::fn drop(&mut self)
-1457: fn aside_ok(name: &str) -> bool — The name of a kept folder: one plain name, nothing that climbs out.
-1462: pub fn aside_name(e: &AppData, stamp: &str) -> String — The folder that keeps an app's replaced files, next to the app's folder.
-1468: pub struct Restored — What a restore did.
-1475: fn make_dirs(d: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> — Creates the folder `d` and those above it that are missing;
-1488: fn remove_made(made: &[PathBuf]) — Removes the folders of `made` that are empty, deepest first (a folder that holds anything stays).
-1495: fn rel_to(root: &Path, p: &Path) -> Option<String> — `p` relative to the Plume folder, `/` between folders (None: not under it).
-1500: fn move_file(from: &Path, to: &Path, journal: &mut Vec<(PathBuf, PathBuf)>, made: &mut Vec<PathBuf>) -> Result<(), Error>
-1512: fn free_place(p: &Path) -> Result<(), Error> — Nothing is at `p`.
-1517: const SPARE: u64 = 256 << 20; — Room kept free on the disk after a restore has unpacked everything (Windows and the other programs need some).
-1520: fn free_space(dir: &Path) -> Option<u64> — The free space on the disk of `dir` for this user (None: unknown).
-1528: fn fits(need: u64, free: Option<u64>) -> bool — Unpacking `need` bytes leaves enough room on a disk with `free` bytes free.
-1535: pub fn restore(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str, cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<Restored, E — Puts the apps `chosen` (places in `pack.apps`) back into the Plume folder `root`.
-1543: pub fn restore_closed( — [`restore`], asking `open_now` which of the apps concerned are open right before the first file is moved (after the unpacking, whi
-1591: fn unpack(pack: &Pack, chosen: &[usize], stage: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<(), Error>
-1620: fn keep_here(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path) -> Result<(), Error> — A copy of the settings only: what describes this PC, and the secrets the copy was made without, are taken from the settings it wil
-1639: fn swap(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &str) -> Result<Restored, Error> — Moves what would be replaced aside, and the unpacked files in.
-1674: fn missing(folder: &Path, d: &Path) -> Vec<PathBuf> — The parts of the relative path `d` that are not folders yet, outermost first.
-1681: fn plan_moves(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str) -> Result<Record, Error> — What a restore will do, worked out before anything moves (the record of an unfinished one).
-1757: fn carry_out( — Moves the files as `record` planned, then writes what was done.
-1804: pub fn undo(root: &Path) -> Result<(), Error> — Puts back what the last restore replaced, and removes what it brought.
-1813: fn put_back(root: &Path) -> Result<(), Error> — [`undo`], for the one who has the turn.
-1868: pub fn forget_kept(root: &Path) -> Result<(), Error> — Deletes every kept folder (the last restore can no longer be undone).
-1887: pub fn folder_size(p: &Path) -> u64 — The size of a folder (for "kept copy: 12 MB").
-1901: pub fn root() -> PathBuf — The Plume folder: `%LOCALAPPDATA%\Plume`.
-1907: pub fn open_apps(apps: &[App]) -> Vec<App> — The Plume apps among `apps` that are open now.
-1918: fn open_among(apps: &[App], exes: &[String]) -> Vec<App> — The apps of `apps` that one of these running programs is: its own program, or the one an update set aside while it ran (`plume-mus
-1922: fn running_exes() -> Vec<String>
-1943: pub fn pc_name() -> String — This PC's name.
-1948: pub fn now() -> (i64, u32, u32, u32, u32, u32) — The local date and time now: (year, month, day, hour, minute, second).
-1964: pub fn unix_now() -> u64
+456: pub enum Class — Where a file of an app's folder stands.
+465: fn wild(p: &[char], s: &[char]) -> bool — `*` and `?` inside one name, without case.
+474: fn segs(p: &[&str], s: &[&str]) -> bool
+483: pub fn glob(pattern: &str, rel: &str) -> bool — A path relative to an app's folder (`/` between folders) against a pattern.
+488: fn any(patterns: &[&str], rel: &str) -> bool
+494: pub fn safe_rel(rel: &str) -> bool — A relative path that stays inside its folder on Windows: no `..`, no root or drive, no stream (`:`), no device name, no name Windo
+515: fn name_key(s: &str) -> Vec<u16> — A relative path as Windows' file system compares names: in its upper case, for every letter (É and é too, not only A to Z).
+531: fn under(base: &Path, rel: &str) -> PathBuf — Turns a checked relative path into a path under `base`.
+541: pub struct Found — One file found in an app's folder.
+549: pub struct Scan — What an app's folder holds now.
+558: Scan::pub fn size(&self, class: Class) -> u64
+562: Scan::pub fn taken(&self, extras: &[bool]) -> impl Iterator<Item = &Found> — The files that go into the file with these extras.
+569: Scan::pub fn has_data(&self) -> bool
+576: AppData::pub fn name(&self) -> &'static str — The display name.
+581: AppData::pub fn folder(&self, root: &Path) -> PathBuf — The app's folder under the Plume folder `root`.
+585: AppData::pub fn class(&self, rel: &str) -> Class
+604: AppData::pub fn allows(&self, rel: &str, extras: &[String]) -> bool — The file may be written back with these extras.
+612: AppData::pub fn scan(&self, root: &Path) -> Scan
+643: AppData::fn found(&self, rel: &str, size: u64, scan: &mut Scan)
+649: AppData::fn walk(&self, dir: &Path, rel: &str, scan: &mut Scan)
+677: pub fn entry(key: &str) -> Option<usize> — The line of the table for this key.
+684: pub enum Error
+703: Error::fn from(e: io::Error) -> Error
+710: pub const EXT: &str = "plumepack";
+711: const MAGIC: &[u8; 9] = b"PLUMEPACK";
+712: const END: &[u8; 8] = b"PLUMEEND";
+713: pub const FORMAT: u8 = 1;
+716: const PART: u8 = 2; — The format in the manifest of a file with a part of the apps' files: a Plume from before 2.0.0, which would set the whole of each
+717: const HEAD_PLAIN: usize = 12;
+718: const HEAD_SEALED: usize = HEAD_PLAIN + 12 + 16 + 7;
+719: const TRAILER: u64 = 8 + 8 + 32 + 8;
+721: const PIECE: u64 = 64 * 1024; — Plain text of one sealed piece.
+722: const TAG: u64 = 16;
+724: const DEFLATE_MAX: u64 = 8 << 20; — Files up to this size are tried with deflate (in memory);
+729: const MANIFEST_MAX: u64 = 256 << 20; — The largest manifest: about a million files (an entry is 150 to 300 bytes), far above a Plume folder with every message of a large
+731: const MANIFEST_MAX: u64 = 64 << 10;
+732: const BLOCK: usize = 1 << 20;
+736: pub const KDF: (u32, u32, u32) = (64 * 1024, 3, 1); — Argon2id (memory KiB, passes, lanes): Plume Passwords' setting.
+738: pub const KDF: (u32, u32, u32) = (1024, 1, 1);
+740: pub const MIN_PASSWORD: usize = 8; — The shortest password accepted.
+744: const KDF_MAX: (u32, u32, u32) = (256 * 1024, 8, 4); — The most a file may ask of Argon2id (memory KiB, passes, lanes): four times what Plume writes ([`KDF`]), so opening a crafted file
+746: fn derive(pw: &str, salt: &[u8], kdf: (u32, u32, u32)) -> Result<Zeroizing<[u8; 32]>, Error>
+757: fn stream(key: &[u8; 32], nonce: &[u8; 7]) -> StreamBE32<Aes256Gcm>
+762: struct Out — Writes the logical stream, sealed or not, and counts where it is.
+771: Out::fn new(f: fs::File, password: Option<&str>, kdf: (u32, u32, u32)) -> Result<Out, Error>
+792: Out::fn put(&mut self, data: &[u8]) -> Result<(), Error>
+811: Out::fn finish(mut self) -> Result<(), Error>
+823: struct In — Reads the logical stream at any place.
+832: In::fn piece(&mut self, i: u64) -> Result<&[u8], Error>
+848: In::fn read_at(&mut self, mut off: u64, mut buf: &mut [u8]) -> Result<(), Error>
+871: pub struct Info — Who made the file, and when.
+882: pub struct Plan — One app to save, and the extras chosen for it.
+889: pub struct Saved — What a save wrote: per app (line of the table, files, bytes, locked files left behind).
+894: fn hex(b: &[u8]) -> String
+898: fn unhex(s: &str) -> Option<[u8; 32]>
+910: pub fn part_of(dest: &Path) -> PathBuf — The file being written next to `dest` (renamed to `dest` once complete).
+918: pub fn save( — Writes the chosen apps of the Plume folder `root` into `dest`.
+943: fn write_pack(
+1042: pub struct PackFile — One file inside a pack.
+1055: pub struct PackApp — One app inside a pack.
+1065: PackApp::pub fn size(&self) -> u64
+1072: pub struct Pack — An opened `.plumepack`: what it holds, and what is needed to read it.
+1088: fn date(ms: u64) -> Option<SystemTime> — The date of a file, from the list of a pack: one that cannot be (0, tomorrow or later) is passed over.
+1094: type Head = (Vec<u8>, bool, (u32, u32, u32), [u8; 16], [u8; 7]); — The header of a file: (its length, sealed, KDF, salt, nonce).
+1096: fn read_head(f: &mut fs::File) -> Result<Head, Error>
+1122: pub fn sealed(path: &Path) -> Result<bool, Error> — The file asks for a password.
+1127: Pack::fn reader(&self) -> Result<In, Error>
+1148: Pack::pub fn open(path: &Path, password: Option<&str>) -> Result<Pack, Error> — Opens a file: refuses a foreign, damaged or newer one, and checks every name it holds.
+1272: Pack::fn extract(&self, r: &mut In, f: &PackFile, to: &Path, cancel: &AtomicBool, step: &mut dyn FnMut(u64)) -> Result<(), Error> — Writes one file of the pack to `to`, checking its size and SHA-256.
+1317: const STAGE: &str = ".restoring"; — The folder where a restore unpacks before anything is replaced.
+1321: pub fn tidy(root: &Path) — When Plume Suite opens: what a restore cut during its unpacking left (a power cut, a program ended) is deleted.
+1335: fn record_path(root: &Path) -> PathBuf
+1341: pub struct Record — What the last restore changed, for "Undo the last restore".
+1351: pub struct RecordApp
+1364: Record::pub fn load(root: &Path) -> Option<Record>
+1382: Record::fn save(&self, root: &Path) -> Result<(), Error>
+1396: Record::pub fn kept(&self, root: &Path) -> Vec<String> — Every kept folder that is still there (a plain name in the Plume folder).
+1402: fn write_record(root: &Path, bytes: &[u8]) -> Result<(), Error> — On the disk before anything moves: the files of the apps are found again through it.
+1413: struct Turn(windows::Win32::Foundation::HANDLE); — One restore or undo at a time in a Plume folder, whichever Plume Suite does it (one whose window is closed may still be finishing)
+1415: fn turn_name(root: &Path) -> windows::core::HSTRING
+1421: pub fn at_work(root: &Path) -> bool — A restore or an undo is at work in this Plume folder (or waits for its turn): its record says `unfinished` then, and nothing was i
+1431: Turn::fn take(root: &Path, cancel: &AtomicBool) -> Result<Turn, Error> — Waits for the turn, until `cancel`.
+1453: Turn::fn drop(&mut self)
+1462: fn aside_ok(name: &str) -> bool — The name of a kept folder: one plain name, nothing that climbs out.
+1467: pub fn aside_name(e: &AppData, stamp: &str) -> String — The folder that keeps an app's replaced files, next to the app's folder.
+1473: pub struct Restored — What a restore did.
+1480: fn make_dirs(d: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> — Creates the folder `d` and those above it that are missing;
+1493: fn remove_made(made: &[PathBuf]) — Removes the folders of `made` that are empty, deepest first (a folder that holds anything stays).
+1500: fn rel_to(root: &Path, p: &Path) -> Option<String> — `p` relative to the Plume folder, `/` between folders (None: not under it).
+1505: fn move_file(from: &Path, to: &Path, journal: &mut Vec<(PathBuf, PathBuf)>, made: &mut Vec<PathBuf>) -> Result<(), Error>
+1517: fn free_place(p: &Path) -> Result<(), Error> — Nothing is at `p`.
+1522: const SPARE: u64 = 256 << 20; — Room kept free on the disk after a restore has unpacked everything (Windows and the other programs need some).
+1525: fn free_space(dir: &Path) -> Option<u64> — The free space on the disk of `dir` for this user (None: unknown).
+1533: fn fits(need: u64, free: Option<u64>) -> bool — Unpacking `need` bytes leaves enough room on a disk with `free` bytes free.
+1540: pub fn restore(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str, cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<Restored, E — Puts the apps `chosen` (places in `pack.apps`) back into the Plume folder `root`.
+1548: pub fn restore_closed( — [`restore`], asking `open_now` which of the apps concerned are open right before the first file is moved (after the unpacking, whi
+1596: fn unpack(pack: &Pack, chosen: &[usize], stage: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64, u64)) -> Result<(), Error>
+1625: fn keep_here(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path) -> Result<(), Error> — A copy of the settings only: what describes this PC, and the secrets the copy was made without, are taken from the settings it wil
+1644: fn swap(pack: &Pack, chosen: &[usize], root: &Path, stage: &Path, stamp: &str) -> Result<Restored, Error> — Moves what would be replaced aside, and the unpacked files in.
+1679: fn missing(folder: &Path, d: &Path) -> Vec<PathBuf> — The parts of the relative path `d` that are not folders yet, outermost first.
+1686: fn plan_moves(pack: &Pack, chosen: &[usize], root: &Path, stamp: &str) -> Result<Record, Error> — What a restore will do, worked out before anything moves (the record of an unfinished one).
+1762: fn carry_out( — Moves the files as `record` planned, then writes what was done.
+1809: pub fn undo(root: &Path) -> Result<(), Error> — Puts back what the last restore replaced, and removes what it brought.
+1818: fn put_back(root: &Path) -> Result<(), Error> — [`undo`], for the one who has the turn.
+1873: pub fn forget_kept(root: &Path) -> Result<(), Error> — Deletes every kept folder (the last restore can no longer be undone).
+1892: pub fn folder_size(p: &Path) -> u64 — The size of a folder (for "kept copy: 12 MB").
+1906: pub fn root() -> PathBuf — The Plume folder: `%LOCALAPPDATA%\Plume`.
+1912: pub fn open_apps(apps: &[App]) -> Vec<App> — The Plume apps among `apps` that are open now.
+1923: fn open_among(apps: &[App], exes: &[String]) -> Vec<App> — The apps of `apps` that one of these running programs is: its own program, or the one an update set aside while it ran (`plume-mus
+1927: fn running_exes() -> Vec<String>
+1948: pub fn pc_name() -> String — This PC's name.
+1953: pub fn now() -> (i64, u32, u32, u32, u32, u32) — The local date and time now: (year, month, day, hour, minute, second).
+1969: pub fn unix_now() -> u64
 
 ## apps/suite/src/pages/repair.rs
 24: const CHECK: u16 = 1; — The page's places.
@@ -634,20 +636,19 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 128: Repair::fn download(&mut self, hub: &mut Hub, cx: &mut Cx) — Downloads the installer of this version again, in place of the missing or damaged copy.
 154: Repair::fn previous(&self) -> Option<&core::Previous> — The version before that can be gone back to (kept, unchanged, older than this one).
 158: Repair::fn go_back(&mut self, hub: &mut Hub, cx: &mut Cx)
-211: Repair::fn line_name(t: Target) -> &'static str
-222: Repair::fn line_text(t: Target, s: &LineState) -> (String, Tone) — What a line says, and whether it is bad news.
-238: Repair::fn kept_text(k: &Kept) -> (String, Tone)
-249: Repair::fn repairable(&self, s: &LineState) -> bool — The line `i` of the report can be repaired from here.
-255: Repair::fn status(&self) -> String
-275: struct Line — A line of the list: its name, what it says, its tone, and its button (place, label).
-283: enum Tone
-290: fn restart(cx: &mut Cx) — Starts this Plume Suite again once its window is closed (after going back: the older one).
-296: Repair::fn shown(&mut self, hub: &mut Hub, _cx: &mut Cx)
-303: Repair::fn intro(&self) -> &'static str
-309: Repair::fn paint(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
-445: Repair::fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx)
-485: Repair::fn state(&self) -> Value
-499: Repair::fn as_any(&mut self) -> &mut dyn Any
+213: Repair::fn line_name(t: Target) -> &'static str
+224: Repair::fn line_text(t: Target, s: &LineState) -> (String, Tone) — What a line says, and whether it is bad news.
+240: Repair::fn kept_text(k: &Kept) -> (String, Tone)
+251: Repair::fn repairable(&self, s: &LineState) -> bool — The line `i` of the report can be repaired from here.
+257: Repair::fn status(&self) -> String
+277: struct Line — A line of the list: its name, what it says, its tone, and its button (place, label).
+285: enum Tone
+292: Repair::fn shown(&mut self, hub: &mut Hub, _cx: &mut Cx)
+299: Repair::fn intro(&self) -> &'static str
+305: Repair::fn paint(&mut self, hub: &mut Hub, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32
+441: Repair::fn act(&mut self, n: u16, hub: &mut Hub, cx: &mut Cx)
+481: Repair::fn state(&self) -> Value
+495: Repair::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/suite/src/pages/repair_core.rs
 36: pub const FLAGS_SINCE: &str = "1.6.0"; — The first installer that understands `--list` and `--repair`.
@@ -1053,8 +1054,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 337: Wait::fn good_moment(&self, network: bool) -> Result<(), Quiet> — Attend que le moment convienne : personne en plein écran, une connexion, pas au compteur.
 366: Wait::fn unused(&self) -> bool — A good moment, and no Plume app shows a window.
 382: pub fn run(dark: bool) -> Result<Found, Quiet> — `plume-suite.exe --startup` : ce qu'il y a à montrer, ou pourquoi il n'y a rien.
-446: pub fn behind_current(hwnd: HWND) — Avant que la fenêtre ne se montre : derrière ce que la personne est en train de faire, s'il y a quelque chose.
-456: pub fn flash(hwnd: HWND) — Le bouton de la barre des tâches clignote (jusqu'à ce que la fenêtre passe devant).
+446: pub fn in_front(hwnd: HWND) -> bool — This window is the one the person is using.
+451: pub fn behind_current(hwnd: HWND) — Avant que la fenêtre ne se montre : derrière ce que la personne est en train de faire, s'il y a quelque chose.
+461: pub fn flash(hwnd: HWND) — Le bouton de la barre des tâches clignote (jusqu'à ce que la fenêtre passe devant).
 
 ## apps/suite/src/state.rs
 13: pub struct State
@@ -1127,32 +1129,33 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 602: Hub::pub fn update(&mut self)
 607: Hub::pub fn update_apps(&mut self, keys: Vec<&'static str>) — The update to the version found, for Plume Suite and the apps `keys` (none: every installed app).
 671: Hub::pub fn restart(&mut self, cx: &mut Cx) — Relance la nouvelle version une fois cette fenêtre fermée (`apps::relaunch`, à la fin de `main`).
-677: Hub::fn speak(&mut self, choice: Option<plume_ui::lang::Lang>) — The window speaks this language (None: Windows') from its next image on.
-685: Hub::pub fn take_settings(&mut self, cx: &mut Cx) — The settings file was replaced (a restore, its undo): the window takes its language and its look, as the other apps do when they o
-692: Hub::pub fn run(&mut self, i: usize, install: bool, cx: &mut Cx)
-750: Hub::pub fn borrowed_percent(&self, i: usize) -> Option<u32> — The percent of another card's download of the same tool, while this card waits for it (Music then Cut).
-760: Hub::pub fn fetch_tools(&mut self, i: usize, clicked: bool, cx: &mut Cx) — The tools (FFmpeg, yt-dlp) the app needs, fetched by its own `--install-tools` on another thread: first what is missing, then (not
-821: Hub::fn resume_tools(&mut self) — At the opening of the window: the apps whose tools were asked for here and did not all come (the window was closed during the down
-853: Hub::pub fn covered(&self) -> bool — Something is over the page: a menu, a dialog.
-857: Hub::fn dialog(&self) -> bool
-861: Hub::pub fn act(&mut self, id: Id, cx: &mut Cx)
-993: Hub::pub fn page_now(&self) -> Option<usize> — The page that shows (its place in `pages`), when the tab is not the list of apps.
-1002: Hub::pub fn with_page<R>(&mut self, k: usize, cx: &mut Cx, f: impl FnOnce(&mut dyn Page, &mut Hub, &mut Cx) -> R) -> Option<R> — Runs `f` on the page `k`, taken out of its slot for that time (so the page can use the window).
-1010: Hub::pub fn show_tab(&mut self, tab: Tab, sub: usize, cx: &mut Cx) — Shows a tab (and, for Settings, one of its pages): each tab keeps its scrolling.
-1038: Hub::pub fn page_hit(&mut self, r: Rect, n: u16) — A clickable place of the page that shows (only the part of the page that is in view).
-1046: Hub::pub fn page_st(&self, n: u16) -> parts::St — How the place `n` of the page is now, for the kit.
-1051: Hub::pub fn page_button(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, n: Option<u16>) — A button of the page (`n` None: shown, not clickable).
-1056: Hub::pub fn page_choices(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], chosen: usize, ns: &[u16]) — A few choices side by side in `r`, at the places `ns` of the page.
-1065: Hub::pub fn page_switch(&mut self, c: &mut Canvas, r: Rect, name: &str, on: bool, n: u16) — A switch alone, in the middle of `r`;
-1071: Hub::pub fn toggle(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, on: bool, n: u16) -> f32 — A switch and its text, clickable as the place `n` of the page.
-1082: Hub::pub fn ask(&mut self, text: String, ok: &str, danger: bool, n: u16) — Opens a dialog over the window: `text` is a title, an empty line, then the explanation;
-1087: Hub::fn paint_tab(&mut self, c: &mut Canvas, area: Rect) — Today or a page of Settings: its title and the line that explains it, then the page itself, which scrolls.
-1119: Hub::fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1170: Hub::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1176: Hub::fn event(&mut self, ev: Event, cx: &mut Cx)
-1344: Hub::fn area(&self, p: Pt) -> Area
-1354: Hub::fn cursor(&self, p: Pt) -> Cursor
-1363: Hub::fn as_any(&mut self) -> &mut dyn Any
+676: Hub::pub fn reopen(&mut self, args: &[&'static str], cx: &mut Cx) — Closes this window and opens Plume Suite again: in its place, or behind what the person went on to do meanwhile.
+682: Hub::fn speak(&mut self, choice: Option<plume_ui::lang::Lang>) — The window speaks this language (None: Windows') from its next image on.
+690: Hub::pub fn take_settings(&mut self, cx: &mut Cx) — The settings file was replaced (a restore, its undo): the window takes its language and its look, as the other apps do when they o
+697: Hub::pub fn run(&mut self, i: usize, install: bool, cx: &mut Cx)
+759: Hub::pub fn borrowed_percent(&self, i: usize) -> Option<u32> — The percent of another card's download of the same tool, while this card waits for it (Music then Cut).
+769: Hub::pub fn fetch_tools(&mut self, i: usize, clicked: bool, cx: &mut Cx) — The tools (FFmpeg, yt-dlp) the app needs, fetched by its own `--install-tools` on another thread: first what is missing, then (not
+830: Hub::fn resume_tools(&mut self) — At the opening of the window: the apps whose tools were asked for here and did not all come (the window was closed during the down
+862: Hub::pub fn covered(&self) -> bool — Something is over the page: a menu, a dialog.
+866: Hub::fn dialog(&self) -> bool
+870: Hub::pub fn act(&mut self, id: Id, cx: &mut Cx)
+1002: Hub::pub fn page_now(&self) -> Option<usize> — The page that shows (its place in `pages`), when the tab is not the list of apps.
+1011: Hub::pub fn with_page<R>(&mut self, k: usize, cx: &mut Cx, f: impl FnOnce(&mut dyn Page, &mut Hub, &mut Cx) -> R) -> Option<R> — Runs `f` on the page `k`, taken out of its slot for that time (so the page can use the window).
+1019: Hub::pub fn show_tab(&mut self, tab: Tab, sub: usize, cx: &mut Cx) — Shows a tab (and, for Settings, one of its pages): each tab keeps its scrolling.
+1047: Hub::pub fn page_hit(&mut self, r: Rect, n: u16) — A clickable place of the page that shows (only the part of the page that is in view).
+1055: Hub::pub fn page_st(&self, n: u16) -> parts::St — How the place `n` of the page is now, for the kit.
+1060: Hub::pub fn page_button(&mut self, c: &mut Canvas, r: Rect, label: &str, primary: bool, n: Option<u16>) — A button of the page (`n` None: shown, not clickable).
+1065: Hub::pub fn page_choices(&mut self, c: &mut Canvas, r: Rect, labels: &[&str], chosen: usize, ns: &[u16]) — A few choices side by side in `r`, at the places `ns` of the page.
+1074: Hub::pub fn page_switch(&mut self, c: &mut Canvas, r: Rect, name: &str, on: bool, n: u16) — A switch alone, in the middle of `r`;
+1080: Hub::pub fn toggle(&mut self, c: &mut Canvas, x: f32, y: f32, label: &str, on: bool, n: u16) -> f32 — A switch and its text, clickable as the place `n` of the page.
+1091: Hub::pub fn ask(&mut self, text: String, ok: &str, danger: bool, n: u16) — Opens a dialog over the window: `text` is a title, an empty line, then the explanation;
+1096: Hub::fn paint_tab(&mut self, c: &mut Canvas, area: Rect) — Today or a page of Settings: its title and the line that explains it, then the page itself, which scrolls.
+1128: Hub::fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1179: Hub::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1185: Hub::fn event(&mut self, ev: Event, cx: &mut Cx)
+1353: Hub::fn area(&self, p: Pt) -> Area
+1363: Hub::fn cursor(&self, p: Pt) -> Cursor
+1372: Hub::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/suite/src/versions.rs
 28: pub enum Source — Where an app's update comes from.
@@ -1174,36 +1177,41 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 233: Hub::pub fn versions_json(&self) -> serde_json::Value
 
 ## apps/suite/src/video.rs
-35: type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
-36: type CreateAttributes = unsafe extern "system" fn(*mut *mut c_void, u32) -> HRESULT;
-37: type Proc = unsafe extern "system" fn() -> isize;
-41: fn media() -> Option<CreateAttributes> — Media Foundation, started once for the life of the program: its maker of attribute stores.
-58: struct Notify — The Media Engine needs someone to tell its events to.
-62: unsafe extern "system" fn query(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT
-78: unsafe extern "system" fn add_ref(_: *mut c_void) -> u32
-82: unsafe extern "system" fn release(_: *mut c_void) -> u32
-86: unsafe extern "system" fn event(_: *mut c_void, _event: u32, _param1: usize, _param2: u32) -> HRESULT
-90: static VTBL: IMFMediaEngineNotify_Vtbl =
-92: static NOTIFY: Notify = Notify { vtbl: &VTBL };
-97: pub struct Player — One video, opened from a file on this PC.
-113: Player::pub fn open(path: &Path, volume: f64, muted: bool) -> Option<Player> — Opens `path`, silent or at `volume` (0 to 1), without playing it.
-140: Player::pub fn play(&self)
-146: Player::pub fn pause(&self)
-152: Player::pub fn paused(&self) -> bool
-156: Player::pub fn ended(&self) -> bool
-161: Player::pub fn playing(&self) -> bool — Playing now: neither paused nor at the end.
-166: Player::pub fn ready(&self) -> bool — Its size and length are known.
-171: Player::pub fn failed(&self) -> bool — The engine gave up on the file (not a video it can decode, damaged on the way).
-175: Player::pub fn has_video(&self) -> bool
-180: Player::pub fn size(&self) -> (u32, u32) — The size of its pictures, in pixels (0 while unknown).
-189: Player::pub fn position(&self) -> f64 — Seconds from the start.
-195: Player::pub fn duration(&self) -> f64 — Seconds (0 while unknown).
-200: Player::pub fn seek(&self, t: f64)
-214: Player::pub fn set_volume(&self, volume: f64, muted: bool)
-223: Player::pub fn sound(&self) -> (f64, bool) — What the engine really plays at (the tests check that they stay silent).
-228: Player::pub fn tick(&mut self) -> bool — Takes the newest frame if there is one;
-255: Player::pub fn with_pixels<R>(&self, f: impl FnOnce(u32, u32, u32, &[u8]) -> R) -> Option<R> — The last frame's pixels (BGRA, opaque), row after row: width, height, stride, bytes.
-272: Player::fn drop(&mut self)
+41: type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
+42: type CreateAttributes = unsafe extern "system" fn(*mut *mut c_void, u32) -> HRESULT;
+43: type Proc = unsafe extern "system" fn() -> isize;
+47: fn media() -> Option<CreateAttributes> — Media Foundation, started once for the life of the program: its maker of attribute stores.
+64: struct Notify — The Media Engine needs someone to tell its events to.
+68: unsafe extern "system" fn query(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT
+84: unsafe extern "system" fn add_ref(_: *mut c_void) -> u32
+88: unsafe extern "system" fn release(_: *mut c_void) -> u32
+92: unsafe extern "system" fn event(_: *mut c_void, _event: u32, _param1: usize, _param2: u32) -> HRESULT
+96: static VTBL: IMFMediaEngineNotify_Vtbl =
+98: static NOTIFY: Notify = Notify { vtbl: &VTBL };
+103: pub struct Player — One video, opened from a file on this PC.
+119: struct Owed — Another time was asked for, and its picture has not come.
+130: const NEAR: f64 = 0.15; — A picture this near the time asked for is the one of it (a claim may be a few pictures further).
+134: Owed::fn paid_by(&self, pts: i64) -> bool — The picture of `pts` (ticks of 100 ns) is the one asked for, not a late one of a time asked for before it.
+142: Player::pub fn open(path: &Path, volume: f64, muted: bool) -> Option<Player> — Opens `path`, silent or at `volume` (0 to 1), without playing it.
+169: Player::pub fn play(&self)
+175: Player::pub fn pause(&self)
+181: Player::pub fn paused(&self) -> bool
+185: Player::pub fn ended(&self) -> bool
+190: Player::pub fn playing(&self) -> bool — Playing now: neither paused nor at the end.
+195: Player::pub fn ready(&self) -> bool — Its size and length are known.
+200: Player::pub fn failed(&self) -> bool — The engine gave up on the file (not a video it can decode, damaged on the way).
+204: Player::pub fn has_video(&self) -> bool
+209: Player::pub fn size(&self) -> (u32, u32) — The size of its pictures, in pixels (0 while unknown).
+218: Player::pub fn position(&self) -> f64 — Seconds from the start.
+224: Player::pub fn duration(&self) -> f64 — Seconds (0 while unknown).
+229: Player::pub fn seek(&self, t: f64)
+246: Player::pub fn owing(&self) -> bool — Paused, and the picture of the time asked for has not come: the window goes on asking for it.
+253: Player::fn claim(&self) — In pause, the engine sometimes says it is at the time asked for before the picture is decoded (a slow processor), and then never g
+267: Player::pub fn set_volume(&self, volume: f64, muted: bool)
+276: Player::pub fn sound(&self) -> (f64, bool) — What the engine really plays at (the tests check that they stay silent).
+281: Player::pub fn tick(&mut self) -> bool — Takes the newest frame if there is one;
+320: Player::pub fn with_pixels<R>(&self, f: impl FnOnce(u32, u32, u32, &[u8]) -> R) -> Option<R> — The last frame's pixels (BGRA, opaque), row after row: width, height, stride, bytes.
+337: Player::fn drop(&mut self)
 
 ## apps/suite/src/video_slide.rs
 40: pub const VIDEO_TIMER: usize = 3;
@@ -1229,33 +1237,33 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 203: Hub::pub fn has_video(&self) -> bool — The version on the screen has a video: it is the first slide.
 208: Hub::pub fn on_video_slide(&self) -> bool — The video's slide shows (or its large view).
 213: Hub::pub fn video_busy(&self) -> bool — The video holds the screen: it downloads, opens or plays (the automatic advance waits).
-218: Hub::pub fn video_animating(&self) -> bool — Drawn at the screen's pace: a video playing or opening, or just after a seek or a pause (its frame comes).
-223: Hub::pub fn video_message(&self) -> Option<String> — What the slide says over its picture, if anything (also for the tests).
-239: Hub::fn engine_sound(&self) -> (f64, bool) — The volume and the mute the engine must use (always silent in tests).
-246: Hub::pub fn video_toggle(&mut self, cx: &mut Cx) — The click on the video, its button, Space: downloads it and plays it, pauses it, plays it again from the start.
-272: Hub::fn video_begin(&mut self) — Downloads the video (or takes the one kept on this PC), on another thread.
-308: Hub::fn video_progress(&mut self, number: u64, got: u64, total: Option<u64>, cx: &mut Cx)
-316: Hub::fn video_fetched(&mut self, number: u64, r: Result<PathBuf, VideoError>, cx: &mut Cx) — The file is on this PC and its frame was checked: Media Foundation opens it.
-339: Hub::pub fn video_poll(&mut self) -> bool — Follows the engine: opened (then it plays, if its slide shows), or given up (then the slide says so).
-369: Hub::pub fn video_tick(&mut self, cx: &mut Cx) — Every quarter of a second while the video exists: it pauses when the window is minimized or hidden.
-380: Hub::pub fn video_pause(&mut self) — Pauses the video if it plays (the slide is left, the window hidden).
-390: Hub::pub fn video_stop(&mut self) — The screen closes (or shows another version): the video stops, its download too.
-395: Hub::fn video_sound_set(&mut self, volume: f64, muted: bool)
-403: Hub::fn video_mute(&mut self)
-409: Hub::fn video_seek(&mut self, t: f64)
-418: Hub::fn video_seek_by(&mut self, dt: f64)
-425: Hub::fn video_large(&mut self, on: bool)
-434: Hub::pub fn video_act(&mut self, id: Id, cx: &mut Cx) — A click on one of its buttons.
-453: Hub::pub fn video_key(&mut self, vk: u16, cx: &mut Cx) -> bool — Its keys, on its slide or in the large view: Space or K plays and pauses, M the sound, F the large view, J and L five seconds back
-484: Hub::pub fn video_mouse(&mut self, ev: &Event, cx: &mut Cx) -> bool — Its mouse: the drags of the seek bar and of the volume, the pointer that brings the controls back, and its timer.
-535: Hub::fn video_drag_to(&mut self, x: f32)
-554: Hub::pub fn paint_video_picture(&mut self, c: &mut Canvas, q: Rect) — The picture of the video's slide: the frame playing, else the poster, else the logo on the accent.
-572: Hub::fn paint_frame(&mut self, c: &mut Canvas, q: Rect) -> bool — The newest frame, whole inside `q` (black bands around).
-615: Hub::pub fn paint_video_overlay(&mut self, c: &mut Canvas, q: Rect) — What lies over the video's slide at rest (after its picture's hit): its button, its progress, its sentence, or its controls.
-619: Hub::fn paint_video_over(&mut self, c: &mut Canvas, q: Rect)
-666: Hub::fn pill(&mut self, c: &mut Canvas, q: Rect, text: &str, icon: Option<&icons::Icon>, button: bool, progress: Option<Option<f32>>) -> Rect — A rounded label in the middle of `q`, an icon before it (the accent: a button);
-718: Hub::fn paint_controls(&mut self, c: &mut Canvas, q: Rect) — The controls along the bottom of the picture: play / pause, the time, the seek bar, the sound and its volume, the large view.
-796: Hub::pub fn paint_video_large(&mut self, c: &mut Canvas, cx: &PaintCx) — The large view: the video fills the window under its title bar, on black, with the same controls.
+219: Hub::pub fn video_animating(&self) -> bool — Drawn at the screen's pace: a video playing or opening, or just after a seek or a pause (its frame comes;
+224: Hub::pub fn video_message(&self) -> Option<String> — What the slide says over its picture, if anything (also for the tests).
+240: Hub::fn engine_sound(&self) -> (f64, bool) — The volume and the mute the engine must use (always silent in tests).
+247: Hub::pub fn video_toggle(&mut self, cx: &mut Cx) — The click on the video, its button, Space: downloads it and plays it, pauses it, plays it again from the start.
+273: Hub::fn video_begin(&mut self) — Downloads the video (or takes the one kept on this PC), on another thread.
+309: Hub::fn video_progress(&mut self, number: u64, got: u64, total: Option<u64>, cx: &mut Cx)
+317: Hub::fn video_fetched(&mut self, number: u64, r: Result<PathBuf, VideoError>, cx: &mut Cx) — The file is on this PC and its frame was checked: Media Foundation opens it.
+340: Hub::pub fn video_poll(&mut self) -> bool — Follows the engine: opened (then it plays, if its slide shows), or given up (then the slide says so).
+371: Hub::pub fn video_tick(&mut self, cx: &mut Cx) — Every quarter of a second while the video exists: it pauses when the window is minimized or hidden, and the picture of a seek that
+383: Hub::pub fn video_pause(&mut self) — Pauses the video if it plays (the slide is left, the window hidden).
+393: Hub::pub fn video_stop(&mut self) — The screen closes (or shows another version): the video stops, its download too.
+398: Hub::fn video_sound_set(&mut self, volume: f64, muted: bool)
+406: Hub::fn video_mute(&mut self)
+412: Hub::fn video_seek(&mut self, t: f64)
+421: Hub::fn video_seek_by(&mut self, dt: f64)
+428: Hub::fn video_large(&mut self, on: bool)
+437: Hub::pub fn video_act(&mut self, id: Id, cx: &mut Cx) — A click on one of its buttons.
+456: Hub::pub fn video_key(&mut self, vk: u16, cx: &mut Cx) -> bool — Its keys, on its slide or in the large view: Space or K plays and pauses, M the sound, F the large view, J and L five seconds back
+487: Hub::pub fn video_mouse(&mut self, ev: &Event, cx: &mut Cx) -> bool — Its mouse: the drags of the seek bar and of the volume, the pointer that brings the controls back, and its timer.
+538: Hub::fn video_drag_to(&mut self, x: f32)
+557: Hub::pub fn paint_video_picture(&mut self, c: &mut Canvas, q: Rect) — The picture of the video's slide: the frame playing, else the poster, else the logo on the accent.
+575: Hub::fn paint_frame(&mut self, c: &mut Canvas, q: Rect) -> bool — The newest frame, whole inside `q` (black bands around).
+618: Hub::pub fn paint_video_overlay(&mut self, c: &mut Canvas, q: Rect) — What lies over the video's slide at rest (after its picture's hit): its button, its progress, its sentence, or its controls.
+622: Hub::fn paint_video_over(&mut self, c: &mut Canvas, q: Rect)
+669: Hub::fn pill(&mut self, c: &mut Canvas, q: Rect, text: &str, icon: Option<&icons::Icon>, button: bool, progress: Option<Option<f32>>) -> Rect — A rounded label in the middle of `q`, an icon before it (the accent: a button);
+721: Hub::fn paint_controls(&mut self, c: &mut Canvas, q: Rect) — The controls along the bottom of the picture: play / pause, the time, the seek bar, the sound and its volume, the large view.
+799: Hub::pub fn paint_video_large(&mut self, c: &mut Canvas, cx: &PaintCx) — The large view: the video fills the window under its title bar, on black, with the same controls.
 
 ## apps/suite/src/weekly.rs
 26: pub const SETTING: &str = "weekly_backup"; — The choice, in Plume Suite's settings.
@@ -1292,17 +1300,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 222: Hub::pub fn welcome_state(&self) -> Value — For the test hook: what the screen shows and chooses.
 
 ## apps/suite/tests/fake_setup.rs
-6: fn main()
+7: fn main()
 
 ## apps/suite/tests/test_apps_page.py
-22: def check(what, ok, got=None):
-41: def calls():
-46: def fail_on(key):
-59: def h(cmd, **more):
-64: def hits():
-68: def press(i, app=None, **more):
-74: def idle(timeout=40):
-88: def of(ids, i):
+23: def check(what, ok, got=None):
+42: def calls():
+47: def fail_on(key):
+60: def h(cmd, **more):
+65: def hits():
+69: def press(i, app=None, **more):
+75: def idle(timeout=40):
+89: def of(ids, i):
 
 ## apps/suite/tests/test_installer_windows.py
 40: def check(label, ok, extra=""):
@@ -1390,3 +1398,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 193: def programs():
 197: def main():
 281: def back_to_a():
+
+## apps/suite/tests/test_video.py
+36: def check(label, ok, extra=""):
+53: class Feed(http.server.BaseHTTPRequestHandler):
+54: def log_message(self, *a):
+57: def reply(self, data, code=200, head=()):
+68: def do_GET(self):
+95: class Ui:
+96: def __init__(self):
+108: def cmd(self, c, **more):
+113: def wait(self, pred, what, timeout=20):
+123: def second(self):

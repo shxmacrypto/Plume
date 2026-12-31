@@ -209,6 +209,8 @@ fn state(app: &mut App) -> Value {
         "checking": app.checking,
         "report": app.report.as_ref().map(|r| json!({ "found": r.found.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(), "know": r.know.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(), "fine": r.fine.len(), "unread": r.unread.len() })),
         "limits": app.limits.iter().map(|r| r.to_vec()).collect::<Vec<_>>(),
+        "modes": app.modes,
+        "plan_has_modes": app.plan_has_modes,
         "expanded": app.expanded.iter().collect::<Vec<_>>(),
         "settings": serde_json::to_value(&app.set).unwrap_or_default(),
         "scroll": app.scroll(),

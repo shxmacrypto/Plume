@@ -18,6 +18,7 @@ Paths start at `apps/cut/src/`.
 - **Read a media through `source::input`, not `Media::path`,** wherever FFmpeg is given a file: a HEIC, a photo turned by its camera or one in Display P3 is read from its PNG. `source::look` must have run for it (`App::asset_workers`, `export::run`).
 - **A command line stays short.** Windows takes 32 767 characters: a run holds at most 48 clips (`render::CLIPS`, `play_to`, `parts`). Never plan the whole of a project for a run without going through them.
 - **A photo is read once and repeated by the graph** (`render::still`), never with `-loop 1`, which some picture readers do not know.
+- **A sound is never read from its middle alone** (`render::LEAD`), else each cut has a small hole.
 - **`setpts` drops what follows the point.** 1.333333 s at 30 frames a second is frame 39.99999: a clip moved without `round` (`render::moved`) comes one frame early and leaves a black one before the next cut; and what is laid over the film is enabled half a frame early (`render::since`). Test `a_film_made_in_parts_is_whole` looks at every frame.
 - **The box of a text on screen is what was drawn** (`App::text_boxes`), so a click finds the text it sees.
 - **Late answers are dropped**: `imported`, `found_media` and `asset_workers` compare `generation`.
@@ -30,7 +31,7 @@ Paths start at `apps/cut/src/`.
 | FFmpeg for preview and export, not Media Foundation | same decoders and filters as the export, out of process, simple pipes (`preview.rs` module comment) |
 | Paused preview = one exact frame per clip composed by the window | handles and sliders answer at once (README) |
 | Newest frame request replaces the queue (`Grabber::want`) | scrubbing never queues up (module comment) |
-| Sound clock paces the pictures while playing | `Player::elapsed` uses waveOut's played bytes |
+| Sound clock paces the pictures while playing | `Player::elapsed` uses waveOut's played bytes; without sound, the PC's clock from the first picture (`Player::tick`), as FFmpeg may be long to start |
 | Each FFmpeg run in its own temp folder with `graph.txt` | nothing needs escaping (`render.rs` module comment) |
 | Media paths saved relative and absolute | a project folder can be moved to another PC (`project.rs` module comment) |
 | Paths on foreign shares or device paths never probed | opening a received project must not make Windows connect to a server and offer the sign-in (`trusted` comment) |

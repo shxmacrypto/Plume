@@ -26,15 +26,27 @@ pub struct ClipBg {
     pub soft: bool,
     /// When its first picture was drawn.
     pub seen: Option<std::time::Instant>,
+    /// It is shorter than its song and over: since when (the cover comes back).
+    pub over: Option<std::time::Instant>,
+    /// Since when nobody sees it.
+    away: Option<std::time::Instant>,
 }
+
+/// A video nobody sees is closed after this long (Windows keeps 200 MB of pictures for one, even paused); opened again
+/// from the cache when it is wanted.
+const CLOSE_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
 
 impl ClipBg {
     fn new(key: String, height: u32, state: ClipState) -> ClipBg {
-        ClipBg { key, height, state, soft: false, seen: None }
+        ClipBg { key, height, state, soft: false, seen: None, away: None, over: None }
     }
 
-    /// How much of it is shown now (a late one fades in from its first picture), fewer animations: quickly.
+    /// How much of it is shown now (a late one fades in from its first picture, one that is over fades out), fewer
+    /// animations: quickly.
     pub fn alpha(&self, reduced: bool) -> f32 {
+        if let Some(t) = self.over {
+            return 1.0 - super::anim::ramp(t.elapsed().as_secs_f32(), 0.0, if reduced { 0.16 } else { 0.8 });
+        }
         if !self.soft {
             return 1.0;
         }
@@ -140,6 +152,12 @@ impl App {
         self.clip_ahead(height);
         let (pos, playing) = self.clip_clock(&t.key);
         let Some(bg) = self.clip.as_mut() else { return };
+        if visible {
+            bg.away = None;
+        } else if bg.away.get_or_insert_with(std::time::Instant::now).elapsed() > CLOSE_AFTER {
+            self.clip = None;
+            return;
+        }
         let ClipState::Ready(c) = &mut bg.state else { return };
         if c.failed() {
             self.clip_note(format!("clip unreadable {}", t.key));
@@ -151,6 +169,12 @@ impl App {
         }
         // where the song is in the video (before its music starts there: its first picture waits)
         let want = c.wanted(pos);
+        // (a clip cut shorter than its song: its last picture is not left there for the rest of it)
+        let end = c.duration();
+        let over = end > 0.0 && want > end + 0.5 && t.dur - pos > 8.0;
+        if over != bg.over.is_some() {
+            bg.over = over.then(std::time::Instant::now);
+        }
         if !visible || !playing || want < 0.0 {
             if !c.paused() {
                 c.pause();

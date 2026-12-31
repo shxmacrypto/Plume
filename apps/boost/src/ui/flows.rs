@@ -36,6 +36,7 @@ const LATE_RESET: u64 = 5;
 pub enum Pending {
     Apply { ids: Vec<&'static str>, offs: Vec<&'static str>, restore: bool },
     Limit { setting: &'static str, ac: bool, val: u32 },
+    Mode { ac: bool, mode: &'static str },
     Attrib { setting: &'static str, val: u32 },
     GpuTry { card: String, tuning: Tuning },
     GpuStock { card: String },
@@ -48,6 +49,7 @@ impl Pending {
         match self {
             Pending::Apply { ids, offs, .. } => (Why::Apply, [ids.as_slice(), offs.as_slice()].concat().join(", ")),
             Pending::Limit { setting, .. } | Pending::Attrib { setting, .. } => (Why::Processor, crate::engine::setting_name(setting).to_string()),
+            Pending::Mode { .. } => (Why::Processor, crate::engine::mode_title().to_string()),
             Pending::GpuTry { card, .. } | Pending::GpuStock { card } => (Why::Gpu, card.clone()),
             Pending::UndoAll => (Why::UndoAll, String::new()),
             Pending::Restore { dir } => (Why::Restore, dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
@@ -231,6 +233,7 @@ impl App {
             let out: Result<Done, Fail> =
                 match &p {
                     Pending::Limit { setting, ac, val } => e.set_power(setting, *ac, *val).map(|_| Done::Plain),
+                    Pending::Mode { ac, mode } => e.set_mode(*ac, mode).map(|_| Done::Plain),
                     // the processor settings Plume Boost manages are shown or hidden together
                     Pending::Attrib { val, .. } => snapshot::ATTRIB_SETTINGS.iter().try_for_each(|s| e.set_attrib(s, *val)).map(|_| Done::Plain),
                     Pending::GpuTry { card, tuning } => under_guard(&be, &[card], true, || e.set_gpu(card, tuning))

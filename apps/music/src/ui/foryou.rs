@@ -121,7 +121,8 @@ struct Taste {
 impl App {
     /// The songs the person keeps (not those only seen in a search or a radio).
     fn kept(&self) -> (HashSet<&str>, Vec<(&Track, bool)>) {
-        let in_pl: HashSet<&str> = self.lib.playlists.iter().flat_map(|p| p.tracks.iter().map(|k| k.as_str())).collect();
+        // (a smart playlist holds what the library already has: it says nothing more of the person's taste)
+        let in_pl: HashSet<&str> = self.lib.playlists.iter().filter(|p| p.smart.is_none()).flat_map(|p| p.tracks.iter().map(|k| k.as_str())).collect();
         let kept = self
             .lib
             .tracks

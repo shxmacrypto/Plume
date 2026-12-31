@@ -12,9 +12,12 @@ Read this when you need a path, a file format, a registry value or a setting key
 | `vault-unsaved.ppw` | `vault::unsaved_path` | the same sealed file | `Vault::put` | when the vault's own file cannot be written; removed at the next good save; read at start if newer than the vault |
 | `copies\vault-{yyyymmdd}-{hhmmss}.ppw` | `copies::dir` | the same sealed file, as it was before the change | `copies::before_write`, `copies::keep` | first change of a day, and before going back to a copy; the last 10 are kept |
 | `vault-damaged-{n}.ppw` | `copies::put_back` | what could not be opened | "Use this copy" on the lock screen | never removed by the app |
+| `vault-other-{n}.ppw` | `Vault::keep_other` | another vault found in place of this one | `Vault::write` | never removed by the app |
 | `vault.ppw.tmp` | — | the same bytes | `write_atomic` | for a moment before the rename |
+| `form.bin` | `settings::form_path` | a form being filled, sealed with the data key (`Vault::set_aside`) | `Event::EndSession` | when Windows closes the session (or Plume Suite replaces the program) with something typed and not saved; read and removed at the next unlock |
 | `hello.bin` | `settings::hello_path` | DPAPI blob of the 32-byte data key | `hello::enable` | Hello turned on; master password changed while on |
 | `settings.json` | `Settings::file` | pretty JSON of `Settings` | `Settings::save` via `write_atomic` | every settings change, generator option change, slider release |
+| CSV files `*.csv` | user's choice, never in the data folder | **in clear**, `csv::write` | `App::export_csv` | Settings, "Move to another password manager", after the master password |
 | backups `*.ppw` | user's choice | same as the vault | `App::export_backup` | Settings, "Export…" |
 
 Default backup name: `Plume Passwords backup {yyyy-mm-dd}.ppw` (UTC date, `paint::date`), filter `*.ppw`.

@@ -121,10 +121,10 @@ Same legend as [settings-core.md](settings-core.md). `dm` = [Ultra-light, Full].
 | `qr` | sw | dm `[true,true]` | | QR code of the page (drawn by the interface) | `ui/feat_tools.js` |
 | `qrShow` | seg | `hover` | `hover`, `always` | Button visibility | UI |
 | `qrSize` | num | `256` | 128–512 step 32 px | QR size | UI |
-| `export` | sw | `true` | | Export page as PDF or Markdown | `App::export` |
+| `export` | sw | `true` | | Export page as PDF, Markdown or picture (a picture only from the menu, never the default format) | `App::export` |
 | `expFmt` | seg | `pdf` | `pdf`, `md` | Default format | same |
 | `expImg` | sw | `true` | | Images in Markdown | page.js `mdExport` |
-| `expAsk` | sw | `true` | | Save dialog; off → `expDir` or `%USERPROFILE%\Downloads`, free name `title (2).pdf` | `App::export_target` |
+| `expAsk` | sw | `true` | | Save dialog; off → `expDir` or the Downloads folder, free name `title (2).pdf` | `App::export_target` |
 | `expDir` | text | `""` | folder | Export folder | same |
 | `readLater` | sw | `true` | | Read later (offline copy) | `App::rl_save` |
 | `rlImages` | sw | `true` | | Download up to 40 images (< 8 MB each, public hosts only) | `tools07::rl_write` |

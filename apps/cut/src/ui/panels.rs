@@ -45,7 +45,7 @@ impl App {
         self.hits.clear();
         c.clear(p.bg);
         let (w, h) = (cx.w, cx.h);
-        self.advance_play(cx);
+        cx.animate |= self.advance_play();
         let mut fields: Vec<(&'static str, Rect)> = Vec::new();
         self.paint_top(c, w, cx.active);
         match self.screen {
@@ -75,43 +75,51 @@ impl App {
         }
         self.paint_menus(c, w, h);
         if let Some((text, _)) = self.toast.clone() {
-            let r = c.toast(w, h, None, &text, &Hit::Toast);
-            self.hits.add(r, Hit::Toast);
+            if self.toast_file.is_some() {
+                let show = Hit::Action("toast_show");
+                let (r, q) = c.toast_act(w, h, None, &text, tr("Show in folder"), self.st(&show), &Hit::Toast, &show);
+                self.hits.add(r, Hit::Toast);
+                self.hits.add(q, show);
+            } else {
+                let r = c.toast(w, h, None, &text, &Hit::Toast);
+                self.hits.add(r, Hit::Toast);
+            }
         }
         self.place_edit(&fields);
     }
 
-    /// Moves the playhead while playing or shuttling.
-    fn advance_play(&mut self, cx: &mut PaintCx) {
+    /// Moves the playhead while playing or shuttling; `true`: it goes on.
+    pub fn advance_play(&mut self) -> bool {
+        let mut more = false;
         if let Some(pl) = &mut self.player {
             let (f, ended) = pl.tick();
             self.playhead = f;
             if let Some(v) = &self.voice {
                 // the voice goes on over the parts of a long edit, and past its end
                 if ended {
-                    let (at, more) = (v.at + (v.seconds() * self.project.fps()) as i64, pl.more);
+                    let (at, next) = (v.at + (v.seconds() * self.project.fps()) as i64, pl.more);
                     pl.stop();
                     let (w, h) = self.play_size();
-                    self.player = if more { Player::start(&self.project, at, w, h, true) } else { None };
+                    self.player = if next { Player::start(&self.project, at, w, h, true) } else { None };
                     self.playhead = at;
                 }
-                cx.animate = true;
+                more = true;
             } else if ended && pl.more {
                 // a long edit plays a part at a time
                 self.playhead = pl.from + pl.len;
                 let (w, h) = self.play_size();
                 self.stop_play();
                 self.player = Player::start(&self.project, self.playhead, w, h, super::muted());
-                cx.animate = true;
+                more = true;
             } else if ended {
                 self.stop_play();
                 self.playhead = self.project.duration();
             } else {
-                cx.animate = true;
+                more = true;
             }
         } else if let Some(v) = &self.voice {
             self.playhead = v.at + (v.seconds() * self.project.fps()) as i64;
-            cx.animate = true;
+            more = true;
         } else if self.shuttle != 0.0 {
             let (at, from) = self.shuttle_at;
             let f = from + (at.elapsed().as_secs_f64() * self.shuttle) as i64;
@@ -120,9 +128,10 @@ impl App {
             if f <= 0 || f >= end {
                 self.shuttle = 0.0;
             } else {
-                cx.animate = true;
+                more = true;
             }
         }
+        more
     }
 
     // ───────────────────────── controls ─────────────────────────
@@ -175,6 +184,7 @@ impl App {
     fn paint_menus(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let Some(menu) = self.menu else { return };
         let under = |r: Rect| pt(r.x, r.bottom() + 6.0);
+        let words: String;
         let (at, items, ids): (_, Vec<MenuItem>, Vec<Hit>) = match menu {
             super::Menu::Lang(hi) => {
                 let cur = lang_index(&self.set.lang);
@@ -230,6 +240,30 @@ impl App {
                 let (items, ids) = list.into_iter().unzip();
                 (under(from), items, ids)
             }
+            super::Menu::Media(id, at) => {
+                let Some(m) = self.project.media(id) else {
+                    self.menu = None;
+                    return;
+                };
+                let n = self.project.clips_of(id).len();
+                words = if n == 0 { tr("Remove from the project").to_string() } else { fill(tr("Remove with its clips ({})"), &[&n.to_string()]) };
+                let item = |icon, label, what| (MenuItem { icon: Some(icon), ..MenuItem::new(label) }, Hit::MediaMenu(what, id));
+                let mut list = vec![];
+                if m.missing {
+                    list.push(item(&icons::SEARCH, tr("Find…"), "find"));
+                } else {
+                    list.push(item(&icons::PLUS, tr("Add to the timeline"), "add"));
+                    if m.kind == MediaKind::Audio {
+                        list.push(item(&ic::NOTE, tr("Add as music at the playhead"), "music"));
+                    }
+                    list.push(item(&icons::FOLDER, tr("Show in folder"), "show"));
+                }
+                list.push((MenuItem::default(), Hit::Action("menu_line")));
+                let (gone, hit) = item(&icons::TRASH, &words, "remove");
+                list.push((MenuItem { danger: true, ..gone }, hit));
+                let (items, ids) = list.into_iter().unzip();
+                (at, items, ids)
+            }
             super::Menu::Clip(at) => {
                 let (some, held) = (!self.selected.is_empty(), !self.clipboard.is_empty());
                 let mut list: Vec<(MenuItem, &'static str)> = vec![];
@@ -245,6 +279,9 @@ impl App {
                 if some {
                     add(Some(&icons::PLUS), tr("Duplicate"), "Ctrl+D", "duplicate", true);
                     add(None, "", "", "line2", true);
+                    if let Some(known) = self.has_silences() {
+                        add(Some(&ic::SILENCE), tr("Cut out the silences"), "", "silences", known);
+                    }
                     add(Some(&ic::RIPPLE), tr("Delete and close the gap"), "Shift+Del", "ripple", true);
                     add(Some(&icons::TRASH), tr("Delete"), "Del", "delete", true);
                 } else {
@@ -685,6 +722,9 @@ impl App {
         let label = format!("{}:{}", self.project.aspect[0], self.project.aspect[1]);
         let aw = c.drop_w(&label);
         let ar = rect(bar.right() - aw, y, aw, BTN_H);
+        let picture = format!("{} (P)", tr("Save this frame as a picture"));
+        let st = self.st(&Hit::Tool("picture")).off(self.project.duration() == 0);
+        self.tool(c, (ar.x - BTN_H - 6.0, y), &ic::CAMERA, &picture, Hit::Tool("picture"), st);
         c.drop(ar, tr("Frame"), &label, self.st(&Hit::Aspect).on(matches!(self.menu, Some(super::Menu::Aspect(_)))), &Hit::Aspect);
         self.hits.add(ar, Hit::Aspect);
     }
@@ -968,6 +1008,14 @@ impl App {
         c.icon(&icons::FOLDER, rect(r.x + 2.0, y + 8.0, 16.0, 16.0), p.t3);
         c.text(&spec.dir.display().to_string(), rect(r.x + 26.0, y, r.w - bw - 40.0, BTN_H), Font::Small, p.t2, Align::Left);
         self.button(c, rect(r.right() - bw, y, bw, BTN_H), &b, Hit::Action("out_dir"), true);
+        // a film would be made without the files that are not there: said before
+        let holes = self.project.holes();
+        if holes > 0 {
+            let words = fill(tr("{} file(s) of this project cannot be found"), &[&holes.to_string()]);
+            let w = r.w - 230.0;
+            let h = c.text_height(&words, w, Font::Small).min(BTN_H + 8.0);
+            c.text_block(&words, rect(r.x + 2.0, r.bottom() - BTN_H + (BTN_H - h) / 2.0, w, h), Font::Small, p.red);
+        }
         let list = [(Btn::new(tr("Cancel")), Hit::Action("dialog_close")), (Btn::new(tr("Export")).icon(&ic::EXPORT).primary(), Hit::Action("export_go"))];
         self.buttons_right(c, r.right(), r.bottom() - BTN_H, &list);
     }
@@ -983,7 +1031,7 @@ impl App {
     fn paint_help(&mut self, c: &mut Canvas, r: Rect) {
         let p = self.pal.clone();
         self.dialog_title(c, r, tr("Keyboard shortcuts"));
-        let keys: [(&str, &str); 28] = [
+        let keys: [(&str, &str); 29] = [
             ("Space", tr("Play / pause")),
             ("J  K  L", tr("Backwards, stop, forwards (again: faster)")),
             ("←  →", tr("One frame (Shift: one second)")),
@@ -1001,6 +1049,7 @@ impl App {
             ("Ctrl+Y", tr("Redo")),
             ("T", tr("Add a text")),
             ("R", tr("Record a voice (again: stop)")),
+            ("P", tr("Save this frame as a picture")),
             ("N", tr("Snapping on or off")),
             ("+  −", tr("Zoom the timeline")),
             ("Z", tr("Show the whole timeline")),

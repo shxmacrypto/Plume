@@ -46,5 +46,8 @@
  "47": "Plume Web kon de engine die webpagina's toont (Microsoft Edge WebView2) niet starten. Je tabbladen en favorieten zijn veilig.\n\nMisschien werkt Windows hem bij, of gebruikt een ander programma de gegevens van Plume Web. Gebeurt dit opnieuw, start de pc dan opnieuw op.",
  "48": "De engine die webpagina's toont (Microsoft Edge WebView2) stopt steeds. Je tabbladen en favorieten zijn veilig.\n\nOpnieuw proberen of Plume Web sluiten?",
  "49": "Plume Web kan zijn gegevensbestand (plume.json) niet lezen: een ander programma gebruikt het.\n\nOpnieuw proberen, of doorgaan zonder je tabbladen, favorieten en instellingen? Ze blijven in het bestand, en niets wat je deze keer wijzigt wordt bewaard.",
- "50": "Er staan geen favorieten in dit bestand"
+ "50": "Er staan geen favorieten in dit bestand",
+ "51": "Schone link kopiëren",
+ "52": "Plakken en gaan",
+ "53": "De engine heeft deze extensie geweigerd. {error}"
 }

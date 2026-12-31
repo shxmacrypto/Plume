@@ -168,7 +168,6 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 306: Bars::pub fn draw_record(&mut self, c: &mut Canvas, r: Rect, on: [bool; 3]) — The bar of a recording about to start: its options, then the start.
 321: pub fn record_size(c: &mut Canvas) -> (f32, f32)
 327: pub fn thick_at(s: Rect, p: Pt) -> f32 — The thickness at a point of the slider `s`, in DIP.
-334: pub fn middle(r: Rect) -> Pt — The point where a bar's button is, for a gesture that starts there.
 
 ## apps/snap/src/board/mod.rs
 21: enum Gesture — What a press started.
@@ -198,13 +197,15 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 294: Board::fn text_of(&self, id: u32) -> Option<&str>
 302: Board::pub fn end_typing(&mut self) -> bool — Ends the text: an empty one goes.
 316: Board::pub fn type_text(&mut self, s: &str)
-325: Board::pub fn type_key(&mut self, vk: u16, shift: bool) -> bool — A key while typing.
-362: Board::fn edit_text(&mut self, f: impl FnOnce(&mut String, &mut usize))
-372: Board::pub fn caret(&self) -> Option<(f32, f32, f32)> — The caret to draw: x, y, height.
-385: Board::pub fn paint(&mut self, rt: &ID2D1RenderTarget, window: usize) — Draws the hidden parts and the marks, on a surface already aimed at the pictures.
-404: Board::pub fn export(&self, area: Px) -> Option<Bgra> — The part `area` as it leaves Plume Snap.
-410: fn fit(gfx: &Gfx, n: &mut model::Note) — The room of a text after a change.
-417: fn byte_at(s: &str, chars: usize) -> usize
+325: Board::pub fn type_key(&mut self, vk: u16, shift: bool, ctrl: bool) -> bool — A key while typing.
+366: Board::fn edit_text(&mut self, f: impl FnOnce(&mut String, &mut usize))
+376: Board::pub fn caret(&self) -> Option<(f32, f32, f32)> — The caret to draw: x, y, height.
+389: Board::pub fn paint(&mut self, rt: &ID2D1RenderTarget, window: usize) — Draws the hidden parts and the marks, on a surface already aimed at the pictures.
+408: Board::pub fn export(&self, area: Px) -> Option<Bgra> — The part `area` as it leaves Plume Snap.
+414: fn fit(gfx: &Gfx, n: &mut model::Note) — The room of a text after a change.
+423: fn other_line(s: &str, at: usize, down: bool) -> usize — The caret at `at`, one line lower or higher: as many letters from the start of the line, or its end.
+435: fn other_word(s: &str, at: usize, right: bool) -> usize — The caret one word to the left or to the right.
+456: fn byte_at(s: &str, chars: usize) -> usize
 
 ## apps/snap/src/board/model.rs
 9: pub type P = (f32, f32);
@@ -322,35 +323,37 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 106: When::pub fn code(&self) -> String — "2026-12-22 14:03:22": how the list keeps it, and it sorts as it is.
 110: When::pub fn parse(s: &str) -> Option<When>
 118: pub fn name_for(t: When) -> String — The name of a new file: "Plume Snap 2026-12-22 14.03.22" (no ":", which Windows refuses).
-123: pub fn free_path(dir: &Path, name: &str, ext: &str) -> PathBuf — A path in `dir` that is not taken: "name.png", "name (2).png"…
-133: pub fn to_bin(paths: &[PathBuf]) -> Vec<PathBuf> — Sends files to the Recycle Bin, one operation each.
-159: pub fn free_space(dir: &Path) -> Option<u64> — Free bytes for this user on the disk of a folder (the nearest one that exists).
-167: pub fn size_text(bytes: u64) -> String — "12.3 MB" in the language in use.
+123: fn nth_path(dir: &Path, name: &str, ext: &str, n: u32) -> PathBuf — "name.png", "name (2).png"…
+128: pub fn free_path(dir: &Path, name: &str, ext: &str) -> PathBuf — A path in `dir` that is not taken.
+134: pub fn write_new(dir: &Path, name: &str, ext: &str, bytes: &[u8]) -> std::io::Result<PathBuf> — Writes a new file under a name that is not taken;
+154: pub fn to_bin(paths: &[PathBuf]) -> Vec<PathBuf> — Sends files to the Recycle Bin, one operation each.
+180: pub fn free_space(dir: &Path) -> Option<u64> — Free bytes for this user on the disk of a folder (the nearest one that exists).
+188: pub fn size_text(bytes: u64) -> String — "12.3 MB" in the language in use.
 
 ## apps/snap/src/history.rs
-12: pub enum Kind
-20: pub struct Item
-45: fn is_zero(n: &i64) -> bool
-50: struct Disk
-59: const MAX: usize = 3000; — More lines than this are not kept in the list (what is in the person's folder stays there).
-61: pub struct History
-73: History::pub fn load(dir: &Path) -> History
-91: History::pub fn save(&self) -> bool
-101: History::pub fn captures(&self) -> PathBuf — Where the captures that are not saved elsewhere go.
-105: History::pub fn thumb(&self, id: u64) -> PathBuf
-110: History::pub fn add(&mut self, mut it: Item) -> u64 — Adds a capture at the top;
-125: History::pub fn get(&self, id: u64) -> Option<&Item>
-129: History::pub fn get_mut(&mut self, id: u64) -> Option<&mut Item>
-133: History::pub fn remove(&mut self, id: u64)
-139: History::pub fn weight(&self) -> u64 — What the captures not saved elsewhere weigh.
-145: History::pub fn over(&self, limit_mb: u32) -> Vec<u64> — The captures that go so that the rest weighs at most `limit_mb` (0: no limit): the oldest ones not saved elsewhere.
-162: History::pub fn trim(&mut self, limit_mb: u32) -> usize — Applies the limit: these captures are deleted (they are the app's own copies).
-177: History::pub fn find(&self, query: &str, l: Lang) -> Vec<u64> — The captures that answer a search: every word is in the title, the program, the file name or the date (as it is written in the lan
-183: fn matches(i: &Item, words: &[String], l: Lang) -> bool
-200: fn plain(s: &str) -> String — Lower case, without accents: "décembre" is found with "decembre".
-221: pub fn days(t: When) -> i64 — Days since 1970-01-01.
-229: pub fn when_text(at: &str, l: Lang) -> String — "Today 14:03", "Yesterday 9:20", "3 December 2026".
-241: pub fn length(secs: u32) -> String — "1:05", "1:02:09".
+15: pub enum Kind
+23: pub struct Item
+48: fn is_zero(n: &i64) -> bool
+53: struct Disk
+62: const MAX: usize = 3000; — More lines than this are not kept in the list (what is in the person's folder stays there).
+64: pub struct History
+76: History::pub fn load(dir: &Path) -> History
+105: History::pub fn save(&self) -> bool
+115: History::pub fn captures(&self) -> PathBuf — Where the captures that are not saved elsewhere go.
+119: History::pub fn thumb(&self, id: u64) -> PathBuf
+124: History::pub fn add(&mut self, mut it: Item) -> u64 — Adds a capture at the top;
+139: History::pub fn get(&self, id: u64) -> Option<&Item>
+143: History::pub fn get_mut(&mut self, id: u64) -> Option<&mut Item>
+147: History::pub fn remove(&mut self, id: u64)
+153: History::pub fn weight(&self) -> u64 — What the captures not saved elsewhere weigh.
+159: History::pub fn over(&self, limit_mb: u32) -> Vec<u64> — The captures that go so that the rest weighs at most `limit_mb` (0: no limit): the oldest ones not saved elsewhere.
+176: History::pub fn trim(&mut self, limit_mb: u32) -> usize — Applies the limit: these captures are deleted (they are the app's own copies).
+191: History::pub fn find(&self, query: &str, l: Lang) -> Vec<u64> — The captures that answer a search: every word is in the title, the program, the file name or the date (as it is written in the lan
+197: fn matches(i: &Item, words: &[String], l: Lang) -> bool
+214: fn plain(s: &str) -> String — Lower case, without accents: "décembre" is found with "decembre".
+235: pub fn days(t: When) -> i64 — Days since 1970-01-01.
+243: pub fn when_text(at: &str, l: Lang) -> String — "Today 14:03", "Yesterday 9:20", "3 December 2026".
+255: pub fn length(secs: u32) -> String — "1:05", "1:02:09".
 
 ## apps/snap/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -379,12 +382,27 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 127: pub fn unregister(hwnd: HWND, id: i32)
 134: pub fn off_for_test() -> bool — Tests take no shortcut of the PC (PLUME_SNAP_HOTKEYS=none, test builds).
 
+## apps/snap/src/light.rs
+20: pub const LINEAR: DXGI_FORMAT = DXGI_FORMAT_R16G16B16A16_FLOAT; — What a screen in HDR gives.
+23: pub fn white(monitor: isize) -> Option<f32> — How bright the white of ordinary windows is on a screen in HDR (1: 80 nits).
+70: fn hdr(value: u32) -> bool — Windows' answer about the colours of a screen: they are more than ordinary, and not only truer (a screen Windows corrects the colo
+75: pub struct Pass — The two small programs of the card that bring a picture down to ordinary colours (light.hlsl).
+82: struct Alone(Option<ID3D11Multithread>); — The encoder's threads use the same card: nothing of theirs comes in the middle of a pass.
+85: Alone::fn on(c: &ID3D11DeviceContext) -> Alone
+95: Alone::fn drop(&mut self)
+103: Pass::pub fn new(card: &Card) -> Result<Pass>
+118: Pass::pub fn draw(&self, card: &Card, from: &ID3D11Texture2D, at: (i32, i32), to: &ID3D11Texture2D, (w, h): (u32, u32), white: f32) -> Result<()> — The part of `from` that starts at `at`, brought to ordinary colours in all of `to` (w × h).
+145: fn read(card: &Card, pass: &Pass, from: &ID3D11Texture2D, (w, h): (u32, u32), white: f32) -> Result<Bgra> — `from`, in ordinary colours, read back.
+164: fn behind(monitor: isize) -> Option<(Card, IDXGIOutput)> — The card a screen hangs from, and the screen as this card knows it.
+182: pub fn still(m: &Monitor, white: f32) -> Option<Bgra> — What a screen in HDR shows now, in ordinary colours and without the pointer.
+214: fn fits(t: &ID3D11Texture2D, (w, h): (u32, u32)) -> bool
+
 ## apps/snap/src/main.rs
-70: const MARK: &str = "PlumeSnapWindow"; — Marks the window: a second launch finds it.
-73: fn asked_at() -> Instant — When the message being handled was sent: the time a key waited in the queue counts too.
-79: fn unregister()
-105: fn tray_menu(win: window::Window) -> Option<Ask> — The menu of the icon near the clock.
-137: fn main()
+71: const MARK: &str = "PlumeSnapWindow"; — Marks the window: a second launch finds it.
+74: fn asked_at() -> Instant — When the message being handled was sent: the time a key waited in the queue counts too.
+80: fn unregister()
+106: fn tray_menu(win: window::Window) -> Option<Ask> — The menu of the icon near the clock.
+138: fn main()
 
 ## apps/snap/src/msg.rs
 22: pub struct Shot — A finished capture.
@@ -501,18 +519,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 169: pub struct Video — How a video is written.
 176: fn video_type(v: &Video, format: &GUID) -> Result<IMFMediaType>
 189: fn bt709(t: &IMFMediaType) -> Result<()>
-199: pub fn nv12(v: &Video) -> Result<IMFMediaType> — The pictures as the video processor of the graphics card gives them.
-207: fn rgb32(v: &Video) -> Result<IMFMediaType> — The pictures as plain pixels, rows from the top.
-216: const RATE: u32 = super::mix::RATE as u32;
-219: pub struct Sink — A file being written.
-228: Sink::pub fn new(path: &Path, v: &Video, sound: bool, card: Option<&IMFDXGIDeviceManager>) -> Result<Sink> — The file is cut in pieces that each stand on their own ("fragmented" MP4): one that was never finished, because the PC stopped, ca
-273: Sink::pub fn picture(&self, s: &IMFSample, at: i64, long: i64) -> Result<()>
-283: Sink::pub fn waiting(&self) -> (u64, bool) — The pictures given that wait for the encoder, in bytes, and whether it has given its first one: it keeps 16 before that, and Windo
-292: Sink::pub fn sound(&self, first: i64, piece: &[super::mix::Frame]) -> Result<()> — Sound whose first frame is the `first`th of the video.
-309: Sink::pub fn finish(self) -> Result<()> — Ends the file.
-316: pub fn tidy(from: &Path, to: &Path) -> Result<i64> — Writes the pieces of `from` as an ordinary MP4, which every app opens and moves in quickly.
-359: pub fn lighter(from: &Path, to: &Path, most: u64) -> Result<()> — Encodes a video again so that it takes at most `most` bytes.
-422: unsafe fn duration(r: &IMFSourceReader) -> Result<i64> — The length of a file, in 100 ns.
+199: pub fn nv12(v: &Video) -> Result<IMFMediaType> — The pictures as they are given to the encoder: by the video processor of the graphics card, or from the memory.
+207: fn as_needed(v: &Video, card: bool) -> Result<IMFAttributes> — What the encoder is asked besides the size and the rate.
+227: const RATE: u32 = super::mix::RATE as u32;
+230: pub struct Sink — A file being written.
+241: Sink::pub fn new(path: &Path, v: &Video, sound: bool, card: Option<&IMFDXGIDeviceManager>) -> Result<Sink> — The file is cut in pieces that each stand on their own ("fragmented" MP4): one that was never finished, because the PC stopped, ca
+293: Sink::pub fn picture(&self, s: &IMFSample, at: i64, long: i64) -> Result<()>
+308: Sink::pub fn waiting(&self) -> (u64, bool) — The pictures given that wait for the encoder, in bytes, and whether it has given its first one: it keeps 16 before that, and Windo
+322: Sink::pub fn sound(&self, first: i64, piece: &[super::mix::Frame]) -> Result<()> — Sound whose first frame is the `first`th of the video.
+339: Sink::pub fn finish(self) -> Result<()> — Ends the file.
+350: pub fn tidy(from: &Path, to: &Path, moments: &[i64]) -> Result<i64> — Writes the pieces of `from` as an ordinary MP4, which every app opens and moves in quickly.
+416: pub fn whole(s: &IMFSample) -> Result<bool> — This H.264 picture stands on its own: a player can begin there.
+429: fn holds_idr(all: &[u8]) -> bool — One of the parts of an H.264 picture is of the kind 5.
+445: pub fn lighter(from: &Path, to: &Path, most: u64) -> Result<()> — Encodes a video again so that it takes at most `most` bytes.
+508: pub unsafe fn duration(r: &IMFSourceReader) -> Result<i64> — The length of a file, in 100 ns.
 
 ## apps/snap/src/record/mix.rs
 6: pub const RATE: usize = 48_000;
@@ -529,55 +549,69 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 28: pub struct Want
 46: pub enum Trouble — Why a recording did not start, or stopped by itself.
 62: pub struct Done
-72: pub struct Ctl — What the window asks and reads while it goes.
-83: Ctl::pub fn stop(&self)
-86: Ctl::pub fn discard(&self)
-90: Ctl::pub fn pause(&self, on: bool)
-93: Ctl::pub fn paused(&self) -> bool
-96: Ctl::pub fn seconds(&self) -> u32
-102: const NEED: u64 = 500 << 20; — To start, and to go on.
-103: const FLOOR: u64 = 300 << 20;
-106: pub fn bits(w: u32, h: u32, fps: u32, quality: &str) -> u32 — Bits a second: enough for a screen's sharp edges, which are harder than a film.
-120: fn late((waiting, begun): (u64, bool), v: &mf::Video, n: i64) -> bool — Without the graphics card, the pictures that wait for the encoder are whole, up to 38 MB each: when too many do, the `n`th is left
-126: pub fn start(w: Want, end: impl FnOnce(Done) + Send + 'static) -> Arc<Ctl> — Starts.
-140: fn nothing(t: Trouble) -> Done
-144: fn run(w: &Want, ctl: &Ctl) -> Done
-191: fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<((u32, u32), Option<Trouble>), Trouble> — Records until asked to stop.
-317: fn finish(part: &Path, folder: &Path, name: &str) -> Option<PathBuf> — The recorded pieces become an ordinary MP4 in `folder`.
-343: fn holds_a_piece(part: &Path) -> bool — A recording holds at least one whole piece ("moof" and its "mdat"): there are pictures in it, even if Windows' reader stops at wha
-369: pub fn rescue(work: &Path, folder: &Path) -> Vec<Done> — The recordings a PC that stopped left unfinished: saved in `folder`, with what was recorded until then.
-399: pub fn look(file: &Path) -> Option<((u32, u32), i64)> — The size and the length of a video.
-426: pub fn picture_of(file: &Path, side: u32) -> Option<crate::pic::Bgra> — A picture of a video, for its thumbnail (the first one).
+74: pub struct Ctl — What the window asks and reads while it goes.
+90: Ctl::pub fn stop(&self)
+93: Ctl::pub fn discard(&self)
+97: Ctl::pub fn pause(&self, on: bool)
+100: Ctl::pub fn paused(&self) -> bool
+103: Ctl::pub fn seconds(&self) -> u32
+109: const NEED: u64 = 500 << 20; — To start, and to go on.
+110: const FLOOR: u64 = 300 << 20;
+113: pub fn bits(w: u32, h: u32, fps: u32, quality: &str) -> u32 — Bits a second: enough for a screen's sharp edges, which are harder than a film.
+127: fn late((waiting, begun): (u64, bool), v: &mf::Video, n: i64) -> bool — Without the graphics card, the pictures that wait for the encoder are whole, up to 14 MB each: when too many do, the `n`th is left
+133: pub fn start(w: Want, end: impl FnOnce(Done) + Send + 'static) -> Arc<Ctl> — Starts.
+147: fn nothing(t: Trouble) -> Done
+151: fn run(w: &Want, ctl: &Ctl) -> Done
+207: type Taken = ((u32, u32), Vec<i64>, Option<Trouble>); — The size, the moments of the pictures, then the end ([`mf::tidy`]), and what ended it.
+210: struct Piece — One file written by [`take`].
+218: fn close(w: &Want, ctl: &Ctl, made: &[Piece], trouble: Option<Trouble>) -> Done — What was written becomes the files the person gets, or goes away.
+244: pub fn get_ready() — The person who reads the options of a recording is about to ask for one: the card's encoder is tried meanwhile, so that the first
+255: fn memory_only() -> bool — (tests)
+262: fn card_encodes(work: &Path) -> bool — The encoder of the graphics card gives pictures back.
+276: fn answers(most: Duration, f: impl FnOnce() -> bool + Send + 'static) -> bool — What `f` says, on a thread of its own.
+283: fn try_card(file: &Path) -> windows::core::Result<bool> — A few pictures through the card, up to a finished file.
+308: fn take(w: &Want, ctl: &Ctl, way: Way, part: &Path) -> Result<Taken, Trouble> — Records until asked to stop.
+437: fn finish(part: &Path, folder: &Path, name: &str, moments: &[i64]) -> Option<PathBuf> — The recorded pieces become an ordinary MP4 in `folder`.
+463: fn holds_a_piece(part: &Path) -> bool — A recording holds at least one whole piece ("moof" and its "mdat"): there are pictures in it, even if Windows' reader stops at wha
+489: pub fn rescue(work: &Path, folder: &Path) -> Vec<Done> — The recordings a PC that stopped left unfinished: saved in `folder`, with what was recorded until then.
+519: pub fn look(file: &Path) -> Option<((u32, u32), i64)> — The size and the length of a video.
+546: pub fn picture_of(file: &Path, side: u32) -> Option<crate::pic::Bgra> — A picture of a video, for its thumbnail (the first one).
 
 ## apps/snap/src/record/video.rs
-41: pub enum Target — What is recorded.
-53: pub enum Way
-59: const MAX: (u32, u32) = (4096, 2304); — The largest video, and the smallest most encoders accept.
-60: const MIN: u32 = 160;
-64: pub fn layout(w: u32, h: u32) -> ((u32, u32), Px) — The size of the video of something of (w, h): even, scaled down when it is too large, with black around when it is too small.
-75: pub fn inside(w: u32, h: u32, ow: u32, oh: u32) -> Px — Where a picture of (w, h) goes in a video already started of (ow, oh): whole, in the middle.
-81: pub fn rect(r: Px) -> RECT
-86: pub struct Card — The graphics card.
-92: Card::pub fn new(way: Way) -> Result<Card>
-115: Card::pub fn unknown(&self) -> Result<IUnknown>
-119: Card::fn texture(&self, w: u32, h: u32, reading: bool) -> Result<ID3D11Texture2D>
-139: pub struct Shown — The last picture of what is recorded.
-145: struct Wgc
-160: Wgc::fn drop(&mut self)
-170: pub struct Source — Where the pictures come from.
-179: Source::pub fn open(card: &Card, target: Target, pointer: bool) -> Result<Source>
-223: Source::pub fn alive(&mut self) -> bool — What is recorded is still there.
-245: Source::pub fn follow(&mut self, card: &Card) -> Result<()> — Brings `shown` up to date.
-285: Source::fn made_up(&mut self, card: &Card) -> Result<()> — The tests' screen: colours, with a white bar that moves by 8 pixels per picture.
-313: pub enum Convert — From the last picture to a sample for the encoder.
-318: pub struct CardConvert
-327: CardConvert::fn drop(&mut self)
-335: Convert::pub fn new(card: &Card, v: &Video, manager: Option<&IMFDXGIDeviceManager>) -> Result<Convert>
-349: Convert::pub fn sample(&mut self, card: &Card, s: &Shown, v: &Video) -> Result<Option<IMFSample>> — None: the encoder is late, this picture is left out.
-358: CardConvert::fn prepare(&mut self, s: &Shown, v: &Video) -> Result<()>
-391: CardConvert::fn sample(&mut self, s: &Shown, v: &Video) -> Result<Option<IMFSample>>
-434: fn memory(read: &mut Option<(ID3D11Texture2D, u32, u32)>, card: &Card, s: &Shown, v: &Video) -> Result<IMFSample> — Reads the picture back and lays it in a sample of plain pixels.
-453: fn lay(from: &[u8], pitch: usize, (w, h): (u32, u32), to: &mut [u8], (ow, oh): (u32, u32)) — Lays a picture in the middle of a video's one, made smaller when it is larger (the nearest pixels: this is the way of the cards th
+44: pub enum Target — What is recorded.
+56: pub enum Way
+62: const MAX: (u32, u32) = (4096, 2304); — The largest video, and the smallest most encoders accept.
+63: const MIN: u32 = 160;
+67: pub fn layout(w: u32, h: u32) -> ((u32, u32), Px) — The size of the video of something of (w, h): even, scaled down when it is too large, with black around when it is too small.
+78: pub fn inside(w: u32, h: u32, ow: u32, oh: u32) -> Px — Where a picture of (w, h) goes in a video already started of (ow, oh): whole, in the middle.
+84: pub fn rect(r: Px) -> RECT
+89: pub struct Card — The graphics card.
+96: Card::pub fn of(adapter: &IDXGIAdapter1) -> Result<Card> — This card and no other: the one a screen hangs from.
+117: Card::pub fn new(way: Way) -> Result<Card>
+140: Card::pub fn unknown(&self) -> Result<IUnknown>
+144: Card::pub fn texture(&self, w: u32, h: u32, reading: bool) -> Result<ID3D11Texture2D>
+164: pub struct Shown — The last picture of what is recorded.
+170: struct Wgc
+187: fn kind(white: Option<f32>) -> DirectXPixelFormat — How the pictures are asked for: with all their light from a screen in HDR.
+191: fn white(target: Target) -> Option<f32>
+200: fn ask_for_no_border() — Windows wants to be asked before it leaves its yellow border out (nobody is shown a question).
+213: Wgc::fn drop(&mut self)
+223: pub struct Source — Where the pictures come from.
+237: Source::pub fn open(card: &Card, target: Target, pointer: bool) -> Result<Source>
+286: Source::pub fn alive(&mut self) -> bool — What is recorded is still there.
+313: Source::pub fn follow(&mut self, card: &Card) -> Result<()> — Brings `shown` up to date.
+364: Source::fn made_up(&mut self, card: &Card) -> Result<()> — The tests' screen: colours, with a white bar that moves by 8 pixels per picture.
+409: pub enum Convert — From the last picture to a sample for the encoder.
+418: pub struct CardConvert
+427: CardConvert::fn drop(&mut self)
+435: Convert::pub fn new(card: &Card, v: &Video, manager: Option<&IMFDXGIDeviceManager>) -> Result<Convert>
+454: Convert::pub fn sample(&mut self, card: &Card, s: &Shown, v: &Video) -> Result<Option<IMFSample>> — None: the encoder is late, this picture is left out.
+463: CardConvert::fn prepare(&mut self, s: &Shown, v: &Video) -> Result<()>
+496: CardConvert::fn sample(&mut self, s: &Shown, v: &Video) -> Result<Option<IMFSample>>
+546: fn memory(read: &mut Option<(ID3D11Texture2D, u32, u32)>, whole: &mut Vec<u8>, card: &Card, s: &Shown, v: &Video) -> Result<IMFSample> — Reads the picture back and lays it in a sample.
+570: pub fn nv12_len(w: u32, h: u32) -> usize — The bytes of a picture as the encoders take it, its size being even.
+577: pub fn nv12(px: &[u8], w: usize, to: &mut [u8]) — Plain pixels as the encoders take them (NV12): the light of each, then the two colours of each square of four.
+600: fn lay(from: &[u8], pitch: usize, (w, h): (u32, u32), to: &mut [u8], (ow, oh): (u32, u32)) — Lays a picture in the middle of a video's one, made smaller when it is larger (the nearest pixels: this is the way of the cards th
 
 ## apps/snap/src/redact.rs
 8: pub enum Hide
@@ -588,27 +622,28 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 37: pub fn cover(src: &Bgra, r: Px, how: Hide, strength: f32, seed: u32) -> Option<(Px, Bgra)> — What covers the region `r` of `src` (cut to the picture): its pixels, all rebuilt from the averages.
 
 ## apps/snap/src/screen.rs
-29: pub struct Monitor — One screen.
-41: pub fn bounds(monitors: &[Monitor]) -> Px — The whole desktop: the smallest rectangle around every screen.
-46: pub fn monitor_of<'a>(monitors: &'a [Monitor], r: &Px) -> Option<&'a Monitor> — The screen with the largest part of `r`, else the nearest one to its centre.
-58: fn from_rect(r: RECT) -> Px
-62: pub fn monitors() -> Vec<Monitor>
-95: pub fn name_of(monitor: isize) -> Option<String> — The name Windows gives to a screen: it stays the same when another one comes or goes, and leaves with its own.
-104: pub fn unplugged(name: &str, there: &[String]) -> bool — This screen is no longer among those there are.
-108: pub fn cursor_pos() -> (i32, i32)
-117: struct Surface — A memory surface GDI draws on, whose pixels can be read.
-127: Surface::fn new(w: u32, h: u32) -> Option<Surface>
-160: Surface::fn pixels(&self) -> Bgra
-173: Surface::fn drop(&mut self)
-183: pub fn grab(r: Px, pointer: bool) -> Option<Bgra> — What is on the screens inside `r` now.
-208: fn draw_pointer(s: &Surface, r: Px)
-229: pub fn settle() — Waits until what was just hidden has left the screen.
-238: pub struct Win — A window that can be captured.
-250: pub fn windows() -> Vec<Win> — The visible windows of the other programs, from the front to the back.
-269: fn window(hwnd: HWND) -> Option<Win>
-308: pub fn frame(hwnd: HWND) -> Option<Px> — The seen edges of a window.
-318: fn title(hwnd: HWND) -> String
-324: fn program(pid: u32) -> String
+30: pub struct Monitor — One screen.
+42: pub fn bounds(monitors: &[Monitor]) -> Px — The whole desktop: the smallest rectangle around every screen.
+47: pub fn monitor_of<'a>(monitors: &'a [Monitor], r: &Px) -> Option<&'a Monitor> — The screen with the largest part of `r`, else the nearest one to its centre.
+59: fn from_rect(r: RECT) -> Px
+63: pub fn monitors() -> Vec<Monitor>
+96: pub fn name_of(monitor: isize) -> Option<String> — The name Windows gives to a screen: it stays the same when another one comes or goes, and leaves with its own.
+105: pub fn unplugged(name: &str, there: &[String]) -> bool — This screen is no longer among those there are.
+109: pub fn cursor_pos() -> (i32, i32)
+118: struct Surface — A memory surface GDI draws on, whose pixels can be read.
+128: Surface::fn new(w: u32, h: u32) -> Option<Surface>
+162: Surface::fn lay(&self, b: &Bgra) — Lays a picture of the same size over what is there.
+172: Surface::fn pixels(&self) -> Bgra
+185: Surface::fn drop(&mut self)
+195: pub fn grab(m: &Monitor, pointer: bool) -> Option<Bgra> — What a screen shows now.
+229: fn draw_pointer(s: &Surface, r: Px)
+250: pub fn settle() — Waits until what was just hidden has left the screen.
+259: pub struct Win — A window that can be captured.
+271: pub fn windows() -> Vec<Win> — The visible windows of the other programs, from the front to the back.
+290: fn window(hwnd: HWND) -> Option<Win>
+329: pub fn frame(hwnd: HWND) -> Option<Px> — The seen edges of a window.
+339: fn title(hwnd: HWND) -> String
+345: fn program(pid: u32) -> String
 
 ## apps/snap/src/settings.rs
 9: pub enum Act — What has a global shortcut.
@@ -727,17 +762,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 84: pub fn with<R>(f: impl FnOnce(&mut Stage) -> R) -> Option<R> — Runs on the stage that is open.
 91: pub fn windows() -> Vec<Window>
 96: pub fn open(gfx: &Rc<Gfx>, o: Open) -> bool — Freezes the screen.
-202: struct Over
-210: Over::fn view(&self, scale: f32) -> View
-224: fn repaint_all(l: &Live) — Every window shows the same stage: a change in one is seen in all.
-231: Over::fn paint(&mut self, c: &mut Canvas, _cx: &mut PaintCx)
-239: Over::fn event(&mut self, ev: Event, cx: &mut Cx)
-288: Over::fn area(&self, _: Pt) -> Area — The whole window is the app's: no title bar, no border to pull.
-292: Over::fn cursor(&self, p: Pt) -> Cursor
-298: Over::fn as_any(&mut self) -> &mut dyn Any
-304: pub fn perform(d: Do) — The screen is let go, then the picture goes where it was asked.
-334: pub fn buttons(h: &mut dyn Handler) -> Vec<String> — Tests: the buttons of the bars drawn in a window, and the middle of one of them.
-338: pub fn button(h: &mut dyn Handler, want: &str) -> Option<Pt>
+210: struct Over
+218: Over::fn view(&self, scale: f32) -> View
+232: fn repaint_all(l: &Live) — Every window shows the same stage: a change in one is seen in all.
+239: Over::fn paint(&mut self, c: &mut Canvas, _cx: &mut PaintCx)
+250: Over::fn event(&mut self, ev: Event, cx: &mut Cx)
+299: Over::fn area(&self, _: Pt) -> Area — The whole window is the app's: no title bar, no border to pull.
+303: Over::fn cursor(&self, p: Pt) -> Cursor
+309: Over::fn as_any(&mut self) -> &mut dyn Any
+315: pub fn perform(d: Do) — The screen is let go, then the picture goes where it was asked.
+345: pub fn buttons(h: &mut dyn Handler) -> Vec<String> — Tests: the buttons of the bars drawn in a window, and the middle of one of them.
+349: pub fn button(h: &mut dyn Handler, want: &str) -> Option<Pt>
 
 ## apps/snap/src/sys.rs
 19: pub const WM_TRAY: u32 = WM_APP + 60; — The message the icon sends to the window.
@@ -863,13 +898,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/snap/src/ui/flow.rs
 38: fn work(f: impl FnOnce() + Send + 'static) — Work that must not stop the windows.
 46: fn put(dir: &Path, now: When, pic: &Bgra, how: pic::Format) -> Option<(PathBuf, u64)> — Writes a picture in a folder, under the name of its moment: the file and its size.
-54: fn thumb(b: &Bgra) -> Vec<u8> — A small picture for the history, as a PNG.
-61: App::pub fn ask(&mut self, a: Ask, since: Instant, cx: &mut Cx)
-101: App::fn capturing(&self) -> bool — The screen is frozen, or will be in a few seconds.
-106: App::fn editor(&self, hwnd: isize) -> Option<Window> — The window that marks up which asked for this, when it is still there.
-110: App::fn capture(&mut self, goal: Goal, pick: Pick, area: Option<Px>, delay: Option<u32>, since: Instant, cx: &mut Cx)
-145: App::fn over(&self, goal: Goal, pick: Pick, area: Option<Px>, since: Instant) -> Open
-163: App::pub fn actions(&self, on_screen: bool) -> Vec<Tools> — The buttons under the area: those of what is there on this PC.
+53: fn thumb(b: &Bgra) -> Vec<u8> — A small picture for the history, as a PNG.
+60: App::pub fn ask(&mut self, a: Ask, since: Instant, cx: &mut Cx)
+100: App::fn capturing(&self) -> bool — The screen is frozen, or will be in a few seconds.
+105: App::fn editor(&self, hwnd: isize) -> Option<Window> — The window that marks up which asked for this, when it is still there.
+109: App::fn capture(&mut self, goal: Goal, pick: Pick, area: Option<Px>, delay: Option<u32>, since: Instant, cx: &mut Cx)
+144: App::fn over(&self, goal: Goal, pick: Pick, area: Option<Px>, since: Instant) -> Open
+162: App::pub fn actions(&self, on_screen: bool) -> Vec<Tools> — The buttons under the area: those of what is there on this PC.
 182: App::pub fn can_share(&self) -> bool
 188: App::pub fn hear(&mut self, m: Msg, cx: &mut Cx)
 319: App::fn offer_autostart(&mut self) — After the first question: a key that is gone at the next start would be a surprise.
@@ -884,20 +919,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 527: App::fn record(&mut self, shot: Shot, cx: &mut Cx)
 570: App::fn add_video(&mut self, d: &record::Done, title: String, app: String) -> Option<u64>
 598: App::fn recorded(&mut self, d: record::Done, title: String, app: String, cx: &mut Cx)
-654: App::pub fn share(&mut self, id: u64, lighter: bool) — Sends a capture of the history, after the explanation of the first time.
-684: App::fn shared(&mut self, n: News, cx: &mut Cx)
-752: App::pub fn press(&mut self, a: Act, cx: &mut Cx)
-902: App::fn picture(&self, id: u64) -> Option<Bgra>
-906: App::fn missing(&mut self, id: u64)
-912: App::pub fn open_item(&mut self, id: u64, cx: &mut Cx) — A click on a capture: a picture is drawn on again, a video is watched.
-925: App::pub fn edit_file(&mut self, f: &Path, id: Option<u64>, cx: &mut Cx)
-944: App::fn open_in(&mut self, exe: &str, f: &Path, cx: &mut Cx)
-950: App::pub fn open_item_in(&mut self, exe: &str, id: u64, cx: &mut Cx)
-956: App::pub fn save_item_as(&mut self, id: u64, cx: &mut Cx)
-979: App::fn bin(&mut self, id: u64, cx: &mut Cx) — To the Recycle Bin.
-1007: App::pub fn item_menu(&mut self, id: u64, at: Pt)
-1051: App::pub fn delay_index(&self) -> usize
-1056: fn why_not(w: Why) -> &'static str
+662: App::pub fn share(&mut self, id: u64, lighter: bool) — Sends a capture of the history, after the explanation of the first time.
+692: App::fn shared(&mut self, n: News, cx: &mut Cx)
+760: App::pub fn press(&mut self, a: Act, cx: &mut Cx)
+910: App::fn picture(&self, id: u64) -> Option<Bgra>
+914: App::fn missing(&mut self, id: u64)
+920: App::pub fn open_item(&mut self, id: u64, cx: &mut Cx) — A click on a capture: a picture is drawn on again, a video is watched.
+933: App::pub fn edit_file(&mut self, f: &Path, id: Option<u64>, cx: &mut Cx)
+952: App::fn open_in(&mut self, exe: &str, f: &Path, cx: &mut Cx)
+958: App::pub fn open_item_in(&mut self, exe: &str, id: u64, cx: &mut Cx)
+964: App::pub fn save_item_as(&mut self, id: u64, cx: &mut Cx)
+987: App::fn bin(&mut self, id: u64, cx: &mut Cx) — To the Recycle Bin.
+1015: App::pub fn item_menu(&mut self, id: u64, at: Pt)
+1059: App::pub fn delay_index(&self) -> usize
+1064: fn why_not(w: Why) -> &'static str
 
 ## apps/snap/src/ui/mod.rs
 35: pub const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-snap-256.png");
@@ -1015,6 +1050,10 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 112: App::pub fn paint_settings(&mut self, c: &mut Canvas, content: Rect)
 252: App::fn button_in(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit, area: Rect)
 
+## apps/snap/tests/shaders.py
+10: def call(blob, n, kind):
+15: def data(blob):
+
 ## apps/snap/tests/ui/ctl.py
 17: def moved(v, dx, dy):
 33: def exe():
@@ -1046,10 +1085,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 47: def update(a, h):
 55: def shot(a, *how):
 
+## apps/snap/tests/ui/test_long.py
+13: def png(path):
+19: def frame(path, at, w, when="0.8"):
+25: def new(a, before, secs=30):
+30: def save(a):
+38: def film(a, secs):
+53: def weight(pid):
+55: class Memory(ctypes.Structure):
+
 ## apps/snap/tests/ui/test_record.py
 7: def boxes(path):
 22: def probe(path):
-29: def record(a, area, secs, sound=False, pause=0.0):
+29: def button(a, i):
+36: def record(a, area, secs, sound=False, pause=0.0):
 
 ## apps/snap/tests/ui/test_share.py
 9: class Server(http.server.BaseHTTPRequestHandler):

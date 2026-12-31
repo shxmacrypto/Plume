@@ -23,13 +23,15 @@
 //!   {"cmd":"doc_to_win","x":..,"y":..}           where a document point is in the window
 //!   {"cmd":"keep_copy"}                          writes the copy of the changes not saved now (else every minute)
 //!   {"cmd":"repaint"}
+//!   {"cmd":"shot","file":"C:/a.bmp"}             a picture of the window, taken where it is drawn (nothing on the screen
+//!                                                is needed); the file is there once it is whole
 
 use crate::{
     engine::{doc::Kind, project},
     ui::{App, Sl},
     wic::Format,
 };
-use plume_ui::{Button, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -38,6 +40,24 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+
+thread_local! { static SHOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
 
 pub fn start(win: Window) {
     let Some(port) = std::env::var("PLUME_CREATE_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
@@ -242,6 +262,10 @@ fn run(sender: &Sender, line: &str) -> String {
                         json!({ "ok": true, "file": app.keeper.file() })
                     }
                     "repaint" => json!({ "ok": true }),
+                    "shot" => {
+                        SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+                        json!({ "ok": true })
+                    }
                     _ => json!({ "error": "unknown command" }),
                 };
                 cx.repaint();
@@ -272,7 +296,7 @@ fn state(app: &mut App) -> Value {
             json!({
                 "id": l.id, "name": l.name, "visible": l.visible, "locked": l.locked, "opacity": l.opacity,
                 "blend": format!("{:?}", l.blend), "xf": [l.xf.cx, l.xf.cy, l.xf.w, l.xf.h, l.xf.rot],
-                "look": format!("{:?}", l.adj.look), "adjusted": !l.adj.is_identity(), "mask": l.mask.is_some(), "kind": kind,
+                "look": format!("{:?}", l.adj.look), "adjusted": !l.adj.is_identity(), "mask": l.mask.is_some(), "mask_on": l.mask.as_ref().is_some_and(|m| m.on), "kind": kind,
             })
         })
         .collect();
@@ -285,12 +309,15 @@ fn state(app: &mut App) -> Value {
         "layers": layers,
         "sel": app.sel,
         "tool": format!("{:?}", app.tool),
+        "mask_paint": app.on_mask(),
+        "see_mask": app.see_mask,
         "tab": format!("{:?}", app.tab),
         "selection": selection,
         "crop": app.crop.map(|c| [c.cx, c.cy, c.w, c.h, c.angle]),
         "history": [app.hist.len().0, app.hist.len().1],
         "ver": app.ver,
         "dirty": app.dirty,
+        "saving": app.saving.is_some(),
         "path": app.path,
         "kept": app.kept.iter().map(|c| c.note.name.clone()).collect::<Vec<_>>(),
         "view": [app.view.zoom, app.view.ox, app.view.oy],

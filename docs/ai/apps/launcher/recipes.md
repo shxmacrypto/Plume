@@ -33,6 +33,10 @@ See [internals-settings-pages.md](internals-settings-pages.md) (all nine `MORE_W
 
 `Settings::default` `hotkey`. Existing users keep their saved value. Names accepted: `Hotkey::parse` / `key_name` in `sys.rs`.
 
+## Add a site to those a new launcher knows
+
+A line in `settings::SEARCHES` (`{q}`, `{lang}`). Only a new launcher gets it: the settings of the others hold their own list.
+
 ## Index another folder
 
 Add the known folder id to `roots()` in `files.rs` and the folder list text "Desktop, Documents, …" in `settings_ui.rs`. The saved `files.bin` no longer matches the root list and is rebuilt at the next start.

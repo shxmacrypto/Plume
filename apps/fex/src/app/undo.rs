@@ -38,6 +38,8 @@ impl App {
             Undo::Recycled { paths, .. } => Some(self.s.count(paths.len() as u64, self.s.item)),
             _ => None,
         };
+        // (a message still there speaks of the operation before: its button would undo this one)
+        self.toast_undo = false;
         self.undo.push(u);
         if self.undo.len() > KEEP {
             self.undo.remove(0);

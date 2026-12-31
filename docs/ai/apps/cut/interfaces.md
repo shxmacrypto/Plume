@@ -61,10 +61,11 @@ Package and binary `plume-cut`. Feature `test-hook` = `plume-ui/test-hook`. Depe
 |---|---|
 | `state` | screen, project as saved, selection, playhead, export state… |
 | `ui_lang`, `hits`, `repaint` | |
+| `shot` | `file`: a picture of the window (.bmp), taken where it is drawn: works on a hidden desktop |
 | `click` | `id` (as `hits` names it) |
 | `drag` | `id`, `fx`, `fy` (where on it, 0.5), `dx`, `dy`, `steps` (6), mods, `esc` (Esc before the button is released), `hold` (it is not released) |
 | `mouse` | `what`: `move`, `up` or `lost` (let go where the window hears nothing), `x`, `y`: what follows a drag held |
-| `wheel` | `id`, `dy` |
+| `wheel` | `id`, `dx`, `dy` |
 | `rclick` | `id`: a right click |
 | `type` | `text`, `vk` (13 Enter, 27 Esc): types in the open field and ends it |
 | `new`, `open` (`path`), `home` | |
@@ -82,7 +83,7 @@ Package and binary `plume-cut`. Feature `test-hook` = `plume-ui/test-hook`. Depe
 | `project` | `set` (JSON merged into the project) |
 | `transition` | `id`, `kind`, `len` |
 | `undo`, `redo`, `save`, `play`, `stop`, `cancel_export` | |
-| `key` | `vk`, `ctrl`, `shift` |
+| `key` | `vk`, `ctrl`, `shift`, `repeat` (the key is held down) |
 | `export` | `res`, `aspect`, `codec`, `hw` |
 | `dialog` | `name`: export / help / settings / null |
 | `tab` (`bin`), `prop_tab` (`i`), `setting` (`key`, `value`), `zoom` (`fit`) | |

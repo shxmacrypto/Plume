@@ -12,10 +12,12 @@ Defaults depend on the mode chosen at first start: Ultra-light or Full (`dm` in 
 | Tab groups (8 colours, name, collapse) | `grp-*` messages, `regroup`, `gc_groups` | Contiguous; deleted when empty |
 | Vertical tabs | setting `tabs = v`, `renderSide` | 240 px, 56 px collapsed (`plume.vtn`) |
 | Several windows, drag a tab out to a new window or onto another window's strip | `open_window`, `tab_join`, `tear_pos` | Private and normal windows never mix tabs |
-| Address bar: URL or search, local hosts in http, inline completion, suggestions, calculations and conversions (Enter copies), site keyword search with Tab | `to_url`, `ui/app.js` `suggest`, `ui/feat_nav.js`, `ui/pure07.js` | Currency rates online (`calcFx`) |
+| Address bar: URL or search, local hosts in http, inline completion, suggestions, calculations and conversions (Enter copies), site keyword search with Tab | `src/address.rs`, `ui/app.js` `suggest`, `ui/feat_nav.js`, `ui/pure07.js` | Currency rates online (`calcFx`) |
 | 8 search engines + "Plume" (DuckDuckGo in Plume colours) + custom engine; "Add this site's search"; right-click "Search for …" | `src/search.rs`, `ui/feat_search.js` | Google by default |
 | Back/forward, reload/stop, zoom 25–500 % remembered for each site, print, translate (Google Translate) | `on_ui` | |
 | Bookmarks (star with a bubble to name it, Ctrl+D), favorites bar, start-page tiles added, renamed, moved, removed in place with Undo, folders (one level: open all, rename, take out, remove with Undo), HTML file in and out, per-space bookmarks | `toggle_star`, `src/marks.rs`, `ui/feat_home.js` | `bmbar` off |
+| Where an address opens: Ctrl+click or middle click behind, Shift+click in a window, on favorites, history and suggestions; Alt+Enter in the address bar = new tab; tabs opened behind keep their order | `howOf`, `go(u, how)` in `ui/app.js`, `App::open_from`, `Tab.from` | |
+| Right click in a text field of the interface: cut, copy, paste…, "Paste and go" in the address bar; "Copy clean link" (without tracking codes) there and on the links of pages | `src/menus.rs` | The line shows only when it has something to do |
 | History (3000 entries, all searched, remove, clear), start-page "frequent" (one per site, can be hidden) | `record_history`, `renderHist`, `homeFreqList` | Only committed http(s) non-private pages, those a page opens without a new document included |
 | Session restore (tabs asleep), other windows with their spaces and groups | `main` | `restore` on |
 | After a crash: tabs back or offered, page and engine started again | `src/recover.rs`, `src/engine.rs` | |
@@ -56,7 +58,7 @@ Tab sleep and unloading, battery saver, prefetch on hover, Lite mode per site (n
 
 ## Tools
 
-Picture-in-picture when leaving a playing video, media control and mute per tab, auto-mute of background tabs, focus mode with Pomodoro and soft block page, eyedropper and ruler, QR code of the page (interface only), export to PDF or Markdown, read later offline, video/audio download (yt-dlp + FFmpeg, MP4 WEBM MKV MOV, MP3 M4A WAV FLAC OPUS OGG, every format): [internals-tools-look.md](internals-tools-look.md), [internals-downloads-media.md](internals-downloads-media.md).
+Picture-in-picture when leaving a playing video, media control and mute per tab, auto-mute of background tabs, focus mode with Pomodoro and soft block page, eyedropper and ruler, QR code of the page (interface only), export to PDF or Markdown, the whole page as a picture (cut at 16,384 points, and said), read later offline, video/audio download (yt-dlp + FFmpeg, MP4 WEBM MKV MOV, MP3 M4A WAV FLAC OPUS OGG, every format): [internals-tools-look.md](internals-tools-look.md), [internals-downloads-media.md](internals-downloads-media.md).
 
 ## Appearance
 

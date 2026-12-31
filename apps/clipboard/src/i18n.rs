@@ -75,8 +75,6 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Del" => "Suppr",
         "1 day" => "1 jour",
         "1 year" => "1 an",
-        "30 days" => "30 jours",
-        "7 days" => "7 jours",
         "Add" => "Ajouter",
         "All" => "Tout",
         "Always" => "Toujours",
@@ -101,9 +99,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Ignored apps" => "Apps ignorées",
         "In the background, with its icon near the clock." => "En arrière-plan, avec son icône près de l'horloge.",
         "Keep copied files" => "Garder les fichiers copiés",
-        "Keep for" => "Garder pendant",
         "Keep pictures" => "Garder les images",
-        "Keep up to" => "Garder jusqu'à",
         "Kept forever. The arrows change their order." => "Gardés pour toujours. Les flèches changent leur ordre.",
         "Language" => "Langue",
         "Largest picture" => "Image la plus grande",
@@ -130,7 +126,6 @@ fn french_of(en: &str) -> Option<&'static str> {
             "Épinglez un élément pour le garder toujours : clic droit, ou son bouton épingle."
         }
         "Pinned items and snippets stay." => "Les éléments épinglés et les extraits restent.",
-        "Pinned items do not count." => "Les éléments épinglés ne comptent pas.",
         "Pinned" => "Épinglés",
         "Pinned: kept forever" => "Épinglé : gardé pour toujours",
         "Press the new keys…" => "Appuyez sur les touches…",
@@ -173,6 +168,7 @@ fn french_of(en: &str) -> Option<&'static str> {
         "{n} found" => "{n} trouvés",
         "{n} h ago" => "il y a {n} h",
         "{n} items" => "{n} éléments",
+        "1 item" => "1 élément",
         "{n} items, newest first" => "{n} éléments, les plus récents d'abord",
         "{n} min ago" => "il y a {n} min",
         "Password" => "Mot de passe",
@@ -238,6 +234,40 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Tidy JSON" => "JSON mis en forme",
         "UPPER CASE" => "MAJUSCULES",
         "Make a snippet of it" => "En faire un extrait",
+        "Another number…" => "Un autre nombre…",
+        "days" => "jours",
+        "items" => "éléments",
+        "OK" => "OK",
+        "{n} days" => "{n} jours",
+        "No limit" => "Sans limite",
+        "Nothing is kept yet." => "Rien n'est gardé pour l'instant.",
+        "Oldest item now: {when}" => "Le plus ancien en ce moment : {when}",
+        "Keep what I copied for" => "Garder ce que j'ai copié pendant",
+        "{n} now. Pinned items do not count." => "{n} en ce moment. Les éléments épinglés ne comptent pas.",
+        "Keep at most" => "Garder au plus",
+        "Room on the disk" => "Place sur le disque",
+        "{size} now, pictures included" => "{size} en ce moment, images comprises",
+        "Type a number from {a} to {b}" => "Tapez un nombre de {a} à {b}",
+        "Remove what is over this limit?" => "Supprimer ce qui dépasse cette limite ?",
+        "Items removed now: {n}, the oldest ones, and they cannot come back. New limit: {limit}. Pinned items and snippets stay." => {
+            "Éléments supprimés maintenant : {n}, les plus anciens, sans retour possible. Nouvelle limite : {limit}. Les éléments épinglés et les extraits restent."
+        }
+        "Remove them" => "Les supprimer",
+        "Ignored sites" => "Sites ignorés",
+        "What you copy on these sites is never kept, nor on their subdomains." => {
+            "Ce que vous copiez sur ces sites n'est jamais gardé, ni sur leurs sous-domaines."
+        }
+        "Type a site like example.com" => "Tapez un site comme example.com",
+        "Nothing copied in {name} is kept from now on" => "Ce qui est copié dans {name} n'est plus gardé",
+        "Never keep copies from {name}" => "Ne jamais garder les copies de {name}",
+        "Show only {name}" => "Voir seulement {name}",
+        "Only {name}" => "Seulement {name}",
+        "Plume Clipboard does not start with Windows: what you copy before you open it is not kept." => {
+            "Plume Clipboard ne démarre pas avec Windows : ce que vous copiez avant de l'ouvrir n'est pas gardé."
+        }
+        "Do not say it again" => "Ne plus le dire",
+        "Plume Clipboard starts with Windows from now on" => "Plume Clipboard démarre maintenant avec Windows",
+        "Windows did not allow it" => "Windows ne l'a pas permis",
         _ => return None,
     })
 }

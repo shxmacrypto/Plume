@@ -400,6 +400,15 @@ impl State {
         }
     }
 
+    /// Given back, with the pictures Direct2D keeps between two images for the effects (a hundred megabytes and more).
+    pub(crate) fn rest(self) {
+        let device = self.dc.as_ref().and_then(|dc| unsafe { dc.GetDevice() }.ok());
+        drop(self);
+        if let Some(d) = device {
+            unsafe { d.ClearResources(0) };
+        }
+    }
+
     /// A new image begins: the copy of the last one is old, the effects can be used again.
     pub(crate) fn new_frame(&mut self) {
         self.fresh = false;

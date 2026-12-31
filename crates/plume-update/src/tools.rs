@@ -1,6 +1,6 @@
 //! FFmpeg and yt-dlp, shared by Plume Music, Convert, Cut and Web in %LOCALAPPDATA%\Plume\tools: what those apps
 //! share about fetching them. The addresses and checksums stay in each app (they are compared by a test in Plume
-//! Convert's tools.rs); this module only keeps two programs from fetching the same tool at once, and runs the
+//! Convert's tools.rs); this module keeps two programs from fetching the same tool at once, and runs the
 //! windowless `--install-tools` command that Plume Suite starts right after it installed one of these apps.
 //!
 //! The lock: a file `<tool>.lock` in the tools folder, opened by one program at a time (no sharing) and deleted when
@@ -16,13 +16,17 @@
 //! and ends with [`EXIT_DONE`], [`EXIT_MISSING`] (`--check`), or the code of the failure ([`Fail::code`]).
 //! With `--hub`, it stops (between two writes, never in the middle of one) when Plume Suite goes away: its end of
 //! the standard input closes when it is closed or ends in any other way.
+//!
+//! [`renew`] puts a pinned program (FFmpeg, the JavaScript runtime of yt-dlp) in place of an older copy, while the apps
+//! go on using that one.
 
 use std::{
     cell::RefCell,
     fs::File,
     io::{self, Read, Write},
-    os::windows::fs::OpenOptionsExt,
-    path::Path,
+    os::windows::{fs::OpenOptionsExt, process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant},
 };
@@ -61,7 +65,7 @@ pub struct Lock {
     file: Option<File>,
     tool: String,
     /// The tools folder, when taking the lock created it: it goes again if nothing was put in it.
-    made: Option<std::path::PathBuf>,
+    made: Option<PathBuf>,
 }
 
 impl Drop for Lock {
@@ -153,6 +157,172 @@ static WRITING: Mutex<()> = Mutex::new(());
 /// Held while a tool is being written into the folder: `--install-tools --hub` never stops in the middle.
 pub fn writing() -> MutexGuard<'static, ()> {
     WRITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// ───────────────────────── a pinned program, renewed ─────────────────────────
+
+/// Programs of the tools folder that come from one pinned download.
+pub struct Pinned<'a> {
+    /// The name of its lock and of its files here: "ffmpeg", "quickjs".
+    pub tool: &'a str,
+    /// The programs, the first one run (with `check`) before anything is replaced.
+    pub names: &'a [&'a str],
+    pub check: &'a [&'a str],
+    /// The file that says where they came from: it holds `sha256`.
+    pub mark: &'a str,
+    pub url: &'a str,
+    pub sha256: &'a str,
+    /// The SHA-256 of the ones pinned before this one. Any other in the mark was written by a later Plume: left alone
+    /// (two apps of two versions would each put their own back, 120 MB every time).
+    pub older: &'a [&'a str],
+}
+
+/// The JavaScript runtime yt-dlp may need for YouTube (`--js-runtimes quickjs:<path>`): QuickJS-NG 0.19.0, MIT, one
+/// program of 2 MB. The SHA-256 is the "digest" GitHub states for the file of that release (read 2026-12-28). Later
+/// version: change the address and the SHA-256 together.
+pub const QUICKJS: Pinned<'static> = Pinned {
+    tool: "quickjs",
+    names: &["qjs.exe"],
+    check: &["--version"],
+    mark: "quickjs.pinned",
+    url: "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe",
+    sha256: "b1315b129faab4fd7fa466946289f33446917476e86cbb5ad523124318e6628c",
+    older: &[],
+};
+
+/// A renewal that failed is not tried again before this (FFmpeg is 120 MB).
+const AGAIN: Duration = Duration::from_secs(86_400);
+/// A download that failed sooner than this reached nobody: tried again at the next occasion.
+const REACHED: Duration = Duration::from_secs(5);
+
+impl Pinned<'_> {
+    /// The programs of `dir` are all there, and are the pinned ones.
+    pub fn current(&self, dir: &Path) -> bool {
+        self.from(dir).is_some_and(|m| m.eq_ignore_ascii_case(self.sha256))
+    }
+    /// They are all there, and the mark says they are neither these nor older ones.
+    fn later(&self, dir: &Path) -> bool {
+        self.from(dir).is_some_and(|m| !m.is_empty() && !m.eq_ignore_ascii_case(self.sha256) && !self.older.iter().any(|o| m.eq_ignore_ascii_case(o)))
+    }
+    /// What the mark says, when they are all there.
+    fn from(&self, dir: &Path) -> Option<String> {
+        self.names.iter().all(|n| dir.join(n).is_file()).then(|| std::fs::read_to_string(dir.join(self.mark)).ok()).flatten().map(|m| m.trim().to_string())
+    }
+}
+
+/// Writes the programs of a download in a folder.
+pub type Unpack<'a> = &'a dyn Fn(&[u8], &Path) -> Result<(), String>;
+
+/// Puts the pinned programs in `dir` when they are missing or came from elsewhere (an older Plume): downloaded,
+/// checked, run once, and only then put in place. Until that moment the older ones are used, and a program that runs
+/// goes on to its end. Nothing on a metered connection, and one try a day at most when it fails. Blocking: on a thread
+/// of its own. True: they were just put in place.
+///
+/// `download`: the bytes at an address. `unpack`: writes the programs of these bytes in this folder.
+pub fn renew(dir: &Path, p: &Pinned, download: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>, unpack: Unpack) -> Result<bool, Fail> {
+    let stamp = dir.join(format!("{}.tried", p.tool));
+    let lately = || std::fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e < AGAIN);
+    if p.current(dir) || p.later(dir) || lately() || metered() {
+        return Ok(false);
+    }
+    let _lock = lock(dir, p.tool, &mut || {}).map_err(disk)?;
+    // (another program did it meanwhile, or failed)
+    if p.current(dir) || p.later(dir) || lately() {
+        return Ok(false);
+    }
+    // (a dated content: rewriting an empty file with nothing leaves its time as it was)
+    let _ = std::fs::write(&stamp, format!("{:?}", std::time::SystemTime::now()));
+    let begun = Instant::now();
+    let data = download(p.url).map_err(|e| {
+        if begun.elapsed() < REACHED {
+            let _ = std::fs::remove_file(&stamp);
+        }
+        Fail::Net(e)
+    })?;
+    if !crate::sha256_hex(&data).eq_ignore_ascii_case(p.sha256) {
+        return Err(Fail::Check("not the expected file".into()));
+    }
+    let _writing = writing();
+    let part = dir.join(format!("{}.part", p.tool));
+    let _ = std::fs::remove_dir_all(&part);
+    let r = std::fs::create_dir_all(&part)
+        .map_err(disk)
+        .and_then(|()| unpack(&data, &part).map_err(Fail::Disk))
+        .and_then(|()| if runs(&part, p) { Ok(()) } else { Err(Fail::Other(format!("{}: the new one does not run here", p.tool))) })
+        .and_then(|()| swap(dir, &part, p).map_err(disk));
+    let _ = std::fs::remove_dir_all(&part);
+    sweep(dir, p);
+    r?;
+    let _ = std::fs::remove_file(&stamp);
+    Ok(true)
+}
+
+/// All of them are there and the first one runs (the antivirus looks at it now, not at the first use).
+fn runs(part: &Path, p: &Pinned) -> bool {
+    const NO_WINDOW: u32 = 0x0800_0000;
+    p.names.iter().all(|n| part.join(n).is_file())
+        && Command::new(part.join(p.names[0]))
+            .args(p.check)
+            .creation_flags(NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// The programs of `part` take the place of those of `dir`, all or none. Windows lets a running program be renamed (not
+/// deleted): the older ones step aside, and go away once nobody runs them (`sweep`).
+fn swap(dir: &Path, part: &Path, p: &Pinned) -> io::Result<()> {
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let aside = |n: &str| dir.join(format!("{n}.old-{stamp}"));
+    // (from here on they are not known as pinned, until all are)
+    let _ = std::fs::remove_file(dir.join(p.mark));
+    let mut done: Vec<(&str, bool)> = Vec::new();
+    let r = p.names.iter().try_for_each(|n| {
+        let had = dir.join(n).is_file();
+        if had {
+            std::fs::rename(dir.join(n), aside(n))?;
+        }
+        done.push((n, had));
+        std::fs::rename(part.join(n), dir.join(n))
+    });
+    if let Err(e) = r {
+        for (n, had) in done {
+            let _ = std::fs::rename(dir.join(n), part.join(n));
+            if had {
+                let _ = std::fs::rename(aside(n), dir.join(n));
+            }
+        }
+        return Err(e);
+    }
+    std::fs::write(dir.join(p.mark), p.sha256)
+}
+
+/// Deletes the older programs that stepped aside, those nobody runs any more.
+fn sweep(dir: &Path, p: &Pinned) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if p.names.iter().any(|n| name.strip_prefix(n).is_some_and(|r| r.starts_with(".old-"))) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
+/// This PC is on a connection paid by the amount, over its plan, or roaming (not known: no).
+pub fn metered() -> bool {
+    use windows::Win32::{
+        Networking::NetworkListManager::{INetworkCostManager, NetworkListManager},
+        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+    };
+    unsafe {
+        // (without it Windows refuses the question; on a thread that has it already, nothing happens)
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(m) = CoCreateInstance::<_, INetworkCostManager>(&NetworkListManager, None, CLSCTX_ALL) else { return false };
+        let mut cost = 0u32;
+        // fixed (2), variable (4), over its limit (0x10000), roaming (0x40000)
+        m.GetCost(&mut cost, std::ptr::null()).is_ok() && cost & (0x2 | 0x4 | 0x1_0000 | 0x4_0000) != 0
+    }
 }
 
 /// Why a tool could not be had.
@@ -408,6 +578,112 @@ mod tests {
         let Some(d) = std::env::var_os("PLUME_TOOLS_TEST_HOLD") else { return };
         let _l = try_lock(Path::new(&d), "ffmpeg").unwrap().unwrap();
         std::thread::sleep(Duration::from_secs(60));
+    }
+
+    /// A program that runs and ends well, as the pinned one of a test.
+    fn a_program() -> Vec<u8> {
+        std::fs::read(Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\hostname.exe")).unwrap()
+    }
+
+    fn files(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    }
+
+    /// An older program of the folder, running: it goes on, the new one takes its place, and it goes away later.
+    #[test]
+    fn an_older_program_is_replaced_even_while_it_runs() {
+        let d = fresh("renew");
+        std::fs::create_dir_all(&d).unwrap();
+        let ping = Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\ping.exe");
+        std::fs::copy(ping, d.join("a.exe")).unwrap();
+        std::fs::write(d.join("b.exe"), b"older").unwrap();
+        let mut running = Command::new(d.join("a.exe")).args(["-n", "30", "127.0.0.1"]).creation_flags(0x0800_0000).stdout(Stdio::null()).spawn().unwrap();
+        let data = a_program();
+        let sum = crate::sha256_hex(&data);
+        let p = Pinned { tool: "thing", names: &["a.exe", "b.exe"], check: &[], mark: "thing.pinned", url: "u", sha256: &sum, older: &["0a"] };
+        let unpack = |b: &[u8], to: &Path| ["a.exe", "b.exe"].iter().try_for_each(|n| std::fs::write(to.join(n), b).map_err(|e| e.to_string()));
+        let asked = std::cell::Cell::new(0);
+        let mut get = |_: &str| {
+            asked.set(asked.get() + 1);
+            // (while it comes, the older one is still there to be used)
+            assert_eq!(std::fs::read(d.join("b.exe")).unwrap(), b"older");
+            Ok(data.clone())
+        };
+        assert!(!p.current(&d));
+        assert_eq!(renew(&d, &p, &mut get, &unpack), Ok(true));
+        assert!(p.current(&d) && std::fs::read(d.join("a.exe")).unwrap() == data);
+        assert!(running.try_wait().unwrap().is_none(), "the one that ran goes on");
+        assert_eq!(files(&d).len(), 4, "{:?}", files(&d));
+        running.kill().unwrap();
+        let _ = running.wait();
+        // there: nothing is asked again
+        assert_eq!(renew(&d, &p, &mut get, &unpack), Ok(false));
+        // put there by a later Plume: left alone; by an earlier one: replaced
+        std::fs::write(d.join("thing.pinned"), "ff").unwrap();
+        assert_eq!(renew(&d, &p, &mut get, &unpack), Ok(false));
+        assert_eq!(asked.get(), 1);
+        std::fs::write(d.join("thing.pinned"), "0A").unwrap();
+        std::fs::write(d.join("b.exe"), b"older").unwrap();
+        assert_eq!(renew(&d, &p, &mut get, &unpack), Ok(true));
+        assert_eq!(asked.get(), 2);
+        sweep(&d, &p);
+        assert_eq!(files(&d), ["a.exe", "b.exe", "thing.pinned"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Not the expected bytes, a program that does not run, a line that is cut: what was there stays, whole.
+    #[test]
+    fn a_renewal_that_fails_changes_nothing() {
+        let data = a_program();
+        let sum = crate::sha256_hex(&data);
+        let bad = b"MZ not a program".to_vec();
+        let bad_sum = crate::sha256_hex(&bad);
+        let unpack = |b: &[u8], to: &Path| std::fs::write(to.join("a.exe"), b).map_err(|e| e.to_string());
+        let cases: [(&str, Vec<u8>, &str); 3] = [("another", bad.clone(), &sum), ("broken", bad, &bad_sum), ("half", data, &sum)];
+        for (what, bytes, sha256) in cases {
+            let d = fresh(what);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("a.exe"), b"older").unwrap();
+            // ("half": one of the two programs is not in the archive)
+            let names: &[&str] = if what == "half" { &["a.exe", "b.exe"] } else { &["a.exe"] };
+            let p = Pinned { tool: "thing", names, check: &[], mark: "thing.pinned", url: "u", sha256, older: &[] };
+            let mut asked = 0;
+            for _ in 0..2 {
+                let r = renew(
+                    &d,
+                    &p,
+                    &mut |_| {
+                        asked += 1;
+                        Ok(bytes.clone())
+                    },
+                    &unpack,
+                );
+                assert!(if asked == 1 && !matches!(r, Ok(false)) { r.is_err() } else { r == Ok(false) }, "{what}: {r:?}");
+            }
+            assert_eq!((asked, files(&d)), (1, vec!["a.exe".to_string(), "thing.tried".into()]), "{what}: once a day");
+            assert_eq!(std::fs::read(d.join("a.exe")).unwrap(), b"older");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+        // nobody there: tried again next time
+        let d = fresh("offline");
+        let p = Pinned { tool: "thing", names: &["a.exe"], check: &[], mark: "thing.pinned", url: "u", sha256: &sum, older: &[] };
+        for _ in 0..2 {
+            assert_eq!(renew(&d, &p, &mut |_| Err("no line".into()), &unpack), Err(Fail::Net("no line".into())));
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The real one, once, by hand: `cargo test -p plume-update the_real_quickjs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn the_real_quickjs() {
+        let d = fresh("quickjs");
+        let r = renew(&d, &QUICKJS, &mut |u| crate::http_get(u), &|b, to| std::fs::write(to.join("qjs.exe"), b).map_err(|e| e.to_string()));
+        println!("{r:?} {:?}", files(&d));
+        assert!(r == Ok(true) && QUICKJS.current(&d));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

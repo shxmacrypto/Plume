@@ -128,6 +128,17 @@ pub mod guids {
     pub const EPP_2: &str = "36687f9e-e3a5-4dbf-b1dc-15eb381c6865";
     pub const PARK_MIN_1: &str = "0cc5b647-c1df-4637-891a-dec35c318584";
 
+    /// The settings that belong to no group (NO_SUBGROUP), and the kind of a plan among them: 0 saves the most, 1 is for
+    /// speed, 2 is balanced (GUID_POWERSCHEME_PERSONALITY).
+    pub const NO_SUBGROUP: &str = "fea3413e-7e05-4911-9a71-700331f1c294";
+    pub const PERSONALITY: &str = "245d8541-3943-4422-b025-13a784f679b7";
+
+    // Windows 11's power modes (Settings › System › Power): the only three values Microsoft documents.
+    pub const MODE_EFFICIENCY: &str = "961cc777-2547-4f9d-8174-7d86181b8a7a";
+    pub const MODE_BALANCED: &str = "00000000-0000-0000-0000-000000000000";
+    pub const MODE_PERFORMANCE: &str = "ded574b5-45a0-4f42-8737-46345c09c238";
+    pub const MODES: [&str; 3] = [MODE_EFFICIENCY, MODE_BALANCED, MODE_PERFORMANCE];
+
     /// A setting for every kind of core of a processor that has `classes` kinds, the slowest first.
     pub fn for_classes(setting: &'static str, classes: usize) -> Vec<&'static str> {
         let more: &[&'static str] = match setting {
@@ -217,6 +228,12 @@ pub trait Backend: Send + Sync {
     /// Writes a setting; when `plan` is the active plan Windows uses the new value at once.
     fn power_set(&self, plan: &str, sub: &str, setting: &str, ac: bool, v: u32) -> Res;
 
+    /// The power mode the user chose in Windows 11, plugged in (`ac`) or on battery: one of [`guids::MODES`]. None: this
+    /// Windows has none, or it is another one.
+    fn power_mode(&self, ac: bool) -> Option<&'static str>;
+    /// Chooses the power mode; Windows uses it at once when the active plan is a balanced one.
+    fn set_power_mode(&self, ac: bool, mode: &str) -> Res;
+
     /// A service's start type: 2 automatic, 3 manual, 4 disabled.
     fn service_start(&self, name: &str) -> Option<u32>;
     fn set_service_start(&self, name: &str, start: u32) -> Res;
@@ -299,6 +316,16 @@ pub trait Backend: Send + Sync {
 }
 
 pub type Shared = Arc<dyn Backend>;
+
+/// The value of [`guids::MODES`] this GUID is.
+pub fn known_mode(guid: &str) -> Option<&'static str> {
+    guids::MODES.into_iter().find(|m| m.eq_ignore_ascii_case(guid))
+}
+
+/// Windows looks at the power mode only while the active plan is Balanced or made from it.
+pub fn plan_has_modes(be: &Shared, plan: &str) -> bool {
+    plan == guids::BALANCED || be.power_get(plan, guids::NO_SUBGROUP, guids::PERSONALITY, true) == Some(2)
+}
 
 /// The backend this run uses: the imaginary PC when PLUME_BOOST_FAKE is set, and always in a test build. Also gives
 /// the imaginary PC's folder, where the settings and the undo log then live too.

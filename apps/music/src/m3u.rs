@@ -46,7 +46,7 @@ pub fn is_list(p: &Path) -> bool {
 }
 
 /// The text of a list: UTF-8, else the alphabet of this Windows (what old players write in .m3u).
-fn text(b: &[u8]) -> String {
+pub(crate) fn text(b: &[u8]) -> String {
     use windows::Win32::Globalization::{CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
     let b = b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b);
     if let Ok(s) = std::str::from_utf8(b) {
@@ -85,7 +85,7 @@ fn soundcloud(url: &str) -> bool {
     matches!(host, "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com")
 }
 
-fn percent(s: &str) -> String {
+pub(crate) fn percent(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

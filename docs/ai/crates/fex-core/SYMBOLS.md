@@ -173,41 +173,43 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 975: fn glob(pattern: &[u8], name: &[u8]) -> bool — `*` : n'importe quelle suite ;
 1003: fn is_word_byte(b: u8) -> bool
 1007: fn has_word(name: &[u8], word: &[u8]) -> bool
-1016: const CONTENT_MAX: u64 = 64 << 20; — Fichiers plus gros : leur contenu n'est pas lu.
+1016: pub const CONTENT_MAX: u64 = 64 << 20; — Fichiers plus gros : leur contenu n'est pas lu.
 1018: const CONTENT_READ: u64 = 16 << 20; — Ce qui est lu d'un fichier, au plus.
 1020: const BINARY: [&str; 14] — Formats binaires dont le contenu n'est jamais du texte (en plus des images, sons, vidéos, archives et programmes).
 1023: fn binary_ext(ext: &str) -> bool — Un fichier dont on ne cherche pas dans le contenu : binaire d'après son extension.
-1029: fn read_content(path: &Path, fold: Fold) -> Option<Vec<u8>> — Le contenu d'un fichier, sous la forme où il se compare au texte cherché (UTF-8, ou UTF-16 avec sa marque).
-1041: fn ext_of(name: &[u8]) -> &[u8]
-1049: fn stem_of(name: &[u8]) -> &[u8] — Le nom sans son extension.
-1058: struct CiFinder<'a> — Recherche d'un texte ASCII (déjà en minuscules) sans tenir compte de la casse : on cherche d'abord sa lettre la plus rare, sous se
-1066: CiFinder::fn new(needle: &'a [u8]) -> Self
-1075: CiFinder::fn find(&self, hay: &[u8]) -> Option<usize>
-1093: struct Scratch — Ce dont un fil a besoin pour tester des éléments, et qu'il ne partage pas : la place où transformer un nom, et la mémoire de trava
-1099: struct Apart<T>(T);
-1102: struct Eval<'a> — Tout ce qu'il faut pour tester un élément, en plus de la requête préparée.
-1117: Eval::fn scratch(&self) -> Scratch
-1121: Eval::fn test(&self, t: &Test, i: u32, name: &[u8], caches: &mut [Apart<meta::Cache>]) -> bool
-1151: Eval::fn content(&self, i: u32, needle: &[u8]) -> bool — Le fichier contient-il ce texte ? Ni les dossiers, ni les fichiers dans le nuage (les lire les téléchargerait), ni les très gros,
-1160: Eval::fn node(&self, n: &Node, i: u32, name: &[u8], caches: &mut [Apart<meta::Cache>]) -> bool
-1169: Eval::fn matches(&self, root: &Node, i: u32, s: &mut Scratch) -> bool
-1180: struct Names<'a> — Compare les noms de l'index à des morceaux de requête (déjà sous la forme où ils se comparent), sans copier le nom tant qu'il est
-1187: Names::fn starts(&mut self, i: u32, t: &[u8]) -> bool
-1196: Names::fn ends(&mut self, i: u32, t: &[u8]) -> bool
-1205: Names::fn is(&mut self, i: u32, t: &[u8]) -> bool
-1214: Names::fn contains(&mut self, i: u32, t: &[u8], loose: &CiFinder) -> bool
-1227: fn path_bits(ix: &Index, parts: &[Vec<u8>], fold: Fold) -> Vec<bool> — Un bit par élément : son chemin complet contient-il la suite de morceaux `parts` (`a\b\c`) ? Un élément correspond si la suite se
-1265: pub fn subtree(ix: &Index, root: u32) -> Vec<bool> — Un bit par élément : est-il dans le dossier `root` (ou un de ses sous-dossiers) ?
-1276: fn dir_places(ix: &Index) -> Vec<u32> — La place de chaque dossier dans l'arbre parcouru en profondeur, les dossiers d'un même niveau dans l'ordre alphabétique : trier le
-1305: fn live(ix: &Index, i: usize) -> bool
-1310: fn hash(bytes: &[u8]) -> u64 — Empreinte d'un texte (FNV-1a).
-1315: fn repeated(n: usize, mut keys: Vec<(u64, u32)>) -> Vec<bool> — Un bit par élément : sa clé est-elle portée par un autre élément aussi ? `keys` : (clé, numéro).
-1325: fn whole_index(ix: &Index, t: &Test, fold: Fold) -> Option<Vec<bool>> — Calcule d'un coup, sur tout l'index, un test qui ne peut pas se décider élément par élément.
-1395: fn prepare(ix: &Index, n: &Node, fold: Fold, bits: &mut Vec<Vec<bool>>) -> Node — Copie l'arbre de la requête en remplaçant par `Bits` les tests qui se calculent sur tout l'index.
-1415: fn reads_content(n: &Node) -> bool
-1423: fn reads_name(n: &Node) -> bool
-1432: const BLOCK: usize = 256; — Nombre de noms regardés d'un bloc quand on cherche ceux qui ne sont pas en ASCII pur.
-1439: Index::pub fn search(&self, q: &Query, scope: Option<u32>, order: Order, descending: bool, limit: usize, threads: usize, cancel: &AtomicBool) -> Found — Cherche dans l'index.
+1029: pub struct Documents — Documents whose text is not the bytes of the file (Word, PDF...): the app that knows how to read them says so here, once.
+1034: pub static DOCUMENTS: std::sync::OnceLock<Documents> = std::sync::OnceLock::new();
+1037: fn read_content(path: &Path, fold: Fold) -> Option<Vec<u8>> — Le contenu d'un fichier, sous la forme où il se compare au texte cherché (UTF-8, ou UTF-16 avec sa marque).
+1049: fn ext_of(name: &[u8]) -> &[u8]
+1057: fn stem_of(name: &[u8]) -> &[u8] — Le nom sans son extension.
+1066: struct CiFinder<'a> — Recherche d'un texte ASCII (déjà en minuscules) sans tenir compte de la casse : on cherche d'abord sa lettre la plus rare, sous se
+1074: CiFinder::fn new(needle: &'a [u8]) -> Self
+1083: CiFinder::fn find(&self, hay: &[u8]) -> Option<usize>
+1101: struct Scratch — Ce dont un fil a besoin pour tester des éléments, et qu'il ne partage pas : la place où transformer un nom, et la mémoire de trava
+1107: struct Apart<T>(T);
+1110: struct Eval<'a> — Tout ce qu'il faut pour tester un élément, en plus de la requête préparée.
+1125: Eval::fn scratch(&self) -> Scratch
+1129: Eval::fn test(&self, t: &Test, i: u32, name: &[u8], caches: &mut [Apart<meta::Cache>]) -> bool
+1159: Eval::fn content(&self, i: u32, needle: &[u8]) -> bool — Le fichier contient-il ce texte ? Ni les dossiers, ni les fichiers dans le nuage (les lire les téléchargerait), ni les très gros,
+1172: Eval::fn node(&self, n: &Node, i: u32, name: &[u8], caches: &mut [Apart<meta::Cache>]) -> bool
+1181: Eval::fn matches(&self, root: &Node, i: u32, s: &mut Scratch) -> bool
+1192: struct Names<'a> — Compare les noms de l'index à des morceaux de requête (déjà sous la forme où ils se comparent), sans copier le nom tant qu'il est
+1199: Names::fn starts(&mut self, i: u32, t: &[u8]) -> bool
+1208: Names::fn ends(&mut self, i: u32, t: &[u8]) -> bool
+1217: Names::fn is(&mut self, i: u32, t: &[u8]) -> bool
+1226: Names::fn contains(&mut self, i: u32, t: &[u8], loose: &CiFinder) -> bool
+1239: fn path_bits(ix: &Index, parts: &[Vec<u8>], fold: Fold) -> Vec<bool> — Un bit par élément : son chemin complet contient-il la suite de morceaux `parts` (`a\b\c`) ? Un élément correspond si la suite se
+1277: pub fn subtree(ix: &Index, root: u32) -> Vec<bool> — Un bit par élément : est-il dans le dossier `root` (ou un de ses sous-dossiers) ?
+1288: fn dir_places(ix: &Index) -> Vec<u32> — La place de chaque dossier dans l'arbre parcouru en profondeur, les dossiers d'un même niveau dans l'ordre alphabétique : trier le
+1317: fn live(ix: &Index, i: usize) -> bool
+1322: fn hash(bytes: &[u8]) -> u64 — Empreinte d'un texte (FNV-1a).
+1327: fn repeated(n: usize, mut keys: Vec<(u64, u32)>) -> Vec<bool> — Un bit par élément : sa clé est-elle portée par un autre élément aussi ? `keys` : (clé, numéro).
+1337: fn whole_index(ix: &Index, t: &Test, fold: Fold) -> Option<Vec<bool>> — Calcule d'un coup, sur tout l'index, un test qui ne peut pas se décider élément par élément.
+1407: fn prepare(ix: &Index, n: &Node, fold: Fold, bits: &mut Vec<Vec<bool>>) -> Node — Copie l'arbre de la requête en remplaçant par `Bits` les tests qui se calculent sur tout l'index.
+1427: fn reads_content(n: &Node) -> bool
+1435: fn reads_name(n: &Node) -> bool
+1444: const BLOCK: usize = 256; — Nombre de noms regardés d'un bloc quand on cherche ceux qui ne sont pas en ASCII pur.
+1451: Index::pub fn search(&self, q: &Query, scope: Option<u32>, order: Order, descending: bool, limit: usize, threads: usize, cancel: &AtomicBool) -> Found — Cherche dans l'index.
 
 ## crates/fex-core/src/sort.rs
 16: pub enum SortKey

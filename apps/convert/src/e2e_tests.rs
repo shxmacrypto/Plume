@@ -82,7 +82,7 @@ fn photo(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
 }
 
 fn spec(src: &Path, preset: Preset, o: Opts) -> Spec {
-    Spec { src: src.to_path_buf(), preset, opts: o, out_dir: None, sub: PathBuf::new(), keep_meta: true, hw: false, extra: Vec::new() }
+    Spec { src: src.to_path_buf(), preset, opts: o, out_dir: None, sub: PathBuf::new(), keep_meta: true, keep_date: false, hw: false, extra: Vec::new() }
 }
 
 fn files_in(dir: &Path) -> Vec<String> {
@@ -670,5 +670,333 @@ fn e2e_cancel_in_the_middle() {
     cancel_midway(&spec(&src, Preset::Discord, Opts { discord_mb: 10, ..o.clone() }));
     cancel_midway(&spec(&src, Preset::Frames, Opts { frames_every: 0.0, ..o.clone() }));
     cancel_midway(&spec(&src, Preset::Gif, o.clone()));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// What ffprobe says of one entry of a file ("stream=codec_tag_string", "format_tags=location").
+fn told(p: &Path, entry: &str) -> String {
+    let out = ffmpeg::command(&tools::ffprobe()).args(["-v", "error", "-show_entries", entry, "-of", "default=nw=1:nk=1"]).arg(p).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// "Advanced": every choice offered makes a file, or says plainly why it cannot.
+#[test]
+fn e2e_every_advanced_choice_works_or_says_why() {
+    if !ready() {
+        return;
+    }
+    let d = temp("choices");
+    let src = video(&d, "clip.mp4", 1, "160x120");
+    // (the sound of a DVD: six channels, two of them at the sides)
+    let dvd = d.join("dvd.mkv");
+    let six = "anoisesrc=d=1:a=0.1,aformat=channel_layouts=5.1(side)";
+    make(&["-f", "lavfi", "-i", "testsrc2=s=160x120:r=25:d=1", "-f", "lavfi", "-i", six, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3"], &dvd);
+    let mut wrong = Vec::new();
+    let mut run = |src: &Path, container: &str, v: &str, a: &str, rate: u32| {
+        let o = Opts { container: container.into(), vcodec: v.into(), acodec: a.into(), sample_rate: rate, crf: 32, ..Opts::default() };
+        match go(&spec(src, Preset::Custom, o)) {
+            Ok((out, _)) => {
+                let i = ffmpeg::probe(&tools::ffprobe(), &out).unwrap();
+                let (want_v, want_a) = (if v == "copy" { "h264" } else { v }, if a == "none" { "" } else { a });
+                if i.vcodec != want_v || a != "copy" && i.acodec != want_a || !near(i.duration, 1.0, 0.2) {
+                    wrong.push(format!("{container} {v} {a} {rate}: {i:?}"));
+                }
+            }
+            Err(e) if e.starts_with("WebM needs ") || e.starts_with("MOV cannot hold ") => {}
+            Err(e) => wrong.push(format!("{container} {v} {a} {rate}: {e}")),
+        }
+    };
+    for c in ["mp4", "mkv", "webm", "mov"] {
+        for v in ["h264", "hevc", "vp9", "av1", "copy"] {
+            run(&src, c, v, if c == "webm" { "opus" } else { "aac" }, 0);
+        }
+        for a in ["aac", "mp3", "opus", "flac", "copy", "none"] {
+            for (src, rate) in [(&src, 0), (&src, 44100), (&src, 48000), (&dvd, 0)] {
+                run(src, c, if c == "webm" { "vp9" } else { "h264" }, a, rate);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// "Copy" puts a film in another container as it is; an H.265 one says its codec the way Apple's players read it.
+#[test]
+fn e2e_a_film_is_moved_to_another_container() {
+    if !ready() {
+        return;
+    }
+    let d = temp("remux");
+    let lavfi = ["-f", "lavfi", "-i", "testsrc2=s=160x120:r=25:d=1", "-f", "lavfi", "-i", "sine=d=1"];
+    let hevc = d.join("phone.mkv");
+    make(&[&lavfi[..], &["-c:v", "libx265", "-x265-params", "log-level=error", "-c:a", "aac"]].concat(), &hevc);
+    let web = d.join("web.mkv");
+    make(&[&lavfi[..], &["-c:v", "libvpx-vp9", "-c:a", "libopus"]].concat(), &web);
+    let copy = |container: &str| Opts { container: container.into(), vcodec: "copy".into(), acodec: "copy".into(), ..Opts::default() };
+    for c in ["mp4", "mov"] {
+        let (out, i) = ok(&spec(&hevc, Preset::Custom, copy(c)));
+        assert_eq!((i.vcodec.as_str(), i.acodec.as_str()), ("hevc", "aac"));
+        assert!(told(&out, "stream=codec_tag_string").starts_with("hvc1"), "{c}: {}", told(&out, "stream=codec_tag_string"));
+    }
+    let (_, i) = ok(&spec(&web, Preset::Custom, copy("webm")));
+    assert_eq!((i.vcodec.as_str(), i.acodec.as_str()), ("vp9", "opus"));
+    for (src, c) in [(&hevc, "webm"), (&web, "mov")] {
+        let e = go(&spec(src, Preset::Custom, copy(c))).unwrap_err();
+        assert!(e.starts_with("WebM needs ") || e.starts_with("MOV cannot hold "), "{c}: {e}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The pixels of a DVD or of a DV tape are not square: what is made has the shape seen on the screen.
+#[test]
+fn e2e_a_film_with_wide_pixels_keeps_its_shape() {
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("wide");
+    let src = d.join("dvd.mpg");
+    make(&["-f", "lavfi", "-i", "testsrc2=s=720x576:r=25:d=1", "-vf", "setsar=64/45", "-c:v", "mpeg2video", "-q:v", "3"], &src);
+    let (_, i) = ok(&spec(&src, Preset::Gif, Opts { gif_width: 480, ..Opts::default() }));
+    assert_eq!((i.width, i.height), (480, 270), "GIF");
+    let (dir, _) = go(&spec(&src, Preset::Frames, Opts::default())).unwrap();
+    let p = image::load(&image::factory().unwrap(), &dir.join("frame_00001.png")).unwrap();
+    assert_eq!((p.w, p.h), (1024, 576), "frames");
+    for (preset, want) in [(Preset::Phone, (1024, 576)), (Preset::Trim, (1024, 576)), (Preset::Rotate, (576, 1024))] {
+        let (_, i) = ok(&spec(&src, preset, Opts::default()));
+        assert_eq!((i.width, i.height), want, "{preset:?}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Kinds FFmpeg reads and cannot write (a camera's .lrv, a sound in .ape, a name without an end) are copied in MKV or MKA.
+#[test]
+fn e2e_a_kind_that_cannot_be_written() {
+    if !ready() {
+        return;
+    }
+    let d = temp("noext");
+    let film = video(&d, "a.mp4", 2, "160x120");
+    let song = d.join("b.flac");
+    make(&["-f", "lavfi", "-i", "sine=d=2"], &song);
+    let fast = Opts { trim_start: 0.5, trim_end: 1.5, trim_exact: false, ..Opts::default() };
+    for name in ["gopro.lrv", "camera.MOD", "film"] {
+        let p = d.join(name);
+        std::fs::copy(&film, &p).unwrap();
+        for (preset, o) in [(Preset::Mute, Opts::default()), (Preset::Trim, fast.clone())] {
+            let (out, i) = ok(&spec(&p, preset, o));
+            assert_eq!((out.extension().unwrap().to_str(), i.vcodec.as_str()), (Some("mkv"), "h264"), "{name}");
+        }
+    }
+    let ape = d.join("song.ape");
+    std::fs::copy(&song, &ape).unwrap();
+    let (out, i) = ok(&spec(&ape, Preset::Trim, fast));
+    assert_eq!((out.extension().unwrap().to_str(), i.acodec.as_str()), (Some("mka"), "flac"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The place an iPhone writes in its films follows, when metadata is kept, and only then.
+#[test]
+fn e2e_the_place_of_an_iphone_film_follows() {
+    if !ready() {
+        return;
+    }
+    let d = temp("place");
+    let clip = video(&d, "clip.mp4", 1, "160x120");
+    let src = d.join("IMG_0001.MOV");
+    let place = "com.apple.quicktime.location.ISO6709=+48.8584+002.2945+035.000/";
+    make(&["-i", &clip.to_string_lossy(), "-c", "copy", "-metadata", "title=Paris", "-metadata", place, "-movflags", "use_metadata_tags"], &src);
+    assert!(told(&src, "format_tags=location").is_empty(), "written the way an iPhone does");
+    for preset in [Preset::Phone, Preset::Smaller, Preset::Discord, Preset::Trim, Preset::Mute, Preset::Rotate] {
+        let mut s = spec(&src, preset, Opts::default());
+        let (out, _) = ok(&s);
+        assert!(told(&out, "format_tags=location").starts_with("+48.8584+002.2945"), "{preset:?}: {}", told(&out, "format_tags=location"));
+        assert_eq!(told(&out, "format_tags=title"), "Paris", "{preset:?}");
+        s.keep_meta = false;
+        let (out, _) = ok(&s);
+        let whole = String::from_utf8_lossy(&std::fs::read(&out).unwrap()).into_owned();
+        assert!(!whole.contains("48.8584") && !whole.contains("Paris"), "{preset:?}: said although not kept");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// An HDR film with an odd width or height (possible in VP9) becomes a GIF, pictures and a shorter WebM.
+#[test]
+fn e2e_an_hdr_film_with_odd_sides() {
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("hdrodd");
+    let src = d.join("odd.webm");
+    let hdr = "format=yuv420p10le,setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc";
+    make(&["-f", "lavfi", "-i", "testsrc=s=321x241:r=10:d=1", "-vf", hdr, "-c:v", "libvpx-vp9", "-cpu-used", "8"], &src);
+    let i = ffmpeg::probe(&tools::ffprobe(), &src).unwrap();
+    assert!((i.width, i.height, i.hdr.is_some()) == (321, 241, true), "{i:?}");
+    for (width, want) in [(480, 320..=322), (201, 200..=202)] {
+        let (_, i) = ok(&spec(&src, Preset::Gif, Opts { gif_width: width, ..Opts::default() }));
+        assert!(want.contains(&i.width), "{i:?}");
+    }
+    let (dir, _) = go(&spec(&src, Preset::Frames, Opts::default())).unwrap();
+    assert!(image::load(&image::factory().unwrap(), &dir.join("frame_00001.png")).unwrap().w >= 321);
+    let (_, i) = ok(&spec(&src, Preset::Trim, Opts { trim_end: 0.5, ..Opts::default() }));
+    assert_eq!((i.vcodec.as_str(), i.hdr), ("vp9", None));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The pictures "Trim" shows are the first and the last ones of what it makes, the picture before the start when it copies.
+#[test]
+fn e2e_the_pictures_of_a_cut() {
+    use ffmpeg::Seek;
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("preview");
+    let ctl = Ctl::default();
+    let size = (160, 120);
+    let see = |f: &Path, at: f64, seek: Seek| {
+        let i = ffmpeg::probe(&tools::ffprobe(), f).unwrap();
+        queue::picture(f, &i, at, seek, size, false, &ctl).unwrap_or_else(|| panic!("nothing at {at} of {}", f.display()))
+    };
+    let far = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / a.len() as f64;
+    // (its sound is longer than its pictures: the file says when the last one ends; just after it, it is shown too)
+    let src = video(&d, "a film 100%.mp4", 6, "320x240");
+    let long = d.join("long.mp4");
+    make(&["-i", src.to_str().unwrap(), "-f", "lavfi", "-i", "sine=d=9", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac"], &long);
+    let i = ffmpeg::probe(&tools::ffprobe(), &long).unwrap();
+    assert!(i.duration > 8.9 && (i.pictures - 6.0).abs() < 0.05, "{i:?}");
+    assert!(far(&see(&long, 6.4, Seek::Exact), &see(&src, 5.9, Seek::Exact)) < 3.0);
+    for (exact, seek) in [(true, Seek::Exact), (false, Seek::Before)] {
+        let (out, i) = ok(&spec(&src, Preset::Trim, Opts { trim_start: 2.6, trim_end: 4.2, trim_exact: exact, ..Opts::default() }));
+        let first = see(&out, 0.0, Seek::Exact);
+        let (same, other) = (far(&first, &see(&src, 2.6, seek)), far(&first, &see(&src, 3.6, Seek::Exact)));
+        assert!(same < 3.0 && other > 2.0 * same, "exact {exact}: {same} from the picture shown, {other} from another");
+        if exact {
+            let last = far(&see(&out, i.duration - 0.04, Seek::Exact), &see(&src, 4.16, Seek::Exact));
+            assert!(last < 3.0, "the last one: {last}");
+        }
+    }
+    // the line is made of key pictures, whatever the film: a phone's, a DVD's, an odd one, one without a length, a GIF
+    let (tall, dvd, gif, webm) = (d.join("tall.mov"), d.join("dvd.mpg"), d.join("a.gif"), d.join("odd.webm"));
+    make(&["-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"], &tall);
+    make(&["-f", "lavfi", "-i", "testsrc2=s=720x576:r=25:d=3", "-vf", "setsar=64/45", "-c:v", "mpeg2video", "-q:v", "3"], &dvd);
+    make(&["-f", "lavfi", "-i", "testsrc2=s=200x100:r=10:d=3"], &gif);
+    make(&["-f", "lavfi", "-i", "testsrc2=s=321x241:r=25:d=3", "-c:v", "libvpx", "-f", "webm", "-live", "1"], &webm);
+    for f in [&tall, &dvd, &gif, &webm] {
+        let i = ffmpeg::probe(&tools::ffprobe(), f).unwrap();
+        for at in [0.2, 1.5, 2.8] {
+            let px = [Seek::Key, Seek::Before].into_iter().find_map(|s| queue::picture(f, &i, at, s, (84, 88), true, &ctl));
+            assert!(px.is_some_and(|p| p.iter().any(|b| *b > 60)), "{} at {at}", f.display());
+        }
+        let size = ffmpeg::within(i.width, i.height, (322, 182));
+        assert!(queue::picture(f, &i, 2.9, Seek::Exact, size, false, &ctl).is_some(), "{}", f.display());
+    }
+    // told to stop, it stops
+    ctl.cancel();
+    assert!(queue::picture(&src, &ffmpeg::probe(&tools::ffprobe(), &src).unwrap(), 1.0, Seek::Exact, size, false, &ctl).is_none());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A photo Windows has no codec for is read by FFmpeg: whole, upright, in its colours; and says so when FFmpeg is not there.
+#[test]
+fn e2e_a_photo_windows_cannot_read() {
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("codec");
+    let wic = image::factory().unwrap();
+    let ctl = Ctl::default();
+    let png = photo(&d, "a.png", 320, 200);
+    let avif = d.join("50%20d.avif");
+    make(&["-i", &png.to_string_lossy(), "-c:v", "libaom-av1", "-cpu-used", "8", "-still-picture", "1", "-f", "avif"], &avif);
+    // FFmpeg's own way, whatever codec this PC has
+    let to = d.join("t%03d.png");
+    queue::to_png(&avif, &to, &ctl).unwrap();
+    let (a, b) = (image::load(&wic, &png).unwrap(), image::load(&wic, &to).unwrap());
+    assert_eq!((b.w, b.h), (320, 200));
+    let far = a.data.iter().zip(&b.data).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>() / a.data.len() as u64;
+    assert!(far < 8, "not the same picture: {far}");
+    ok(&spec(&avif, Preset::Images, Opts { img_fmt: "jpeg".into(), ..Opts::default() }));
+    // a kind Windows does not know at all goes that way by itself
+    let j2k = d.join("scan.j2k");
+    make(&["-i", &png.to_string_lossy(), "-c:v", "jpeg2000", "-f", "image2", "-update", "1"], &j2k);
+    assert!(image::load(&wic, &j2k).is_err(), "Windows reads JPEG 2000 now: another kind is needed here");
+    let read = image::read(&wic, &j2k, &|s, t| queue::to_png(s, t, &ctl)).unwrap();
+    assert_eq!((read.w, read.h), (320, 200));
+    // neither can: Windows' reason is the one given, and nothing stays
+    let bad = d.join("bad.heic");
+    std::fs::write(&bad, b"no picture").unwrap();
+    let before = files_in(&d);
+    let e = go(&spec(&bad, Preset::Images, Opts { img_fmt: "jpeg".into(), ..Opts::default() })).unwrap_err();
+    assert!(e.starts_with("Windows cannot read this picture"), "{e}");
+    assert_eq!(files_in(&d), before);
+    // (real photos of a phone, when a folder of them is given)
+    for f in std::env::var_os("PLUME_TEST_PHOTOS").map(|p| std::fs::read_dir(p).unwrap().flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default() {
+        if ffmpeg::may_need_codec(&f) {
+            queue::to_png(&f, &to, &ctl).unwrap();
+            let (a, b) = (image::load(&wic, &f).unwrap(), image::load(&wic, &to).unwrap());
+            let far = a.data.iter().zip(&b.data).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>() / a.data.len().max(1) as u64;
+            // (for photos that name the light of television, BT.601 or BT.709, Windows' codec lifts the shadows by up to 15; FFmpeg
+            // leaves them as they are written, as with every film: 8 on average on a Nokia's)
+            assert!((a.w, a.h) == (b.w, b.h) && far < 10, "{}: {}x{} and {}x{}, {far}", f.display(), a.w, a.h, b.w, b.h);
+            eprintln!("{}: {}x{}, {far} away from Windows' reading", f.display(), a.w, a.h);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The dates of the original, when they are to be kept.
+#[test]
+fn e2e_the_dates_of_the_original() {
+    if !ready() {
+        return;
+    }
+    com();
+    let d = temp("dates");
+    let (film, pic) = (video(&d, "a.mp4", 1, "160x120"), photo(&d, "b.png", 60, 40));
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
+    for f in [&film, &pic] {
+        use std::os::windows::fs::FileTimesExt;
+        std::fs::OpenOptions::new().write(true).open(f).unwrap().set_times(std::fs::FileTimes::new().set_modified(old).set_created(old)).unwrap();
+    }
+    for (src, preset) in [(&film, Preset::Phone), (&film, Preset::Audio), (&pic, Preset::Images), (&pic, Preset::Gif)] {
+        for keep in [true, false] {
+            let mut s = spec(src, preset, Opts::default());
+            s.keep_date = keep;
+            let m = std::fs::metadata(ok(&s).0).unwrap();
+            assert_eq!((m.modified().unwrap() == old, m.created().unwrap() == old), (keep, keep), "{preset:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A film that is already small: "Smaller file" still makes it lighter, and "For Discord" does not blow it up to fill the size.
+#[test]
+fn e2e_a_light_film_does_not_get_heavier() {
+    if !ready() {
+        return;
+    }
+    let d = temp("light");
+    let src = d.join("light.mp4");
+    // (grain, which is what costs)
+    let grain = "testsrc2=s=640x360:r=25:d=6,noise=alls=12:allf=t";
+    make(
+        &["-f", "lavfi", "-i", grain, "-f", "lavfi", "-i", "sine=d=6", "-c:v", "libx264", "-crf", "36", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k"],
+        &src,
+    );
+    let before = std::fs::metadata(&src).unwrap().len();
+    let (out, _) = ok(&spec(&src, Preset::Smaller, Opts::default()));
+    let smaller = std::fs::metadata(&out).unwrap().len();
+    // (with the graphics card too, when this PC has one)
+    let mut s = spec(&src, Preset::Smaller, Opts::default());
+    s.hw = true;
+    let card = std::fs::metadata(ok(&s).0).unwrap().len();
+    assert!(card < before, "{before} bytes; with the graphics card {card}");
+    let (out, i) = ok(&spec(&src, Preset::Discord, Opts { discord_mb: 50, ..Opts::default() }));
+    let discord = std::fs::metadata(&out).unwrap().len();
+    assert!(smaller < before && discord < before * 11 / 10, "{before} bytes; smaller {smaller}, for Discord {discord}");
+    assert_eq!((i.width, i.height), (640, 360), "its size in pixels is not touched");
     let _ = std::fs::remove_dir_all(&d);
 }

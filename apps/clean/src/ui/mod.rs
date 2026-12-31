@@ -8,7 +8,7 @@ mod paint;
 mod settings_view;
 
 use crate::{
-    clean::{self, Blocked, Kind, Outcome, Places, Rules, Suggestion},
+    clean::{self, Alone, Blocked, Goes, Kind, Outcome, Places, Rules, Suggestion},
     drives::{self, Drive},
     dupes,
     i18n::{fill, tr},
@@ -32,6 +32,9 @@ use std::{
 use windows::Win32::Graphics::Imaging::IWICImagingFactory;
 
 pub const TICK: usize = 1;
+/// Said by a window that has another account's rights ([`Places::other`]).
+pub const OTHER_ACCOUNT: &str =
+    "This window has the rights of another account: it only cleans Windows' own files. To clean yours, close it and open Plume Clean again.";
 /// A row of the map's list.
 pub const ROW_H: f32 = 40.0;
 
@@ -100,6 +103,8 @@ pub enum Hit {
     // settings
     Choice(&'static str, usize),
     Toggle(&'static str),
+    /// One of those never suggested may be again.
+    Again(usize),
     // shared
     MenuItem(usize),
     /// The Language setting: opens the menu of languages.
@@ -119,6 +124,9 @@ pub enum MenuAct {
     Copy(PathBuf),
     /// A file or folder of the map, to the Recycle Bin (asks first).
     Bin(u32),
+    /// Never suggested any more; suggested again.
+    Never(PathBuf),
+    Again(PathBuf),
     /// A language of the Language setting ("system" or a code of `plume_ui::lang::ALL`).
     Lang(&'static str),
 }
@@ -217,6 +225,15 @@ impl Pal {
     }
 }
 
+/// What the last cleanup gave to a drive.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Gain {
+    pub drive: PathBuf,
+    pub total: u64,
+    pub before: u64,
+    pub after: u64,
+}
+
 /// Where the duplicate check stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dups {
@@ -264,9 +281,9 @@ pub struct App {
     pub result: Option<Outcome>,
     /// What the last cleanup removed is in the Recycle Bin (its space is not free yet).
     pub result_in_bin: bool,
-    /// The drive of the cleaned files: its size, its free space before and after the last cleanup.
-    pub gain: Option<(u64, u64, u64)>,
-    /// The same drive now: its size and its free space.
+    /// The drive of the cleaned files (the most of them): its size, its free space before and after the last cleanup.
+    pub gain: Option<Gain>,
+    /// The drive of the profile now: its size and its free space.
     pub space: (u64, u64),
     pub clean_scroll: f32,
     pub clean_rect: Rect,
@@ -383,7 +400,7 @@ impl App {
     pub fn go(&mut self, v: View, cx: &mut Cx) {
         self.view = v;
         self.menu = None;
-        self.review = None;
+        self.close_review();
         if v == View::Drives {
             self.drives = drives::list();
         }
@@ -445,9 +462,7 @@ impl App {
         self.refresh_rows();
         // what came from the previous scan is out of date
         self.drop_dupes();
-        if !self.sugg.is_empty() {
-            self.measure(cx);
-        }
+        self.follow(cx);
         cx.repaint();
     }
 
@@ -501,11 +516,51 @@ impl App {
 
     fn rules(&self) -> Rules {
         Rules {
+            alone: self.alone(),
             old_days: self.set.old_days,
             large_bytes: self.set.large_mb * 1_000_000,
             running: clean::running(),
             elevated: self.elevated,
             now: clean::now_filetime(),
+        }
+    }
+
+    fn alone(&self) -> Alone {
+        Alone::new(&self.set.never)
+    }
+
+    /// `path` (and what is in it) is never suggested any more.
+    fn never(&mut self, path: &Path, cx: &mut Cx) {
+        self.note(format!("never {}", path.display()));
+        // (those that were in it are now with it)
+        let whole = Alone::new(&[path.to_string_lossy().into()]);
+        self.set.never.retain(|p| !whole.holds(Path::new(p)));
+        self.set.never.push(path.to_string_lossy().into());
+        self.set.save();
+        for s in self.sugg.iter_mut() {
+            whole.leave(s);
+        }
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        self.say(fill(tr("“{name}” will not be suggested. The list is in Settings."), &[&name]), cx);
+        self.follow(cx);
+    }
+
+    /// Suggested again, like the rest.
+    fn again(&mut self, path: &Path, cx: &mut Cx) {
+        self.note(format!("again {}", path.display()));
+        self.set.never.retain(|p| !Alone::new(std::slice::from_ref(p)).is(path));
+        self.set.save();
+        // the duplicates found were found without it
+        self.drop_dupes();
+        self.follow(cx);
+        cx.repaint();
+    }
+
+    /// Something the suggestions depend on changed: they are measured again, if they were asked for. A first
+    /// measure still running counts too: it began with what was true before.
+    fn follow(&mut self, cx: &mut Cx) {
+        if self.measuring || !self.sugg.is_empty() {
+            self.measure(cx);
         }
     }
 
@@ -525,7 +580,7 @@ impl App {
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
             }
-            let list: Vec<Suggestion> = clean::ALL.iter().map(|&k| clean::suggest(k, &places, tree.as_deref(), &rules)).collect();
+            let list: Vec<Suggestion> = clean::kinds(&places).into_iter().map(|k| clean::suggest(k, &places, tree.as_deref(), &rules)).collect();
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.measured(list, cx);
@@ -586,15 +641,16 @@ impl App {
         let prog = Arc::new(dupes::Progress::default());
         self.dup_progress = Some(prog.clone());
         let min = self.set.dup_mb * 1_000_000;
+        let alone = self.alone();
         let sender = cx.sender();
         let places = self.places.clone();
         std::thread::spawn(move || {
             let _awake = plume_ui::awake::pc("Plume Clean");
-            let files = clean::duplicate_candidates(&tree, min, &places);
+            let files = clean::duplicate_candidates(&tree, min, &places, &alone);
             let groups = dupes::find(files, 4, &prog);
             let cancelled = prog.cancel.load(Ordering::Relaxed);
             // each copy's file id read here, off the window's thread
-            let s = clean::with_duplicates(&groups);
+            let mut s = clean::with_duplicates(&groups);
             sender.send(move |h, cx| {
                 // (another scan may have come since, and another search with it)
                 if let Some(app) = with_app(h).filter(|a| a.dup_progress.as_ref().is_some_and(|p| Arc::ptr_eq(p, &prog))) {
@@ -603,6 +659,7 @@ impl App {
                         app.dups = Dups::NotYet;
                     } else {
                         app.dups = Dups::Done;
+                        app.alone().leave(&mut s);
                         app.note(format!("duplicates: {} groups", groups.len()));
                         match app.sugg.iter_mut().find(|x| x.kind == Kind::Duplicates) {
                             Some(x) => *x = s,
@@ -621,11 +678,14 @@ impl App {
         self.sugg.iter().map(|s| s.selected_size()).sum()
     }
 
+    /// Where what is cleaned goes.
+    pub fn goes(&self) -> Goes {
+        clean::goes(self.set.recycle, &self.places)
+    }
+
     /// What is ticked goes to the Recycle Bin: its space is free only once the bin is emptied.
     pub fn to_bin(&self) -> bool {
-        self.set.recycle
-            && self.places.sandbox.is_none()
-            && clean::to_clean(&self.sugg).iter().any(|s| !matches!(s.kind, Kind::RecycleBin | Kind::EmptyFolders))
+        self.goes() == Goes::ToTheBin && clean::to_clean(&self.sugg).iter().any(|s| !matches!(s.kind, Kind::RecycleBin | Kind::EmptyFolders))
     }
 
     pub fn start_clean(&mut self, cx: &mut Cx) {
@@ -643,31 +703,37 @@ impl App {
         let done = self.clean_done.clone();
         self.result = None;
         let places = self.places.clone();
-        let recycle = self.set.recycle;
+        let recycle = self.goes() == Goes::ToTheBin;
+        let tree = self.tree.clone();
         let sender = cx.sender();
         self.note(format!("clean {}", jobs.iter().map(|j| j.kind.key()).collect::<Vec<_>>().join(",")));
         std::thread::spawn(move || {
             let _awake = plume_ui::awake::pc("Plume Clean");
-            let (size, before) = drives::space(&places.local);
+            let drive = clean::main_drive(&jobs, &places).0;
+            let (size, before) = drives::space(&drive);
             let mut total = Outcome::default();
             for s in &jobs {
                 total.add(&clean::clean(s, recycle, &places));
                 done.fetch_add(1, Ordering::Relaxed);
             }
-            let after = drives::space(&places.local).1;
+            let gain = Gain { total: size, before, after: drives::space(&drive).1, drive };
+            // what has left the disk leaves the scan too
+            let gone = tree.as_deref().map(|t| clean::gone(&jobs, t)).unwrap_or_default();
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h) {
                     app.cleaning = false;
                     app.note(format!("cleaned: freed {} removed {} failed {} refused {}", total.freed, total.removed, total.failed, total.refused));
                     app.result_in_bin &= total.freed > 0;
-                    app.gain = Some((size, before, after));
+                    app.gain = Some(gain);
                     app.result = Some(total);
                     app.clean_scroll = 0.0;
                     app.drives = drives::list();
                     for s in app.sugg.iter_mut() {
                         s.selected = false;
                     }
-                    // what was removed from the scan's lists is gone: measure again
+                    if let Some(t) = tree {
+                        app.forget(&gone, t);
+                    }
                     if app.dups == Dups::Done {
                         app.dups = Dups::NotYet;
                     }
@@ -682,6 +748,10 @@ impl App {
     pub fn ask_bin(&mut self, node: u32, cx: &mut Cx) {
         let Some(t) = self.tree.clone().filter(|t| !self.binning && !self.cleaning && node != 0 && (node as usize) < t.len()) else { return };
         let path = t.path(node);
+        if self.places.other {
+            self.say(tr(OTHER_ACCOUNT), cx);
+            return;
+        }
         if t.node(node).flags & (scan::SYSTEM | scan::CLOUD) != 0 || !clean::removable(&path, &self.places) {
             self.say(tr("Windows, a program or your account needs it. Plume Clean leaves it alone."), cx);
             return;
@@ -744,26 +814,31 @@ impl App {
         if done != Binned::Done {
             return;
         }
-        let same = self.tree.as_ref().is_some_and(|now| Arc::ptr_eq(now, &of));
-        drop(of);
-        if same && let Some(t) = &mut self.tree {
-            Arc::make_mut(t).forget(what.node);
-            if t.within(self.cur, what.node) {
-                self.cur = t.node(what.node).parent;
-            }
-            if self.sel.is_some_and(|s| t.within(s, what.node)) {
-                self.sel = None;
-            }
-            let scroll = self.list_scroll;
-            self.refresh_rows();
-            self.list_scroll = scroll;
-        }
+        self.forget(&[what.node], of);
         self.drives = drives::list();
         // the lists of the Cleanup page come from the scan: what has gone leaves them too
         self.drop_dupes();
-        if !self.sugg.is_empty() {
-            self.measure(cx);
+        self.follow(cx);
+    }
+
+    /// Files and folders of the scan `of` that have left the disk leave the map, when it is still the one shown.
+    fn forget(&mut self, nodes: &[u32], of: Arc<Tree>) {
+        let same = self.tree.as_ref().is_some_and(|now| Arc::ptr_eq(now, &of));
+        drop(of);
+        let Some(t) = self.tree.as_mut().filter(|_| same && !nodes.is_empty()) else { return };
+        let t = Arc::make_mut(t);
+        for &n in nodes {
+            t.forget(n);
+            if t.within(self.cur, n) {
+                self.cur = t.node(n).parent;
+            }
+            if self.sel.is_some_and(|s| t.within(s, n)) {
+                self.sel = None;
+            }
         }
+        let scroll = self.list_scroll;
+        self.refresh_rows();
+        self.list_scroll = scroll;
     }
 
     /// Restarts the app with administrator rights, after the user said yes. Never in a test build.
@@ -776,7 +851,9 @@ impl App {
         use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
         let exe = std::env::current_exe().unwrap_or_default();
         let ew: Vec<u16> = exe.to_string_lossy().encode_utf16().chain(Some(0)).collect();
-        let args: Vec<u16> = "--cleanup".encode_utf16().chain(Some(0)).collect();
+        // (Windows may give the rights of another account: the new copy is told whose window this was)
+        let who = clean::own_home().map(|h| format!(" --for \"{}\"", h.display())).unwrap_or_default();
+        let args: Vec<u16> = format!("--cleanup{who}").encode_utf16().chain(Some(0)).collect();
         // (the new copy waits for this one to end, instead of handing it what it was asked)
         self.win.unmark(crate::MARK);
         let ok = unsafe {
@@ -973,7 +1050,7 @@ impl App {
                     s.selected = s.items.iter().any(|x| x.selected);
                 }
             }
-            Hit::ReviewDone => self.review = None,
+            Hit::ReviewDone => self.close_review(),
             Hit::FindDupes => self.find_dupes(cx),
             Hit::CancelDupes => {
                 if let Some(p) = &self.dup_progress {
@@ -990,6 +1067,11 @@ impl App {
             Hit::DismissResult => self.result = None,
             Hit::Choice(key, i) => self.choose(key, i, cx),
             Hit::LangMenu => self.lang_menu(),
+            Hit::Again(i) => {
+                if let Some(p) = self.set.never.get(i).map(PathBuf::from) {
+                    self.again(&p, cx);
+                }
+            }
             Hit::Toggle(key) => {
                 if key == "recycle" {
                     self.set.recycle = !self.set.recycle;
@@ -1007,6 +1089,8 @@ impl App {
                         MenuAct::Fex(p) => self.open_in_fex(&p, cx),
                         MenuAct::Copy(p) => self.copy_path(&p, cx),
                         MenuAct::Bin(id) => self.ask_bin(id, cx),
+                        MenuAct::Never(p) => self.never(&p, cx),
+                        MenuAct::Again(p) => self.again(&p, cx),
                         MenuAct::Lang(code) => {
                             self.set.lang = code.into();
                             self.settings_changed(cx);
@@ -1039,6 +1123,13 @@ impl App {
         self.review = Some(i);
         self.review_scroll = 0.0;
         self.review_cur = 0;
+    }
+
+    /// A list left with nothing picked is not ticked.
+    fn close_review(&mut self) {
+        if let Some(s) = self.review.take().and_then(|i| self.sugg.get_mut(i)) {
+            s.selected &= s.items.iter().any(|x| x.selected);
+        }
     }
 
     fn scroll_of(&mut self, b: Bar) -> &mut f32 {
@@ -1083,8 +1174,8 @@ impl App {
             _ => {}
         }
         self.settings_changed(cx);
-        if matches!(key, "old_days" | "large_mb" | "dup_mb") && !self.sugg.is_empty() {
-            self.measure(cx);
+        if matches!(key, "old_days" | "large_mb" | "dup_mb") {
+            self.follow(cx);
         }
     }
 
@@ -1100,26 +1191,34 @@ impl App {
         }
         items.push((tr("Show in Explorer").to_string(), MenuAct::Explorer(path.clone())));
         items.push((tr("Open in Plume FEx").to_string(), MenuAct::Fex(path.clone())));
-        items.push((tr("Copy path").to_string(), MenuAct::Copy(path)));
+        items.push((tr("Copy path").to_string(), MenuAct::Copy(path.clone())));
+        // (what is in a folder left alone follows it)
+        let alone = self.alone();
+        if alone.is(&path) {
+            items.push((tr("Suggest again").to_string(), MenuAct::Again(path)));
+        } else if id != 0 && !alone.holds(&path) {
+            items.push((tr("Never suggest it").to_string(), MenuAct::Never(path)));
+        }
         items.push((tr("Send to the Recycle Bin").to_string() + "…", MenuAct::Bin(id)));
         self.sel = Some(id);
         self.menu = Some(Menu { x: p.x, y: p.y, items, checked: None, hi: None });
     }
 
     pub fn item_menu(&mut self, k: usize, p: Pt) {
-        let Some(it) = self.review.and_then(|i| self.sugg.get(i)).and_then(|s| s.items.get(k)) else { return };
-        let path = it.path.clone();
-        self.menu = Some(Menu {
-            x: p.x,
-            y: p.y,
-            items: vec![
-                (tr("Open").to_string(), MenuAct::Open(path.clone())),
-                (tr("Show in Explorer").to_string(), MenuAct::Explorer(path.clone())),
-                (tr("Copy path").to_string(), MenuAct::Copy(path)),
-            ],
-            checked: None,
-            hi: None,
-        });
+        let Some(s) = self.review.and_then(|i| self.sugg.get(i)) else { return };
+        let Some(path) = s.items.get(k).map(|it| it.path.clone()) else { return };
+        let mut items = vec![
+            (tr("Open").to_string(), MenuAct::Open(path.clone())),
+            (tr("Show in Explorer").to_string(), MenuAct::Explorer(path.clone())),
+            (tr("Copy path").to_string(), MenuAct::Copy(path.clone())),
+            (tr("Never suggest it").to_string(), MenuAct::Never(path.clone())),
+        ];
+        // (its folder: not a whole drive, nor Downloads for what is directly in it)
+        if let Some(dir) = path.parent().filter(|d| d.parent().is_some() && s.kind != Kind::OldDownloads) {
+            items.push((tr("Never suggest its folder").to_string(), MenuAct::Never(dir.into())));
+        }
+        self.review_cur = k;
+        self.menu = Some(Menu { x: p.x, y: p.y, items, checked: None, hi: None });
     }
 
     fn busy(&self) -> bool {
@@ -1212,6 +1311,16 @@ impl App {
                     cx.repaint();
                     return;
                 }
+                if vk == 0x5D && n > 0 {
+                    let r = self.hits.rect_of(|h| *h == Hit::ReviewRow(self.review_cur)).unwrap_or(self.review_rect);
+                    self.item_menu(self.review_cur, plume_ui::pt(r.x + 60.0, r.bottom()));
+                    if let Some(m) = &mut self.menu {
+                        m.hi = Some(0);
+                    }
+                    cx.handled();
+                    cx.repaint();
+                    return;
+                }
                 if matches!(vk, 0x20 | 0x0D) && self.on_row(|h| matches!(h, Hit::ReviewRow(_))) {
                     self.act(Hit::ReviewRow(self.review_cur), Pt::default(), cx);
                     cx.handled();
@@ -1256,7 +1365,7 @@ impl App {
         match vk {
             0x1B => {
                 if self.menu.take().is_none() {
-                    self.review = None;
+                    self.close_review();
                 }
             }
             0x08 if self.view == View::Map => self.up(cx),

@@ -518,6 +518,11 @@
    "fr": "Regarder"
   },
   {
+   "id": 257,
+   "en": "The recording was cut for a moment and went on by itself. It is in {} files.",
+   "fr": "L’enregistrement a été coupé un instant et a repris tout seul. Il est en {} fichiers."
+  },
+  {
    "id": 103,
    "en": "What was recorded before is saved.",
    "fr": "Ce qui a été filmé avant est enregistré."

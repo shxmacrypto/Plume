@@ -11,12 +11,13 @@ Layout constants (DIP): width `W` 660; search bar `BAR_H` 60; rows `ROW_H` 48 (w
 
 | Part | Painting (`paint_box`, `paint_row`) | Hit |
 |---|---|---|
-| Search bar | magnifier icon (accent once typing); the text field is plume-ui's native edit (`edit_show`, `EditStyle` size 19, placeholder "Search apps, files, settings…") at x 52; on Glass a rounded `t.solid` field behind it | `Hit::Field` (click focuses the field) |
+| Search bar | magnifier icon (accent once typing), a pencil while a short name is typed; the text field is plume-ui's native edit (`edit_show`, `EditStyle` size 19, placeholder "Search apps, files, settings…") at x 52; on Glass a rounded `t.solid` field behind it | `Hit::Field` (click focuses the field) |
 | Rows | `c.list_row` of the kit; title in pieces (`paint_title`: matching letters in the accent), the kind at the right only for the best match and the recent picks; a calculation: tile, expression, answer in `Font::Hero`, "↵ Copy" | `Hit::Row(i)` |
+| Short name | a chip at the right of the row | |
 | Icons | shell icon pixels when they arrived (`c.image` from WIC bitmap, premultiplied BGRA), else the kind's icon: `APPS` grid, `FILE`, `FOLDER`, `GEAR`, `CALC`, `GLOBE` (the last two tinted with the accent); a window has its program's icon, a command its own (`commands::Command::icon`) | |
 | Scroll bar | the kit's, can be dragged | `Hit::Scrollbar` |
 | List of actions, or the question before a restart | the kit's menu (`paint_actions`), against the right edge at the height of the row, or at the right click | `Hit::Act(i)`, `Hit::ActClose` |
-| Foot | keys of the selected result, "Indexing files…", or what went wrong (`notice`), gear | `Hit::Actions`, `Hit::Gear` |
+| Foot | keys of the selected result, "Indexing files…", Save and Cancel while a short name is typed, or what went wrong (`notice`), gear | `Hit::Actions`, `Hit::Gear` |
 
 Keys: `on_key(vk, mods, end)`. Enter, Esc, Tab, Up, Down come from the field as `EditKey`; the keys Windows' field keeps for itself (right and left arrows, Page Up/Down, Ctrl with a letter, the menu key) through `sys::watch_field`, a subclass of the edit control that asks the box first (`end`: the caret is after the last letter). `watch_field` also limits the text to `sys::LONGEST` = 2000 characters. The keyboard always stays in the field: `access::say` tells screen readers the row or action chosen. Wheel scrolls 96 px per notch. Mouse down on a row opens it immediately (no mouse-up wait).
 
@@ -26,7 +27,7 @@ Icons: `icons::start` worker (COM STA, `IShellItemImageFactory::GetImage` with `
 
 Normal window 640 × 760 (min 520 × 460), the kit's title bar and controls, content up to 820 wide with a margin of 28, scrolled by the wheel (60 px per notch) or its bar. Repaints every second (`TIMER` 1) for the index line. One at a time (`Shared::settings_win`).
 
-Sections and rows: see [features.md](features.md). Rows: `toggle`, `choices`, `button`, all on the kit; the language list is the kit's menu (arrows, Enter, Esc; closed by a click elsewhere or the wheel).
+Sections and rows: see [features.md](features.md). Rows: `toggle`, `choices`, `button`, all on the kit; the language list is the kit's menu (arrows, Enter, Esc; closed by a click elsewhere or the wheel). A web shortcut is written in a sheet over the window (`Draft`, `place_edit`, `save_draft`): two fields for the kit's one text field, Tab and a click go from one to the other, Enter saves, Esc or a click beside gives it up.
 
 Shortcut recording (`start_capture`, `capture_key`, `end_capture`): the box's hot key is unregistered while recording; modifier keys alone wait; Esc cancels; the Win state is read with `GetKeyState(VK_LWIN/VK_RWIN)`; without Ctrl/Alt/Win the note "Add Ctrl, Alt or Win to the key" appears; with one of them and a key that has no name in `key_name` (an arrow, Home, the numeric pad), "This key cannot be used: try another one.". The button shows the sign of the key on the keyboard in use (`Hotkey::shown`). Losing focus or closing the window cancels. On end the hot key is registered again and `hotkey_ok` updated.
 

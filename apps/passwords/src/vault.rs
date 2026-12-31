@@ -254,7 +254,11 @@ impl Data {
 }
 
 pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    now_ms() / 1000
+}
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 pub fn random(n: usize) -> Vec<u8> {
@@ -373,17 +377,44 @@ pub struct Vault {
     pending: Option<Vec<u8>>,
     /// The file on the disk holds items (an empty one is not worth a copy).
     filled: bool,
+    /// The file on the disk as this vault last read or wrote it (its SHA-256).
+    seen: Option<[u8; 32]>,
+    /// The file was not that one any more (a sync or backup program put another there): it was kept before it was written
+    /// over. Said once by the window.
+    pub kept: Option<Kept>,
+}
+
+/// Where a file found in the place of the vault's was kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    /// Another state of this vault: among the automatic copies.
+    Copy,
+    /// Another vault: in this file, next to the vault.
+    Other(String),
+}
+
+fn mark(file: &[u8]) -> [u8; 32] {
+    <sha2::Sha256 as sha2::Digest>::digest(file).into()
 }
 
 impl Vault {
     pub fn new(path: PathBuf) -> Vault {
         let pending = read_unsaved(&path);
-        Vault { path, key: None, header: None, data: Data::default(), pending, filled: true }
+        Vault { path, key: None, header: None, data: Data::default(), pending, filled: true, seen: None, kept: None }
     }
 
     /// The same vault, locked: to be opened on another thread.
     pub fn twin(&self) -> Vault {
-        Vault { path: self.path.clone(), key: None, header: None, data: Data::default(), pending: self.pending.clone(), filled: self.filled }
+        Vault {
+            path: self.path.clone(),
+            key: None,
+            header: None,
+            data: Data::default(),
+            pending: self.pending.clone(),
+            filled: self.filled,
+            seen: None,
+            kept: None,
+        }
     }
 
     pub fn exists(&self) -> bool {
@@ -435,10 +466,12 @@ impl Vault {
 
     pub fn unlock(&mut self, pw: &str) -> Result<(), Error> {
         let file = self.file()?;
+        let seen = self.look(&file);
         let header = Header::parse(&file)?;
         let key = header.data_key(pw)?;
         // (the password opened the data key: if the items do not open with it, the file is damaged)
         self.data = decrypt_all(&file, &key).map_err(|e| if e == Error::Wrong { Error::Corrupt } else { e })?;
+        self.seen = seen;
         self.key = Some(key);
         self.header = Some(header);
         Ok(())
@@ -447,12 +480,23 @@ impl Vault {
     /// Unlock with the data key itself (Windows Hello keeps a copy of it).
     pub fn unlock_with_key(&mut self, key: &[u8; 32]) -> Result<(), Error> {
         let file = self.file()?;
+        let seen = self.look(&file);
         let header = Header::parse(&file)?;
         let key = Zeroizing::new(*key);
         self.data = decrypt_all(&file, &key)?;
+        self.seen = seen;
         self.key = Some(key);
         self.header = Some(header);
         Ok(())
+    }
+
+    /// The mark of the file on the disk, `file` being what is read of the vault now. Taken before the key is made: that
+    /// takes a moment, and what something else puts there meanwhile is not what was read.
+    fn look(&self, file: &[u8]) -> Option<[u8; 32]> {
+        match &self.pending {
+            None => Some(mark(file)),
+            Some(_) => std::fs::read(&self.path).ok().map(|b| mark(&b)),
+        }
     }
 
     /// The data key, to hand to Windows Hello's copy.
@@ -502,12 +546,19 @@ impl Vault {
         self.put(bytes, filled)
     }
 
-    /// Writes again what could not be written. True: everything is saved.
+    /// Writes again what could not be written, or a file that something else deleted while its items are still open here:
+    /// asked before they leave the memory (a lock, the end of the program). True: everything is saved.
     pub fn retry(&mut self) -> bool {
         match self.pending.take() {
             Some(b) => self.put(b, true).is_ok(),
+            None if self.gone() => self.save().is_ok(),
             None => true,
         }
+    }
+
+    /// This open vault holds items, and its file is not there any more.
+    fn gone(&self) -> bool {
+        self.unlocked() && !(self.data.entries.is_empty() && self.data.bin.is_empty()) && self.path.try_exists().is_ok_and(|there| !there)
     }
 
     fn put(&mut self, bytes: Vec<u8>, filled: bool) -> Result<(), Error> {
@@ -525,13 +576,35 @@ impl Vault {
         r
     }
 
-    fn write(&self, bytes: &[u8]) -> Result<(), Error> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        if let Some(seen) = self.seen
+            && let Ok(there) = std::fs::read(&self.path)
+            && mark(&there) != seen
+        {
+            self.kept = Some(self.keep_other(&there, bytes)?);
+            // (kept once, even if the write below fails and is tried again and again: the copies are ten)
+            self.seen = Some(mark(&there));
+        }
         if self.filled {
             crate::copies::before_write(&self.path, now());
         }
         write_atomic(&self.path, bytes)?;
+        self.seen = Some(mark(bytes));
         let _ = std::fs::remove_file(unsaved_path(&self.path));
         Ok(())
+    }
+
+    /// Keeps the file that something else put in the place of the vault's, about to be written over with `ours`. An error:
+    /// it could not be kept, and must not be written over.
+    fn keep_other(&self, there: &[u8], ours: &[u8]) -> Result<Kept, Error> {
+        // (the same salt and sealed key: another state of this vault)
+        if there.get(..HEAD).is_some_and(|h| h[..32] == ours[..32]) {
+            return if crate::copies::keep(&self.path, there, now()) { Ok(Kept::Copy) } else { Err(Error::Io("copy".into())) };
+        }
+        let name = (1..1000).map(|n| format!("vault-other-{n}.ppw")).find(|n| !self.path.with_file_name(n).exists());
+        let name = name.ok_or(Error::Io("copy".into()))?;
+        write_atomic(&self.path.with_file_name(&name), there)?;
+        Ok(Kept::Other(name))
     }
 
     /// The automatic copies this open vault can read, the newest first: when each was made, and how many items it holds.
@@ -1117,6 +1190,103 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
         assert_eq!(r, Err(Error::Io("the disk is full".into())));
         assert_eq!((kept.as_slice(), files), (&b"before"[..], 1));
+    }
+
+    /// A file that a sync or backup program put in the place of the vault's while it was open is kept, not written over: a
+    /// state of the same vault among the automatic copies, another vault next to it.
+    #[test]
+    fn a_file_put_there_by_something_else_is_kept() {
+        let (path, other) = (temp("replaced"), temp("replaced-other"));
+        let item = |t: &str| Entry { title: t.into(), ..Entry::new(Kind::Login) };
+        let titles = |d: &Data| d.entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
+        let mut v = Vault::new(path.clone());
+        v.create("test master one").unwrap();
+        v.data.entries.push(item("here"));
+        v.save().unwrap();
+        // the same vault, open on another PC, whose file is copied here
+        let mut w = Vault::new(path.clone());
+        w.unlock("test master one").unwrap();
+        w.data.entries.push(item("elsewhere"));
+        w.save().unwrap();
+        let untouched = (v.kept.clone(), w.kept.clone());
+        v.data.entries.push(item("here too"));
+        v.save().unwrap();
+        let first = v.kept.take();
+        let copies = v.copies();
+        let states: Vec<Vec<String>> = copies.iter().map(|c| titles(&v.read_copy(&c.0).unwrap())).collect();
+        // nothing else touches it: nothing more is kept
+        v.save().unwrap();
+        let quiet = (v.kept.clone(), v.copies().len());
+        // another vault altogether
+        let mut x = Vault::new(other.clone());
+        x.create("test master two").unwrap();
+        std::fs::copy(&other, &path).unwrap();
+        v.save().unwrap();
+        let second = v.kept.take();
+        let same = std::fs::read(path.with_file_name("vault-other-1.ppw")).ok() == std::fs::read(&other).ok();
+        let mut again = Vault::new(path.clone());
+        again.unlock("test master one").unwrap();
+        let now = titles(&again.data);
+        for p in [&path, &other] {
+            let _ = std::fs::remove_dir_all(p.parent().unwrap());
+        }
+        assert_eq!((untouched, first), ((None, None), Some(Kept::Copy)));
+        assert!(states.contains(&vec!["here".to_string(), "elsewhere".into()]), "{states:?}");
+        assert_eq!(quiet, (None, copies.len()));
+        assert_eq!((second, same), (Some(Kept::Other("vault-other-1.ppw".into())), true));
+        assert_eq!(now, ["here", "here too"]);
+    }
+
+    /// Such a file is kept once, not at each new try of a save that fails: the copies are only ten.
+    #[test]
+    fn a_kept_file_is_kept_once() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = temp("kept-once");
+        let item = |t: &str| Entry { title: t.into(), ..Entry::new(Kind::Login) };
+        let mut v = Vault::new(path.clone());
+        v.create("test master one").unwrap();
+        v.data.entries.push(item("here"));
+        v.save().unwrap();
+        let mut w = Vault::new(path.clone());
+        w.unlock("test master one").unwrap();
+        w.data.entries.push(item("elsewhere"));
+        w.save().unwrap();
+        // a program that reads the file and lets nobody replace it
+        let hold = std::fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
+        v.data.entries.push(item("here too"));
+        let failed = v.save().is_err();
+        let first = v.kept.take();
+        let again = (v.retry(), v.kept.take());
+        drop(hold);
+        let last = (v.retry(), v.kept.take(), v.unsaved());
+        let mut x = Vault::new(path.clone());
+        x.unlock("test master one").unwrap();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!((failed, first), (true, Some(Kept::Copy)));
+        assert_eq!((again, last), ((false, None), (true, None, false)));
+        assert_eq!(x.data.entries.len(), 2);
+    }
+
+    /// Items still open here are written again before a lock when their file was deleted; a locked vault, or one that never
+    /// held anything, does not come back.
+    #[test]
+    fn a_file_deleted_while_open_is_written_again() {
+        let path = temp("deleted");
+        let mut v = Vault::new(path.clone());
+        v.create("test master one").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let empty = (v.retry(), path.exists());
+        v.data.entries.push(Entry { title: "here".into(), ..Entry::new(Kind::Login) });
+        v.save().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let back = (v.retry(), path.exists());
+        v.lock();
+        let mut w = Vault::new(path.clone());
+        let opened = w.unlock("test master one").map(|()| w.data.entries.len());
+        std::fs::remove_file(&path).unwrap();
+        let locked = (v.retry(), path.exists());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        assert_eq!((empty, back, opened, locked), ((true, false), (true, true), Ok(1), (true, false)));
     }
 
     /// A backup saved as "backup.ppw" must not take the place of the person's own "backup.tmp" next to it.

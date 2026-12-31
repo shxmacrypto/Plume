@@ -26,6 +26,7 @@ mod sys;
 mod test_hook;
 mod typed;
 mod ui;
+mod watch;
 
 use plume_ui::{
     Gfx,
@@ -119,7 +120,7 @@ fn main() {
     let shared = Rc::new(ui::Shared {
         set: RefCell::new(set),
         history: RefCell::new(history),
-        history_hold,
+        history_hold: Cell::new(history_hold),
         files,
         hotkey_ok: Cell::new(true),
         popup: Cell::new(None),
@@ -149,11 +150,7 @@ fn main() {
     sys::warm_up(hwnd);
     sys::tray_add(hwnd, "Plume Launcher");
 
-    // the shortcut (tests: only PLUME_LAUNCHER_HOTKEY, never the real one)
-    let wanted = if sys::test_mode() { std::env::var("PLUME_LAUNCHER_HOTKEY").ok() } else { Some(shared.set.borrow().hotkey.clone()) };
-    if let Some(hk) = wanted.as_deref().and_then(sys::Hotkey::parse) {
-        shared.hotkey_ok.set(sys::register_hotkey(hwnd, &hk));
-    }
+    shared.hotkey_ok.set(sys::take_hotkey(hwnd, &shared.set.borrow().hotkey));
 
     let hwnd_v = hwnd.0 as isize;
     let quitting = Rc::new(Cell::new(false));

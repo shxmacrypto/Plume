@@ -166,6 +166,20 @@ pub fn load(wic: &IWICImagingFactory, path: &Path) -> Result<Pixels, String> {
     }
 }
 
+/// Makes a PNG of a picture, with FFmpeg: the picture, the PNG.
+pub type ToPng<'a> = &'a dyn Fn(&Path, &Path) -> Result<(), String>;
+
+/// As `load`; a picture Windows cannot read (HEIC and AVIF photos on a PC without their codec) is read by FFmpeg, through a
+/// PNG, which keeps its colour space. Windows' own reason is given when neither can.
+pub fn read(wic: &IWICImagingFactory, path: &Path, png: ToPng) -> Result<Pixels, String> {
+    load(wic, path).or_else(|why| {
+        let tmp = temp_png("read");
+        let r = png(path, &tmp).and_then(|()| load(wic, &tmp));
+        let _ = std::fs::remove_file(&tmp);
+        r.map_err(|e| if e == crate::queue::NEEDS_FFMPEG || e == crate::queue::CANCELLED { e } else { why })
+    })
+}
+
 fn bitmap(wic: &IWICImagingFactory, p: &Pixels) -> Result<IWICBitmap, String> {
     unsafe { wic.CreateBitmapFromMemory(p.w, p.h, &GUID_WICPixelFormat32bppBGRA, p.w * 4, &p.data).map_err(err) }
 }
@@ -236,11 +250,11 @@ pub fn pad_to(p: &Pixels, w: u32, h: u32, black: bool) -> Pixels {
 /// Photos → `frame_0001.png`… in `dir`, all one size, for a GIF. Each is turned upright and fit inside `long`
 /// pixels, then centred on the size of the largest one. Several photos are laid on black, so nothing of a photo
 /// shows behind the next; a single one keeps its transparency. `step(i)` after each photo; false stops.
-pub fn gif_frames(srcs: &[std::path::PathBuf], long: u32, dir: &Path, step: &mut dyn FnMut(usize) -> bool) -> Result<(u32, u32), String> {
+pub fn gif_frames(srcs: &[std::path::PathBuf], long: u32, dir: &Path, png: ToPng, step: &mut dyn FnMut(usize) -> bool) -> Result<(u32, u32), String> {
     let wic = factory()?;
     let mut small = Vec::new();
     for (i, src) in srcs.iter().enumerate() {
-        let p = load(&wic, src).map_err(|e| format!("{}: {e}", src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))?;
+        let p = read(&wic, src, png).map_err(|e| format!("{}: {e}", src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))?;
         let (w, h) = crate::ffmpeg::fit_long(p.w, p.h, long);
         small.push(resize(&wic, &p, w, h)?);
         if !step(i) {
@@ -336,11 +350,12 @@ pub fn ico_sizes(long: u32) -> Vec<u32> {
     if v.is_empty() { vec![16] } else { v }
 }
 
-/// The whole job: `src` to `dst` (already reserved) in `fmt`, the longer side at most `max` (0: as it is).
-/// `webp`: makes the WebP from a PNG (FFmpeg).
-pub fn convert(src: &Path, dst: &Path, fmt: Fmt, quality: u32, max: u32, webp: &dyn Fn(&Path, &Path, u32) -> Result<(), String>) -> Result<(), String> {
+/// The whole job: `src` to `dst` (already reserved). `look`: the format, the quality, the longer side at most (0: as it is).
+/// `png`: reads what Windows cannot; `webp`: makes the WebP from a PNG (both FFmpeg).
+pub fn convert(src: &Path, dst: &Path, look: (Fmt, u32, u32), png: ToPng, webp: &dyn Fn(&Path, &Path, u32) -> Result<(), String>) -> Result<(), String> {
+    let (fmt, quality, max) = look;
     let wic = factory()?;
-    let mut p = load(&wic, src)?;
+    let mut p = read(&wic, src, png)?;
     let (w, h) = crate::ffmpeg::fit_long(p.w, p.h, if fmt == Fmt::Ico { if max == 0 { 256 } else { max.min(256) } } else { max });
     if (w, h) != (p.w, p.h) {
         p = resize(&wic, &p, w, h)?;
@@ -389,6 +404,31 @@ pub fn decode_bytes(wic: &IWICImagingFactory, bytes: &[u8], px: u32) -> Option<I
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without FFmpeg.
+    const NO_PNG: ToPng = &|_, _| Err(String::new());
+
+    /// What only FFmpeg reads: its PNG is the picture; without it, the reason is kept, and Windows' own one for the others.
+    #[test]
+    fn a_picture_windows_cannot_read() {
+        com();
+        let wic = factory().unwrap();
+        let d = std::env::temp_dir().join(format!("plume-convert-read-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let odd = d.join("odd.heic");
+        std::fs::write(&odd, b"what this PC has no codec for").unwrap();
+        let p = read(&wic, &odd, &|src, to| {
+            assert_eq!(src, odd);
+            encode(&wic, &sample(20, 10), Fmt::Png, 100, to)
+        });
+        assert_eq!(p.map(|p| (p.w, p.h)), Ok((20, 10)));
+        for e in [crate::queue::NEEDS_FFMPEG, crate::queue::CANCELLED] {
+            assert_eq!(read(&wic, &odd, &|_, _| Err(e.into())), Err(e.to_string()));
+        }
+        let why = read(&wic, &odd, &|_, _| Err("Invalid data".into())).unwrap_err();
+        assert!(why.starts_with("Windows cannot read this picture"), "{why}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn com() {
         unsafe {
@@ -451,7 +491,7 @@ mod tests {
             })
             .collect();
         let mut seen = 0;
-        let size = gif_frames(&srcs, 200, &d.join("f"), &mut |i| {
+        let size = gif_frames(&srcs, 200, &d.join("f"), NO_PNG, &mut |i| {
             seen = i + 1;
             true
         })
@@ -465,7 +505,7 @@ mod tests {
             assert_eq!(f.data[3], 255, "laid on black");
         }
         // a stop asked for after the first photo
-        assert!(gif_frames(&srcs, 200, &d.join("f"), &mut |_| false).is_err());
+        assert!(gif_frames(&srcs, 200, &d.join("f"), NO_PNG, &mut |_| false).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -580,7 +620,7 @@ mod tests {
         assert!(src.as_os_str().len() > 260);
         encode(&wic, &sample(40, 20), Fmt::Png, 100, &src).unwrap();
         for (fmt, name) in [(Fmt::Jpeg, "holiday.jpg"), (Fmt::Ico, "holiday.ico")] {
-            convert(&src, &d.join(name), fmt, 80, 0, &|_, _, _| Err("no".into())).unwrap();
+            convert(&src, &d.join(name), (fmt, 80, 0), NO_PNG, &|_, _, _| Err("no".into())).unwrap();
             assert!(load(&wic, &d.join(name)).is_ok(), "{name}");
         }
         std::fs::remove_dir_all(&top).unwrap();
@@ -601,7 +641,7 @@ mod tests {
         let no_webp = |_: &Path, _: &Path, _: u32| -> Result<(), String> { Err("no".into()) };
         for (fmt, name) in [(Fmt::Jpeg, "a.jpg"), (Fmt::Bmp, "a.bmp"), (Fmt::Tiff, "a.tif"), (Fmt::Png, "a.png")] {
             let out = d.join(name);
-            convert(&src, &out, fmt, 80, 32, &no_webp).unwrap();
+            convert(&src, &out, (fmt, 80, 32), NO_PNG, &no_webp).unwrap();
             let p = load(&wic, &out).unwrap();
             assert_eq!((p.w, p.h), (32, 20), "{name}");
         }
@@ -610,12 +650,12 @@ mod tests {
         let px = &j.data[(10 * 32 + 30) * 4..(10 * 32 + 31) * 4];
         assert!(px[0] > 230 && px[1] > 230 && px[2] > 230, "{px:?}");
         let ico = d.join("a.ico");
-        convert(&src, &ico, Fmt::Ico, 0, 0, &no_webp).unwrap();
+        convert(&src, &ico, (Fmt::Ico, 0, 0), NO_PNG, &no_webp).unwrap();
         let bytes = std::fs::read(&ico).unwrap();
         assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 5); // 16, 24, 32, 48, 64
         let i = load(&wic, &ico).unwrap();
         assert_eq!((i.w, i.h), (64, 64));
-        assert!(convert(&d.join("missing.png"), &d.join("x.png"), Fmt::Png, 80, 0, &no_webp).is_err());
+        assert!(convert(&d.join("missing.png"), &d.join("x.png"), (Fmt::Png, 80, 0), NO_PNG, &no_webp).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

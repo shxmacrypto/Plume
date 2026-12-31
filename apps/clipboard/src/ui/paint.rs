@@ -1,18 +1,19 @@
 //! Painting the main window: sidebar, title row, the history, the snippets and their editor.
 
 use super::{
-    App, Field, Hit, LIST_TOP, Page,
+    App, Dialog, Field, Hit, LIST_TOP, Page,
     draw::{self, ic},
-    thumb_key,
+    menu, settings_view, thumb_key,
 };
 use crate::{
+    color,
     detect::Secret,
     i18n::{fill, tr},
     image,
     store::{self, Filter, Item, Kind, MASK},
 };
 use plume_ui::{
-    Align, Btn, Canvas, EditStyle, Font, PaintCx, Rect, Role, St, Theme, Tone, icons,
+    Align, Btn, Canvas, Color, EditStyle, Font, PaintCx, Rect, Role, St, Theme, Tone, dates, icons,
     icons::Icon,
     parts::{self, PAGE_PAD, SIDEBAR_W},
     rect,
@@ -137,7 +138,7 @@ pub fn when(it: &Item, now: u64) -> String {
 }
 
 /// "now", "5 min ago", "3 h ago", "yesterday", "4 days ago".
-fn ago(at: u64, now: u64) -> String {
+pub fn ago(at: u64, now: u64) -> String {
     let d = now.saturating_sub(at);
     if d < 60 {
         tr("now").to_string()
@@ -145,47 +146,88 @@ fn ago(at: u64, now: u64) -> String {
         fill(tr("{n} min ago"), &[&(d / 60).to_string()])
     } else if d < 86_400 {
         fill(tr("{n} h ago"), &[&(d / 3600).to_string()])
-    } else if d < 2 * 86_400 {
-        tr("yesterday").to_string()
     } else {
-        fill(tr("{n} days ago"), &[&(d / 86_400).to_string()])
+        // (days of the calendar, as the titles of the list: 26 hours ago can be two days ago)
+        let days = match (midnight(at, None), midnight(now, None)) {
+            (Some(then), Some(today)) => (today.0.saturating_sub(then.0) + 43_200) / 86_400,
+            _ => d / 86_400,
+        };
+        if days < 2 { tr("yesterday").to_string() } else { fill(tr("{n} days ago"), &[&days.to_string()]) }
+    }
+}
+
+/// The day copies are listed under.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Day {
+    Today,
+    Yesterday,
+    /// One of the days before, of the last seven (0: Monday).
+    Week(u32),
+    /// Older: day, month, and the year when it is not this one.
+    Date(u32, u32, Option<i64>),
+    /// Older, and Windows does not say when.
+    Earlier,
+}
+
+impl Day {
+    pub fn title(self) -> String {
+        let l = dates::lang(crate::i18n::french());
+        match self {
+            Day::Today => tr("Today").into(),
+            Day::Yesterday => tr("Yesterday").into(),
+            Day::Week(d) => dates::cap(dates::day(l, d)),
+            Day::Date(d, m, None) => dates::cap(&dates::day_month(l, d, m)),
+            Day::Date(d, m, Some(y)) => dates::cap(&dates::date(l, d, m, y)),
+            Day::Earlier => tr("Earlier").into(),
+        }
     }
 }
 
 /// When this day started, and the one before.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Days {
     pub today: u64,
     pub yesterday: u64,
+    year: i64,
+    /// In place of this PC's (tests).
+    zone: Option<TIME_ZONE_INFORMATION>,
 }
 
 impl Days {
-    /// The title a copy is listed under.
-    fn title(self, at: u64) -> &'static str {
-        if at >= self.today {
-            "Today"
-        } else if at >= self.yesterday {
-            "Yesterday"
-        } else {
-            "Earlier"
-        }
-    }
-
-    /// In this PC's time (`zone`: tests).
-    fn at(now: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Days {
-        let today = midnight(now, zone).unwrap_or_else(|| {
+    fn at(now: u64, zone: Option<TIME_ZONE_INFORMATION>) -> Days {
+        let (today, year) = midnight(now, zone.as_ref()).map(|(m, d)| (m, d.wYear)).unwrap_or_else(|| {
             let t = unsafe { GetLocalTime() };
-            now.saturating_sub(t.wHour as u64 * 3600 + t.wMinute as u64 * 60 + t.wSecond as u64)
+            (now.saturating_sub(t.wHour as u64 * 3600 + t.wMinute as u64 * 60 + t.wSecond as u64), t.wYear)
         });
         // (twelve hours before midnight is the day before, even when it has 23 or 25 hours)
-        let yesterday = midnight(today.saturating_sub(43_200), zone).unwrap_or(today.saturating_sub(86_400));
-        Days { today, yesterday }
+        let yesterday = midnight(today.saturating_sub(43_200), zone.as_ref()).map_or(today.saturating_sub(86_400), |m| m.0);
+        Days { today, yesterday, year: year as i64, zone }
+    }
+
+    /// The day of a copy, and from when to when it goes: the copies of a day follow each other, and Windows is asked once.
+    fn of(&self, at: u64) -> (Day, std::ops::Range<u64>) {
+        if at >= self.today {
+            return (Day::Today, self.today..u64::MAX);
+        }
+        if at >= self.yesterday {
+            return (Day::Yesterday, self.yesterday..self.today);
+        }
+        let Some((start, date)) = midnight(at, self.zone.as_ref()) else { return (Day::Earlier, at..at + 1) };
+        // (36 hours after midnight is the next day, whatever its length)
+        let end = midnight(start + 129_600, self.zone.as_ref()).map_or(at + 1, |m| m.0);
+        // (an hour more or less: the clock can have changed since)
+        let day = if self.today - start < 6 * 86_400 + 7200 {
+            Day::Week((date.wDayOfWeek as u32 + 6) % 7)
+        } else {
+            Day::Date(date.wDay as u32, date.wMonth as u32, (date.wYear as i64 != self.year).then_some(date.wYear as i64))
+        };
+        (day, start..end)
     }
 }
 
-/// When the day of `at` started: its date there, at 0:00. The hours shown by the clock do not say it on the days the clock
+/// When the day of `at` started, and its date there. The hours shown by the clock do not say it on the days the clock
 /// changes.
-fn midnight(at: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<u64> {
+fn midnight(at: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<(u64, SYSTEMTIME)> {
     // (Windows counts tenths of a microsecond since 1601)
     const SINCE_1601: u64 = 11_644_473_600;
     let zone = zone.map(std::ptr::from_ref);
@@ -200,14 +242,25 @@ fn midnight(at: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<u64> {
         SystemTimeToFileTime(&utc, &mut out).ok()?;
     }
     let n = (out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64;
-    (n / 10_000_000).checked_sub(SINCE_1601).filter(|m| *m <= at)
+    (n / 10_000_000).checked_sub(SINCE_1601).filter(|m| *m <= at).map(|m| (m, local))
 }
 
-/// The icon of an item in its tile: its picture, or its kind.
+/// The colour a copied text is, if it is one.
+fn swatch(it: &Item) -> Option<Color> {
+    let [r, g, b] = color::of(&it.text).filter(|_| it.kind == Kind::Text && it.secret.is_none())?;
+    Some(Color::hex((r as u32) << 16 | (g as u32) << 8 | b as u32))
+}
+
+/// The icon of an item in its tile: its picture, its colour, or its kind.
 pub fn tile(c: &mut Canvas, t: &Theme, it: &Item, r: Rect, dir: &std::path::Path) {
     c.fill_round(r, 10.0, t.fill);
     if it.kind == Kind::Image && it.secret.is_none() {
         picture(c, it, r.inset(2.0), dir);
+    } else if let Some(col) = swatch(it) {
+        let q = r.inset((r.w * 0.16).round());
+        c.fill_round(q, 7.0, col);
+        // (a white one is seen on white)
+        c.stroke_round(q, 7.0, t.ring, 1.0);
     } else {
         let s = (r.w * 0.42).round();
         c.icon(it.secret.map_or(kind_icon(it.kind), secret_icon), r.centered(s, s), t.t2);
@@ -227,7 +280,7 @@ pub fn picture(c: &mut Canvas, it: &Item, r: Rect, dir: &std::path::Path) {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
     pub r: Rect,
-    pub day: Option<&'static str>,
+    pub day: Option<Day>,
 }
 
 /// The items of a page (`at`: when each was copied) in a width `w`: one under the other, by day (`titles`); or pictures
@@ -240,15 +293,18 @@ pub fn cells(at: &[u64], w: f32, days: Days, titles: bool, grid: bool) -> (Vec<C
         return ((0..at.len()).map(|i| Cell { r: place(i), day: None }).collect(), (at.len().div_ceil(n) as f32 * (CELL_H + CELL_GAP) - CELL_GAP).max(0.0));
     }
     let mut y = 0.0;
-    let mut last = "";
+    let mut last: Option<(Day, std::ops::Range<u64>)> = None;
     let mut out = Vec::with_capacity(at.len());
     for &t in at {
-        let d = days.title(t);
-        // (what is used again goes back to the top: the days follow each other, but never twice the same title)
-        let head = (titles && d != last).then_some(d);
-        if head.is_some() {
-            y += if last.is_empty() { DAY_H - 6.0 } else { DAY_H };
-            last = d;
+        let mut head = None;
+        if titles && last.as_ref().is_none_or(|(_, when)| !when.contains(&t)) {
+            let day = days.of(t);
+            // (never twice the same title)
+            if last.as_ref().is_none_or(|l| l.0 != day.0) {
+                y += if last.is_none() { DAY_H - 6.0 } else { DAY_H };
+                head = Some(day.0);
+            }
+            last = Some(day);
         }
         out.push(Cell { r: rect(0.0, y, w, ROW_H), day: head });
         y += ROW_H;
@@ -285,8 +341,11 @@ impl App {
         c.clear(t.bg);
         let (w, h) = (cx.w, cx.h);
         let content = rect(SIDEBAR_W, 0.0, w - SIDEBAR_W, h);
-        self.view_h = h - LIST_TOP;
+        self.on_screen.clear();
+        self.list_top = LIST_TOP;
         self.paint_header(c, content);
+        self.paint_notes(c, content);
+        self.view_h = (h - self.list_top).max(1.0);
         match self.page {
             Page::History(_) => self.paint_history(c, content),
             Page::Snippets => self.paint_snippets(c, content),
@@ -298,7 +357,7 @@ impl App {
         for (r, id) in c.window_buttons(w, cx.maximized, cx.active, hot, &ids).into_iter().zip(ids) {
             self.hits.add(r, id);
         }
-        self.paint_lang_menu(c, w, h);
+        self.paint_menu(c, w, h);
         self.paint_dialog(c, w, h);
         self.paint_toast(c, w, h);
         self.place_edit();
@@ -323,6 +382,8 @@ impl App {
                         Field::Trigger => d.trigger,
                         Field::Body => d.text,
                         Field::Ignored => self.ignored_text.clone(),
+                        Field::Site => self.site_text.clone(),
+                        Field::Number => self.number.clone(),
                     };
                     let style = EditStyle {
                         fg: t.t1,
@@ -334,7 +395,8 @@ impl App {
                             Field::Name => tr("Signature").to_string(),
                             Field::Trigger => ";sig".to_string(),
                             Field::Ignored => "app.exe".to_string(),
-                            Field::Body => String::new(),
+                            Field::Site => "example.com".to_string(),
+                            Field::Body | Field::Number => String::new(),
                         },
                         password: false,
                         multiline: f == Field::Body,
@@ -443,6 +505,7 @@ impl App {
         let sub = match self.page {
             Page::History(Filter::Pinned) => tr("Kept forever. The arrows change their order.").to_string(),
             Page::History(_) if !self.query.is_empty() => fill(tr("{n} found"), &[&n]),
+            Page::History(_) if self.rows.len() == 1 => tr("1 item").to_string(),
             Page::History(_) => fill(tr("{n} items, newest first"), &[&n]),
             Page::Snippets => tr("Texts you type often. Type their trigger in the panel.").to_string(),
             Page::Settings => tr("Everything stays on this PC.").to_string(),
@@ -492,15 +555,48 @@ impl App {
         self.page == Page::History(Filter::Images)
     }
 
+    /// What is said above the history: that Plume Clipboard does not start with Windows, and that only the copies of one
+    /// program or site are listed.
+    fn paint_notes(&mut self, c: &mut Canvas, content: Rect) {
+        let t = self.theme();
+        if !matches!(self.page, Page::History(_)) {
+            return;
+        }
+        let (x, w) = (content.x + PAGE_PAD, content.w - 2.0 * PAGE_PAD);
+        if self.start_banner() {
+            let on = Btn::new(tr("Start with Windows")).primary();
+            let bw = c.btn_w(&on);
+            let words = tr("Plume Clipboard does not start with Windows: what you copy before you open it is not kept.");
+            let tw = w - 48.0 - bw - 10.0 - 30.0 - 26.0;
+            let th = c.text_height(words, tw, Font::Body);
+            let card = rect(x, self.list_top - 4.0, w, (th + 24.0).max(56.0));
+            c.card(card);
+            let cy = card.y + card.h / 2.0;
+            c.icon(&ic::BOARD, rect(card.x + 16.0, cy - 9.0, 18.0, 18.0), draw::accent_ink(&t));
+            c.text_block(words, rect(card.x + 48.0, cy - th / 2.0, tw, th), Font::Body, t.t1);
+            let no = rect(card.right() - 40.0, cy - 15.0, 30.0, 30.0);
+            self.button(c, rect(no.x - 10.0 - bw, cy - parts::BTN_H / 2.0, bw, parts::BTN_H), &on, Hit::StartOn);
+            self.button(c, no, &Btn::round(&icons::CLOSE, tr("Do not say it again")), Hit::StartNo);
+            self.list_top = card.bottom() + 12.0;
+        }
+        if let Some(from) = self.only.clone() {
+            let words = fill(tr("Only {name}"), &[&menu::source_name(&self.model.borrow(), &from)]);
+            self.chip(c, x, self.list_top - 4.0, &words, tr("Show all"), Hit::OnlyClear);
+            self.list_top += 36.0;
+        }
+    }
+
     fn paint_history(&mut self, c: &mut Canvas, content: Rect) {
         let t = self.theme();
-        let area = rect(content.x, LIST_TOP, content.w, content.h - LIST_TOP);
+        let area = rect(content.x, self.list_top, content.w, (content.h - self.list_top).max(1.0));
         let pinned_page = self.page == Page::History(Filter::Pinned);
         if self.rows.is_empty() {
             self.content_h = 0.0;
             let hk = self.model.borrow().hotkey.map(|h| h.label()).unwrap_or_else(|| self.model.borrow().set.hotkey.clone());
             if !self.query.is_empty() {
                 self.empty(c, area, &icons::SEARCH, tr("Nothing found"), tr("Try other words."), (tr("Clear the search"), Hit::ClearSearch));
+            } else if self.only.is_some() {
+                self.empty(c, area, &icons::SEARCH, tr("Nothing found"), "", (tr("Show all"), Hit::OnlyClear));
             } else if pinned_page {
                 self.empty(
                     c,
@@ -536,12 +632,14 @@ impl App {
             let Some(it) = m.store.get(self.rows[i]) else { continue };
             let r = k.r.offset(x, area.y - top);
             if let Some(d) = k.day {
-                c.text(tr(d), rect(r.x + 12.0, r.y - 26.0, r.w - 24.0, 20.0), Font::SmallBold, t.t3, Align::Left);
+                c.text(&d.title(), rect(r.x + 12.0, r.y - 26.0, r.w - 24.0, 20.0), Font::SmallBold, t.t3, Align::Left);
             }
             if grid {
                 self.paint_cell(c, it, r, &t, now, area, &m);
             } else {
-                self.paint_row(c, it, r, &t, now, (pinned_page && i > 0, pinned_page && i + 1 < self.rows.len()), area, &m);
+                // (their order is changed in the whole list)
+                let moves = pinned_page && self.only.is_none();
+                self.paint_row(c, it, r, &t, now, (moves && i > 0, moves && i + 1 < self.rows.len()), area, &m);
             }
         }
         c.unclip();
@@ -600,8 +698,7 @@ impl App {
 
     /// The pointer or the arrow keys are on this item.
     fn lit(&self, id: u64) -> (bool, bool) {
-        let hot = matches!(&self.hover, Some(Hit::Row(i) | Hit::RowPin(i) | Hit::RowCopy(i) | Hit::RowDelete(i) | Hit::RowUp(i) | Hit::RowDown(i) | Hit::RowReveal(i) | Hit::RowOpen(i) | Hit::RowText(i) | Hit::RowSnippet(i)) if *i == id);
-        (hot, self.sel == Some(id))
+        (self.hover.as_ref().and_then(Hit::item) == Some(id), self.sel == Some(id))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -619,6 +716,7 @@ impl App {
         let til = rect(r.x + 12.0, cy - 22.0, 44.0, 44.0);
         tile(c, t, it, til, &m.dir);
         self.drawn.insert(it.id);
+        self.on_screen.push(it.id);
         // on the right: where it comes from and when; its buttons under the pointer
         let right = if hot || sel {
             self.paint_buttons(c, it, r.right() - 10.0, cy, true, moves, area)
@@ -628,8 +726,9 @@ impl App {
                 edge = self.paint_buttons(c, it, r.right() - 10.0, cy, false, moves, area) - 6.0;
             }
             let o = m.origin(&it.app);
-            let nw = (c.text_width(&o.name, Font::Small).ceil() + 24.0).min(200.0);
-            draw::origin(c, &o, rect(edge - nw + if o.icon.is_none() { 22.0 } else { 0.0 }, cy - 20.0, nw, 20.0), t.t2);
+            let from = draw::origin_words(&o, &it.site);
+            let nw = (c.text_width(&from, Font::Small).ceil() + 24.0).min(if it.site.is_empty() { 200.0 } else { (r.w * 0.42).min(300.0) });
+            draw::origin(c, &o, &from, rect(edge - nw + if o.icon.is_none() { 22.0 } else { 0.0 }, cy - 20.0, nw, 20.0), t.t2);
             let time = when(it, now);
             let tw = c.text_width(&time, Font::Small).ceil() + 2.0;
             c.text(&time, rect(edge - tw, cy, tw, 20.0), Font::Small, t.t3, Align::Right);
@@ -665,6 +764,7 @@ impl App {
         c.fill_round(frame, 9.0, t.fill);
         picture(c, it, frame.inset(4.0), &m.dir);
         self.drawn.insert(it.id);
+        self.on_screen.push(it.id);
         let y = frame.bottom() + 8.0;
         c.text(&sub, rect(r.x + 12.0, y, r.w - 24.0, 18.0), Font::SmallBold, t.t1, Align::Left);
         if hot || sel {
@@ -673,7 +773,7 @@ impl App {
         let o = m.origin(&it.app);
         let time = ago(it.at, now);
         let keep = if hot || sel { 132.0 } else { 0.0 };
-        let used = draw::origin(c, &o, rect(r.x + 12.0, y + 20.0, (r.w - 24.0 - keep) * 0.6, 20.0), t.t2);
+        let used = draw::origin(c, &o, if it.site.is_empty() { &o.name } else { &it.site }, rect(r.x + 12.0, y + 20.0, (r.w - 24.0 - keep) * 0.6, 20.0), t.t2);
         if keep == 0.0 {
             c.text(&time, rect(r.x + 12.0 + used + 8.0, y + 20.0, (r.w - 32.0 - used).max(0.0), 20.0), Font::Small, t.t3, Align::Right);
         }
@@ -783,26 +883,39 @@ impl App {
         self.content_h = 0.0;
     }
 
-    /// The question before a sensitive item is pinned.
+    /// The question asked: before a sensitive item is pinned, before a limit takes items away.
     fn paint_dialog(&mut self, c: &mut Canvas, w: f32, h: f32) {
-        let Some(id) = self.dialog else { return };
+        let Some(dialog) = self.dialog else { return };
         let t = self.theme();
-        let kind = self.model.borrow().store.get(id).and_then(|i| i.secret);
-        let Some(kind) = kind else {
-            self.dialog = None;
-            return;
+        let (icon, title, body, ok) = match dialog {
+            Dialog::Pin(id) => {
+                let kind = self.model.borrow().store.get(id).and_then(|i| i.secret);
+                let Some(kind) = kind else {
+                    self.dialog = None;
+                    return;
+                };
+                let body = fill(tr("This item ({kind}) will be kept forever instead of a short time. It stays hidden and sealed."), &[secret_label(kind)]);
+                (secret_icon(kind), tr("Pin this sensitive item?"), body, Btn::new(tr("Pin it")).primary())
+            }
+            Dialog::Lower { limit, to, gone } => {
+                let args = [gone.to_string(), settings_view::limit_label(limit, to)];
+                let body = fill(
+                    tr("Items removed now: {n}, the oldest ones, and they cannot come back. New limit: {limit}. Pinned items and snippets stay."),
+                    &[&args[0], &args[1]],
+                );
+                (&icons::TRASH, tr("Remove what is over this limit?"), body, Btn::new(tr("Remove them")).tone(Tone::Danger))
+            }
         };
-        let body = fill(tr("This item ({kind}) will be kept forever instead of a short time. It stays hidden and sealed."), &[secret_label(kind)]);
         let (dw, inner) = (440.0, 440.0 - 48.0);
         let bh = c.text_height(&body, inner, Font::Body);
         self.hits.add(rect(0.0, 0.0, w, h), Hit::Scrim);
-        let b = c.sheet(w, h, dw, 28.0 + 30.0 + 12.0 + bh + 26.0 + parts::BTN_H + 24.0, &"pin");
+        let b = c.sheet(w, h, dw, 28.0 + 30.0 + 12.0 + bh + 26.0 + parts::BTN_H + 24.0, &"question");
         let x = b.x + 24.0;
-        c.icon(secret_icon(kind), rect(x, b.y + 33.0, 20.0, 20.0), t.t2);
-        c.text(tr("Pin this sensitive item?"), rect(x + 32.0, b.y + 28.0, inner - 32.0, 30.0), Font::Large, t.t1, Align::Left);
+        c.icon(icon, rect(x, b.y + 33.0, 20.0, 20.0), t.t2);
+        c.text(title, rect(x + 32.0, b.y + 28.0, inner - 32.0, 30.0), Font::Large, t.t1, Align::Left);
         c.text_block(&body, rect(x, b.y + 70.0, inner, bh), Font::Body, t.t2);
         let by = b.bottom() - 24.0 - parts::BTN_H;
-        let (ok, cancel) = (Btn::new(tr("Pin it")).primary(), Btn::new(tr("Cancel")));
+        let cancel = Btn::new(tr("Cancel"));
         let (ow, cw) = (c.btn_w(&ok), c.btn_w(&cancel));
         self.button(c, rect(b.right() - 24.0 - ow - 10.0 - cw, by, cw, parts::BTN_H), &cancel, Hit::DialogCancel);
         self.button(c, rect(b.right() - 24.0 - ow, by, ow, parts::BTN_H), &ok, Hit::DialogOk);
@@ -821,8 +934,8 @@ impl App {
         }
     }
 
-    /// A chip of a list, with the cross that takes it out. Returns its width.
-    pub fn chip(&mut self, c: &mut Canvas, x: f32, y: f32, words: &str, hit: Hit) {
+    /// A chip of a list, with the cross that takes it out (`tip`: what the cross does).
+    pub fn chip(&mut self, c: &mut Canvas, x: f32, y: f32, words: &str, tip: &str, hit: Hit) {
         let t = self.theme();
         let r = rect(x, y, Self::chip_w(c, words), 30.0);
         c.fill_round(r, 15.0, t.fill);
@@ -833,7 +946,7 @@ impl App {
             c.fill_round(q, 12.0, t.fill2);
         }
         c.icon(&icons::CLOSE, q.centered(10.0, 10.0), if st.hot { t.t1 } else { t.t2 });
-        c.note_tip(q, Role::Button, &format!("{} {words}", tr("Delete")), st, &hit);
+        c.note_tip(q, Role::Button, tip, st, &hit);
         self.hits.add(q, hit);
     }
 
@@ -870,11 +983,13 @@ mod tests {
 
     #[test]
     fn places_by_day_and_side_by_side() {
-        let today = 1_000_000;
+        // Monday 12 January 1970 at 0:00, in the time of London
+        let today = 11 * 86_400;
         let at = [today + 50, today + 10, today - 100, today - 86_401, today - 900_000];
-        let days = Days { today, yesterday: today - 86_400 };
+        let days = Days { today, yesterday: today - 86_400, year: 1970, zone: Some(TIME_ZONE_INFORMATION::default()) };
         let (v, h) = cells(&at, 500.0, days, true, false);
-        assert_eq!(v.iter().map(|k| k.day).collect::<Vec<_>>(), [Some("Today"), None, Some("Yesterday"), Some("Earlier"), None]);
+        let want = [Some(Day::Today), None, Some(Day::Yesterday), Some(Day::Week(5)), Some(Day::Date(1, 1, None))];
+        assert_eq!(v.iter().map(|k| k.day).collect::<Vec<_>>(), want);
         assert!(v.windows(2).all(|k| k[0].r.bottom() <= k[1].r.y) && h == v[4].r.bottom());
         // the pins have no day
         assert!(cells(&at, 500.0, days, false, false).0.iter().all(|k| k.day.is_none()));
@@ -894,18 +1009,28 @@ mod tests {
         // Paris: one hour more from the last Sunday of March at 2:00 to the last one of October at 3:00
         let paris = TIME_ZONE_INFORMATION { Bias: -60, StandardDate: on(10, 3), DaylightDate: on(3, 2), DaylightBias: -60, ..Default::default() };
         let hour = 3600;
+        let both = |d: Days| (d.today, d.yesterday);
         // 2026-03-28, 03-29 and 03-30 at 0:00 in Paris, then 10-24, 10-25 and 10-26
         let spring = [1_774_652_400, 1_774_738_800, 1_774_738_800 + 23 * hour];
         let autumn = [1_792_792_800, 1_792_879_200, 1_792_879_200 + 25 * hour];
         for [before, change, after] in [spring, autumn] {
             let long = after - change;
             for past in [0, hour / 2, 3 * hour + hour / 2, 10 * hour, long - hour / 2, long - 1] {
-                assert_eq!(Days::at(change + past, Some(&paris)), Days { today: change, yesterday: before }, "{past} s after midnight");
+                assert_eq!(both(Days::at(change + past, Some(paris))), (change, before), "{past} s after midnight");
             }
             for past in [0, hour / 2, 23 * hour + hour / 2] {
-                assert_eq!(Days::at(after + past, Some(&paris)), Days { today: after, yesterday: change });
+                assert_eq!(both(Days::at(after + past, Some(paris))), (after, change));
             }
         }
+        // the days before, across the change of the clock: each its name, then its date, and its year if it is another one
+        crate::i18n::set("en");
+        let now = Days::at(autumn[2] + 12 * hour, Some(paris));
+        let title = |at: u64| now.of(at).0.title();
+        assert_eq!((title(autumn[2] + 1), title(autumn[1]), title(autumn[0])), ("Today".into(), "Yesterday".into(), "Saturday".into()));
+        assert_eq!((title(autumn[2] - 6 * 24 * hour), title(autumn[2] - 7 * 24 * hour)), ("Tuesday".into(), "October 19".into()));
+        assert_eq!(title(autumn[2] - 365 * 24 * hour), "October 26, 2025");
+        let (day, range) = now.of(autumn[0] + 5 * hour);
+        assert_eq!((day, range), (Day::Week(5), autumn[0]..autumn[1]));
         // this PC's own time zone
         let now = store::now();
         let d = Days::at(now, None);

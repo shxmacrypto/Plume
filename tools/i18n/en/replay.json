@@ -833,6 +833,11 @@
    "fr": "Image suivante"
   },
   {
+   "id": 322,
+   "en": "Copy this frame",
+   "fr": "Copier cette image"
+  },
+  {
    "id": 161,
    "en": "Exit full screen",
    "fr": "Quitter le plein écran"
@@ -893,9 +898,29 @@
    "fr": "environ {}"
   },
   {
-   "id": 173,
-   "en": "The original clip stays as it is",
-   "fr": "Le clip d'origine reste intact"
+   "id": 323,
+   "en": "Trim this clip",
+   "fr": "Raccourcir ce clip"
+  },
+  {
+   "id": 324,
+   "en": "Trimming sends the whole clip to the Recycle Bin",
+   "fr": "Raccourcir envoie le clip entier à la Corbeille"
+  },
+  {
+   "id": 325,
+   "en": "Trimming the clip…",
+   "fr": "Raccourcissement du clip…"
+  },
+  {
+   "id": 326,
+   "en": "Trimmed. The whole clip is in the Recycle Bin.",
+   "fr": "Clip raccourci. Le clip entier est dans la Corbeille."
+  },
+  {
+   "id": 327,
+   "en": "The clip could not be replaced: the part is saved as a new clip.",
+   "fr": "Le clip n'a pas pu être remplacé : le passage est enregistré comme nouveau clip."
   },
   {
    "id": 174,

@@ -2,7 +2,7 @@
 //! picked results come first, and a query remembers the result picked for it). Pure logic, tested below.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -213,10 +213,22 @@ pub struct History {
     pub picks: HashMap<String, Pick>,
     /// The result picked for a query (folded), the last time it was typed.
     pub queries: HashMap<String, String>,
+    /// The short names the person gave, folded.
+    pub names: BTreeMap<String, Named>,
+}
+
+/// A result with a short name of the person's own: "vs" for Visual Studio Code.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Named {
+    /// As it was typed.
+    pub name: String,
+    pub item: Item,
 }
 
 const MAX_PICKS: usize = 400;
 const MAX_QUERIES: usize = 600;
+/// The longest short name.
+const MAX_NAME: usize = 40;
 
 impl History {
     /// How often and how lately a result was picked (0: never).
@@ -293,12 +305,53 @@ impl History {
         for k in self.queries.values_mut().filter(|k| *k == old) {
             *k = key.clone();
         }
+        for n in self.names.values_mut().filter(|n| n.item.key() == old) {
+            n.item = item.clone();
+        }
     }
 
-    /// Forgets a result (it no longer exists).
+    /// No longer among the recent picks. Its short name stays: it was given.
     pub fn forget(&mut self, key: &str) {
         self.picks.remove(key);
         self.queries.retain(|_, k| k != key);
+    }
+
+    /// Forgets a result that no longer exists, with its short name.
+    pub fn gone(&mut self, key: &str) {
+        self.forget(key);
+        self.names.retain(|_, n| n.item.key() != key);
+    }
+
+    /// Gives a result its short name, in place of the one it had; a name given twice is the last one's. An empty one: none.
+    pub fn name(&mut self, item: &Item, name: &str) {
+        let key = item.key();
+        self.names.retain(|_, n| n.item.key() != key);
+        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        if !name.is_empty() {
+            self.names.insert(fold(&name), Named { name, item: item.clone() });
+        }
+    }
+
+    /// The short name of a result.
+    pub fn name_of(&self, key: &str) -> Option<&str> {
+        self.names.values().find(|n| n.item.key() == key).map(|n| n.name.as_str())
+    }
+
+    /// Everything known of: picked, pinned or named.
+    pub fn items(&self) -> Vec<Item> {
+        self.picks.values().map(|p| &p.item).chain(self.names.values().map(|n| &n.item)).cloned().collect()
+    }
+
+    /// Adds what was learnt apart, while the file could not be read.
+    pub fn join(&mut self, other: History) {
+        for (key, new) in other.picks {
+            let p = self.picks.entry(key).or_insert(Pick { count: 0, ..new.clone() });
+            p.count = p.count.saturating_add(new.count);
+            p.last = p.last.max(new.last);
+            p.pinned = p.pinned.max(new.pinned);
+        }
+        self.queries.extend(other.queries);
+        self.names.extend(other.names);
     }
 
     pub fn is_pinned(&self, key: &str) -> bool {
@@ -320,7 +373,7 @@ impl History {
         }
     }
 
-    /// Forgets what was picked and typed. What was pinned stays: it was put there.
+    /// Forgets what was picked and typed. What was pinned or named stays: it was put there.
     pub fn clear(&mut self) {
         self.queries.clear();
         self.picks.retain(|_, p| p.pinned > 0);
@@ -473,6 +526,53 @@ mod tests {
         // a history written before there were pins
         let old = r#"{"picks":{"App:a":{"count":2,"last":9,"item":{"kind":"App","title":"A","sub":"","target":"a","icon":""}}},"queries":{}}"#;
         assert!(serde_json::from_str::<History>(old).is_ok_and(|h| h.picks.len() == 1 && !h.is_pinned("App:a")));
+    }
+
+    /// A short name belongs to one result, a result has one; it outlives the recent picks, not the result itself.
+    #[test]
+    fn short_names() {
+        let (code, paint) = (item(Kind::App, "Visual Studio Code", "c"), item(Kind::App, "Paint", "p"));
+        let mut h = History::default();
+        h.name(&code, " Vé ");
+        h.name(&paint, "p");
+        assert_eq!((h.name_of(&code.key()), h.names.contains_key("ve")), (Some("Vé"), true));
+        h.name(&code, "vs");
+        assert_eq!((h.name_of(&code.key()), h.names.len()), (Some("vs"), 2));
+        h.name(&paint, "VS");
+        assert_eq!((h.name_of(&code.key()), h.name_of(&paint.key())), (None, Some("VS")));
+        h.record("", &paint, 100);
+        h.forget(&paint.key());
+        h.clear();
+        assert_eq!(h.name_of(&paint.key()), Some("VS"));
+        // kept in the file; a file from before has none
+        let back: History = serde_json::from_slice(&serde_json::to_vec(&h).unwrap()).unwrap();
+        assert_eq!(back, h);
+        assert!(serde_json::from_str::<History>(r#"{"picks":{},"queries":{}}"#).unwrap().names.is_empty());
+        // the same app under another address, then gone
+        let moved = item(Kind::App, "Paint", "elsewhere");
+        h.record("", &paint, 100);
+        h.rename(&paint.key(), &moved);
+        assert_eq!(h.name_of(&moved.key()), Some("VS"));
+        h.gone(&moved.key());
+        assert_eq!((h.names.len(), h.picks.len()), (0, 0));
+        h.name(&code, "  ");
+        assert!(h.names.is_empty());
+    }
+
+    /// What was learnt while the file was held joins what it holds.
+    #[test]
+    fn two_histories_joined() {
+        let (a, b) = (item(Kind::App, "A", "a"), item(Kind::App, "B", "b"));
+        let (mut old, mut new) = (History::default(), History::default());
+        old.record("x", &a, 100);
+        old.pin(&a, true, 100);
+        new.record("x", &b, 200);
+        new.record("", &a, 300);
+        new.name(&b, "bee");
+        old.join(new);
+        let p = &old.picks[&a.key()];
+        assert_eq!((p.count, p.last, p.pinned > 0), (2, 300, true));
+        assert_eq!((old.picks[&b.key()].count, old.queries["x"].as_str(), old.name_of(&b.key())), (1, b.key().as_str(), Some("bee")));
     }
 
     #[test]

@@ -5,6 +5,7 @@
 use crate::{
     clip::{self, Copied},
     crypto,
+    files::{self, FileEvent, Named, Over},
     gate::{self, Action, Gate, Mode, Ready, Secrets},
     i18n::{self, Strings, fill},
     relay::{self, FromRelay, Relay},
@@ -21,6 +22,7 @@ use serde_json::json;
 use std::{
     any::Any,
     cell::Cell,
+    path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -69,6 +71,16 @@ pub enum Id {
     Clipboard,
     ClipAllow,
     ClipRefuse,
+    /// Files for the connected device, chosen here.
+    SendFiles,
+    /// Ends the transfer that is going on.
+    StopFiles,
+    /// The files the device wants to send: these, every one until the session ends, or none.
+    FilesAllow,
+    FilesAlways,
+    FilesRefuse,
+    /// The folder of the files that came.
+    ShowFiles,
     /// The device that was cut may not come back.
     EndAway,
     /// The scroll bar of the page.
@@ -102,6 +114,11 @@ pub struct Live {
     run: u64,
     /// The person said whether this device may use the clipboard (None: not asked yet).
     clip: Option<bool>,
+    /// Its page can exchange files, and the person said yes to all of them.
+    pub can_files: bool,
+    all_files: bool,
+    /// The files being asked about, or on their way.
+    pub files: Option<Moving>,
     /// The PC and its screen stay on while someone looks at it.
     _awake: Option<plume_ui::awake::Awake>,
 }
@@ -112,6 +129,30 @@ pub struct ClipAsk {
     since: Instant,
     /// The window that was in front before the question took its place: the text is for that one.
     front: isize,
+}
+
+/// What a transfer is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The person here is asked since then; the window that was in front before the question.
+    Asked(Instant, isize),
+    In,
+    /// The device is asked.
+    Offered,
+    Out,
+}
+
+/// Files on their way, one way or the other.
+pub struct Moving {
+    pub way: Way,
+    list: Vec<Named>,
+    pub done: u64,
+}
+
+impl Moving {
+    fn total(&self) -> u64 {
+        self.list.iter().map(|f| f.1).sum()
+    }
 }
 
 /// A text is on the clipboard and waits to be pasted.
@@ -163,6 +204,8 @@ pub struct App {
     pub live: Option<Live>,
     pub clip_ask: Option<ClipAsk>,
     paste: Option<Paste>,
+    /// How the last transfer ended, and a file that came (its folder can be shown).
+    pub files_said: Option<(String, Option<PathBuf>)>,
     /// When the ID was last changed because the relay said another PC holds it.
     new_id: Option<Instant>,
     /// The person was told that the settings could not be written.
@@ -262,6 +305,7 @@ impl App {
             live: None,
             clip_ask: None,
             paste: None,
+            files_said: None,
             new_id: None,
             told_unsaved: false,
             runs: 0,
@@ -445,6 +489,7 @@ impl App {
         let relay = self.relay.clone();
         let r = ready.clone();
         let sender = self.win.sender();
+        self.files_said = None;
         self.runs += 1;
         let run = self.runs;
         let session = rtc::start(
@@ -472,6 +517,9 @@ impl App {
             viewer_gone: false,
             run,
             clip: None,
+            can_files: false,
+            all_files: false,
+            files: None,
             _awake: None,
         });
     }
@@ -480,6 +528,8 @@ impl App {
     fn closed(&mut self, l: Live) {
         self.clip_ask = None;
         self.paste = None;
+        // (where the files that came are is still worth knowing)
+        self.files_said.take_if(|f| f.1.is_none());
         if l.mode == Mode::Code {
             // a one-time code
             self.code = crypto::new_code();
@@ -593,6 +643,140 @@ impl App {
         cx.repaint();
     }
 
+    // ───────────────────────── files ─────────────────────────
+
+    fn on_files(&mut self, ev: FileEvent, cx: &mut Cx) {
+        let own = self.win.hwnd;
+        let Some(l) = self.live.as_mut().filter(|l| l.linked) else { return };
+        match ev {
+            FileEvent::Ready => l.can_files = true,
+            FileEvent::Asked(list) if l.all_files => {
+                l.session.take_files(true);
+                l.files = Some(Moving { way: Way::In, list, done: 0 });
+                self.files_said = None;
+            }
+            FileEvent::Asked(list) => {
+                l.files = Some(Moving { way: Way::Asked(Instant::now(), sys::front()), list, done: 0 });
+                self.files_said = None;
+                self.note("files asked".into());
+                sys::show_quiet(own);
+                self.win.bring_to_front();
+                cx.timer(TICK, Some(500));
+            }
+            FileEvent::At(n) => {
+                if let Some(m) = &mut l.files {
+                    m.done = n;
+                    if m.way == Way::Offered {
+                        m.way = Way::Out;
+                    }
+                }
+            }
+            FileEvent::Over(o) => {
+                let name = l.name.clone();
+                let list = l.files.take().map(|m| m.list).unwrap_or_default();
+                let saved = |paths: &[PathBuf]| {
+                    let named: Vec<Named> =
+                        paths.iter().zip(&list).map(|(p, f)| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), f.1)).collect();
+                    fill(i18n::files_saved(), &[("files", &files::in_words(&named))])
+                };
+                self.note(format!("files {}", format!("{o:?}").split('(').next().unwrap_or_default()));
+                self.files_said = Some(match o {
+                    Over::Saved(p) => (saved(&p), p.into_iter().next()),
+                    Over::Sent => (fill(i18n::files_sent(), &[("files", &files::in_words(&list))]), None),
+                    Over::Refused => (fill(i18n::files_refused(), &[("name", &name)]), None),
+                    Over::Stopped(p) | Over::Disk(p) if !p.is_empty() => (format!("{} {}", i18n::files_stopped(), saved(&p)), p.into_iter().next()),
+                    Over::Stopped(_) => (i18n::files_stopped().into(), None),
+                    Over::Disk(_) => (i18n::files_disk().into(), None),
+                });
+            }
+        }
+    }
+
+    /// The person's answer about the files the device wants to send (`always`: and the next ones of this session).
+    fn answer_files(&mut self, yes: bool, always: bool) {
+        let own = self.win.hwnd.0 as isize;
+        let Some(l) = &mut self.live else { return };
+        let Some(Moving { way: way @ Way::Asked(..), .. }) = &mut l.files else { return };
+        let Way::Asked(_, front) = std::mem::replace(way, Way::In) else { return };
+        l.all_files |= always;
+        l.session.take_files(yes);
+        if !yes {
+            l.files = None;
+        }
+        self.note(format!("files {}", if yes { "allowed" } else { "refused" }));
+        // the question took the front: the window the device was working in gets it back
+        if front != own && sys::open(front) {
+            sys::give_front(front);
+        }
+    }
+
+    /// Since when the person here is asked about files.
+    pub fn files_asked(&self) -> Option<Instant> {
+        self.live.as_ref()?.files.as_ref().and_then(|m| if let Way::Asked(t, _) = m.way { Some(t) } else { None })
+    }
+
+    /// Offers files of this PC to the device.
+    pub fn offer_files(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) {
+        let Some(l) = self.live.as_mut().filter(|l| l.linked && l.can_files && l.files.is_none()) else { return };
+        match files::to_offer(paths) {
+            Some(list) => {
+                let named = list.iter().map(|(p, n)| (p.file_name().unwrap_or_default().to_string_lossy().to_string(), *n)).collect();
+                l.session.offer_files(list);
+                l.files = Some(Moving { way: Way::Offered, list: named, done: 0 });
+                self.files_said = None;
+            }
+            None => self.say(i18n::files_limit().into(), cx),
+        }
+        cx.repaint();
+    }
+
+    /// The connected device's files: sending some, the ones on their way, and how the last ones ended.
+    fn paint_files(&mut self, c: &mut Canvas, x: f32, y: f32, cw: f32) -> f32 {
+        let s = self.s;
+        const ROW: f32 = 60.0;
+        let live = self.live.as_ref().filter(|l| l.linked && l.can_files);
+        let said = self.files_said.clone();
+        let rows = usize::from(live.is_some()) + usize::from(said.is_some());
+        if rows == 0 {
+            return 0.0;
+        }
+        let now = live.map(|l| match &l.files {
+            None => (i18n::files().to_string(), fill(i18n::files_sub(), &[("name", &l.name)]), None),
+            Some(m) => {
+                let text = match m.way {
+                    Way::In => i18n::files_in(),
+                    Way::Out => i18n::files_out(),
+                    Way::Asked(..) => i18n::files(),
+                    Way::Offered => i18n::files_wait(),
+                };
+                let part = if m.done == 0 { 0.0 } else { m.done as f32 / m.total().max(1) as f32 };
+                (fill(text, &[("name", &l.name)]), files::in_words(&m.list), Some(part))
+            }
+        });
+        let card = c.rows_card(x, y, cw, rows, ROW);
+        if let Some((title, sub, part)) = now {
+            let (b, id) = match part {
+                None => (Btn::new(i18n::files_send()).icon(&icons::SEND), Id::SendFiles),
+                Some(_) => (Btn::new(s.cancel), Id::StopFiles),
+            };
+            let bw = c.btn_w(&b);
+            let r = c.setting(card, 0, ROW, &title, &sub, bw);
+            self.button_left_of(c, r.right(), r.y, r.h, &b, false, id);
+            if let Some(p) = part {
+                c.progress(rect(card.x + 18.0, card.y + ROW - 7.0, card.w - 36.0, 3.0), p, &"files");
+            }
+        }
+        if let Some((text, path)) = said {
+            let b = Btn::new(i18n::files_show()).icon(&icons::FOLDER);
+            let bw = if path.is_some() { c.btn_w(&b) } else { 0.0 };
+            let r = c.setting(card, rows - 1, ROW, &text, "", bw);
+            if path.is_some() {
+                self.button_left_of(c, r.right(), r.y, r.h, &b, false, Id::ShowFiles);
+            }
+        }
+        card.h + 16.0
+    }
+
     pub fn on_session(&mut self, run: u64, ev: SessionEvent, cx: &mut Cx) {
         // a session that was replaced by another one: nothing to do
         if self.live.as_ref().map(|l| l.run) != Some(run) {
@@ -607,7 +791,7 @@ impl App {
                     l._awake = Some(plume_ui::awake::screen("Plume Viewer"));
                     // what this PC can do, and what lets this very device come back if the link is cut
                     let back = self.gate.new_ticket(&l.name, l.mode);
-                    l.session.say(json!({ "t": "can", "clip": true, "back": back, "secs": gate::BACK_FOR.as_secs() }));
+                    l.session.say(json!({ "t": "can", "clip": true, "files": true, "back": back, "secs": gate::BACK_FOR.as_secs() }));
                 }
                 if !self.store.used {
                     self.store.used = true;
@@ -637,6 +821,7 @@ impl App {
                 }
                 cx.timer(TICK, Some(500));
             }
+            SessionEvent::Files(ev) => self.on_files(ev, cx),
             SessionEvent::ClipAsked => self.clip_wanted(None, cx),
             SessionEvent::ClipGiven { text, paste } => self.clip_wanted(Some((text, paste)), cx),
         }
@@ -741,6 +926,37 @@ impl App {
             }
             Id::ClipAllow => self.answer_clip(true, cx),
             Id::ClipRefuse => self.answer_clip(false, cx),
+            Id::SendFiles => {
+                let owner = self.win.hwnd;
+                // (once the event is over: behind the dialog, the session goes on and is shown)
+                cx.after(move |w| {
+                    let files = plume_ui::dialogs::pick_files(owner, i18n::files_send());
+                    if !files.is_empty() {
+                        w.with(|h, cx| {
+                            if let Some(app) = with_app(h) {
+                                app.offer_files(files, cx);
+                            }
+                        });
+                    }
+                });
+            }
+            Id::StopFiles => {
+                if let Some(l) = &self.live {
+                    l.session.stop_files();
+                }
+            }
+            Id::FilesAllow => self.answer_files(true, false),
+            Id::FilesAlways => self.answer_files(true, true),
+            Id::FilesRefuse => self.answer_files(false, false),
+            Id::ShowFiles => {
+                if let Some((_, Some(p))) = &self.files_said {
+                    if cfg!(feature = "test-hook") {
+                        self.note(format!("show {}", p.display()));
+                    } else {
+                        plume_ui::folder::show(p);
+                    }
+                }
+            }
             Id::EndAway => {
                 self.gate.forget_ticket();
                 self.note("not waited for".into());
@@ -1139,9 +1355,12 @@ impl App {
         let t = self.theme.clone();
         let s = self.s;
         let (title, sub, since, no, yes) = if let Some(a) = self.asks.first() {
-            (fill(s.asks, &[("name", &a.name)]), s.asks_sub, a.since, Id::Refuse, Id::Allow)
+            (fill(s.asks, &[("name", &a.name)]), s.asks_sub.to_string(), a.since, Id::Refuse, Id::Allow)
         } else if let (Some(a), Some(l)) = (&self.clip_ask, &self.live) {
-            (fill(i18n::clip_ask(), &[("name", &l.name)]), i18n::clip_ask_sub(), a.since, Id::ClipRefuse, Id::ClipAllow)
+            (fill(i18n::clip_ask(), &[("name", &l.name)]), i18n::clip_ask_sub().to_string(), a.since, Id::ClipRefuse, Id::ClipAllow)
+        } else if let (Some(since), Some(l)) = (self.files_asked(), &self.live) {
+            let what = l.files.as_ref().map(|m| files::in_words(&m.list)).unwrap_or_default();
+            (fill(i18n::files_ask(), &[("name", &l.name)]), format!("{what}\n{}", i18n::files_ask_sub()), since, Id::FilesRefuse, Id::FilesAllow)
         } else {
             return;
         };
@@ -1149,8 +1368,9 @@ impl App {
         let w = (cx.w - 80.0).min(480.0);
         let inner = w - 56.0;
         let th = c.text_height(&title, inner, Font::Large);
-        let sub_h = c.text_height(sub, inner, Font::Body);
-        let h = 24.0 + 52.0 + 14.0 + th + 8.0 + sub_h + 20.0 + 6.0 + 20.0 + 36.0 + 24.0;
+        let sub_h = c.text_height(&sub, inner, Font::Body);
+        let always = yes == Id::FilesAllow;
+        let h = if always { 44.0 } else { 0.0 } + 24.0 + 52.0 + 14.0 + th + 8.0 + sub_h + 20.0 + 6.0 + 20.0 + 36.0 + 24.0;
         let r = c.sheet(cx.w, cx.h, w, h, &"ask");
         let wic = self.gfx.wic.clone();
         c.image(1, rect(r.x + (w - 52.0) / 2.0, r.y + 24.0, 52.0, 52.0), 1.0, || png(&wic, LOGO));
@@ -1161,7 +1381,7 @@ impl App {
             c.text_block(&title, rect(r.x + 28.0, y, inner, th), Font::Large, t.t1);
         }
         y += th + 8.0;
-        c.text_block(sub, rect(r.x + 28.0, y, inner, sub_h), Font::Body, t.t2);
+        c.text_block(&sub, rect(r.x + 28.0, y, inner, sub_h), Font::Body, t.t2);
         y += sub_h + 20.0;
         // the time left to answer: then it is refused
         c.progress(rect(r.x + 28.0, y, inner, 4.0), left as f32 / ASK_FOR.as_secs() as f32, &"ask-left");
@@ -1169,6 +1389,9 @@ impl App {
         let bw = (inner - 12.0) / 2.0;
         self.button(c, rect(r.x + 28.0, y, bw, 36.0), &Btn::new(&format!("{} ({left})", s.refuse)).named(s.refuse), false, no);
         self.button(c, rect(r.x + 40.0 + bw, y, bw, 36.0), &Btn::new(s.allow).primary(), false, yes);
+        if always {
+            self.button(c, rect(r.x + 28.0, y + 44.0, inner, 36.0), &Btn::new(i18n::files_always()), false, Id::FilesAlways);
+        }
     }
 
     fn host(&self) -> String {
@@ -1270,6 +1493,7 @@ impl Handler for App {
         let steps = self.live.is_none() && (self.how || !self.store.used);
         if self.live.is_some() {
             y += self.paint_live(c, x, y + 4.0, cw) + 4.0;
+            y += self.paint_files(c, x, y, cw);
         } else {
             let mut w = cw;
             if self.store.used {
@@ -1279,6 +1503,7 @@ impl Handler for App {
             let sub = if steps { String::new() } else { fill(self.s.sub, &[("site", &self.host())]) };
             y = c.page_title(x, y, w, self.s.hero, &sub);
             y += self.paint_away(c, x, y, cw);
+            y += self.paint_files(c, x, y, cw);
             y += self.paint_firewall(c, x, y, cw);
             if steps {
                 y += self.paint_steps(c, x, y, cw);
@@ -1312,6 +1537,8 @@ impl Handler for App {
             c.toast(cx.w, cx.h, None, text, &"toast");
         }
         self.paint_ask(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
@@ -1349,18 +1576,24 @@ impl Handler for App {
                     // while someone asks, only the answer counts
                     // (Disconnect too, while the connected device waits for the clipboard)
                     let answer = matches!(a, Id::Allow | Id::Refuse | Id::Min | Id::Max | Id::Close);
-                    let clip = matches!(a, Id::ClipAllow | Id::ClipRefuse | Id::Disconnect);
-                    if answer || self.asks.is_empty() && (clip || self.clip_ask.is_none()) {
+                    let clip = matches!(a, Id::ClipAllow | Id::ClipRefuse | Id::FilesAllow | Id::FilesAlways | Id::FilesRefuse | Id::Disconnect);
+                    if answer || self.asks.is_empty() && (clip || self.clip_ask.is_none() && self.files_asked().is_none()) {
                         self.act(a, cx);
                     }
                 }
                 cx.repaint();
             }
-            Event::Wheel { dy, .. } if self.asks.is_empty() && self.clip_ask.is_none() => self.set_scroll(self.scroll - dy * 60.0, cx),
+            Event::Wheel { dy, .. } if self.asks.is_empty() && self.clip_ask.is_none() && self.files_asked().is_none() => {
+                self.set_scroll(self.scroll - dy * 60.0, cx)
+            }
             Event::EditKey { vk: 0x0D, .. } => self.save_password(cx),
             Event::EditKey { vk: 0x1B, .. } => self.act(Id::CancelPassword, cx),
             Event::Key { vk: 0x1B, .. } if !self.asks.is_empty() => self.answer_ask(false, cx),
             Event::Key { vk: 0x1B, .. } if self.clip_ask.is_some() => self.answer_clip(false, cx),
+            Event::Key { vk: 0x1B, .. } if self.files_asked().is_some() => {
+                self.answer_files(false, false);
+                cx.repaint();
+            }
             Event::Key { vk: 0x1B, .. } if self.editing => self.act(Id::CancelPassword, cx),
             Event::Timer(TICK) => {
                 // expired questions are refused
@@ -1372,6 +1605,9 @@ impl Handler for App {
                 }
                 if self.clip_ask.as_ref().is_some_and(|a| a.since.elapsed() >= ASK_FOR) {
                     self.answer_clip(false, cx);
+                }
+                if self.files_asked().is_some_and(|t| t.elapsed() >= ASK_FOR) {
+                    self.answer_files(false, false);
                 }
                 if self.toast.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(4)) {
                     self.toast = None;
@@ -1467,7 +1703,8 @@ impl Handler for App {
 #[cfg(feature = "test-hook")]
 impl App {
     /// Test builds, for the pictures: someone who asks ("ask"), who connects ("linking"), who is in control ("live"), who
-    /// wants the clipboard ("clip"), whose link is cut ("cut"), and the end of it ("end"), without any device.
+    /// wants the clipboard ("clip") or to send files ("fileask", "files" on their way, "saved"), whose link is cut ("cut"), and
+    /// the end of it ("end"), without any device.
     pub fn pretend(&mut self, what: &str, name: &str, secs: u64, cx: &mut Cx) {
         let since = Instant::now().checked_sub(Duration::from_secs(secs)).unwrap_or_else(Instant::now);
         match what {
@@ -1486,6 +1723,9 @@ impl App {
                     viewer_gone: false,
                     run: self.runs,
                     clip: None,
+                    can_files: false,
+                    all_files: false,
+                    files: None,
                     _awake: None,
                 });
                 if what == "live" {
@@ -1496,6 +1736,17 @@ impl App {
                 }
             }
             "clip" => self.on_session(self.runs, SessionEvent::ClipAsked, cx),
+            "fileask" | "files" | "saved" => {
+                let list = vec![("holiday-photo.jpg".to_string(), 3_400_000), ("notes.txt".to_string(), 1_200)];
+                let paths = list.iter().map(|f| PathBuf::from(&f.0)).collect();
+                self.on_session(self.runs, SessionEvent::Files(FileEvent::Ready), cx);
+                self.on_session(self.runs, SessionEvent::Files(FileEvent::Asked(list)), cx);
+                if what != "fileask" {
+                    self.answer_files(true, false);
+                    let ev = if what == "files" { FileEvent::At(1_500_000) } else { FileEvent::Over(Over::Saved(paths)) };
+                    self.on_session(self.runs, SessionEvent::Files(ev), cx);
+                }
+            }
             "cut" => self.on_session(self.runs, SessionEvent::Ended(rtc::LOST.into()), cx),
             _ => self.on_session(self.runs, SessionEvent::Ended("test".into()), cx),
         }

@@ -20,7 +20,7 @@ use crate::{
         ops,
         work::{Left, Work},
     },
-    ui::{Cx, Mods, Pt, Window, rect},
+    ui::{Cx, Mods, Pt, Rect, Window, rect},
 };
 use fex_core::{
     SortKey,
@@ -980,29 +980,49 @@ impl App {
         let row = tab.focus.filter(|&f| f < tab.rows() && tab.item(f).sel).or_else(|| tab.selected_rows().first().copied());
         let Some(row) = row else { return };
         self.reveal(row);
-        let (_, x, w) = self.columns()[0];
-        let l = self.lay.list;
+        let r = self.rename_rect(row);
         let tab = self.tab();
         let it = tab.item(row);
         let name = it.name.clone();
         // la sélection couvre le nom sans l'extension, comme dans l'Explorateur
         let ext = it.ext().len();
         let stem = if ext > 0 { name.len() - ext - 1 } else { name.len() };
-        let hidden = if self.set.hide_ext && ext > 0 { name[stem..].to_string() } else { String::new() };
+        // (what the list does not show of the name is not in the field either)
+        let hidden = name[super::view::display_name(it, self.set.hide_ext).len()..].to_string();
         let (text, select) = (name[..name.len() - hidden.len()].to_string(), name[..stem].encode_utf16().count());
         let path = if matches!(tab.loc, Location::Remote { .. }) { None } else { tab.path_of(row) };
-        let y = l.y + LIST_TOP + row as f32 * ROW_H - tab.scroll;
-        let r = if self.set.thumbs {
-            // sous la miniature, à la place du nom
-            let tile = self.tile_rect(row);
-            rect(tile.x + 6.0, tile.bottom() - 34.0, tile.w - 12.0, 24.0)
-        } else {
-            rect(x + 30.0, y + 3.0, (w - 40.0).max(40.0), ROW_H - 6.0)
-        };
         self.edit = Some(EditKind::Rename { tab: tab.id, name, path, hidden });
         self.edit_rect = r;
         self.win.edit_show(r, &text, &self.edit_style(self.theme.solid, Some((0, select)), ""));
         self.win.repaint();
+    }
+
+    /// Where the name of `row` is written: the field goes over it.
+    fn rename_rect(&self, row: usize) -> Rect {
+        if self.set.thumbs {
+            return self.tile_name_rect(row);
+        }
+        let (_, x, w) = self.columns()[0];
+        let y = self.lay.list.y + LIST_TOP + row as f32 * ROW_H - self.tab().scroll;
+        rect(x + 30.0, y + 3.0, (w - 40.0).max(40.0), ROW_H - 6.0)
+    }
+
+    /// Where the field of a rename goes now: the window, the view or the preview pane may have changed under it. The list
+    /// moves when that leaves the item out of sight.
+    pub(super) fn rename_place(&mut self) -> Option<Rect> {
+        let Some(EditKind::Rename { tab: id, name, path, .. }) = &self.edit else { return None };
+        let tab = self.tab();
+        let is = |r: usize| tab.item(r).name == *name && path.as_ref().is_none_or(|p| tab.path_of(r).as_ref() == Some(p));
+        if tab.id != *id {
+            return None;
+        }
+        let row = tab.focus.filter(|&f| f < tab.rows() && is(f)).or_else(|| (0..tab.rows()).find(|&r| is(r)))?;
+        let (l, r) = (self.lay.list, self.rename_rect(row));
+        if r.y < l.y || r.bottom() > l.bottom() {
+            self.reveal(row);
+            return Some(self.rename_rect(row));
+        }
+        Some(r)
     }
 
     /// Gives its new name to the file whose field was open: `path` itself, not whichever row bears the name `old` now.
@@ -1033,16 +1053,22 @@ impl App {
                 if ok && let Some(u) = undo::rename_record(&path, &new, taken) {
                     app.remember(u);
                 }
+                app.ix.look_again(path.parent().map(PathBuf::from));
                 let Some(i) = app.tabs.iter().position(|t| t.id == tab_id) else { return };
                 if ok {
                     let tab = &mut app.tabs[i];
-                    tab.restore = Some(Restore {
-                        select: vec![new.clone()],
-                        focus: Some(new),
-                        scroll: Some(tab.target),
-                        rename: false,
-                        paths: vec![now.clone()],
-                        focus_path: Some(now),
+                    // (a click on another file is what closed the field: that one stays selected)
+                    let still = tab.selected_paths() == [path.clone()];
+                    tab.restore = Some(match still {
+                        true => Restore {
+                            select: vec![new.clone()],
+                            focus: Some(new),
+                            scroll: Some(tab.target),
+                            rename: false,
+                            paths: vec![now.clone()],
+                            focus_path: Some(now),
+                        },
+                        false => tab.snapshot(),
                     });
                     app.load(i);
                 }
@@ -1144,8 +1170,13 @@ impl App {
         match tab.focus.filter(|&f| f < tab.rows() && tab.item(f).sel) {
             Some(row) => {
                 self.reveal(row);
-                let y = l.y + LIST_TOP + row as f32 * ROW_H - self.tab().scroll + ROW_H;
-                let at = self.win.to_screen(crate::ui::pt(l.x + 44.0, y.clamp(l.y, l.bottom())));
+                let (x, y) = if self.set.thumbs {
+                    let tile = self.tile_rect(row);
+                    (tile.x + tile.w / 2.0, tile.y + tile.h / 2.0)
+                } else {
+                    (l.x + 44.0, l.y + LIST_TOP + (row + 1) as f32 * ROW_H - self.tab().scroll)
+                };
+                let at = self.win.to_screen(crate::ui::pt(x, y.clamp(l.y, l.bottom())));
                 self.row_menu(row, at, false, cx);
             }
             None => {

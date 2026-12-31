@@ -2,24 +2,21 @@
 //! twice), driven by Windows' "buffer ready" event. A lost device (headphones unplugged) is reopened: on the output
 //! chosen in "Play on", or on Windows' default output (also when the default one changes: audio.rs watches it).
 
-use windows::{
-    Win32::{
-        Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
-        Media::{
-            Audio::{
-                AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                IAudioClient, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
-                eConsole, eRender,
-            },
-            KernelStreaming::{SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT, WAVE_FORMAT_EXTENSIBLE},
-            Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
+use windows::Win32::{
+    Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
+    Media::{
+        Audio::{
+            AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            IAudioClient, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eConsole,
+            eRender,
         },
-        System::{
-            Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
-            Threading::{CreateEventW, WaitForSingleObject},
-        },
+        KernelStreaming::{SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT, WAVE_FORMAT_EXTENSIBLE},
+        Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT,
     },
-    core::Interface,
+    System::{
+        Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
+        Threading::{CreateEventW, WaitForSingleObject},
+    },
 };
 
 pub struct Output {
@@ -125,10 +122,5 @@ impl Output {
     /// Sound still queued in Windows (for the position shown: what is heard, not what was written).
     pub fn queued(&self) -> u32 {
         unsafe { self.client.GetCurrentPadding().unwrap_or(0) }
-    }
-
-    #[allow(dead_code)]
-    pub fn cast_check(&self) -> bool {
-        self.client.cast::<IAudioClient>().is_ok()
     }
 }

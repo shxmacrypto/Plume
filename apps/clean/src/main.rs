@@ -3,6 +3,7 @@
 //
 //   plume-clean.exe              the window
 //   plume-clean.exe --cleanup    the window, on the Cleanup page
+//     --for <profile folder>     added by the copy that asks for administrator rights: whose window it was
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod clean;
@@ -46,6 +47,10 @@ fn main() {
     // already open: it comes forward
     if std::env::var_os("PLUME_CLEAN_TEST_PORT").is_none() && launch::start(MARK, Some(&line)) == Start::Given {
         return;
+    }
+    // started as administrator for somebody: their profile
+    if let Some(home) = args.iter().position(|a| a == "--for").and_then(|i| args.get(i + 1)) {
+        clean::asked_by(std::path::Path::new(home));
     }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

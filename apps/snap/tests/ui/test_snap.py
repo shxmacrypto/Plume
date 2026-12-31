@@ -118,7 +118,7 @@ try:
     a("stage_key", vk=ord("X"))
     a.drag((5190, 5150), (5930, 5400))
     a("stage_key", vk=ord("S"), ctrl=True)
-    f = a.until(a.saved)
+    f = a.until(lambda: a.saved() if a.saved() and not any(".tmp" in x for x in a.saved()) else None)
     c = a.until(lambda: a("card"))
     check("a discreet word says it is saved", c and "aved" in c["title"], c)
     a.shot("notice", "card")

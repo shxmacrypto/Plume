@@ -18,17 +18,22 @@ forever, snippets you type often, and a small panel that pastes them into any ap
 - **Text of a picture**: "Copy its text" (Ctrl+T in the panel) reads a screenshot with Windows' own reader, on this PC.
 - **Several at once**: Ctrl+Space or Ctrl+click marks lines, Enter pastes them together, in the order chosen.
 - **Undo**: the last item deleted comes back with "Undo" or **Ctrl+Z**, for a minute.
-- **Where it comes from**: each item shows the real name and icon of its app, read from the program itself.
-- **Pins**: kept forever, in the order you choose (arrows on the Pinned page). Right-click an item to pin it.
+- **Where it comes from**: each item shows the real name and icon of its app, read from the program itself, and the site
+  when it was copied in a web page ("Google Chrome · github.com"). Only the name of the site is kept, never the rest of
+  the address. Right-click an item to list only that app or site, or to never keep its copies again.
+- **"Copy" buttons of web pages** are kept like any copy, also when the page gives only formatted text or a drawing.
+- **Easy to find**: items are listed by day, and a copied colour (`#c026d3`, `rgb(…)`, `hsl(…)`) shows as that colour.
+- **Pins**: kept forever, in the order you choose (arrows on the Pinned page). Its pin button, its right-click menu or Ctrl+P.
 - **Snippets**: named texts with a trigger like `;sig`. Type the trigger in the panel and Enter pastes the snippet.
 - **The window**: the whole history with filters (all, text, links, pictures, files, pinned) and a search, the
-  snippet editor, and the settings (shortcut, how many items and how long, largest picture, pictures and files on or
-  off, encryption, pause, ignored apps, paste after picking, start with Windows, theme, language: the one chosen in
+  snippet editor, and the settings (how long, how many items and how much room, largest picture, pictures and files on or
+  off, encryption, pause, shortcut, ignored apps and sites, paste after picking, start with Windows, theme, language: the one chosen in
   Plume Suite or Windows', or any of Plume's eleven languages, each under its own name).
-- **Limits**: items kept (100 to 5000), days kept (1 day to always), largest picture (2 to 50 MB). Copying the same
-  thing again moves it to the top instead of adding it twice. Pins never count and never expire.
+- **Limits**: how long (1 day to always), how many items (up to 50,000) and how much room on the disk, from a list or a
+  number of your own; each shows what is used now. Lowering one says first how many items would go. Largest picture: 2 to
+  50 MB. Copying the same thing again moves it to the top instead of adding it twice. Pins never count and never expire.
 - Closing the window keeps it running with its icon near the clock (Open, Open the panel, Pause, Quit).
-  It can start with Windows, in the background.
+  It can start with Windows, in the background: the window says once when it does not, with a button that turns it on.
 
 ## Sensitive copies
 
@@ -50,7 +55,8 @@ forever, snippets you type often, and a small panel that pastes them into any ap
   `CanIncludeInClipboardHistory` or `CanUploadToCloudClipboard` to 0; `Clipboard Viewer Ignore` counts too. Plume
   does not even read such content.
 - Copies made in the ignored apps (by exe name of the clipboard's owner). By default: KeePass, KeePassXC, 1Password,
-  Bitwarden and Plume Passwords.
+  Bitwarden and Plume Passwords. Copies made on the ignored sites and their subdomains.
+- Copies made in a private window of Chrome, Edge and the browsers made like them, which mark them as private.
 - Anything copied while it is paused, texts over 4 MB, and pictures over the size you chose.
 
 ## Where it lives, what goes online
@@ -102,7 +108,8 @@ environment keeps the user's clipboard, keyboard and settings out of it:
 | `PLUME_CLIPBOARD_LISTEN=0` | the clipboard is not watched (the user's copies stay out of the test) |
 | `PLUME_SUITE_THEME`, `PLUME_SUITE_LANG` | theme (`dark`, `light`) and language (`en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `pl`, `tr`, `ja`, `zh`) when the settings say "System" |
 
-`tests/ui/test_clipboard.py` drives such a build; its first lines say how.
+`tests/ui/test_clipboard.py` drives such a build; its first lines say how. `tests/ui/test_copies.py` tests real copies in a
+clipboard of its own, never yours.
 
 The socket's `roundtrip` command is the one moment a test touches the real clipboard: it saves every format on it,
 writes an item (marked private, so Windows' own clipboard history skips it), reads it back, and puts everything

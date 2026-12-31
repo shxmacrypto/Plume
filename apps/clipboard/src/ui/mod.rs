@@ -1,18 +1,20 @@
 //! The main window: the whole history with its filters, the snippets, the settings.
 
 mod draw;
+pub mod menu;
 mod paint;
 pub mod panel;
 mod settings_view;
 
 use crate::{
-    clip::{self, Captured, Read},
+    clip::{self, Ask, Captured, From, Read},
     i18n::{fill, tr},
     image,
     model::{self, CHECK, Model, NotKept, PRUNE, RETRY, REVEAL, SAVE, TOAST},
     ocr::Failure,
-    settings::{self, Settings},
-    store::{self, Filter, Snippet},
+    page,
+    settings::{self, Limit, Settings},
+    store::{self, Filter, Snippet, Source},
 };
 use plume_ui::{Area, Button, Canvas, Cursor, Cx, Event, Handler, Hits, PaintCx, Pt, Rect, Window};
 use std::{
@@ -35,6 +37,8 @@ const REVEAL_SECS: f32 = 5.0;
 
 /// Another program holds the clipboard: how often it is asked again, a little later each time (about 3 seconds in all).
 const RETRIES: u32 = 8;
+/// How long after the last change a copy made in two steps is read, in milliseconds (`clip::in_two_steps`).
+const SETTLE: u32 = 120;
 
 /// A sensitive item shown in clear: while its eye is held down, or for a few seconds after a click on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -91,6 +95,19 @@ pub enum Field {
     Trigger,
     Body,
     Ignored,
+    /// A site to ignore.
+    Site,
+    /// The number of one's own of a limit (`App::typing`).
+    Number,
+}
+
+/// A question asked over the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dialog {
+    /// Before a sensitive item is pinned (kept forever): its id.
+    Pin(u64),
+    /// Before a limit is lowered under what the history holds: how many items would go.
+    Lower { limit: Limit, to: u32, gone: usize },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,17 +149,52 @@ pub enum Hit {
     Choice(&'static str, usize),
     /// The Language setting: opens the list of languages.
     LangOpen,
-    /// A click outside the open list of languages: closes it.
-    LangShut,
-    /// A line of the list of languages (its place in `settings_view::lang_choices`).
-    Lang(usize),
+    /// A limit of the history: opens its choices; one of them (0: none); a number of one's own.
+    LimitOpen(Limit),
+    LimitTo(Limit, u32),
+    LimitType(Limit),
+    /// The number typed is the limit.
+    NumberOk,
+    /// A line of the menu that is open.
+    Menu(usize),
+    /// A click outside the open menu: closes it.
+    MenuShut,
+    /// Shows only what comes from there; everything again.
+    Only(Source),
+    OnlyClear,
+    /// Nothing copied there is kept any more.
+    Ignore(Source),
+    /// Plume Clipboard does not start with Windows: it does from now on; not said again.
+    StartOn,
+    StartNo,
     Hotkey,
     IgnoredRemove(usize),
     IgnoredAdd,
+    SiteRemove(usize),
+    SiteAdd,
     Toast,
     /// "Undo" in the message after an item was deleted.
     Undo,
     Scrollbar,
+}
+
+impl Hit {
+    /// The item this place belongs to.
+    pub fn item(&self) -> Option<u64> {
+        match self {
+            Hit::Row(i)
+            | Hit::RowPin(i)
+            | Hit::RowCopy(i)
+            | Hit::RowDelete(i)
+            | Hit::RowUp(i)
+            | Hit::RowDown(i)
+            | Hit::RowReveal(i)
+            | Hit::RowOpen(i)
+            | Hit::RowText(i)
+            | Hit::RowSnippet(i) => Some(*i),
+            _ => None,
+        }
+    }
 }
 
 /// The snippet being written or changed.
@@ -161,11 +213,15 @@ pub struct App {
     pub query: String,
     /// The items of the page (ids), and what they were computed from.
     pub rows: Vec<u64>,
-    rows_from: (u64, Page, String),
+    rows_from: (u64, Page, String, Option<Source>),
     /// Where each one is, and what that was computed from.
     pub cells: Vec<paint::Cell>,
     pub cells_h: f32,
-    cells_from: (u64, Page, String, u32, u64),
+    cells_from: (u64, Page, String, Option<Source>, u32, u64),
+    /// Only what comes from there is listed.
+    pub only: Option<Source>,
+    /// Where the page starts: lower when something is said above the history.
+    pub list_top: f32,
     /// The item the arrow keys are on.
     pub sel: Option<u64>,
     pub hits: Hits<Hit>,
@@ -179,6 +235,10 @@ pub struct App {
     pub field_rects: Vec<(Field, Rect)>,
     pub draft: Option<Draft>,
     pub ignored_text: String,
+    pub site_text: String,
+    /// The limit whose number is being typed, and what is typed.
+    pub typing: Option<Limit>,
+    pub number: String,
     pub capturing: bool,
     /// Why the keys just typed cannot be the shortcut.
     pub hotkey_error: Option<String>,
@@ -191,14 +251,16 @@ pub struct App {
     /// The scroll bar is dragged: where in its thumb.
     pub drag: Option<f32>,
     pub reveal: Reveal,
-    /// Asking before a sensitive item is pinned (kept forever): its id.
-    pub dialog: Option<u64>,
+    pub dialog: Option<Dialog>,
     retries: u32,
-    /// Thumbnails drawn, to forget those of removed items.
+    /// Who made the last change of the clipboard.
+    copied_by: clip::Owner,
+    /// Thumbnails kept by the canvas, and the items on the screen (`forget_gone`).
     drawn: HashSet<u64>,
+    drawn_from: u64,
+    on_screen: Vec<u64>,
     pub quitting: Rc<Cell<bool>>,
-    /// The list of languages of the settings, when open: the line under the mouse or the arrow keys.
-    pub lang_menu: Option<usize>,
+    pub menu: Option<menu::Menu>,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -223,6 +285,26 @@ pub fn thumb_key(id: u64) -> u64 {
     id | 1 << 62
 }
 
+/// How many thumbnails a window's canvas keeps.
+const THUMBS: usize = 200;
+
+/// Forgets the thumbnails of the items that are gone, and beyond `THUMBS` those that are not on the screen now. `from`: the
+/// history they were last compared with.
+pub fn forget_thumbs(c: &mut Canvas, m: &Model, drawn: &mut HashSet<u64>, from: &mut u64, on_screen: &[u64]) {
+    if *from == m.version && drawn.len() <= THUMBS {
+        return;
+    }
+    let there: HashSet<u64> = if drawn.len() > THUMBS { on_screen.iter().copied().collect() } else { m.store.items.iter().map(|i| i.id).collect() };
+    drawn.retain(|id| {
+        let keep = there.contains(id);
+        if !keep {
+            c.forget_image(thumb_key(*id));
+        }
+        keep
+    });
+    *from = m.version;
+}
+
 impl App {
     pub fn new(win: Window, model: Rc<RefCell<Model>>, quitting: Rc<Cell<bool>>) -> App {
         App {
@@ -231,10 +313,12 @@ impl App {
             page: Page::History(Filter::All),
             query: String::new(),
             rows: Vec::new(),
-            rows_from: (0, Page::Settings, String::new()),
+            rows_from: (0, Page::Settings, String::new(), None),
             cells: Vec::new(),
             cells_h: 0.0,
-            cells_from: (0, Page::Settings, String::new(), 0, 0),
+            cells_from: (0, Page::Settings, String::new(), None, 0, 0),
+            only: None,
+            list_top: LIST_TOP,
             sel: None,
             hits: Hits::default(),
             hover: None,
@@ -247,6 +331,9 @@ impl App {
             field_rects: Vec::new(),
             draft: None,
             ignored_text: String::new(),
+            site_text: String::new(),
+            typing: None,
+            number: String::new(),
             capturing: false,
             hotkey_error: None,
             confirm_clear: None,
@@ -257,9 +344,12 @@ impl App {
             reveal: Reveal::default(),
             dialog: None,
             retries: 0,
+            copied_by: Default::default(),
             drawn: HashSet::new(),
+            drawn_from: 0,
+            on_screen: Vec::new(),
             quitting,
-            lang_menu: None,
+            menu: None,
         }
     }
 
@@ -276,7 +366,7 @@ impl App {
     /// The page's items, computed again when the history, the page or the search changed.
     pub fn refresh_rows(&mut self) {
         let m = self.model.borrow();
-        let key = (m.version, self.page, self.query.clone());
+        let key = (m.version, self.page, self.query.clone(), self.only.clone());
         if key == self.rows_from {
             return;
         }
@@ -284,6 +374,10 @@ impl App {
             Page::History(f) => m.store.search(&self.query, f),
             _ => Vec::new(),
         };
+        if let Some(from) = &self.only {
+            let theirs: HashSet<u64> = m.store.items.iter().filter(|i| from.gave(i)).map(|i| i.id).collect();
+            self.rows.retain(|id| theirs.contains(id));
+        }
         if self.sel.is_some_and(|s| !self.rows.contains(&s)) {
             self.sel = None;
         }
@@ -292,7 +386,7 @@ impl App {
 
     /// Where the page's items are in a width `w`, computed again when they, the width or the day changed.
     fn place_rows(&mut self, store: &store::Store, w: f32, days: paint::Days) {
-        let key = (self.rows_from.0, self.page, self.query.clone(), w.to_bits(), days.today);
+        let key = (self.rows_from.0, self.page, self.query.clone(), self.only.clone(), w.to_bits(), days.today);
         if key == self.cells_from && self.cells.len() == self.rows.len() {
             return;
         }
@@ -371,13 +465,12 @@ impl App {
     }
 
     pub fn go(&mut self, p: Page, cx: &mut Cx) {
-        self.lang_menu = None;
+        self.menu = None;
         self.end_capture();
-        if p == Page::Settings {
-            // (Plume Suite and Windows can switch it too)
-            self.model.borrow_mut().autostart = crate::sys::autostart();
-        }
+        // (Plume Suite and Windows can switch it too)
+        self.model.borrow_mut().autostart = crate::sys::autostart();
         if self.page != p {
+            self.typing = None;
             self.page = p;
             self.scroll = 0.0;
             self.sel = None;
@@ -401,58 +494,57 @@ impl App {
     /// Windows says the clipboard changed.
     pub fn on_clipboard(&mut self, cx: &mut Cx) {
         self.retries = 0;
+        self.copied_by = clip::owner_now();
         cx.timer(RETRY, None);
-        self.read_clipboard(cx);
+        if clip::in_two_steps() {
+            // (each change starts the wait again)
+            cx.timer(RETRY, Some(SETTLE));
+        } else {
+            self.read_clipboard(cx);
+        }
     }
 
     fn read_clipboard(&mut self, cx: &mut Cx) {
-        let (seq, own) = (clip::sequence(), self.model.borrow().own_seq);
-        if seq == own {
-            return;
-        }
-        let (app, path) = clip::owner_app();
-        let refused = self.model.borrow().refuse(&app);
-        if let Some(why) = refused {
-            self.model.borrow_mut().note(format!("skipped: {why} ({app})"));
-            return;
-        }
-        let (images, files) = {
-            let s = &self.model.borrow().set;
-            (s.images, s.files)
+        // (a copy of them: Windows can call the window while it waits for the other program to give what it has)
+        let (set, seen) = {
+            let m = self.model.borrow();
+            (m.set.clone(), m.seen)
         };
-        match clip::read(self.win.hwnd, images, files) {
-            Read::Busy => {
-                // another program still holds the clipboard: a few tries, a moment apart
+        let (n, read) =
+            clip::read(self.win.hwnd, &Ask { images: set.images, files: set.files, seen, first: Some(&self.copied_by), refuse: &|from| set.refuse(from) });
+        let mut m = self.model.borrow_mut();
+        match read {
+            // another program holds the clipboard, or has not given yet what it put there: a few tries, a moment apart
+            Read::Busy | Read::Late => {
                 if self.retries < RETRIES {
                     self.retries += 1;
                     cx.timer(RETRY, Some(80 * self.retries));
                 } else {
-                    self.model.borrow_mut().note("skipped: another program holds the clipboard");
+                    m.note(if read == Read::Busy { "skipped: another program holds the clipboard" } else { "skipped: its program did not give it" });
                 }
             }
+            Read::Known => m.seen = n,
             Read::Skip(why) => {
-                self.model.borrow_mut().note(format!("skipped: {why}"));
+                m.seen = n;
+                m.note(format!("skipped: {why}"));
             }
             Read::Got(c) => {
-                self.model.borrow_mut().seen_app(&app, &path);
-                self.ingest(c, app, cx);
+                m.seen = n;
+                m.seen_app(&c.from.app, &c.from.path);
+                drop(m);
+                self.ingest(c.what, c.from, cx);
             }
         }
     }
 
     /// Keeps what was read (or what a test gives). A picture is turned into PNG on another thread.
-    pub fn ingest(&mut self, c: Captured, app: String, cx: &mut Cx) {
-        let refused = self.model.borrow().refuse(&app);
-        if let Some(why) = refused {
-            self.model.borrow_mut().note(format!("skipped: {why} ({app})"));
-            return;
-        }
+    pub fn ingest(&mut self, c: Captured, from: From, cx: &mut Cx) {
         match c {
             Captured::Text { text, html, rtf } => {
-                self.model.borrow_mut().add_text(text, html, rtf, &app);
+                self.model.borrow_mut().add_text(text, html, rtf, &from);
             }
             Captured::Files(list) => {
-                self.model.borrow_mut().add_files(list, &app);
+                self.model.borrow_mut().add_files(list, &from);
             }
             Captured::Image { data, png } => {
                 let sender = cx.sender();
@@ -468,7 +560,7 @@ impl App {
                     let (Some(full), Some(thumb)) = (image::encode_png(&b), image::thumb_png(&b)) else { return };
                     sender.send(move |h, cx| {
                         if let Some(a) = with_app(h) {
-                            let r = a.model.borrow_mut().add_image(b.w, b.h, hash, &full, &thumb, &app);
+                            let r = a.model.borrow_mut().add_image(b.w, b.h, hash, &full, &thumb, &from);
                             if r == Err(NotKept::NotSaved) {
                                 a.say(tr("The picture could not be saved: is the disk full?"), cx);
                             }
@@ -552,7 +644,7 @@ impl App {
             m.store.items.retain(|i| i.secret.is_none() || i.pin.is_some());
             m.changed();
         }
-        if (m.set.max_items, m.set.days, m.set.secret_minutes) != (old.max_items, old.days, old.secret_minutes) && m.prune_now() {
+        if m.set.limits() != old.limits() && m.prune_now() {
             m.changed();
         }
         m.save_settings();
@@ -598,6 +690,68 @@ impl App {
         self.win.edit_set_text("");
     }
 
+    pub fn add_site(&mut self, cx: &mut Cx) {
+        let Some(site) = page::clean_site(&self.site_text) else {
+            if !self.site_text.trim().is_empty() {
+                self.say(tr("Type a site like example.com"), cx);
+            }
+            return;
+        };
+        self.ignore(Source::Site(site), cx);
+        self.site_text.clear();
+        self.win.edit_set_text("");
+    }
+
+    /// Nothing copied there is kept from now on. What was kept stays.
+    fn ignore(&mut self, from: Source, cx: &mut Cx) {
+        self.change_setting(
+            |s| match from {
+                Source::App(a) if !s.ignores(&a) => s.ignored.push(a),
+                Source::Site(a) if !s.ignores_site(&a) => s.ignored_sites.push(a),
+                _ => {}
+            },
+            cx,
+        );
+    }
+
+    /// A limit of the history chosen or typed. If it is under what the history holds, how many items would go is said first.
+    fn limit_to(&mut self, limit: Limit, to: u32, cx: &mut Cx) {
+        self.typing = None;
+        if self.edit_for == Some(Field::Number) {
+            self.edit_for = None;
+        }
+        let gone = {
+            let m = self.model.borrow();
+            let mut new = m.set.clone();
+            limit.set(&mut new, to);
+            let now = store::now();
+            m.store.over(&new.limits(), now).saturating_sub(m.store.over(&m.set.limits(), now))
+        };
+        if gone > 0 {
+            self.dialog = Some(Dialog::Lower { limit, to, gone });
+            cx.repaint();
+        } else {
+            self.change_setting(|s| limit.set(s, to), cx);
+        }
+    }
+
+    fn number_ok(&mut self, cx: &mut Cx) {
+        let Some(limit) = self.typing else { return };
+        match limit.typed(&self.number) {
+            Some(n) => self.limit_to(limit, n, cx),
+            None => {
+                let (min, max) = limit.range();
+                self.say(fill(tr("Type a number from {a} to {b}"), &[&min.to_string(), &max.to_string()]), cx);
+            }
+        }
+    }
+
+    /// The window says once that Plume Clipboard does not start with Windows.
+    pub fn start_banner(&self) -> bool {
+        let m = self.model.borrow();
+        matches!(self.page, Page::History(_)) && !m.autostart && !m.set.start_told
+    }
+
     pub fn save_draft(&mut self, cx: &mut Cx) {
         let Some(d) = self.draft.take() else { return };
         if d.name.trim().is_empty() && d.text.is_empty() {
@@ -626,7 +780,7 @@ impl App {
 
     // ---- events ----
 
-    fn act(&mut self, h: Hit, cx: &mut Cx) {
+    pub(super) fn act(&mut self, h: Hit, cx: &mut Cx) {
         match h {
             Hit::Min => self.win.minimize(),
             Hit::Max => self.win.toggle_maximize(),
@@ -646,7 +800,7 @@ impl App {
                 let (on, secret) = self.model.borrow().store.get(id).map_or((false, false), |i| (i.pin.is_none(), i.secret.is_some()));
                 // a sensitive item is kept forever only if the user says so
                 if on && secret {
-                    self.dialog = Some(id);
+                    self.dialog = Some(Dialog::Pin(id));
                     cx.repaint();
                     return;
                 }
@@ -711,9 +865,6 @@ impl App {
             }
             Hit::Field(f) => {
                 self.edit_for = Some(f);
-                if f == Field::Ignored {
-                    self.ignored_text.clear();
-                }
             }
             Hit::Save => self.save_draft(cx),
             Hit::Cancel => {
@@ -734,7 +885,43 @@ impl App {
             }
             Hit::Toggle(name) => self.toggle(name, cx),
             Hit::Choice(name, i) => self.choose(name, i, cx),
-            Hit::LangOpen | Hit::LangShut | Hit::Lang(_) => self.lang_act(h, cx),
+            Hit::LangOpen => self.drop_menu(menu::MenuOf::Lang),
+            Hit::LimitOpen(l) => self.drop_menu(menu::MenuOf::Limit(l)),
+            Hit::Menu(i) => {
+                let hit = self.menu_lines().into_iter().nth(i).and_then(|l| l.hit);
+                self.menu = None;
+                if let Some(hit) = hit {
+                    self.act(hit, cx);
+                }
+            }
+            Hit::MenuShut => self.menu = None,
+            Hit::LimitTo(l, n) => self.limit_to(l, n, cx),
+            Hit::LimitType(l) => {
+                let now = l.get(&self.model.borrow().set);
+                self.number = if now > 0 { now.to_string() } else { String::new() };
+                self.typing = Some(l);
+                self.edit_for = Some(Field::Number);
+            }
+            Hit::NumberOk => self.number_ok(cx),
+            Hit::Only(from) => {
+                self.only = if self.only.as_ref() == Some(&from) { None } else { Some(from) };
+                self.scroll = 0.0;
+            }
+            Hit::OnlyClear => {
+                self.only = None;
+                self.scroll = 0.0;
+            }
+            Hit::Ignore(from) => {
+                let name = menu::source_name(&self.model.borrow(), &from);
+                self.ignore(from, cx);
+                self.say(fill(tr("Nothing copied in {name} is kept from now on"), &[&name]), cx);
+            }
+            Hit::StartOn => {
+                let on = crate::sys::set_autostart(true);
+                self.model.borrow_mut().autostart = crate::sys::autostart();
+                self.say(if on { tr("Plume Clipboard starts with Windows from now on") } else { tr("Windows did not allow it") }, cx);
+            }
+            Hit::StartNo => self.change_setting(|s| s.start_told = true, cx),
             Hit::Hotkey => {
                 self.hotkey_error = None;
                 if self.capturing {
@@ -754,6 +941,15 @@ impl App {
                 cx,
             ),
             Hit::IgnoredAdd => self.add_ignored(cx),
+            Hit::SiteRemove(i) => self.change_setting(
+                |s| {
+                    if i < s.ignored_sites.len() {
+                        s.ignored_sites.remove(i);
+                    }
+                },
+                cx,
+            ),
+            Hit::SiteAdd => self.add_site(cx),
             Hit::Toast => {
                 self.toast = None;
                 self.gone_snippet = None;
@@ -763,12 +959,14 @@ impl App {
                 let n = self.model.borrow_mut().clear_secrets();
                 self.say(fill(tr("{n} sensitive items cleared"), &[&n.to_string()]), cx);
             }
-            Hit::DialogOk => {
-                if let Some(id) = self.dialog.take() {
+            Hit::DialogOk => match self.dialog.take() {
+                Some(Dialog::Pin(id)) => {
                     self.model.borrow_mut().set_pin(id, true);
                     self.say(tr("Pinned: kept forever"), cx);
                 }
-            }
+                Some(Dialog::Lower { limit, to, .. }) => self.change_setting(|s| limit.set(s, to), cx),
+                None => {}
+            },
             Hit::DialogCancel => self.dialog = None,
         }
         cx.repaint();
@@ -784,6 +982,10 @@ impl App {
             let on = !self.model.borrow().autostart;
             crate::sys::set_autostart(on);
             self.model.borrow_mut().autostart = crate::sys::autostart();
+            // (turned off here on purpose: the window does not ask for it again)
+            if !on {
+                self.change_setting(|s| s.start_told = true, cx);
+            }
             cx.repaint();
             return;
         }
@@ -808,8 +1010,10 @@ impl App {
         self.change_setting(
             |s| match name {
                 "theme" => s.theme = ["system", "dark", "light"][i.min(2)].into(),
-                "max_items" => s.max_items = settings::MAX_ITEMS[i.min(settings::MAX_ITEMS.len() - 1)],
-                "days" => s.days = settings::DAYS[i.min(settings::DAYS.len() - 1)],
+                "lang" => {
+                    let choices = settings_view::lang_choices();
+                    s.lang = choices[i.min(choices.len() - 1)].0.into();
+                }
                 "image_mb" => s.max_image_mb = settings::IMAGE_MB[i.min(settings::IMAGE_MB.len() - 1)],
                 "secret_minutes" => s.secret_minutes = settings::SECRET_MINUTES[i.min(settings::SECRET_MINUTES.len() - 1)],
                 _ => {}
@@ -843,8 +1047,8 @@ impl App {
             cx.repaint();
             return;
         }
-        if self.lang_menu.is_some() {
-            self.lang_key(vk, cx);
+        if self.menu.is_some() {
+            self.menu_key(vk, cx);
             cx.handled();
             return;
         }
@@ -905,6 +1109,13 @@ impl App {
                 }
                 cx.handled();
             }
+            // the Menu key, or Shift+F10
+            0x5D | 0x79 if (vk == 0x5D || mods.shift) && self.on_history() && self.sel.is_some() => {
+                if let Some(id) = self.sel {
+                    self.row_menu(id, None, cx);
+                }
+                cx.handled();
+            }
             0x24 => self.scroll = 0.0,
             0x23 => self.scroll = (self.content_h - self.view_h).max(0.0),
             0x21 => self.scroll = (self.scroll - self.view_h * 0.9).max(0.0),
@@ -940,6 +1151,8 @@ impl App {
                 }
             }
             Some(Field::Ignored) => self.ignored_text = text,
+            Some(Field::Site) => self.site_text = text,
+            Some(Field::Number) => self.number = text,
             None => {}
         }
         cx.repaint();
@@ -981,6 +1194,12 @@ impl App {
             }
             (Some(Field::Body), 0x0D) if mods.ctrl => self.save_draft(cx),
             (Some(Field::Ignored), 0x0D) => self.add_ignored(cx),
+            (Some(Field::Site), 0x0D) => self.add_site(cx),
+            (Some(Field::Number), 0x0D) => self.number_ok(cx),
+            (Some(Field::Number), 0x1B) => {
+                self.edit_for = None;
+                self.typing = None;
+            }
             (Some(_), 0x1B) => self.edit_for = None,
             _ => {}
         }
@@ -990,18 +1209,18 @@ impl App {
     /// The scroll bar's thumb: its top and its height.
     fn thumb(&self) -> (f32, f32) {
         let h = (self.view_h * self.view_h / self.content_h.max(1.0)).max(36.0);
-        (LIST_TOP + (self.view_h - h) * self.scroll / (self.content_h - self.view_h).max(1.0), h)
+        (self.list_top + (self.view_h - h) * self.scroll / (self.content_h - self.view_h).max(1.0), h)
     }
 
     fn drag_to(&mut self, y: f32) {
         let max = (self.content_h - self.view_h).max(0.0);
         let h = self.thumb().1;
-        self.scroll = ((y - LIST_TOP - self.drag.unwrap_or(0.0)) / (self.view_h - h).max(1.0) * max).clamp(0.0, max);
+        self.scroll = ((y - self.list_top - self.drag.unwrap_or(0.0)) / (self.view_h - h).max(1.0) * max).clamp(0.0, max);
     }
 
     fn wheel(&mut self, dy: f32, cx: &mut Cx) {
-        // (the open list of languages closes: its row moves away from it)
-        self.lang_menu = None;
+        // (the open menu closes: its line moves away from it)
+        self.menu = None;
         let max = (self.content_h - self.view_h).max(0.0);
         self.scroll = (self.scroll - dy * 96.0).clamp(0.0, max);
         cx.repaint();
@@ -1015,10 +1234,8 @@ impl App {
             }
             Event::MouseMove { p, .. } => {
                 let h = self.hits.at(p).cloned();
-                if let Some(Hit::Lang(k)) = h
-                    && self.lang_menu.is_some()
-                {
-                    self.lang_menu = Some(k);
+                if let (Some(Hit::Menu(k)), Some(menu)) = (&h, &mut self.menu) {
+                    menu.hi = Some(*k);
                 }
                 if h != self.hover {
                     self.hover = h;
@@ -1044,7 +1261,9 @@ impl App {
                     cx.capture(true);
                 }
                 // a click outside the open field closes it (its text stays)
-                if self.edit_for.is_some() && !matches!(self.pressed, Some(Hit::Field(_) | Hit::Search | Hit::IgnoredAdd | Hit::Save)) {
+                if self.edit_for.is_some()
+                    && !matches!(self.pressed, Some(Hit::Field(_) | Hit::Search | Hit::IgnoredAdd | Hit::SiteAdd | Hit::NumberOk | Hit::Save))
+                {
                     self.edit_for = None;
                 }
                 cx.repaint();
@@ -1065,12 +1284,13 @@ impl App {
                 cx.repaint();
             }
             Event::MouseDown { p, button: Button::Right, .. } => {
-                // right click on an item: pin or unpin
-                if let Some(Hit::Row(id)) = self.hits.at(p).cloned()
-                    && self.dialog.is_none()
-                {
-                    self.act(Hit::RowPin(id), cx);
+                // right click on an item: what can be done with it
+                let id = self.hits.at(p).and_then(Hit::item);
+                self.menu = None;
+                if let Some(id) = id.filter(|_| self.dialog.is_none()) {
+                    self.row_menu(id, Some(p), cx);
                 }
+                cx.repaint();
             }
             Event::Wheel { dy, .. } => self.wheel(dy, cx),
             Event::Key { vk, mods, .. } => self.key(vk, mods, cx),
@@ -1169,7 +1389,7 @@ impl App {
             Event::Active(on) => {
                 if !on {
                     self.end_capture();
-                } else if self.page == Page::Settings {
+                } else {
                     self.model.borrow_mut().autostart = crate::sys::autostart();
                 }
                 cx.repaint();
@@ -1179,15 +1399,9 @@ impl App {
         }
     }
 
-    pub fn forget_gone(&mut self, c: &mut Canvas) {
+    fn forget_gone(&mut self, c: &mut Canvas) {
         let m = self.model.borrow();
-        self.drawn.retain(|id| {
-            let keep = m.store.get(*id).is_some();
-            if !keep {
-                c.forget_image(thumb_key(*id));
-            }
-            keep
-        });
+        forget_thumbs(c, &m, &mut self.drawn, &mut self.drawn_from, &self.on_screen);
     }
 }
 
@@ -1195,6 +1409,8 @@ impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.paint_all(c, cx);
         self.forget_gone(c);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

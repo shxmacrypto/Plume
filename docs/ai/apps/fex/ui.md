@@ -8,6 +8,8 @@ Hand-drawn with plume-ui (Direct2D, DirectWrite); buttons, fields, choices, side
 
 Layout from top: title band with tabs (`Id::Tab`, `Id::TabClose`, `Id::NewTab`, update button `Id::Update` when a newer suite exists, `Id::Min`/`Max`/`Close`); toolbar: Back, Forward, Up, Refresh, address field with breadcrumbs (`Id::Crumb`, `Id::Address`), search field (26 % of the width, 170..340 px, hidden below 560 px), preview pane button (`Id::PaneBtn`), View button (`Id::ViewMenu`), `…` (`Id::More`); body: side bar (hidden below 520 px; `nav_w`), list with column header (`m::HEADER_H`; none in icon view), "Search in" band (48 px) above search results, preview pane on the right (34 % of the rest, 272..480 px, only if at least 640 px remain); status bar.
 
+Tabs get narrower down to `m::TAB_MIN_W`, then their row scrolls (`tab_scroll`, `tab_max`, `tab_row`): the wheel over it moves it, and it follows the active tab when that one or the room changes. `Id::Tab` answers only where the row shows it.
+
 Columns (`App::columns`): Folder: Date, Type, Size; This PC: Used (210, a bar and a percent, orange from 90 %, red from 95 %), Free space (110), Total size (110), Type (150); search results: Folder (`col_folder` or 34 % clamped 120..460), Date, Size. When space is short (name under 190 px) columns drop in this order: Type, Used, Free, Date, Total, Folder, Size. Dragging a column's left edge resizes it (60..900); double-click on the edge restores the default.
 
 Row height `ROW_H` = 28, top margin `LIST_TOP` = 4, padding `PAD` = 8.

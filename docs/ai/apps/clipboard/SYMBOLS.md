@@ -7,40 +7,59 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 3: fn main()
 
 ## apps/clipboard/src/clip.rs
-23: pub const CF_DIB: u32 = 8;
-24: pub const CF_UNICODETEXT: u32 = 13;
-25: pub const CF_HDROP: u32 = 15;
-26: pub const CF_DIBV5: u32 = 17;
-29: pub struct Formats — The formats Windows numbers when they are first asked for.
-40: pub fn formats() -> &'static Formats
-59: pub fn is_private(exclude: bool, include: Option<u32>, upload: Option<u32>, viewer_ignore: bool) -> bool — Private content: the formats apps add so that clipboard histories leave it alone.
-64: pub fn is_link(s: &str) -> bool — A link: one word that starts like an address.
-78: pub fn kind_of_text(s: &str) -> Kind
-83: pub const MAX_TEXT: usize = 4 << 20; — Texts larger than this are not kept (a whole log file copied by mistake).
-85: const MAX_FORMAT: usize = 1 << 20; — The formatting is kept up to this size.
-88: pub enum Captured
-103: pub enum Read
-112: pub fn parse_dropfiles(b: &[u8]) -> Vec<String> — The list of a CF_HDROP (DROPFILES followed by the paths).
-139: pub fn make_dropfiles(files: &[String]) -> Vec<u8>
-155: pub fn utf16_text(b: &[u8]) -> String — A CF_UNICODETEXT block up to its end.
-161: fn utf8_text(b: &[u8]) -> Option<String> — A text format (HTML, RTF) up to its end, if it is valid UTF-8.
-167: unsafe fn bytes(fmt: u32, limit: usize) -> Option<Vec<u8>> — The bytes of a format (the clipboard is open).
-185: fn has(fmt: u32) -> bool
-189: unsafe fn dword(fmt: u32) -> Option<u32>
-199: fn path_of(hwnd: HWND) -> String — The path of the program behind a window ("" if Windows does not say).
-223: pub fn owner_app() -> (String, String) — The program that put something on the clipboard: its file name in lower case, and where it is ("" if Windows does not say).
-228: pub fn sequence() -> u32
-234: const MAX_RAW_IMAGE: usize = crate::image::MAX_PIXELS as usize * 4 + 4096; — The largest picture read: the pixels of the largest one decoded, and its header.
-237: pub fn read(hwnd: HWND, images: bool, files: bool) -> Read — Reads what was copied.
-242: pub fn read_any(hwnd: HWND, images: bool, files: bool, private: bool) -> Read — `private`: whether private content is refused (always, except to check a test's own write).
-254: unsafe fn read_open(f: &Formats, images: bool, files: bool, private: bool) -> Read
-293: pub fn private_marks(f: &Formats) -> [u32; 3] — The formats that keep a copy out of clipboard histories (Windows' Win+V, the cloud clipboard, and other programs that watch the cl
-298: pub enum Put<'a> — What to put on the clipboard.
-304: unsafe fn set(fmt: u32, data: &[u8]) -> bool
-325: pub fn crlf(s: &str) -> String — A text made by Plume (a snippet, the text of a picture) with the ends of line that texts have on Windows' clipboard: some programs
-329: fn wide_z(s: &str) -> Vec<u8>
-333: fn bytes_z(s: &str) -> Vec<u8>
-339: pub fn write_ex(hwnd: HWND, put: &Put, private: bool) -> Option<u32> — Puts an item on the clipboard.
+26: pub const CF_DIB: u32 = 8;
+27: pub const CF_UNICODETEXT: u32 = 13;
+28: pub const CF_HDROP: u32 = 15;
+29: pub const CF_DIBV5: u32 = 17;
+32: pub struct Formats — The formats Windows numbers when they are first asked for.
+49: pub fn formats() -> &'static Formats
+72: pub fn is_private(exclude: bool, include: Option<u32>, upload: Option<u32>, viewer_ignore: bool) -> bool — Private content: the formats apps add so that clipboard histories leave it alone.
+77: pub fn is_link(s: &str) -> bool — A link: one word that starts like an address.
+91: pub fn kind_of_text(s: &str) -> Kind
+96: pub const MAX_TEXT: usize = 4 << 20; — Texts larger than this are not kept (a whole log file copied by mistake).
+98: const MAX_FORMAT: usize = 1 << 20; — The formatting is kept up to this size.
+101: pub enum Captured
+117: pub struct Copy — A copy, and where it comes from.
+124: pub struct From — Where a copy comes from, as far as Windows and the program say.
+133: pub enum Read
+145: fn skip(why: &str) -> Read
+150: pub struct Ask<'a> — What is read, and what is refused before its content is.
+163: pub fn parse_dropfiles(b: &[u8]) -> Vec<String> — The list of a CF_HDROP (DROPFILES followed by the paths).
+190: pub fn make_dropfiles(files: &[String]) -> Vec<u8>
+206: pub fn utf16_text(b: &[u8]) -> String — A CF_UNICODETEXT block up to its end.
+212: fn utf8_text(b: &[u8]) -> Option<String> — A text format (HTML, RTF) up to its end, if it is valid UTF-8.
+218: enum Bytes — The bytes of a format, or why there are none.
+226: Bytes::fn here(self) -> Option<Vec<u8>>
+232: unsafe fn read_format(fmt: u32, limit: usize, cut: bool) -> Bytes — The bytes of a format (the clipboard is open).
+250: unsafe fn bytes(fmt: u32, limit: usize) -> Option<Vec<u8>>
+254: fn has(fmt: u32) -> bool
+258: unsafe fn dword(fmt: u32) -> Option<u32>
+268: fn path_of(pid: u32) -> String — The path of a program that is running ("" if Windows does not say).
+279: fn file_name(path: &str) -> String
+284: fn parent_of(pid: u32) -> Option<u32> — The program that started another one.
+301: pub struct Owner — The program that made a change, and the clipboard's number then.
+307: pub fn owner_now() -> Owner
+315: pub fn in_two_steps() -> bool — Whether the copy was made through OLE: the program says first what it has, then opens the clipboard again to write it for good.
+321: fn owner() -> (String, String) — The program that put something on the clipboard.
+340: unsafe fn site(f: &Formats) -> String — The site of the page something was copied in, if the browser says it (nothing else of the address leaves this function).
+351: pub fn sequence() -> u32
+357: const MAX_RAW_IMAGE: usize = crate::image::MAX_PIXELS as usize * 4 + 4096; — The largest picture read: the pixels of the largest one decoded, and its header.
+360: pub fn read(hwnd: HWND, ask: &Ask) -> (u32, Read) — Reads what was copied, and gives the clipboard's number at that moment.
+376: pub fn read_any(hwnd: HWND, private: bool) -> Read — The same, whoever wrote it and even if it is private (a test's own write).
+387: unsafe fn read_open(f: &Formats, ask: &Ask, private: bool) -> Read
+409: unsafe fn content(f: &Formats, ask: &Ask) -> Result<Captured, Read>
+465: pub fn private_marks(f: &Formats) -> [u32; 3] — The formats that keep a copy out of clipboard histories (Windows' Win+V, the cloud clipboard, and other programs that watch the cl
+470: pub enum Put<'a> — What to put on the clipboard.
+476: unsafe fn set(fmt: u32, data: &[u8]) -> bool
+497: pub fn crlf(s: &str) -> String — A text made by Plume (a snippet, the text of a picture) with the ends of line that texts have on Windows' clipboard: some programs
+501: fn wide_z(s: &str) -> Vec<u8>
+505: fn bytes_z(s: &str) -> Vec<u8>
+511: pub fn write_ex(hwnd: HWND, put: &Put, private: bool) -> bool — Puts an item on the clipboard, for the window `hwnd` (which is how `read` knows it again).
+
+## apps/clipboard/src/color.rs
+4: pub fn of(text: &str) -> Option<[u8; 3]> — Red, green and blue of a text that is only a colour, as web pages write them.
+40: fn hex(h: &str) -> Option<[u8; 3]>
+55: fn from_hsl(h: f32, s: f32, l: f32) -> [u8; 3]
 
 ## apps/clipboard/src/crypto.rs
 9: pub fn protect(data: &[u8]) -> Option<Vec<u8>>
@@ -61,7 +80,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 150: fn code_like(s: &str) -> bool — Something written in a program rather than a password: brackets, quotes, operators.
 155: fn path_like(s: &str) -> bool
 164: fn email_like(s: &str) -> bool
-173: pub fn is_password(text: &str) -> bool — A password: one token of 8 to 64 characters mixing at least three of lowercase, capitals, digits and symbols, that is not a link,
+174: fn public_name(s: &str) -> bool — What the "copy" button of a web page often gives, and which mixes letters, digits and signs without being a secret: a colour, some
+207: pub fn is_password(text: &str) -> bool — A password: one token of 8 to 64 characters mixing at least three of lowercase, capitals, digits and symbols, that is not a link,
 
 ## apps/clipboard/src/hotkey.rs
 9: pub const ID: i32 = 1;
@@ -117,13 +137,13 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 52: pub fn paste(target: HWND, what: &str) — Presses Ctrl+V in the window in front.
 
 ## apps/clipboard/src/main.rs
-52: const MARK: &str = "PlumeClipboardWindow"; — Marks the window: a second launch finds it.
-53: const WM_CLIPBOARDUPDATE: u32 = 0x031D;
-54: const WM_HOTKEY: u32 = 0x0312;
-57: fn make_popup(hwnd: HWND) — The panel: no frame, over every window, not in the taskbar, shown and hidden at once.
-69: fn post_close(hwnd: HWND)
-75: fn open_panel(panel: window::Window)
-84: fn main()
+54: const MARK: &str = "PlumeClipboardWindow"; — Marks the window: a second launch finds it.
+55: const WM_CLIPBOARDUPDATE: u32 = 0x031D;
+56: const WM_HOTKEY: u32 = 0x0312;
+59: fn make_popup(hwnd: HWND) — The panel: no frame, over every window, not in the taskbar, shown and hidden at once.
+71: fn post_close(hwnd: HWND)
+77: fn open_panel(panel: window::Window)
+86: fn main()
 
 ## apps/clipboard/src/model.rs
 28: pub const SAVE: usize = 1; — Timers of the main window.
@@ -150,30 +170,29 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 241: Model::pub fn save_and_wait(&mut self) — At quit, or when Windows ends the session: saved, and waited for until it is on disk.
 246: Model::pub fn save_settings(&mut self)
 256: Model::pub fn register_hotkey(&mut self) -> bool — Registers the shortcut of the settings (or the test's);
-268: Model::pub fn refuse(&self, app: &str) -> Option<&'static str> — Why a copy from `app` is not kept now, if it is not.
-279: Model::pub fn prune_now(&mut self) -> bool — Applies the limits now (items, days, sensitive items' short life).
-291: Model::fn added(&mut self, id: u64, fresh: bool, what: &str)
-299: Model::pub fn add_text(&mut self, text: String, html: Option<String>, rtf: Option<String>, app: &str) -> Option<u64> — Keeps a copied text.
-319: Model::pub fn clear_secrets(&mut self) -> usize — Removes every sensitive item ("Clear sensitive items").
-328: Model::pub fn reclassify(&mut self) — The kinds to hide changed: every text is looked at again.
-335: Model::pub fn add_files(&mut self, files: Vec<String>, app: &str) -> u64
-342: Model::pub fn add_image(&mut self, w: u32, h: u32, hash: u64, png: &[u8], thumb: &[u8], app: &str) -> Result<u64, NotKept> — A picture already turned into PNG (by a worker thread).
-363: Model::pub fn remove(&mut self, id: u64)
-377: Model::pub fn can_undo(&self) -> bool — Something deleted can be brought back.
-382: Model::pub fn undo_remove(&mut self) -> Option<u64> — Brings back the last item deleted, where it was.
-400: Model::pub fn clear(&mut self)
-409: Model::pub fn set_pin(&mut self, id: u64, on: bool)
-419: Model::fn write(&mut self, put: &Put, what: &str, private: bool) -> bool — `private`: marked so that Windows' clipboard history and cloud clipboard do not keep it (a sensitive item).
-436: Model::pub fn put(&mut self, id: u64, plain: bool) -> bool — Puts an item back on the clipboard (`plain`: the text without its formatting) and moves it to the top.
-448: Model::pub fn put_item(&mut self, it: &Item, plain: bool, real: bool) -> bool — The write itself;
-488: Model::pub fn put_changed(&mut self, id: u64, change: Change) -> bool — Puts an item on the clipboard in another form.
-506: Model::pub fn open_item(&self, id: u64, from: Sender, told: impl FnOnce(bool, &mut dyn Handler, &mut Cx) + Send + 'static) — Opens a link in the browser, or the folder of copied files with the first of them selected.
-523: Model::pub fn put_snippet(&mut self, id: u64) -> bool
-531: Model::pub fn put_together(&mut self, lines: &[Entry]) -> bool — Several lines of the panel at once, one under the other.
-545: Model::pub fn read_picture(&mut self, id: u64) -> bool — Starts to read the text of a picture, on a thread: the main window gets it (`App::text_read`).
-566: Model::pub fn take_text(&mut self, id: u64, text: String) -> (bool, Option<u64>) — The text read in the picture `id`, on the clipboard;
-577: Model::pub fn reseal(&mut self) — The encryption setting changed: the history and its pictures are written again the new way.
-585: Model::pub fn seal_pictures(&self) — The pictures that do not have the form of the setting get it, on the saver's thread: after the setting changed, or at start for th
+268: Model::pub fn prune_now(&mut self) -> bool — Applies the limits now (items, days, sensitive items' short life).
+280: Model::fn added(&mut self, id: u64, fresh: bool, what: &str)
+288: Model::pub fn add_text(&mut self, text: String, html: Option<String>, rtf: Option<String>, from: &From) -> Option<u64> — Keeps a copied text.
+308: Model::pub fn clear_secrets(&mut self) -> usize — Removes every sensitive item ("Clear sensitive items").
+317: Model::pub fn reclassify(&mut self) — The kinds to hide changed: every text is looked at again.
+324: Model::pub fn add_files(&mut self, files: Vec<String>, from: &From) -> u64
+331: Model::pub fn add_image(&mut self, w: u32, h: u32, hash: u64, png: &[u8], thumb: &[u8], from: &From) -> Result<u64, NotKept> — A picture already turned into PNG (by a worker thread).
+352: Model::pub fn remove(&mut self, id: u64)
+366: Model::pub fn can_undo(&self) -> bool — Something deleted can be brought back.
+371: Model::pub fn undo_remove(&mut self) -> Option<u64> — Brings back the last item deleted, where it was.
+389: Model::pub fn clear(&mut self)
+398: Model::pub fn set_pin(&mut self, id: u64, on: bool)
+408: Model::fn write(&mut self, put: &Put, what: &str, private: bool) -> bool — `private`: marked so that Windows' clipboard history and cloud clipboard do not keep it (a sensitive item).
+419: Model::pub fn put(&mut self, id: u64, plain: bool) -> bool — Puts an item back on the clipboard (`plain`: the text without its formatting) and moves it to the top.
+431: Model::pub fn put_item(&mut self, it: &Item, plain: bool, real: bool) -> bool — The write itself;
+465: Model::pub fn put_changed(&mut self, id: u64, change: Change) -> bool — Puts an item on the clipboard in another form.
+483: Model::pub fn open_item(&self, id: u64, from: Sender, told: impl FnOnce(bool, &mut dyn Handler, &mut Cx) + Send + 'static) — Opens a link in the browser, or the folder of copied files with the first of them selected.
+500: Model::pub fn put_snippet(&mut self, id: u64) -> bool
+508: Model::pub fn put_together(&mut self, lines: &[Entry]) -> bool — Several lines of the panel at once, one under the other.
+522: Model::pub fn read_picture(&mut self, id: u64) -> bool — Starts to read the text of a picture, on a thread: the main window gets it (`App::text_read`).
+543: Model::pub fn take_text(&mut self, id: u64, text: String) -> (bool, Option<u64>) — The text read in the picture `id`, on the clipboard;
+554: Model::pub fn reseal(&mut self) — The encryption setting changed: the history and its pictures are written again the new way.
+562: Model::pub fn seal_pictures(&self) — The pictures that do not have the form of the setting get it, on the saver's thread: after the setting changed, or at start for th
 
 ## apps/clipboard/src/ocr.rs
 11: pub enum Failure
@@ -195,109 +214,141 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 109: fn icon(path: &Path) -> Option<Bgra> — The icon Windows shows for a program.
 148: fn straight(b: &mut Bgra) — The shell gives colours already multiplied by their transparency: divided again, as a PNG wants them.
 
+## apps/clipboard/src/page.rs
+5: pub fn site_of(address: &str) -> Option<String> — The site of an address, as people know it: "https://www.github.com/a?b" → "github.com".
+16: fn host(rest: &str) -> Option<String> — The name of the computer at the start of what follows "://" (without a user's name nor a port).
+31: pub fn clean_site(typed: &str) -> Option<String> — A site as it is kept in the list of those that are ignored: typed ("GitHub.com") or pasted (its whole address).
+38: pub fn listed(site: &str, list: &[String]) -> bool — `site` is one of `list`, or a part of one ("gist.github.com" of "github.com").
+43: fn header(html: &str) -> &str — The lines before the HTML itself, in the "HTML Format" of Windows ("Version:0.9", "StartHTML:…", "SourceURL:…").
+47: const SOURCE: &str = "SourceURL:";
+50: pub fn source_in_html(html: &str) -> Option<&str> — The address of the page, which browsers write in the header.
+56: pub fn without_address(html: &str) -> Option<String> — The same "HTML Format" with only the site of its page: the places written in its header follow.
+90: pub fn text_of(html: &str) -> String — The text of an "HTML Format", for a page that copies nothing else: what a person reads, a line for each paragraph.
+142: fn tag_end(s: &str) -> Option<usize> — Where a tag ends (its `>`): one inside quotes is part of a value.
+156: fn after<'a>(s: &'a str, name: &str) -> &'a str — What follows the end of the element `name`.
+169: fn line(out: &mut String) — A new line, unless one was just begun.
+176: fn words(s: &str, as_is: bool, out: &mut String)
+197: fn sign(s: &str) -> Option<(char, usize)> — "&amp;" at the start of `s`: the sign it stands for, and its length.
+
 ## apps/clipboard/src/settings.rs
-8: pub struct Settings
-44: pub const MAX_ITEMS: [u32; 4] = [100, 500, 1000, 5000];
-45: pub const DAYS: [u32; 5] = [1, 7, 30, 365, 0];
-46: pub const IMAGE_MB: [u32; 4] = [2, 10, 25, 50];
-47: pub const SECRET_MINUTES: [u32; 5] = [5, 15, 60, 480, 1440];
-50: Settings::fn default() -> Self
-76: pub fn clean_app(s: &str) -> Option<String> — An exe name as kept in the list: "KeePass" → "keepass.exe".
-89: Settings::pub fn load(dir: &Path) -> Settings — The saved settings.
-108: Settings::pub fn save(&self, dir: &Path) -> bool — Whether they are on the disk now.
-117: Settings::pub fn wanted(&self) -> crate::detect::Wanted — The kinds of sensitive copies looked for.
-121: Settings::pub fn secret_secs(&self) -> u64
-125: Settings::pub fn ignores(&self, app: &str) -> bool
+9: pub struct Settings
+51: pub const IMAGE_MB: [u32; 4] = [2, 10, 25, 50];
+52: pub const SECRET_MINUTES: [u32; 5] = [5, 15, 60, 480, 1440];
+55: Settings::fn default() -> Self
+85: pub enum Limit — What the history is limited by.
+94: Limit::pub fn choices(self) -> &'static [u32] — The choices offered (0: no limit).
+104: Limit::pub fn range(self) -> (u32, u32) — The smallest and the largest number that can be typed.
+113: Limit::pub fn typed(self, s: &str) -> Option<u32> — A number typed ("2 000", "45"), if it is one that can be.
+119: Limit::pub fn get(self, s: &Settings) -> u32
+127: Limit::pub fn set(self, s: &mut Settings, n: u32)
+137: pub fn clean_app(s: &str) -> Option<String> — An exe name as kept in the list: "KeePass" → "keepass.exe".
+150: Settings::pub fn load(dir: &Path) -> Settings — The saved settings.
+169: Settings::fn tidy(mut self) -> Settings — A file edited by hand can hold any number: those that make no sense are brought back to the nearest that does.
+176: Settings::pub fn limits(&self) -> Limits
+181: Settings::pub fn save(&self, dir: &Path) -> bool — Whether they are on the disk now.
+190: Settings::pub fn wanted(&self) -> crate::detect::Wanted — The kinds of sensitive copies looked for.
+194: Settings::pub fn secret_secs(&self) -> u64
+198: Settings::pub fn ignores(&self, app: &str) -> bool
+203: Settings::pub fn refuse(&self, from: &From) -> Option<String> — Why a copy from there is not kept now, if it is not.
+215: Settings::pub fn ignores_site(&self, site: &str) -> bool
 
 ## apps/clipboard/src/store.rs
 14: pub enum Kind
 24: pub struct Item
-56: fn is_zero(n: &u64) -> bool
-61: pub const MASK: &str = "••••••••••"; — What a sensitive item shows instead of its text (always the same length: it does not tell the real one).
-63: fn hex(b: &[u8]) -> String
-67: fn unhex(s: &str) -> Option<Vec<u8>>
-76: pub struct Snippet
-85: pub enum Filter
-96: pub enum Together — Several lines of the panel as one paste.
-107: pub enum Entry — A line of the panel.
-114: pub struct Store
-127: pub fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> — Reads a file an antivirus or a sync program may hold for a moment: a few tries.
-142: pub fn write_synced(path: &Path, bytes: &[u8]) -> bool — Writes a file in one step: a temporary file next to it (the full name plus `.tmp`), on the disk before it takes the file's place (
-148: fn beside(path: &Path, end: &str) -> PathBuf — The same name with `end` added.
-155: fn write_flushed(path: &Path, bytes: &[u8]) -> bool — Writes a file and waits until it is on the disk.
-171: fn keep_aside(path: &Path) -> Option<PathBuf> — Moves a file that could not be read out of the way (`history.dat.bad`, `history.dat.bad2`…).
-183: pub fn hash(kind: Kind, data: &[u8]) -> u64 — FNV-1a: a hash that stays the same from one version of Plume to the next (it is saved).
-192: pub fn now() -> u64
-196: pub fn dir() -> PathBuf
-205: fn words(q: &str) -> Vec<String> — Lowercase words of a search.
-210: Item::pub fn text(text: &str, kind: Kind) -> Item
-214: Item::pub fn files(files: Vec<String>) -> Item
-219: Item::pub fn image(w: u32, h: u32, pixels_hash: u64, bytes: u64) -> Item
-224: Item::fn label(&self) -> Option<String> — What is searched instead of the text, for the items that show something else.
-236: Item::pub fn matches(&self, words: &[String]) -> bool — `words`: lowercase, without spaces (as `words` makes them).
-246: Item::pub fn secret_from(&self) -> u64 — When the short time of a sensitive item started.
-251: Item::pub fn can_open(&self) -> bool — A link, or files: there is something to open.
-257: Item::pub fn address(&self) -> Option<String> — The address a copied link opens: only what a browser or a mail program takes, so that a copied text never starts anything else.
-269: Item::pub fn fits(&self, f: Filter) -> bool
-281: Item::pub fn preview(&self, max: usize) -> String — One line to show: the text with its spaces and lines folded, or the files' names;
-289: Item::pub fn preview_real(&self, max: usize) -> String — The same line, even for a sensitive item (shown while it is revealed).
-302: fn fold_start(text: &str, limit: usize) -> String — The text with its spaces and lines folded into single spaces, up to `limit` characters (what follows is not even looked at).
-326: fn contains_lower(text: &str, needle: &str) -> bool — Whether `text`, in lowercase, holds `needle` (already lowercase).
-390: fn join_start<S: AsRef<str>>(parts: impl Iterator<Item = S>, sep: &str, limit: usize) -> String — The parts joined by `sep`, up to `limit` characters (what follows is not even looked at).
-407: Snippet::fn matches(&self, q: &str) -> bool
-418: pub fn clean_trigger(t: &str) -> String — A trigger as it is kept: no spaces.
-423: Store::pub fn get(&self, id: u64) -> Option<&Item>
-427: Store::pub fn snippet(&self, id: u64) -> Option<&Snippet>
-431: Store::fn new_id(&mut self) -> u64
-437: Store::pub fn add(&mut self, mut it: Item, now: u64) -> (u64, bool) — Adds a copy.
-463: Store::pub fn touch(&mut self, id: u64, now: u64) — Moves an item to the top (picked from the panel: it was just used).
-473: Store::pub fn prune(&mut self, max: usize, days: u32, secret_secs: u64, now: u64) -> Vec<Item> — Applies the limits: at most `max` items that are not pinned, none older than `days` (0: no limit), and sensitive items for `secret
-493: Store::pub fn remove(&mut self, id: u64) -> Option<Item>
-499: Store::pub fn restore(&mut self, pos: usize, it: Item) — Puts back an item just removed, at the place it had.
-507: Store::pub fn clear(&mut self) -> Vec<Item> — Empties the history;
-514: Store::pub fn clear_secrets(&mut self) -> Vec<Item> — Removes every sensitive item, pinned or not.
-522: Store::pub fn reclassify(&mut self, now: u64, find: impl Fn(&str) -> Option<Secret>) -> bool — Looks again at every text (the kinds to hide changed).
-539: Store::pub fn set_pin(&mut self, id: u64, on: bool)
-548: Store::pub fn unpin(&mut self, id: u64, now: u64) — No longer pinned: it goes back to the top as if it had just been used, so that the limits do not take it away in the next minute,
-556: Store::pub fn pins(&self) -> Vec<u64> — The pins in their order.
-563: Store::pub fn move_pin(&mut self, id: u64, delta: i32) — Moves a pin up (`-1`) or down (`+1`) among the pins.
-579: Store::pub fn search(&self, q: &str, f: Filter) -> Vec<u64> — The items of a page of the window: newest first, or the pins in their order.
-589: Store::pub fn panel(&self, q: &str) -> Vec<Entry> — The lines of the panel: the snippets whose trigger or name match (an exact trigger first), then the pins, then the rest of the his
-611: Store::pub fn together(&self, lines: &[Entry]) -> Option<Together> — These lines in this order as one paste: files alone stay files, the rest is their texts (a file: its path), each on its own line.
-642: Store::pub fn save_snippet(&mut self, id: Option<u64>, name: &str, trigger: &str, text: &str) -> u64
-661: Store::pub fn remove_snippet(&mut self, id: u64) -> Option<(usize, Snippet)> — Its place and the snippet itself, to bring it back.
-666: Store::pub fn restore_snippet(&mut self, pos: usize, s: Snippet)
-670: Store::pub fn count(&self, f: Filter) -> usize
-679: Store::pub fn load_from(dir: &Path) -> Store — The saved history.
-729: Store::fn for_disk(&self) -> Option<Store> — What goes on disk: sensitive items always sealed (their text by DPAPI, no formatting, no hash of the text), whether or not the who
-745: Store::pub fn save_to(&self, dir: &Path, encrypt: bool) -> bool — The same save as the saver's, done at once (tests).
-753: Store::fn write_to(&self, dir: &Path, encrypt: bool) -> bool — Writes this history (already as `for_disk` makes it), sealed or not.
-775: pub struct Saver — Writes the history on a thread of its own: a large history (copies of megabytes, thousands of them) is turned into JSON, sealed an
-783: struct SaverState
-796: const PICTURES_PATIENCE: std::time::Duration = std::time::Duration::from_secs(3); — How long `flush` waits for the pictures: the next start goes on with those left.
-798: type Shared = (std::sync::Mutex<SaverState>, std::sync::Condvar);
-800: fn lock(s: &Shared) -> std::sync::MutexGuard<'_, SaverState>
-805: Saver::pub fn start() -> Saver
-851: Saver::pub fn save(&self, store: &Store, dir: &Path, encrypt: bool) -> bool — Asks for the history to be saved.
-868: Saver::pub fn pictures(&self, store: &Store, dir: &Path, encrypt: bool) — Asks for the files of these pictures that do not have the form of the setting to be written again in it.
-886: Saver::pub fn pictures_failed(&self) -> bool — Some pictures still have the other form (a file held by another program, a full disk).
-891: Saver::pub fn failed(&self) -> bool — The last write failed.
-896: Saver::pub fn busy(&self) -> bool — A save is asked or being written, or pictures are: it is not known yet whether it works.
-904: Saver::pub fn flush(&self) -> bool — Waits until every save asked is written, and a moment for the pictures.
-923: pub fn image_file(dir: &Path, id: u64, thumb: bool, encrypt: bool) -> PathBuf — A picture's files: the full one and its thumbnail, PNG (`.png`) or PNG sealed by DPAPI (`.dat`).
-929: fn set_aside(dir: &Path) -> bool — A history set aside because it could not be read (`history.dat.bad`, `history.json.bad2`…) is in the folder.
-938: fn image_id(name: &str) -> Option<u64> — The number of a picture file of `images\` (`12.png`, `12-t.dat`…), None for any other file.
-952: fn clean_images(dir: &Path, st: &Store) — Deletes the picture files of `images\` that no item of the history refers to, and those that were being written when the program e
-965: fn last_image_id(dir: &Path) -> u64 — The highest number of a picture file in `images\` (`12.png`, `12-t.dat`…), 0 if none.
-979: pub fn write_image(dir: &Path, id: u64, thumb: bool, png: &[u8], encrypt: bool) -> bool
-997: pub fn read_image(dir: &Path, id: u64, thumb: bool) -> Option<Vec<u8>> — A picture's PNG, whichever way it is kept.
-1007: static FILES: std::sync::Mutex<()> = std::sync::Mutex::new(()); — One at a time: a picture being deleted, or its new form taking the place of the other one.
-1009: pub fn delete_image(dir: &Path, id: u64)
-1019: struct Pictures — The pictures to seal or unseal (the "encrypt" setting changed, or some were left the last time): the work of the saver.
-1031: enum Kept — Why a picture keeps its form for now.
-1040: Pictures::fn step(&mut self) -> Option<bool> — Does one file.
-1055: fn in_form(dir: &Path, ids: &HashSet<u64>, sealed: bool) -> Vec<(u64, bool)> — The files of these pictures (number, thumbnail or not) that are sealed, or that are not.
-1064: fn reseal_image(dir: &Path, id: u64, thumb: bool, encrypt: bool) -> Result<(), Kept> — Puts one file of a picture in the other form.
+62: fn is_zero(n: &u64) -> bool
+67: pub const MASK: &str = "••••••••••"; — What a sensitive item shows instead of its text (always the same length: it does not tell the real one).
+69: fn hex(b: &[u8]) -> String
+73: fn unhex(s: &str) -> Option<Vec<u8>>
+82: pub struct Snippet
+91: pub enum Filter
+102: pub enum Together — Several lines of the panel as one paste.
+113: pub struct Limits — What is kept, pinned items aside.
+124: pub struct Used — What the limits count now: items that are not pinned, their room on the disk, when the oldest was copied.
+132: pub enum Source — Where copies come from: a program, or a site.
+138: Source::pub fn gave(&self, it: &Item) -> bool
+148: pub enum Entry — A line of the panel.
+155: pub struct Store
+168: pub fn read_patiently(path: &Path) -> std::io::Result<Vec<u8>> — Reads a file an antivirus or a sync program may hold for a moment: a few tries.
+183: pub fn write_synced(path: &Path, bytes: &[u8]) -> bool — Writes a file in one step: a temporary file next to it (the full name plus `.tmp`), on the disk before it takes the file's place (
+189: fn beside(path: &Path, end: &str) -> PathBuf — The same name with `end` added.
+196: fn write_flushed(path: &Path, bytes: &[u8]) -> bool — Writes a file and waits until it is on the disk.
+212: fn keep_aside(path: &Path) -> Option<PathBuf> — Moves a file that could not be read out of the way (`history.dat.bad`, `history.dat.bad2`…).
+224: pub fn hash(kind: Kind, data: &[u8]) -> u64 — FNV-1a: a hash that stays the same from one version of Plume to the next (it is saved).
+233: pub fn now() -> u64
+237: pub fn dir() -> PathBuf
+246: fn words(q: &str) -> Vec<String> — Lowercase words of a search.
+251: Item::pub fn text(text: &str, kind: Kind) -> Item
+255: Item::pub fn files(files: Vec<String>) -> Item
+260: Item::pub fn image(w: u32, h: u32, pixels_hash: u64, bytes: u64) -> Item
+265: Item::fn label(&self) -> Option<String> — What is searched instead of the text, for the items that show something else.
+277: Item::pub fn matches(&self, words: &[String]) -> bool — `words`: lowercase, without spaces (as `words` makes them).
+287: Item::pub fn room(&self) -> u64 — The room it takes on the disk, near enough: its text and formatting, or its picture with the small one.
+297: Item::pub fn secret_from(&self) -> u64 — When the short time of a sensitive item started.
+302: Item::pub fn can_open(&self) -> bool — A link, or files: there is something to open.
+308: Item::pub fn address(&self) -> Option<String> — The address a copied link opens: only what a browser or a mail program takes, so that a copied text never starts anything else.
+320: Item::pub fn fits(&self, f: Filter) -> bool
+332: Item::pub fn preview(&self, max: usize) -> String — One line to show: the text with its spaces and lines folded, or the files' names;
+340: Item::pub fn preview_real(&self, max: usize) -> String — The same line, even for a sensitive item (shown while it is revealed).
+353: fn fold_start(text: &str, limit: usize) -> String — The text with its spaces and lines folded into single spaces, up to `limit` characters (what follows is not even looked at).
+377: fn contains_lower(text: &str, needle: &str) -> bool — Whether `text`, in lowercase, holds `needle` (already lowercase).
+441: fn join_start<S: AsRef<str>>(parts: impl Iterator<Item = S>, sep: &str, limit: usize) -> String — The parts joined by `sep`, up to `limit` characters (what follows is not even looked at).
+458: Snippet::fn matches(&self, q: &str) -> bool
+469: pub fn clean_trigger(t: &str) -> String — A trigger as it is kept: no spaces.
+474: Store::pub fn get(&self, id: u64) -> Option<&Item>
+478: Store::pub fn snippet(&self, id: u64) -> Option<&Snippet>
+482: Store::fn new_id(&mut self) -> u64
+488: Store::pub fn add(&mut self, mut it: Item, now: u64) -> (u64, bool) — Adds a copy.
+518: Store::pub fn touch(&mut self, id: u64, now: u64) — Moves an item to the top (picked from the panel: it was just used).
+528: Store::fn staying<'a>(items: &'a [Item], l: &'a Limits, now: u64) -> impl Iterator<Item = bool> + 'a — Which items stay under these limits, from the newest: at most `items` that are not pinned, none older than `days`, no more than `r
+548: Store::pub fn prune(&mut self, l: &Limits, now: u64) -> Vec<Item> — Applies the limits.
+560: Store::pub fn over(&self, l: &Limits, now: u64) -> usize — How many items these limits would remove.
+564: Store::pub fn used(&self) -> Used
+572: Store::pub fn remove(&mut self, id: u64) -> Option<Item>
+578: Store::pub fn restore(&mut self, pos: usize, it: Item) — Puts back an item just removed, at the place it had.
+586: Store::pub fn clear(&mut self) -> Vec<Item> — Empties the history;
+593: Store::pub fn clear_secrets(&mut self) -> Vec<Item> — Removes every sensitive item, pinned or not.
+601: Store::pub fn reclassify(&mut self, now: u64, find: impl Fn(&str) -> Option<Secret>) -> bool — Looks again at every text (the kinds to hide changed).
+618: Store::pub fn set_pin(&mut self, id: u64, on: bool)
+627: Store::pub fn unpin(&mut self, id: u64, now: u64) — No longer pinned: it goes back to the top as if it had just been used, so that the limits do not take it away in the next minute,
+635: Store::pub fn pins(&self) -> Vec<u64> — The pins in their order.
+642: Store::pub fn move_pin(&mut self, id: u64, delta: i32) — Moves a pin up (`-1`) or down (`+1`) among the pins.
+658: Store::pub fn search(&self, q: &str, f: Filter) -> Vec<u64> — The items of a page of the window: newest first, or the pins in their order.
+668: Store::pub fn panel(&self, q: &str) -> Vec<Entry> — The lines of the panel: the snippets whose trigger or name match (an exact trigger first), then the pins, then the rest of the his
+690: Store::pub fn together(&self, lines: &[Entry]) -> Option<Together> — These lines in this order as one paste: files alone stay files, the rest is their texts (a file: its path), each on its own line.
+721: Store::pub fn save_snippet(&mut self, id: Option<u64>, name: &str, trigger: &str, text: &str) -> u64
+740: Store::pub fn remove_snippet(&mut self, id: u64) -> Option<(usize, Snippet)> — Its place and the snippet itself, to bring it back.
+745: Store::pub fn restore_snippet(&mut self, pos: usize, s: Snippet)
+749: Store::pub fn count(&self, f: Filter) -> usize
+758: Store::pub fn load_from(dir: &Path) -> Store — The saved history.
+819: Store::fn for_disk(&self) -> Option<Store> — What goes on disk: sensitive items always sealed (their text by DPAPI, no formatting, no hash of the text), whether or not the who
+839: Store::pub fn save_to(&self, dir: &Path, encrypt: bool) -> bool — The same save as the saver's, done at once (tests).
+847: Store::fn write_to(&self, dir: &Path, encrypt: bool) -> bool — Writes this history (already as `for_disk` makes it), sealed or not.
+869: pub struct Saver — Writes the history on a thread of its own: a large history (copies of megabytes, thousands of them) is turned into JSON, sealed an
+877: struct SaverState
+890: const PICTURES_PATIENCE: std::time::Duration = std::time::Duration::from_secs(3); — How long `flush` waits for the pictures: the next start goes on with those left.
+892: type Shared = (std::sync::Mutex<SaverState>, std::sync::Condvar);
+894: fn lock(s: &Shared) -> std::sync::MutexGuard<'_, SaverState>
+899: Saver::pub fn start() -> Saver
+945: Saver::pub fn save(&self, store: &Store, dir: &Path, encrypt: bool) -> bool — Asks for the history to be saved.
+962: Saver::pub fn pictures(&self, store: &Store, dir: &Path, encrypt: bool) — Asks for the files of these pictures that do not have the form of the setting to be written again in it.
+980: Saver::pub fn pictures_failed(&self) -> bool — Some pictures still have the other form (a file held by another program, a full disk).
+985: Saver::pub fn failed(&self) -> bool — The last write failed.
+990: Saver::pub fn busy(&self) -> bool — A save is asked or being written, or pictures are: it is not known yet whether it works.
+998: Saver::pub fn flush(&self) -> bool — Waits until every save asked is written, and a moment for the pictures.
+1017: pub fn image_file(dir: &Path, id: u64, thumb: bool, encrypt: bool) -> PathBuf — A picture's files: the full one and its thumbnail, PNG (`.png`) or PNG sealed by DPAPI (`.dat`).
+1023: fn set_aside(dir: &Path) -> bool — A history set aside because it could not be read (`history.dat.bad`, `history.json.bad2`…) is in the folder.
+1032: fn image_id(name: &str) -> Option<u64> — The number of a picture file of `images\` (`12.png`, `12-t.dat`…), None for any other file.
+1046: fn clean_images(dir: &Path, st: &Store) — Deletes the picture files of `images\` that no item of the history refers to, and those that were being written when the program e
+1059: fn last_image_id(dir: &Path) -> u64 — The highest number of a picture file in `images\` (`12.png`, `12-t.dat`…), 0 if none.
+1073: pub fn write_image(dir: &Path, id: u64, thumb: bool, png: &[u8], encrypt: bool) -> bool
+1091: pub fn read_image(dir: &Path, id: u64, thumb: bool) -> Option<Vec<u8>> — A picture's PNG, whichever way it is kept.
+1101: static FILES: std::sync::Mutex<()> = std::sync::Mutex::new(()); — One at a time: a picture being deleted, or its new form taking the place of the other one.
+1103: pub fn delete_image(dir: &Path, id: u64)
+1113: struct Pictures — The pictures to seal or unseal (the "encrypt" setting changed, or some were left the last time): the work of the saver.
+1125: enum Kept — Why a picture keeps its form for now.
+1134: Pictures::fn step(&mut self) -> Option<bool> — Does one file.
+1149: fn in_form(dir: &Path, ids: &HashSet<u64>, sealed: bool) -> Vec<(u64, bool)> — The files of these pictures (number, thumbnail or not) that are sealed, or that are not.
+1158: fn reseal_image(dir: &Path, id: u64, thumb: bool, encrypt: bool) -> Result<(), Kept> — Puts one file of a picture in the other form.
 
 ## apps/clipboard/src/sys.rs
 23: pub const WM_TRAY: u32 = WM_APP + 60; — The message the icon sends to the window.
@@ -321,16 +372,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 166: pub fn set_autostart(on: bool) -> bool
 
 ## apps/clipboard/src/test_hook.rs
-36: pub fn start(main: Window, panel: Window)
-59: fn mods(cmd: &Value) -> Mods
-63: fn click(h: &mut dyn Handler, rect: Option<plume_ui::Rect>, right: bool, m: Mods, cx: &mut Cx) -> Value
-76: fn press(h: &mut dyn Handler, rect: Option<plume_ui::Rect>, down: bool, cx: &mut Cx) -> Value — Half a click: the button goes down (and stays) or comes back up, to hold the eye of a sensitive item.
-89: fn run(main: &Sender, panel: &Sender, line: &str) -> String
-104: fn panel_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value
-172: fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value
-347: fn roundtrip(app: &mut App, id: u64) -> Value — The real clipboard, for a moment: what is on it is saved, the item is written and read back, and what was there is put back.
-377: fn window_size(hwnd: windows::Win32::Foundation::HWND) -> [i32; 2]
-383: fn state(app: &mut App) -> Value
+43: pub fn shoot(c: &mut Canvas) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
+59: fn from(cmd: &Value) -> From — Where a copy of the script comes from: "app", "site".
+64: pub fn start(main: Window, panel: Window)
+87: fn mods(cmd: &Value) -> Mods
+91: fn click(h: &mut dyn Handler, rect: Option<plume_ui::Rect>, right: bool, m: Mods, cx: &mut Cx) -> Value
+104: fn press(h: &mut dyn Handler, rect: Option<plume_ui::Rect>, down: bool, cx: &mut Cx) -> Value — Half a click: the button goes down (and stays) or comes back up, to hold the eye of a sensitive item.
+117: fn run(main: &Sender, panel: &Sender, line: &str) -> String
+132: fn panel_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value
+205: fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value
+405: fn roundtrip(app: &mut App, id: u64) -> Value — The real clipboard, for a moment: what is on it is saved, the item is written and read back, and what was there is put back.
+437: fn window_size(hwnd: windows::Win32::Foundation::HWND) -> [i32; 2]
+443: fn state(app: &mut App) -> Value
 
 ## apps/clipboard/src/transform.rs
 9: pub enum Change — What can be done to a text, in the order of the menu.
@@ -348,118 +401,147 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 12: pub fn cap(c: &mut Canvas, t: &Theme, x: f32, cy: f32, keys: &str, label: &str) -> f32 — A key drawn as a key, and what it does.
 23: pub fn cap_w(c: &mut Canvas, keys: &str, label: &str) -> f32
 28: pub fn origin_icon(c: &mut Canvas, o: &Origin, r: Rect) -> bool — The icon of a program at `r`.
-37: pub fn origin(c: &mut Canvas, o: &Origin, r: Rect, ink: Color) -> f32 — The icon and the name of a program on one line, starting at `r.x`.
+37: pub fn origin_words(o: &Origin, site: &str) -> String — Where a copy comes from: the program, and the site if it was a web page ("Google Chrome  ·  github.com").
+42: pub fn origin(c: &mut Canvas, o: &Origin, words: &str, r: Rect, ink: Color) -> f32 — The icon of a program and `words` (`origin_words`) on one line, starting at `r.x`.
+
+## apps/clipboard/src/ui/menu.rs
+14: pub enum MenuOf
+25: pub struct Menu — The menu that is open.
+35: pub struct Line — A line of a menu.
+45: Line::fn new(words: impl Into<String>, hit: Hit) -> Line
+49: Line::fn icon(self, icon: &'static Icon, keys: &'static str) -> Line
+55: pub fn source_name(m: &Model, s: &Source) -> String — What a source of copies is called.
+62: fn item_lines(m: &Model, it: &Item, only: Option<&Source>) -> Vec<Line>
+101: App::pub fn menu_lines(&self) -> Vec<Line> — The lines of the menu that is open (none: its item is gone).
+123: App::pub fn row_menu(&mut self, id: u64, at: Option<Pt>, cx: &mut Cx) — Opens the menu of an item at `at`, or under its line (the keyboard).
+133: App::pub fn drop_menu(&mut self, of: MenuOf) — Opens the list of a setting, on the line of what is chosen.
+144: App::pub fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) — The open menu, over everything: a click outside it closes it.
+174: App::pub fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of the open menu: arrows, Home, End, Enter, Esc.
 
 ## apps/clipboard/src/ui/mod.rs
-28: pub const LIST_TOP: f32 = 112.0; — The list starts below the title row.
-30: pub const TOAST_SECS: f32 = 4.5; — How long a message stays at the bottom of the window.
-33: const REVEAL_CLICK: f32 = 0.35; — A press on the eye shorter than this is a click: the item stays revealed for `REVEAL_SECS`.
-34: const REVEAL_SECS: f32 = 5.0;
-37: const RETRIES: u32 = 8; — Another program holds the clipboard: how often it is asked again, a little later each time (about 3 seconds in all).
-41: pub struct Reveal — A sensitive item shown in clear: while its eye is held down, or for a few seconds after a click on it.
-48: Reveal::pub fn shown(&self, id: u64) -> bool
-51: Reveal::pub fn held(&self) -> bool
-54: Reveal::pub fn press(&mut self, id: u64)
-58: Reveal::pub fn release(&mut self) -> bool — The eye is let go: a click keeps it revealed a moment (true: a timer must end it), a hold hides it now.
-71: Reveal::pub fn tick(&mut self) -> bool — The timer: false once it is hidden again.
-81: pub enum Page
-88: pub enum Field
-97: pub enum Hit
-150: pub struct Draft — The snippet being written or changed.
-157: pub struct App
-204: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-209: fn refused(h: &crate::hotkey::Hotkey, writes: Option<char>) -> Option<String> — Why these keys cannot open the panel, if they cannot.
-222: pub fn thumb_key(id: u64) -> u64 — The key under which a thumbnail is kept by a window's canvas.
-227: App::pub fn new(win: Window, model: Rc<RefCell<Model>>, quitting: Rc<Cell<bool>>) -> App
-266: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-277: App::pub fn refresh_rows(&mut self) — The page's items, computed again when the history, the page or the search changed.
-294: App::fn place_rows(&mut self, store: &store::Store, w: f32, days: paint::Days) — Where the page's items are in a width `w`, computed again when they, the width or the day changed.
-306: App::fn step(&mut self, d: isize, cx: &mut Cx) — The arrow keys: to the item `d` further.
-329: App::fn delete(&mut self, id: u64, cx: &mut Cx) — Deletes an item;
-340: App::fn undo(&mut self, cx: &mut Cx)
-357: App::pub fn end_capture(&mut self) — No new shortcut is waited for any more: the one of the settings works again.
-366: App::fn draft_unsaved(&self) -> bool — Whether the open snippet holds something that is not saved: typed, or taken from the history.
-373: App::pub fn go(&mut self, p: Page, cx: &mut Cx)
-402: App::pub fn on_clipboard(&mut self, cx: &mut Cx) — Windows says the clipboard changed.
-408: App::fn read_clipboard(&mut self, cx: &mut Cx)
-444: App::pub fn ingest(&mut self, c: Captured, app: String, cx: &mut Cx) — Keeps what was read (or what a test gives).
-484: App::pub fn copy(&mut self, id: u64, cx: &mut Cx) — An item clicked in the window: back on the clipboard.
-490: App::pub fn text_read(&mut self, id: u64, read: Result<String, Failure>, cx: &mut Cx) — The text of a picture is read: it goes on the clipboard, and the window the person is in says so.
-512: App::pub fn open_panel(&mut self)
-527: App::pub fn settings_changed(&mut self, old: &Settings, cx: &mut Cx) — A setting changed: everything that depends on it follows.
-565: App::pub fn change_setting(&mut self, f: impl FnOnce(&mut Settings), cx: &mut Cx)
-571: App::pub fn tray_tip(&self) -> String
-587: App::pub fn add_ignored(&mut self, cx: &mut Cx)
-601: App::pub fn save_draft(&mut self, cx: &mut Cx)
-616: App::pub fn quit(&mut self, cx: &mut Cx)
-629: App::fn act(&mut self, h: Hit, cx: &mut Cx)
-778: App::pub fn act_public(&mut self, h: Hit, cx: &mut Cx) — A click done from outside the window (the icon's menu).
-782: App::fn toggle(&mut self, name: &str, cx: &mut Cx)
-807: App::fn choose(&mut self, name: &str, i: usize, cx: &mut Cx)
-821: App::fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx)
-917: App::fn on_history(&self) -> bool
-921: App::fn edit_changed(&mut self, text: String, cx: &mut Cx)
-948: App::fn edit_key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx)
-991: App::fn thumb(&self) -> (f32, f32) — The scroll bar's thumb: its top and its height.
-996: App::fn drag_to(&mut self, y: f32)
-1002: App::fn wheel(&mut self, dy: f32, cx: &mut Cx)
-1010: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-1182: App::pub fn forget_gone(&mut self, c: &mut Canvas)
-1195: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-1200: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-1204: App::fn area(&self, p: Pt) -> Area
-1214: App::fn cursor(&self, p: Pt) -> Cursor
-1221: App::fn as_any(&mut self) -> &mut dyn Any
+30: pub const LIST_TOP: f32 = 112.0; — The list starts below the title row.
+32: pub const TOAST_SECS: f32 = 4.5; — How long a message stays at the bottom of the window.
+35: const REVEAL_CLICK: f32 = 0.35; — A press on the eye shorter than this is a click: the item stays revealed for `REVEAL_SECS`.
+36: const REVEAL_SECS: f32 = 5.0;
+39: const RETRIES: u32 = 8; — Another program holds the clipboard: how often it is asked again, a little later each time (about 3 seconds in all).
+41: const SETTLE: u32 = 120; — How long after the last change a copy made in two steps is read, in milliseconds (`clip::in_two_steps`).
+45: pub struct Reveal — A sensitive item shown in clear: while its eye is held down, or for a few seconds after a click on it.
+52: Reveal::pub fn shown(&self, id: u64) -> bool
+55: Reveal::pub fn held(&self) -> bool
+58: Reveal::pub fn press(&mut self, id: u64)
+62: Reveal::pub fn release(&mut self) -> bool — The eye is let go: a click keeps it revealed a moment (true: a timer must end it), a hold hides it now.
+75: Reveal::pub fn tick(&mut self) -> bool — The timer: false once it is hidden again.
+85: pub enum Page
+92: pub enum Field
+106: pub enum Dialog — A question asked over the window.
+114: pub enum Hit
+183: Hit::pub fn item(&self) -> Option<u64> — The item this place belongs to.
+202: pub struct Draft — The snippet being written or changed.
+209: pub struct App
+266: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+271: fn refused(h: &crate::hotkey::Hotkey, writes: Option<char>) -> Option<String> — Why these keys cannot open the panel, if they cannot.
+284: pub fn thumb_key(id: u64) -> u64 — The key under which a thumbnail is kept by a window's canvas.
+289: const THUMBS: usize = 200; — How many thumbnails a window's canvas keeps.
+293: pub fn forget_thumbs(c: &mut Canvas, m: &Model, drawn: &mut HashSet<u64>, from: &mut u64, on_screen: &[u64]) — Forgets the thumbnails of the items that are gone, and beyond `THUMBS` those that are not on the screen now.
+309: App::pub fn new(win: Window, model: Rc<RefCell<Model>>, quitting: Rc<Cell<bool>>) -> App
+356: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+367: App::pub fn refresh_rows(&mut self) — The page's items, computed again when the history, the page or the search changed.
+388: App::fn place_rows(&mut self, store: &store::Store, w: f32, days: paint::Days) — Where the page's items are in a width `w`, computed again when they, the width or the day changed.
+400: App::fn step(&mut self, d: isize, cx: &mut Cx) — The arrow keys: to the item `d` further.
+423: App::fn delete(&mut self, id: u64, cx: &mut Cx) — Deletes an item;
+434: App::fn undo(&mut self, cx: &mut Cx)
+451: App::pub fn end_capture(&mut self) — No new shortcut is waited for any more: the one of the settings works again.
+460: App::fn draft_unsaved(&self) -> bool — Whether the open snippet holds something that is not saved: typed, or taken from the history.
+467: App::pub fn go(&mut self, p: Page, cx: &mut Cx)
+495: App::pub fn on_clipboard(&mut self, cx: &mut Cx) — Windows says the clipboard changed.
+507: App::fn read_clipboard(&mut self, cx: &mut Cx)
+541: App::pub fn ingest(&mut self, c: Captured, from: From, cx: &mut Cx) — Keeps what was read (or what a test gives).
+576: App::pub fn copy(&mut self, id: u64, cx: &mut Cx) — An item clicked in the window: back on the clipboard.
+582: App::pub fn text_read(&mut self, id: u64, read: Result<String, Failure>, cx: &mut Cx) — The text of a picture is read: it goes on the clipboard, and the window the person is in says so.
+604: App::pub fn open_panel(&mut self)
+619: App::pub fn settings_changed(&mut self, old: &Settings, cx: &mut Cx) — A setting changed: everything that depends on it follows.
+657: App::pub fn change_setting(&mut self, f: impl FnOnce(&mut Settings), cx: &mut Cx)
+663: App::pub fn tray_tip(&self) -> String
+679: App::pub fn add_ignored(&mut self, cx: &mut Cx)
+693: App::pub fn add_site(&mut self, cx: &mut Cx)
+706: App::fn ignore(&mut self, from: Source, cx: &mut Cx) — Nothing copied there is kept from now on.
+718: App::fn limit_to(&mut self, limit: Limit, to: u32, cx: &mut Cx) — A limit of the history chosen or typed.
+738: App::fn number_ok(&mut self, cx: &mut Cx)
+750: App::pub fn start_banner(&self) -> bool — The window says once that Plume Clipboard does not start with Windows.
+755: App::pub fn save_draft(&mut self, cx: &mut Cx)
+770: App::pub fn quit(&mut self, cx: &mut Cx)
+783: App::pub fn act(&mut self, h: Hit, cx: &mut Cx)
+976: App::pub fn act_public(&mut self, h: Hit, cx: &mut Cx) — A click done from outside the window (the icon's menu).
+980: App::fn toggle(&mut self, name: &str, cx: &mut Cx)
+1009: App::fn choose(&mut self, name: &str, i: usize, cx: &mut Cx)
+1025: App::fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx)
+1128: App::fn on_history(&self) -> bool
+1132: App::fn edit_changed(&mut self, text: String, cx: &mut Cx)
+1161: App::fn edit_key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx)
+1210: App::fn thumb(&self) -> (f32, f32) — The scroll bar's thumb: its top and its height.
+1215: App::fn drag_to(&mut self, y: f32)
+1221: App::fn wheel(&mut self, dy: f32, cx: &mut Cx)
+1229: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+1402: App::fn forget_gone(&mut self, c: &mut Canvas)
+1409: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+1416: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+1420: App::fn area(&self, p: Pt) -> Area
+1430: App::fn cursor(&self, p: Pt) -> Cursor
+1437: App::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/clipboard/src/ui/paint.rs
-28: pub const LOGO: &[u8]
-29: const LOGO_KEY: u64 = 1 << 61;
-32: pub const ROW_H: f32 = 64.0; — A line of the history, the title of a day above some of them, a picture of the Pictures page.
-33: const DAY_H: f32 = 34.0;
-34: const CELL_H: f32 = 208.0;
-35: const CELL_W: f32 = 210.0;
-36: const CELL_GAP: f32 = 14.0;
-38: pub fn kind_icon(kind: Kind) -> &'static Icon
-48: pub fn size_label(bytes: u64) -> String — "12 KB", "3.4 MB".
-54: pub fn secret_label(s: Secret) -> &'static str — What a sensitive item is called.
-62: pub fn secret_icon(s: Secret) -> &'static Icon
-72: pub fn words(it: &Item, now: u64, secret_secs: u64, shown: bool) -> (String, String) — What a copy says first, and the line under it.
-102: fn first_line(text: &str) -> (String, String) — The first line that says something, and the start of what follows on one line (a copy can be megabytes long).
-122: pub fn facts(it: &Item, now: u64, secret_secs: u64) -> String — What is known of a copy besides its content: how long, how large, when a sensitive one goes.
-134: pub fn when(it: &Item, now: u64) -> String — When it was copied, and how many times.
-140: fn ago(at: u64, now: u64) -> String — "now", "5 min ago", "3 h ago", "yesterday", "4 days ago".
-157: pub struct Days — When this day started, and the one before.
-164: Days::fn title(self, at: u64) -> &'static str — The title a copy is listed under.
-175: Days::fn at(now: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Days — In this PC's time (`zone`: tests).
-188: fn midnight(at: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<u64> — When the day of `at` started: its date there, at 0:00.
-207: pub fn tile(c: &mut Canvas, t: &Theme, it: &Item, r: Rect, dir: &std::path::Path) — The icon of an item in its tile: its picture, or its kind.
-218: pub fn picture(c: &mut Canvas, it: &Item, r: Rect, dir: &std::path::Path) — An item's thumbnail, whole, in the middle of `r`.
-228: pub struct Cell — Where an item of a page is, and the title of the day above it if it is the first of one.
-235: pub fn cells(at: &[u64], w: f32, days: Days, titles: bool, grid: bool) -> (Vec<Cell>, f32) — The items of a page (`at`: when each was copied) in a width `w`: one under the other, by day (`titles`);
-260: pub fn columns(w: f32) -> usize — How many pictures side by side.
-265: App::pub fn theme(&self) -> Theme
-270: App::pub fn st(&self, hit: &Hit) -> St — How a control is now, for the kit.
-274: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit)
-279: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-308: App::fn place_edit(&mut self) — The window's one text field, on the field being typed in.
-358: App::fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect, active: bool)
-421: App::fn nav_row(&mut self, c: &mut Canvas, row: Rect, icon: &Icon, label: &str, n: usize, page: Page)
-428: App::fn paint_header(&mut self, c: &mut Canvas, r: Rect)
-483: App::fn empty(&mut self, c: &mut Canvas, r: Rect, icon: &Icon, title: &str, sub: &str, button: (&str, Hit)) — An empty page: its icon, a title, one line, and the one button that helps.
-491: App::pub fn grid(&self) -> bool — The pictures side by side (the Pictures page), or lines.
-495: App::fn paint_history(&mut self, c: &mut Canvas, content: Rect)
-551: App::pub fn scrollbar(&mut self, c: &mut Canvas, area: Rect)
-561: App::fn paint_buttons(&mut self, c: &mut Canvas, it: &Item, mut x: f32, cy: f32, all: bool, (up, down): (bool, bool), area: Rect) -> f32 — The buttons of an item, from the right edge at `x`;
-602: App::fn lit(&self, id: u64) -> (bool, bool) — The pointer or the arrow keys are on this item.
-608: App::fn paint_row(&mut self, c: &mut Canvas, it: &Item, r: Rect, t: &Theme, now: u64, moves: (bool, bool), area: Rect, m: &crate::model::Model)
-654: App::fn paint_cell(&mut self, c: &mut Canvas, it: &Item, r: Rect, t: &Theme, now: u64, area: Rect, m: &crate::model::Model) — A picture of the Pictures page.
-682: App::fn paint_snippets(&mut self, c: &mut Canvas, content: Rect)
-733: App::pub fn field(&mut self, c: &mut Canvas, f: Field, r: Rect, name: &str, value: &str, placeholder: &str) — A field of the window, drawn (Windows' own sits on it while it is typed in).
-753: App::fn paint_editor(&mut self, c: &mut Canvas, area: Rect)
-787: App::fn paint_dialog(&mut self, c: &mut Canvas, w: f32, h: f32) — The question before a sensitive item is pinned.
-811: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
-825: App::pub fn chip(&mut self, c: &mut Canvas, x: f32, y: f32, words: &str, hit: Hit) — A chip of a list, with the cross that takes it out.
-840: App::pub fn chip_w(c: &mut Canvas, words: &str) -> f32
+29: pub const LOGO: &[u8]
+30: const LOGO_KEY: u64 = 1 << 61;
+33: pub const ROW_H: f32 = 64.0; — A line of the history, the title of a day above some of them, a picture of the Pictures page.
+34: const DAY_H: f32 = 34.0;
+35: const CELL_H: f32 = 208.0;
+36: const CELL_W: f32 = 210.0;
+37: const CELL_GAP: f32 = 14.0;
+39: pub fn kind_icon(kind: Kind) -> &'static Icon
+49: pub fn size_label(bytes: u64) -> String — "12 KB", "3.4 MB".
+55: pub fn secret_label(s: Secret) -> &'static str — What a sensitive item is called.
+63: pub fn secret_icon(s: Secret) -> &'static Icon
+73: pub fn words(it: &Item, now: u64, secret_secs: u64, shown: bool) -> (String, String) — What a copy says first, and the line under it.
+103: fn first_line(text: &str) -> (String, String) — The first line that says something, and the start of what follows on one line (a copy can be megabytes long).
+123: pub fn facts(it: &Item, now: u64, secret_secs: u64) -> String — What is known of a copy besides its content: how long, how large, when a sensitive one goes.
+135: pub fn when(it: &Item, now: u64) -> String — When it was copied, and how many times.
+141: pub fn ago(at: u64, now: u64) -> String — "now", "5 min ago", "3 h ago", "yesterday", "4 days ago".
+161: pub enum Day — The day copies are listed under.
+173: Day::pub fn title(self) -> String
+188: pub struct Days — When this day started, and the one before.
+197: Days::fn at(now: u64, zone: Option<TIME_ZONE_INFORMATION>) -> Days
+208: Days::fn of(&self, at: u64) -> (Day, std::ops::Range<u64>) — The day of a copy, and from when to when it goes: the copies of a day follow each other, and Windows is asked once.
+230: fn midnight(at: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<(u64, SYSTEMTIME)> — When the day of `at` started, and its date there.
+249: fn swatch(it: &Item) -> Option<Color> — The colour a copied text is, if it is one.
+255: pub fn tile(c: &mut Canvas, t: &Theme, it: &Item, r: Rect, dir: &std::path::Path) — The icon of an item in its tile: its picture, its colour, or its kind.
+271: pub fn picture(c: &mut Canvas, it: &Item, r: Rect, dir: &std::path::Path) — An item's thumbnail, whole, in the middle of `r`.
+281: pub struct Cell — Where an item of a page is, and the title of the day above it if it is the first of one.
+288: pub fn cells(at: &[u64], w: f32, days: Days, titles: bool, grid: bool) -> (Vec<Cell>, f32) — The items of a page (`at`: when each was copied) in a width `w`: one under the other, by day (`titles`);
+316: pub fn columns(w: f32) -> usize — How many pictures side by side.
+321: App::pub fn theme(&self) -> Theme
+326: App::pub fn st(&self, hit: &Hit) -> St — How a control is now, for the kit.
+330: App::pub fn button(&mut self, c: &mut Canvas, r: Rect, b: &Btn, hit: Hit)
+335: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+367: App::fn place_edit(&mut self) — The window's one text field, on the field being typed in.
+420: App::fn paint_sidebar(&mut self, c: &mut Canvas, r: Rect, active: bool)
+483: App::fn nav_row(&mut self, c: &mut Canvas, row: Rect, icon: &Icon, label: &str, n: usize, page: Page)
+490: App::fn paint_header(&mut self, c: &mut Canvas, r: Rect)
+546: App::fn empty(&mut self, c: &mut Canvas, r: Rect, icon: &Icon, title: &str, sub: &str, button: (&str, Hit)) — An empty page: its icon, a title, one line, and the one button that helps.
+554: App::pub fn grid(&self) -> bool — The pictures side by side (the Pictures page), or lines.
+560: App::fn paint_notes(&mut self, c: &mut Canvas, content: Rect) — What is said above the history: that Plume Clipboard does not start with Windows, and that only the copies of one program or site
+589: App::fn paint_history(&mut self, c: &mut Canvas, content: Rect)
+649: App::pub fn scrollbar(&mut self, c: &mut Canvas, area: Rect)
+659: App::fn paint_buttons(&mut self, c: &mut Canvas, it: &Item, mut x: f32, cy: f32, all: bool, (up, down): (bool, bool), area: Rect) -> f32 — The buttons of an item, from the right edge at `x`;
+700: App::fn lit(&self, id: u64) -> (bool, bool) — The pointer or the arrow keys are on this item.
+705: App::fn paint_row(&mut self, c: &mut Canvas, it: &Item, r: Rect, t: &Theme, now: u64, moves: (bool, bool), area: Rect, m: &crate::model::Model)
+753: App::fn paint_cell(&mut self, c: &mut Canvas, it: &Item, r: Rect, t: &Theme, now: u64, area: Rect, m: &crate::model::Model) — A picture of the Pictures page.
+782: App::fn paint_snippets(&mut self, c: &mut Canvas, content: Rect)
+833: App::pub fn field(&mut self, c: &mut Canvas, f: Field, r: Rect, name: &str, value: &str, placeholder: &str) — A field of the window, drawn (Windows' own sits on it while it is typed in).
+853: App::fn paint_editor(&mut self, c: &mut Canvas, area: Rect)
+887: App::fn paint_dialog(&mut self, c: &mut Canvas, w: f32, h: f32) — The question asked: before a sensitive item is pinned, before a limit takes items away.
+924: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
+938: App::pub fn chip(&mut self, c: &mut Canvas, x: f32, y: f32, words: &str, tip: &str, hit: Hit) — A chip of a list, with the cross that takes it out (`tip`: what the cross does).
+953: App::pub fn chip_w(c: &mut Canvas, words: &str) -> f32
 
 ## apps/clipboard/src/ui/panel.rs
 32: pub const PANEL_W: f32 = 680.0;
@@ -475,59 +557,63 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 46: pub enum PHit
 61: pub struct Changes — The menu of Ctrl+E: the item, what can be done to its text, the line chosen.
 67: pub struct Panel
-108: pub fn anchor() -> (isize, (i32, i32)) — The window in front, and where its text cursor is (screen pixels), or else the mouse.
-125: fn cursor() -> Option<(i32, i32)>
-131: pub fn place(at: (i32, i32), size: (i32, i32), work: RECT) -> (i32, i32) — Where the panel goes: below the point, inside the screen's work area (above the point if there is no room).
-142: Panel::pub fn new(win: Window, model: Rc<RefCell<Model>>) -> Panel
-175: Panel::pub fn refresh(&mut self) — The lines, made again when the history, the search or the kind changed.
-209: Panel::pub fn open(&mut self, target: isize, at: Option<(i32, i32)>, cx: &mut Cx)
-265: Panel::pub fn hide(&mut self, cx: &mut Cx)
-280: Panel::pub fn pick(&mut self, i: usize, plain: bool, cx: &mut Cx) — Pastes the line `i` (`plain`: the text without its formatting), as the lines were last drawn: what the person sees.
-292: Panel::fn pick_marks(&mut self, cx: &mut Cx) — Pastes the marked lines, one under the other.
-299: Panel::fn mark(&mut self, i: usize) — Marks the line `i` to be pasted with others, or no longer.
-311: Panel::fn ask_change(&mut self) — Opens the menu of what can be done to the chosen text before it is pasted.
-327: Panel::fn pick_change(&mut self, k: usize, cx: &mut Cx)
-335: Panel::fn change_key(&mut self, vk: u16, cx: &mut Cx) — A key while that menu is open: the arrows and Enter are its own, any other key closes it.
-363: Panel::fn read_sel(&mut self) — Reads the text of the picture chosen.
-372: Panel::pub fn text_read(&mut self, words: &'static str, new: Option<u64>, cx: &mut Cx) -> bool — What reading a picture gave: said here if the panel is open.
-390: Panel::fn paste(&mut self, ok: bool, what: String, cx: &mut Cx) — What was picked is on the clipboard (`ok`): the panel closes, and it is pasted.
-416: Panel::fn remove(&mut self, i: usize)
-425: Panel::fn undo(&mut self) — Brings back what was just deleted, and goes to it.
-436: Panel::fn open_sel(&mut self, cx: &mut Cx) — Opens a link, or the folder of copied files.
-451: Panel::fn toggle_pin(&mut self, i: usize)
-464: Panel::fn view_h(&self) -> f32
-469: Panel::fn sel_in_sight(&self) -> bool — The chosen line is on the screen, at least in part (the wheel can have taken it away).
-474: Panel::fn show_sel(&mut self)
-483: Panel::fn set_kind(&mut self, k: usize)
-488: Panel::fn typed(&mut self)
-496: Panel::pub fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
-572: Panel::pub fn char(&mut self, ch: char, cx: &mut Cx)
-599: Panel::fn moved(&mut self) -> bool — The person moved the mouse since the panel opened (Windows also says "moved" when a window appears under it).
-607: Panel::fn st(&self, h: &PHit) -> St
-612: Panel::fn name_of(&self, i: usize) -> String — What a line says first.
-622: Panel::fn paint_all(&mut self, c: &mut Canvas, cx: &PaintCx)
-761: Panel::fn paint_whole(&mut self, c: &mut Canvas, t: &Theme, e: Entry, r: Rect, m: &Model, now: u64) — The chosen item, whole, and what is known of it.
-828: Panel::fn paint_foot(&mut self, c: &mut Canvas, t: &Theme, w: f32, h: f32, m: &Model) — What the keys do, or a short message.
-894: Panel::fn thumb(&self) -> (f32, f32) — The scroll bar's thumb: its top and its height.
-900: Panel::fn drag_to(&mut self, y: f32)
-908: Panel::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-912: Panel::fn event(&mut self, ev: Event, cx: &mut Cx)
-1033: Panel::fn area(&self, _p: Pt) -> Area
-1038: Panel::fn cursor(&self, p: Pt) -> Cursor
-1045: Panel::fn as_any(&mut self) -> &mut dyn Any
+110: pub fn anchor() -> (isize, (i32, i32)) — The window in front, and where its text cursor is (screen pixels), or else the mouse.
+127: fn cursor() -> Option<(i32, i32)>
+133: pub fn place(at: (i32, i32), size: (i32, i32), work: RECT) -> (i32, i32) — Where the panel goes: below the point, inside the screen's work area (above the point if there is no room).
+144: Panel::pub fn new(win: Window, model: Rc<RefCell<Model>>) -> Panel
+179: Panel::pub fn refresh(&mut self) — The lines, made again when the history, the search or the kind changed.
+213: Panel::pub fn open(&mut self, target: isize, at: Option<(i32, i32)>, cx: &mut Cx)
+269: Panel::pub fn hide(&mut self, cx: &mut Cx)
+284: Panel::pub fn pick(&mut self, i: usize, plain: bool, cx: &mut Cx) — Pastes the line `i` (`plain`: the text without its formatting), as the lines were last drawn: what the person sees.
+296: Panel::fn pick_marks(&mut self, cx: &mut Cx) — Pastes the marked lines, one under the other.
+303: Panel::fn mark(&mut self, i: usize) — Marks the line `i` to be pasted with others, or no longer.
+315: Panel::fn ask_change(&mut self) — Opens the menu of what can be done to the chosen text before it is pasted.
+331: Panel::fn pick_change(&mut self, k: usize, cx: &mut Cx)
+339: Panel::fn change_key(&mut self, vk: u16, cx: &mut Cx) — A key while that menu is open: the arrows and Enter are its own, any other key closes it.
+367: Panel::fn read_sel(&mut self) — Reads the text of the picture chosen.
+376: Panel::pub fn text_read(&mut self, words: &'static str, new: Option<u64>, cx: &mut Cx) -> bool — What reading a picture gave: said here if the panel is open.
+394: Panel::fn paste(&mut self, ok: bool, what: String, cx: &mut Cx) — What was picked is on the clipboard (`ok`): the panel closes, and it is pasted.
+420: Panel::fn remove(&mut self, i: usize)
+429: Panel::fn undo(&mut self) — Brings back what was just deleted, and goes to it.
+440: Panel::fn open_sel(&mut self, cx: &mut Cx) — Opens a link, or the folder of copied files.
+455: Panel::fn toggle_pin(&mut self, i: usize)
+468: Panel::fn view_h(&self) -> f32
+473: Panel::fn sel_in_sight(&self) -> bool — The chosen line is on the screen, at least in part (the wheel can have taken it away).
+478: Panel::fn show_sel(&mut self)
+487: Panel::fn set_kind(&mut self, k: usize)
+492: Panel::fn typed(&mut self)
+500: Panel::pub fn key(&mut self, vk: u16, mods: Mods, cx: &mut Cx)
+576: Panel::pub fn char(&mut self, ch: char, cx: &mut Cx)
+603: Panel::fn moved(&mut self) -> bool — The person moved the mouse since the panel opened (Windows also says "moved" when a window appears under it).
+611: Panel::fn st(&self, h: &PHit) -> St
+616: Panel::fn name_of(&self, i: usize) -> String — What a line says first.
+626: Panel::fn paint_all(&mut self, c: &mut Canvas, cx: &PaintCx)
+763: Panel::fn paint_whole(&mut self, c: &mut Canvas, t: &Theme, e: Entry, r: Rect, m: &Model, now: u64) — The chosen item, whole, and what is known of it.
+838: Panel::fn paint_foot(&mut self, c: &mut Canvas, t: &Theme, w: f32, h: f32, m: &Model) — What the keys do, or a short message.
+904: Panel::fn thumb(&self) -> (f32, f32) — The scroll bar's thumb: its top and its height.
+910: Panel::fn drag_to(&mut self, y: f32)
+918: Panel::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+924: Panel::fn event(&mut self, ev: Event, cx: &mut Cx)
+1045: Panel::fn area(&self, _p: Pt) -> Area
+1050: Panel::fn cursor(&self, p: Pt) -> Cursor
+1057: Panel::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/clipboard/src/ui/settings_view.rs
-15: const ROW: f32 = 60.0; — The height of a row of a card.
-18: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
-23: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
-30: App::pub fn paint_lang_menu(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list of languages, over everything: a click outside it closes it.
-43: App::pub fn lang_act(&mut self, h: Hit, cx: &mut Cx)
-58: App::pub fn lang_key(&mut self, vk: u16, cx: &mut Cx) — The keys of the open list of languages: arrows, Home, End, Enter, Esc.
-74: App::fn put(&mut self, r: Rect, hit: Hit) — A control of a scrolled page: nothing to press where it is hidden.
-82: App::fn switch(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), on: bool, name: &'static str) — Row `i` of a card with a switch.
-91: App::fn choices(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), labels: &[&str], cur: usize, name: &'static str) — Row `i` of a card with a few choices.
-103: App::fn button_row(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), b: &Btn, on: bool, hit: Hit) — Row `i` of a card with a button.
-110: App::pub fn paint_settings(&mut self, c: &mut Canvas, content: Rect)
+16: const ROW: f32 = 60.0; — The height of a row of a card.
+19: pub fn lang_choices() -> Vec<(&'static str, &'static str)> — The choices of the Language setting: System, then every language of Plume under its own name (code, label).
+24: pub fn lang_index(code: &str) -> usize — Where a stored Language setting is in `lang_choices`;
+30: pub fn limit_label(limit: Limit, n: u32) -> String — A limit as it is shown: "14 days", "500 items", "250 MB", "Always".
+46: App::fn put(&mut self, r: Rect, hit: Hit) — A control of a scrolled page: nothing to press where it is hidden.
+54: App::fn switch(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), on: bool, name: &'static str) — Row `i` of a card with a switch.
+63: App::fn choices(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), labels: &[&str], cur: usize, name: &'static str) — Row `i` of a card with a few choices.
+74: App::fn limit_row(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), limit: Limit) — Row `i` of a card with a limit of the history: its choices in a list, or the field where a number is typed.
+106: App::fn whole(&mut self, field: Field) — Windows' own field cannot be cut by the edge of the page: it is there only when its place is seen whole.
+112: App::fn chip_places(c: &mut Canvas, words: &[String], w: f32) -> (Vec<(f32, f32)>, f32) — Chips on as many lines as they need, in a width `w`: the place of each one, and the height of all.
+128: App::fn ignored( — A list of names to ignore, from `y`: its title, its chips, the field that adds one.
+157: App::fn ignored_h(c: &mut Canvas, names: &[String], w: f32) -> f32 — How high `ignored` is with these names.
+162: App::fn paint_history_group(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The history: how long, how many, how much room, each with what is used now;
+192: App::fn button_row(&mut self, c: &mut Canvas, card: Rect, i: usize, (label, sub): (&str, &str), b: &Btn, on: bool, hit: Hit) — Row `i` of a card with a button.
+199: App::pub fn paint_settings(&mut self, c: &mut Canvas, content: Rect)
 
 ## apps/clipboard/tests/ui/test_clipboard.py
 20: def fnv(text, kind=0):
@@ -536,25 +622,67 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 39: def __init__(self, folder=None, **more):
 57: def cmd(self, c, win=None, quick=False, **kw):
 69: def state(self):
-72: def panel(self, c="state", **kw):
-75: def chosen(self):
-79: def add(self, text, **kw):
-82: def open_panel(self):
-85: def done(self):
-92: def ids(self):
-95: def close(self):
-107: def eq(got, want, words=""):
-112: def until(right, seconds=10):
-121: def a_digit_in_the_menu_of_changes_pastes_once(c):
-158: def an_old_item_unpinned_stays(c):
-177: def what_is_written_in_a_snippet_waits(c):
-226: def lines_end_as_windows_wants(c):
-248: def the_chosen_line_stays_the_same_item(c):
-294: def opening_does_not_hold_the_app(c):
-338: def the_panel_goes_once_a_link_is_open(c):
-351: def pictures(folder):
-356: def the_pictures_follow_the_encryption(c):
-385: def ctrl_v_is_not_the_shortcut(c):
-395: def the_start_with_windows_is_read_again(c):
-413: def one_copy_runs(_):
-442: def main():
+72: def pick(self, words):
+77: def panel(self, c="state", **kw):
+80: def chosen(self):
+84: def add(self, text, **kw):
+87: def open_panel(self):
+90: def done(self):
+97: def ids(self):
+100: def close(self):
+112: def eq(got, want, words=""):
+117: def until(right, seconds=10):
+126: def a_digit_in_the_menu_of_changes_pastes_once(c):
+163: def an_old_item_unpinned_stays(c):
+183: def what_is_written_in_a_snippet_waits(c):
+232: def lines_end_as_windows_wants(c):
+254: def the_chosen_line_stays_the_same_item(c):
+300: def opening_does_not_hold_the_app(c):
+344: def the_panel_goes_once_a_link_is_open(c):
+357: def pictures(folder):
+362: def the_pictures_follow_the_encryption(c):
+391: def ctrl_v_is_not_the_shortcut(c):
+402: def the_start_with_windows_is_read_again(c):
+420: def what_a_right_click_offers(c):
+465: def a_lower_limit_asks_first(c):
+504: def it_says_it_does_not_start_with_windows(c):
+519: def the_answer_no_is_kept(c):
+529: def the_days(c):
+541: def closed_it_goes_on(c):
+566: def settings_of_the_version_before(c):
+574: def one_copy_runs(_):
+604: def main():
+
+## apps/clipboard/tests/ui/test_copies.py
+28: def station():
+34: def again_elsewhere():
+36: class SI(ctypes.Structure):
+39: class PI(ctypes.Structure):
+42: class LIMIT(ctypes.Structure):
+83: def fmt(name):
+87: def memory(data):
+94: def z16(s):
+98: def html(fragment, url=URL):
+107: class Other:
+110: def __init__(self):
+140: def do(self, job):
+153: def _open(self):
+160: def copies(self, *writes):
+172: def holds(self, seconds, write):
+187: def page(text=None, more=(), url=URL):
+196: def tops(c, n=1):
+200: def kept(c, text, seconds=5):
+205: def a_copy_button(c):
+220: def files(c):
+225: def a_button_that_gives_only_html(c):
+234: def a_private_window(c):
+244: def two_changes_at_once(c):
+256: def the_data_comes_late(c):
+266: def held_by_another_program(c):
+271: def the_program_is_gone(c):
+279: def dotnet_counts_once(c):
+292: def plume_does_not_keep_its_own(c):
+314: def a_site_that_is_ignored(c):
+340: def browser(c, which):
+344: class H(http.server.BaseHTTPRequestHandler):
+381: def run(test, *a, **env):

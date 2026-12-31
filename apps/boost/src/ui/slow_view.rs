@@ -51,6 +51,9 @@ const YOGA: Source = Source {
     url: "https://www.notebookcheck.net/Lenovo-Yoga-Book-9-14-Arrow-Lake-CPU-throttling-is-a-bit-steeper-than-we-would-like.1030850.0.html",
 };
 const CHARGER: Source = Source { name: "Microsoft", url: "https://support.microsoft.com/en-us/windows/cd304490-7f8c-1838-40a6-3394ff525dbd" };
+const SAVER: Source = Source { name: "Microsoft", url: "https://learn.microsoft.com/en-us/windows-hardware/design/component-guidelines/energy-saver" };
+const MODES: Source =
+    Source { name: "Microsoft", url: "https://learn.microsoft.com/en-us/windows/win32/api/powrprof/nf-powrprof-powersetuserconfiguredacpowermode" };
 const LOADS: Source = Source { name: "Legit Reviews, 2018", url: "https://www.legitreviews.com/game-load-time-benchmarking-shootout-six-ssds-one-hdd_204468" };
 const FULL: Source = Source { name: "How-To Geek", url: "https://www.howtogeek.com/i-filled-my-ssd-to-98-to-see-how-much-performance-id-lose/" };
 const LOCKER: Source = Source { name: "Tom's Hardware, 2023", url: "https://www.tomshardware.com/news/windows-software-bitlocker-slows-performance" };
@@ -198,6 +201,42 @@ pub fn words(b: &Brake) -> Words {
             tf(
                 "Turn it back on, unless you turned it off to keep the PC cool and quiet.",
                 "Réactivez-le, sauf si vous l'avez coupé pour garder le PC frais et silencieux.",
+            ),
+            processor,
+        ),
+        Brake::EnergySaver => w(
+            tf("The energy saver is on", "L'économiseur d'énergie est actif").into(),
+            tf(
+                "Windows favours saving over speed while the PC is plugged in: the screen is dimmer, and the power mode can no longer be chosen in Settings.",
+                "Windows préfère l'économie à la vitesse alors que le PC est branché : l'écran est moins lumineux, et le mode d'alimentation ne se choisit plus dans les Paramètres.",
+            )
+            .into(),
+            tf(
+                "No reliable measurement found: it depends on the PC and its processor.",
+                "Aucune mesure fiable trouvée : cela dépend du PC et de son processeur.",
+            ),
+            Some(SAVER),
+            tf(
+                "Turn it off when you need speed, or let it come on by itself when the battery is low.",
+                "Coupez-le quand il faut de la vitesse, ou laissez-le s'activer seul quand la batterie est basse.",
+            ),
+            Some((tf("Power settings", "Paramètres d'alimentation"), Go::Open("ms-settings:powersleep"))),
+        ),
+        Brake::SavingMode => w(
+            tf("The power mode favours saving", "Le mode d'alimentation de Windows 11 favorise l'économie").into(),
+            tf(
+                "Windows 11 is on \"Best power efficiency\" while the PC is plugged in: the processor speeds up later.",
+                "Windows 11 est sur « Meilleure efficacité énergétique » alors que le PC est branché : le processeur accélère plus tard.",
+            )
+            .into(),
+            tf(
+                "No reliable measurement found: it depends on the PC and its processor.",
+                "Aucune mesure fiable trouvée : cela dépend du PC et de son processeur.",
+            ),
+            Some(MODES),
+            tf(
+                "Choose Balanced or Best performance, unless you chose it to keep the PC cool and quiet.",
+                "Choisissez Équilibré ou Meilleures performances, sauf si vous l'avez choisi pour garder le PC frais et silencieux.",
             ),
             processor,
         ),
@@ -373,6 +412,28 @@ pub fn words(b: &Brake) -> Words {
             ),
             None,
         ),
+        Brake::Startup(names) => w(
+            fill(tf("{} programs start with Windows", "{} programmes démarrent avec Windows"), &[&names.len().to_string()]),
+            {
+                let first = names.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
+                let more = names.len().saturating_sub(6);
+                if more > 0 {
+                    fill(tf("{} and {} more. Apps from the Store are not counted.", "{} et {} autres. Les applications du Store ne sont pas comptées."), &[&first, &more.to_string()])
+                } else {
+                    format!("{first}.")
+                }
+            },
+            tf(
+                "No reliable measurement found: a few seconds after sign-in, and memory all day for those that stay open.",
+                "Aucune mesure fiable trouvée : quelques secondes après la connexion, et de la mémoire toute la journée pour ceux qui restent ouverts.",
+            ),
+            None,
+            tf(
+                "In Windows' list, switch off those you do not need at once: they still open when you start them. Leave what protects the PC, its sound and its touchpad.",
+                "Dans la liste de Windows, coupez ceux dont vous n'avez pas besoin tout de suite : ils s'ouvrent toujours quand vous les lancez. Laissez ce qui protège le PC, son son et son pavé tactile.",
+            ),
+            Some((tf("Startup apps", "Applications de démarrage"), Go::Open("ms-settings:startupapps"))),
+        ),
         Brake::Antivirus(name) => w(
             fill(tf("Your antivirus: {}", "Votre antivirus : {}"), &[name]),
             tf("It replaces the one of Windows. Some weigh more than others.", "Il remplace celui de Windows. Certains pèsent plus que d'autres.").into(),
@@ -427,6 +488,7 @@ fn check_name(c: Check) -> &'static str {
         Check::MemoryUse => tf("Room left in memory", "Place libre en mémoire"),
         Check::Bar => "Resizable BAR",
         Check::Plan => tf("Processor limits of the power plan", "Limites du processeur dans le mode d'alimentation"),
+        Check::Saver => tf("Energy saver and power mode", "Économiseur d'énergie et mode d'alimentation"),
         Check::Limits => tf("Processor held back by heat or power", "Processeur bridé par la chaleur ou le courant"),
         Check::Power => tf("Charger", "Chargeur"),
         Check::Recorders => tf("Screen recorders", "Enregistreurs d'écran"),
@@ -468,7 +530,7 @@ impl App {
         let of = |known: &bool, i: &usize| if *known { r.know.get(*i) } else { r.found.get(*i) }.map(words);
         let target = match h {
             Hit::BrakeSource(known, i) => of(known, i).and_then(|w| w.source).map(|s| s.url),
-            Hit::BrakeGo(i) => match of(&false, i).and_then(|w| w.button).map(|b| b.1) {
+            Hit::BrakeGo(known, i) => match of(known, i).and_then(|w| w.button).map(|b| b.1) {
                 Some(Go::Page(p)) => {
                     self.go(p, cx);
                     None
@@ -630,7 +692,7 @@ impl App {
         c.text(todo, rect(lx, py, label, 18.0), Font::SmallBold, p.t3, Align::Left);
         c.text_block(&b.todo, rect(tx, py, tw, todo_h), Font::Body, p.t1);
         if let Some(btn) = &btn {
-            self.button_left_of(c, card.right() - 18.0, py, todo_h, btn, false, Hit::BrakeGo(i));
+            self.button_left_of(c, card.right() - 18.0, py, todo_h, btn, false, Hit::BrakeGo(known, i));
         }
         card.bottom()
     }
@@ -648,7 +710,8 @@ mod tests {
         facts[0].battery = true;
         facts[0].rates =
             crate::slower::Rates { screens: vec![crate::slower::Screen { number: 1, hz: 60, best: 144, ..Default::default() }], memory: Some((1, 2)) };
-        (facts[0].plan_max, facts[0].turbo) = (Some(80), Some(false));
+        (facts[0].plan_max, facts[0].turbo, facts[0].saving_mode) = (Some(80), Some(false), Some(true));
+        facts[0].starting = (0..9).map(|n| format!("Program {n}")).collect();
         facts.push(Facts { antivirus: Some(vec!["One".into()]), firmware_limits: Some(4), encrypted: Some(true), ..Facts::good() });
         let mut kinds = std::collections::HashSet::new();
         for f in &facts {
@@ -662,6 +725,6 @@ mod tests {
                 assert!(w.source.is_none_or(|s| s.url.starts_with("https://") && !s.name.is_empty()));
             }
         }
-        assert_eq!(kinds.len(), 21);
+        assert_eq!(kinds.len(), 24);
     }
 }

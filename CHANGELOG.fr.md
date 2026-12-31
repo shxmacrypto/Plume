@@ -2,6 +2,128 @@
 
 Toutes les nouveautés de Plume, version après version (en anglais : [CHANGELOG.md](CHANGELOG.md)). Le site les affiche sur sa page « Notes de version ».
 
+## 2.4.0 - 2026-12-30
+
+**Plume Music s'ouvre : apportez vos titres de Spotify, d'Apple Music, de Deezer et d'autres, et trouvez les titres inédits sur la page d'un artiste.** Plume Clipboard garde maintenant ce que copient les boutons Copier des sites, aussi longtemps que vous voulez, et les autres applis reçoivent des corrections et quelques nouveautés.
+
+### Bon à savoir
+- **Connecter Spotify** demande un compte Premium et environ cinq minutes, une seule fois : Spotify demande à chacun de créer sa propre clé gratuite, et Plume Music montre chaque étape. Sans Premium, apportez le fichier que Spotify vous donne avec vos données : cela marche pour tout le monde.
+- **Apple Music, YouTube Music, Deezer** et les autres passent par un fichier ou par le lien d'une playlist partagée. Leurs titres sont ensuite retrouvés sur YouTube Music.
+- **Plume Clipboard** : vos limites restent comme vous les avez réglées. Vous pouvez maintenant taper le nombre de jours ou d'éléments que vous voulez, ou choisir de ne pas avoir de limite.
+- **Changer de PC** : les téléphones liés à Plume Music restent avec leur PC, et vous vous reconnectez à vos comptes de musique sur le nouveau.
+
+### Plume Music
+- **Votre musique des autres services.** Une nouvelle page apporte vos titres likés, vos playlists, vos albums et les artistes que vous suivez. Tout est là d'un coup et se retrouve en arrière-plan ; les titres introuvables sont listés, avec une recherche pour chacun.
+- **ListenBrainz** : apportez vos titres aimés et vos playlists et, si vous l'activez, envoyez-lui ce que vous écoutez.
+- **Titres inédits.** La page d'un artiste leur réserve une partie, où chacun apparaît une seule fois avec un titre propre. De petites étiquettes disent *Inédit*, *Extrait* ou *Démo*, et les détails du titre montrent qui l'a mis en ligne.
+- **Les clips officiels** sont trouvés pour plus de titres, et la vidéo d'une chaîne de fan n'est plus prise pour celle de l'artiste.
+- **La page d'un artiste montre de nouveau son nom** au lieu de « S'abonner à cet artiste ».
+- **Mini-lecteur** (Ctrl+M) : une petite fenêtre par-dessus les autres, en trois formes, avec la phrase en train d'être chantée.
+- **La barre de lecture montre la forme du titre** : là où c'est calme et là où c'est fort. On peut la désactiver.
+- **Les playlists intelligentes** se remplissent toutes seules selon vos règles (likés, tempo, genre, année, nombre d'écoutes) et suivent votre bibliothèque.
+- **Détails du titre** (Alt+Entrée), tri par tempo, et un calendrier d'écoute dans votre Recap.
+- **Quand internet s'en va**, le titre attend et reprend au même endroit. Quand YouTube coupe un titre ou le refuse, Plume Music essaie autrement, puis le dit avec des mots simples.
+- Plume Music ne se ferme plus quand on la réduit depuis ses réglages, et son icône près de l'horloge revient quand l'Explorateur Windows redémarre.
+- **La Jam dans le navigateur** : le lien que vous envoyez s'ouvre aussi dans un navigateur, sur un téléphone ou un autre ordinateur, sans rien installer.
+- **Moins de mémoire** : avec 5 000 titres, 221 Mo sont devenus 102 Mo une fois la page immobile, et quitter un clip rend sa mémoire en 30 secondes environ.
+
+### Plume Clipboard
+- **Les boutons Copier des sites sont gardés**, dans tous les navigateurs. Les copies qu'un site ou un gestionnaire de mots de passe marque comme privées restent de côté.
+- **Choisissez combien de temps et combien d'éléments** : le nombre de jours ou d'éléments que vous voulez, ou aucune limite, avec la place prise sur le disque. Plume Clipboard demande avant qu'une limite plus basse retire quelque chose.
+- Copier depuis Office et d'autres programmes n'échoue plus de temps en temps pendant que Plume Clipboard lit.
+
+### Plume Passwords
+- **La barre sous un code 2FA glisse** et devient orange à la fin.
+- **Passer à un autre gestionnaire de mots de passe** : exportez votre coffre dans un fichier CSV. Votre mot de passe maître est demandé d'abord, et le fichier n'est pas chiffré.
+- **Votre coffre est mieux protégé** : si un autre programme supprime ou remplace son fichier pendant qu'il est ouvert, rien n'est perdu.
+- Échap ne jette plus dès la première fois ce que vous avez tapé, un élément à moitié écrit revient après un redémarrage de Windows, et les fichiers CSV réenregistrés par Excel s'importent.
+
+### Plume Launcher
+- **Les fichiers sont trouvés dès qu'ils sont enregistrés**, et quittent la liste quand ils sont supprimés.
+- **Raccourcis web** : « yt chats » cherche des chats sur YouTube. Ajoutez les vôtres dans les réglages.
+- **Noms courts** : donnez à une appli ou à un fichier un mot à vous.
+- Les dates et les numéros de téléphone ne sont plus pris pour des calculs, et un fichier qui ne s'ouvre pas dit pourquoi.
+
+### Plume Boost
+- **Le mode d'alimentation de Windows 11** est maintenant sur la page Processeur, et s'annule comme le reste.
+- *Ce qui ralentit ce PC* regarde aussi l'économiseur d'énergie, le mode d'alimentation et les programmes qui démarrent avec Windows.
+- Restaurer un instantané ne laisse plus rien derrière lui.
+
+### Plume Suite
+- Après une mise à jour, Plume Suite se rouvre **derrière** ce que vous avez continué à faire.
+- La vidéo des *Nouveautés* montre la bonne image quand vous vous y déplacez pendant une pause.
+- Une copie de vos réglages n'est plus faite alors qu'une restauration s'est arrêtée au milieu.
+
+### Plume Create
+- **Peignez sur un masque** avec le pinceau et la gomme : la gomme cache, le pinceau montre de nouveau. *Voir le masque* pose un voile rouge sur ce qui est caché.
+- **Tournez toute l'image** d'un quart de tour, sans redessiner un seul pixel.
+- **Les photos restent parfaitement nettes** où que vous les fassiez glisser, centrer ou aligner.
+- Enregistrer un grand projet ne fige plus la fenêtre, et le cadre de recadrage garde sa forme quand vous redressez.
+- Placer plusieurs photos les place toutes, et l'outil Remplir colore le fond d'un nouveau visuel.
+- Plume Create ne se ferme plus quand on la réduit.
+
+### Plume Cut
+- **Enregistrez l'image affichée** : le bouton appareil photo sous l'aperçu, ou la touche P.
+- **Retirez les silences** d'un clip depuis son clic droit, en une étape que l'on peut annuler.
+- **La timeline suit la tête de lecture**, et défile toute seule quand vous tenez un clip au-delà de son bord.
+- Les couleurs des photos sont justes dans les films faits seulement de photos, plusieurs sons forts ensemble ne grésillent plus, et le son ne disparaît plus un instant aux coupes.
+- La fenêtre d'export dit quand des fichiers manquent, importer plusieurs fichiers s'annule en une fois, et un clic qui tremble ne raccourcit plus un clip.
+
+### Plume Backup
+- **Sauvegardes chiffrées**, si vous le choisissez en créant un plan : un mot de passe les ouvre sur un autre PC, ainsi qu'un texte de secours à imprimer ou à enregistrer. Les noms, tailles et dates des fichiers restent visibles. Le mot de passe ne peut pas être changé, et si les deux sont perdus, plus personne ne peut ouvrir la sauvegarde.
+- **Ouvrez d'autres sauvegardes** : récupérez depuis le disque les fichiers d'un autre PC, ou d'un plan supprimé, sans créer de plan.
+- **Les fichiers qu'un programme garde ouverts** pendant des jours, comme une base de données, sont maintenant sauvegardés quand ils changent.
+- **Les fichiers qui sont seulement dans OneDrive** ne sont plus téléchargés sans demander.
+- Un disque retiré en plein milieu compte maintenant comme une sauvegarde ratée, un antivirus qui lit une copie ne la fait plus échouer, et *Vérifier chaque copie* lit le disque lui-même.
+- Les fichiers qui n'ont pas pu être restaurés sont listés avec la raison.
+
+### Plume Replay
+- **Raccourcissez un clip sans en créer un autre** : tirez ses deux bords, puis *Raccourcir ce clip* (Ctrl+S). Il garde son nom et son étoile, et le clip entier va à la Corbeille. *Créer un nouveau clip* est toujours là.
+- **Copier cette image** (Ctrl+Maj+C dans un clip) : l'image que vous voyez, à la taille complète du clip, prête à coller.
+
+### Plume Clean
+- **Ne jamais le proposer** : un clic droit sur un fichier le laisse tranquille pour de bon, lui ou tout son dossier. Les réglages en gardent la liste.
+- **Un dossier temporaire utilisé par un programme reste entier**, et un dossier décompressé aujourd'hui n'est plus un « ancien téléchargement ».
+- Vos propres dossiers (Vidéos, Musique et les autres) ne sont jamais proposés comme dossiers vides, et les fichiers des autres comptes du PC ne sont jamais proposés, ni supprimés depuis la carte.
+- Ouvert en administrateur avec un autre compte, Plume Clean ne nettoie que les fichiers de Windows et le dit.
+- La question avant un nettoyage dit quand OneDrive retirera aussi les fichiers de vos autres appareils.
+
+### Plume FEx
+- **Cherchez dans vos documents** : Word, Excel, PowerPoint, OpenDocument et PDF, sur ce PC seulement. Cochez *Chercher dans le contenu* ou ajoutez `content:`. Les pages scannées, les fichiers avec mot de passe et les anciens .doc, .xls et .ppt ne sont pas lus.
+- Avec beaucoup d'onglets ouverts, leur rangée défile et laisse libres les boutons de la fenêtre.
+- Renommer garde son champ sur le bon fichier, et *Annuler* dans un message n'annule plus autre chose.
+- Sur les clés USB et les disques réseau, les fichiers disparus quittent tout de suite les résultats.
+- Les archives 7-Zip créées avec un mot de passe sont bien plus difficiles à deviner.
+
+### Plume Web
+- **Enregistrez la page entière en image**, à côté de PDF et Markdown.
+- **Coller et y aller** dans la barre d'adresse, et **Copier le lien nettoyé**, qui retire les codes de suivi.
+- Ctrl+clic ou clic du milieu sur les favoris et les suggestions les ouvre derrière. Les liens ouverts derrière se chargent jusqu'au bout et gardent l'ordre de vos clics.
+- Un onglet resté vide réessaie maintenant tout seul, et les extensions qui demandent un navigateur récent s'installent.
+- La barre d'adresse distingue mieux une adresse d'une recherche.
+
+### Plume Convert
+- **Couper montre le film** : tirez deux poignées et voyez la première et la dernière image de la partie gardée.
+- **Les photos HEIC et AVIF** se convertissent même quand Windows ne sait pas les lire.
+- Les films au son 5.1 se convertissent en WebM, les films aux pixels larges gardent leur forme, et le GIF d'un long film ne remplit plus la mémoire.
+- Un fichier abîmé ou un disque plein est annoncé avec des mots simples, et les résultats peuvent garder la date de l'original.
+
+### Plume Snap
+- **Les enregistrements sont faits par la carte graphique**, comme prévu. Sur certains PC, la carte était refusée et le processeur faisait le travail.
+- Sur un PC chargé, une vidéo garde toute sa durée et reste synchronisée avec son son, et les petites vidéos ont les bonnes couleurs.
+- Si la carte lâche en plein milieu, l'enregistrement continue tout seul dans un second fichier.
+- Les captures et les vidéos des écrans HDR ont des couleurs normales.
+
+### Plume Drop et Mail
+- **Plume Drop** : *Afficher dans le dossier* ouvre l'ancien dossier d'un fichier déplacé et le dit, et *Déconnecter* arrête tout de suite un fichier bloqué.
+- **Plume Mail** : répondre à un message que vous avez envoyé écrit aux personnes à qui vous l'aviez adressé, et plus à vous-même. Répondre à tous n'écrit plus deux fois à une liste de diffusion.
+
+### Les images des applis
+- Les images d'aperçu des applis montrent maintenant de vraies photos, pochettes et vidéos, toutes libres de droits. Leurs auteurs sont cités sur le site.
+
+### La page web de Plume Music
+- Elle marche maintenant aussi sur tablette et sur ordinateur, avec les pages d'artistes, l'import depuis Spotify, Apple Music et d'autres, les mix, votre Recap, un égaliseur pour vos propres fichiers et onze langues. Elle joue toujours les titres que vous cherchez dans le lecteur de YouTube.
+
 ## 2.3.1 - 2026-12-28
 
 **Cette mise à jour corrige plus de 300 problèmes dans les 22 applications.** Nous avons donné la priorité à la protection de vos fichiers, brouillons et réglages. Plume Replay propose aussi un nouveau réglage pour adapter le format des clips à votre écran.

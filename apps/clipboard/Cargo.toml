@@ -1,6 +1,6 @@
 [package]
 name = "plume-clipboard"
-version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.1.0"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Clipboard: clipboard history, pinned items and snippets."
@@ -19,7 +19,6 @@ plume-ui = { path = "../../crates/plume-ui" }
 plume-update = { path = "../../crates/plume-update" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-windows-numerics = "0.2"
 windows = { version = "0.61", features = [
     "Foundation",
     "Foundation_Collections",
@@ -41,6 +40,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",

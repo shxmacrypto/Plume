@@ -87,6 +87,9 @@ both `moov` and `mdat`), rename. Media Foundation (`video.rs`): `mfplat.dll` loa
 `LOAD_LIBRARY_SEARCH_SYSTEM32` (a static import would stop the hub on N editions), Media Engine in frame-server mode,
 B8G8R8A8 frames copied into a WIC bitmap drawn by the hub. Opening has `OPENING` 15 s; frames above 2560×1600, no
 video stream, or an engine error → refused, file deleted. Controls: play/pause, seek bar, time, mute, volume, large
-view (F, Esc back). Keys: Space/K, M, F, J/L ±5 s; large view also ←/→, ↑/↓ volume 0.1, Home. Pauses when the slide is
+view (F, Esc back). Keys: Space/K, M, F, J/L ±5 s; large view also ←/→, ↑/↓ volume 0.1, Home. After a seek the player is `owing` that time's picture (20 s at most, looked
+for four times a second by `video_tick`); while paused, `claim` asks for it with a step when the engine says it is there and
+gives nothing (a slow processor; without it the old picture stays); a late picture
+of another time, as a drag leaves, does not count as this one: `Owed::paid_by`). Pauses when the slide is
 left or the window is minimized/hidden; stops when the screen closes. Test builds are silent unless
 `PLUME_SUITE_SOUND` (and never with `PLUME_SUITE_SILENT`).

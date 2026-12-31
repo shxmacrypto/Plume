@@ -51,14 +51,15 @@ impl App {
             View::Search if self.query.trim().is_empty() => self.foryou_keys(),
             View::Search => {
                 let mut v = self.local_results.clone();
-                for k in &self.results {
+                let (first, last) = if self.loose_first { (&self.loose, &self.results) } else { (&self.results, &self.loose) };
+                for k in first.iter().chain(last) {
                     if !v.contains(k) {
                         v.push(k.clone());
                     }
                 }
                 v
             }
-            View::Home | View::Albums | View::Artists | View::Settings => {
+            View::Home | View::Albums | View::Artists | View::Settings | View::Accounts | View::Account => {
                 self.lib.recent.iter().filter(|k| self.lib.tracks.contains_key(*k)).take(50).cloned().collect()
             }
             _ => {
@@ -85,6 +86,8 @@ impl App {
             View::Settings => tr("Settings").into(),
             View::Made(id) => self.made_title(id),
             View::Recap => tr("Recap").into(),
+            View::Accounts => tr("Accounts").into(),
+            View::Account => tr("Plume account").into(),
         }
     }
 
@@ -100,7 +103,9 @@ impl App {
         let glow = if p.dark { 0.32 } else { 0.18 };
         draw::fade_v(c, rect(page.x, page.y, page.w, 340.0), tint.fade(glow), tint.fade(0.0));
         let glass = self.set.glass;
-        if glass && matches!(self.view, View::Home | View::Search | View::Albums | View::Artists | View::Recap | View::Settings) {
+        if glass
+            && matches!(self.view, View::Home | View::Search | View::Albums | View::Artists | View::Recap | View::Settings | View::Accounts | View::Account)
+        {
             // the cards of the page are glass over the background
             c.unclip();
             self.glass_copy(c, liquid::Pane::Card);
@@ -121,6 +126,8 @@ impl App {
                 View::Settings => self.paint_settings(c, x, top, w, page),
                 View::Made(_) => self.paint_made(c, x, top, w, page),
                 View::Recap => self.paint_recap(c, x, top, w, page),
+                View::Accounts => self.paint_accounts(c, x, top, w, page),
+                View::Account => self.paint_account(c, x, top, w),
                 View::Artist(_) => self.paint_artist(c, x, top, w, page),
                 _ => self.paint_list(c, x, top, w, page),
             }
@@ -492,6 +499,14 @@ impl App {
             y = self.track_rows(c, x, y, w, page, &keys[..nlocal], 0, false);
             y += 16.0;
         }
+        // the songs that never came out: first when they were asked for ("… unreleased")
+        let nloose = self.loose.iter().filter(|k| !self.local_results.contains(k) && (self.loose_first || !self.results.contains(k))).count();
+        let nloose = nloose.min(keys.len() - nlocal);
+        let (from, to) = if self.loose_first { (nlocal + nloose, keys.len()) } else { (nlocal, keys.len() - nloose) };
+        if self.loose_first && nloose > 0 {
+            y = self.section(c, x, y, w, tr("Unreleased songs"));
+            y = self.track_rows(c, x, y, w, page, &keys[nlocal..from], nlocal, false) + 16.0;
+        }
         y = self.section(c, x, y, w, tr("On YouTube Music"));
         if self.searching && self.results.is_empty() {
             c.text(tr("Searching…"), rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
@@ -503,7 +518,11 @@ impl App {
             c.text(tr("No results"), rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
             y += 40.0;
         } else {
-            y = self.track_rows(c, x, y, w, page, &keys[nlocal..], nlocal, false);
+            y = self.track_rows(c, x, y, w, page, &keys[from..to], from, false);
+        }
+        if !self.loose_first && nloose > 0 {
+            y = self.section(c, x, y + 16.0, w, tr("Unreleased songs"));
+            y = self.track_rows(c, x, y, w, page, &keys[to..], to, false);
         }
         y + self.scroll
     }
@@ -512,7 +531,8 @@ impl App {
         self.cards.clear();
         self.big_title(c, rect(x, y, w, 44.0), tr("Albums"));
         self.shelf();
-        let cards: Vec<Card> = self.shelf.albums.iter().map(Self::album_card).collect();
+        let mut cards: Vec<Card> = self.shelf.albums.iter().map(Self::album_card).collect();
+        cards.extend(self.acc_albums(&cards));
         if cards.is_empty() {
             return self.start_box(c, x, y + 64.0, w, "", true) + self.scroll;
         }
@@ -523,7 +543,7 @@ impl App {
         self.cards.clear();
         self.big_title(c, rect(x, y, w, 44.0), tr("Artists"));
         self.shelf();
-        let cards: Vec<Card> = self
+        let mut cards: Vec<Card> = self
             .shelf
             .artists
             .iter()
@@ -534,6 +554,7 @@ impl App {
                 cover: cover.clone(),
             })
             .collect();
+        cards.extend(self.acc_artists(&cards));
         if cards.is_empty() {
             return self.start_box(c, x, y + 64.0, w, "", true) + self.scroll;
         }
@@ -630,7 +651,11 @@ impl App {
         // (the cover is the list's, not that of what the field finds)
         let first = self.rows_all.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source);
         let (kind, title, cover): (&str, String, Option<String>) = match &self.view {
-            View::Playlist(id) => (tr("Playlist"), self.page_title(), self.lib.playlist(id).and_then(|pl| pl.cover.clone()).or_else(|| first.clone())),
+            View::Playlist(id) => (
+                tr(if self.smart_of(id).is_some() { "Smart playlist" } else { "Playlist" }),
+                self.page_title(),
+                self.lib.playlist(id).and_then(|pl| pl.cover.clone()).or_else(|| first.clone()),
+            ),
             View::Album(_) => (tr("Album"), self.page_title(), first.clone()),
             View::Artist(_) => (tr("Artist"), self.page_title(), first.clone()),
             View::Release(id) => {
@@ -701,6 +726,15 @@ impl App {
         } else {
             c.text(&sub, rect(hx, ty + size + 14.0, hw, 20.0), Font::Body, p.t2, Align::Left);
         }
+        let smart = match &self.view {
+            View::Playlist(id) => self.smart_of(id).map(super::smart::said),
+            _ => None,
+        };
+        if let Some(rules) = &smart {
+            let r = rect(hx, ty + size + 36.0, hw, 18.0);
+            c.text(rules, r, Font::Small, p.t3, Align::Left);
+            c.note_tip(r, Role::Text, rules, St::default(), &"smart rules");
+        }
         y += if plain { size + 48.0 } else { big + 18.0 };
         // play, shuffle, download all, more
         if n > 0 {
@@ -712,6 +746,9 @@ impl App {
             };
             round(self, c, &ic::SHUFFLE, Hit::ShuffleAll, self.set.shuffle);
             round(self, c, if all_local { &ic::DONE } else { &ic::DOWNLOAD }, Hit::DownloadAll, false);
+            if smart.is_some() {
+                round(self, c, &ic::SMART, Hit::Smart(super::smart::On::Edit), false);
+            }
             if matches!(self.view, View::Playlist(_)) {
                 round(self, c, &icons::MORE, Hit::HeaderMore, false);
             }
@@ -722,6 +759,8 @@ impl App {
         } else if matches!(&self.view, View::Release(id) if self.artists.loading.contains(id)) {
             c.text(tr("Loading…"), rect(x, y, w, 24.0), Font::Body, p.t3, Align::Left);
             y += 40.0;
+        } else if smart.is_some() {
+            return self.paint_smart_empty(c, x, y, w) + self.scroll;
         } else {
             return self.start_box(c, x, y, w, "", true) + self.scroll;
         }
@@ -747,6 +786,9 @@ impl App {
         let p = self.pal.clone();
         // (the column of the albums only when a song of the list has one)
         let wide = w > 680.0 && keys.iter().any(|k| self.lib.tracks.get(k).is_some_and(|t| !t.album.is_empty()));
+        // (sorted by tempo: the tempo and the key take the place of the album)
+        let tempo = self.list_name().is_some() && self.sorting() == Sort::Tempo;
+        let wide = wide || tempo && w > 680.0;
         let album_x = x + w * 0.56;
         let playing_key = self.cur.as_ref().map(|(_, k)| k.clone()).or(self.loading.clone());
         // column titles: a press sorts by that column, another puts the list back in its order
@@ -755,7 +797,7 @@ impl App {
             c.text("#", rect(x + 4.0, yy, 36.0, 30.0), Font::Small, p.t3, Align::Center);
             let mut cols = vec![(Sort::Title, tr("Title"), x + 102.0, Align::Left)];
             if wide {
-                cols.push((Sort::Album, tr("Album"), album_x, Align::Left));
+                cols.push(if tempo { (Sort::Tempo, tr("Tempo and key"), album_x, Align::Left) } else { (Sort::Album, tr("Album"), album_x, Align::Left) });
             }
             cols.push((Sort::Length, tr("Duration"), x + w - 54.0, Align::Right));
             let sorts = self.list_name().is_some();
@@ -802,7 +844,11 @@ impl App {
                 continue;
             }
             let Some(t) = self.lib.tracks.get(key).cloned() else { continue };
-            let name = [t.title.as_str(), t.artist.as_str(), t.album.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+            // (a quiet word: what kind of video it is, or that it never came out)
+            let film = self.artists.films.get(key).copied();
+            let tag = film.map(tr).or_else(|| super::song::upload_label(&t));
+            let name =
+                [t.title.as_str(), t.artist.as_str(), t.album.as_str(), tag.unwrap_or("")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
             let hit = Hit::Row(i);
             let hot = self.hovered(&hit)
                 || self.hovered(&Hit::RowPlay(i))
@@ -833,9 +879,13 @@ impl App {
             } else {
                 c.icon(&ic::NOTE, rect(nr.x + 10.0, nr.y + (nr.h - 16.0) / 2.0, 16.0, 16.0), p.t3);
             }
-            let cr = rect(r.x + 48.0, r.y + 8.0, 42.0, 42.0);
+            let cr = rect(r.x + 48.0, r.y + 8.0, if film.is_some() { 74.0 } else { 42.0 }, 42.0);
             let src = art::source(&t);
-            self.cover(c, src.as_deref(), cr, 5.0, 96);
+            if film.is_some() {
+                self.cover_wide(c, src.as_deref(), cr, 5.0, 160);
+            } else {
+                self.cover(c, src.as_deref(), cr, 5.0, 96);
+            }
             let tx = cr.right() + 12.0;
             let title_w = if wide { album_x - tx - 16.0 } else { r.right() - 190.0 - tx };
             c.text(&t.title, rect(tx, r.y + 9.0, title_w, 22.0), Font::BodyBold, if is_playing { p.accent } else { p.t1 }, Align::Left);
@@ -846,9 +896,20 @@ impl App {
                 c.text("E", e, Font::SmallBold, p.bg, Align::Center);
                 ax += 20.0;
             }
-            self.artist_links(c, &t.artist, key, rect(ax, r.y + 30.0, title_w - (ax - tx), 20.0), Font::Small, p.t2, p.t1, Align::Left);
+            if let Some(tag) = tag {
+                let q = rect(ax, r.y + 32.0, c.text_width(tag, Font::Small).ceil() + 12.0, 17.0);
+                c.fill_round(q, 4.0, p.t1.fade(0.08));
+                c.text(tag, q, Font::Small, p.t2, Align::Center);
+                ax += q.w + 7.0;
+            }
+            // (a narrow window has no room for the column: the tempo ends the artist's line)
+            let what = if tempo && !wide { super::song::tempo_text(t.bpm, t.tone) } else { String::new() };
+            let taken = if what.is_empty() { 0.0 } else { c.text_width(&what, Font::Small).ceil() + 12.0 };
+            c.text(&what, rect(tx, r.y + 30.0, title_w, 20.0), Font::Small, p.t2, Align::Right);
+            self.artist_links(c, &t.artist, key, rect(ax, r.y + 30.0, title_w - (ax - tx) - taken, 20.0), Font::Small, p.t2, p.t1, Align::Left);
             if wide {
-                c.text(&t.album, rect(album_x, r.y, r.right() - 190.0 - album_x, r.h), Font::Small, p.t2, Align::Left);
+                let what = if tempo { super::song::tempo_text(t.bpm, t.tone) } else { t.album.clone() };
+                c.text(&what, rect(album_x, r.y, r.right() - 190.0 - album_x, r.h), Font::Small, p.t2, Align::Left);
             }
             // download state, like, duration, more
             let dl = self.downloads.get(key).cloned();
@@ -930,10 +991,9 @@ impl App {
                 self.edit_for = Some("modal");
                 self.edit_shown = None;
             }
-            Hit::ImportOpen => {
-                self.open_import(None, cx);
-                self.edit_shown = None;
-            }
+            Hit::ImportOpen => self.go(View::Accounts, cx),
+            Hit::Acc(on) => self.acc_act(on, cx),
+            Hit::Me(on) => self.me_act(on, cx),
             Hit::SidebarToggle => {
                 self.set.sidebar_small = !self.set.sidebar_small;
                 self.set.save();
@@ -1039,6 +1099,7 @@ impl App {
                 }
             }
             Hit::NowOpen => self.show_now(true),
+            Hit::Mini => self.mini_toggle(cx),
             Hit::NowClose | Hit::NowCover => self.show_now(false),
             Hit::NowTab(t) => {
                 if self.now_open {
@@ -1111,6 +1172,8 @@ impl App {
             Hit::ForYou(a) => self.foryou_act(a, cx),
             Hit::Share(f) => self.share_field(f),
             Hit::Tags(f) => self.tags_hit(f, cx),
+            Hit::Smart(on) => self.smart_hit(on, cx),
+            Hit::Day(d) => self.calendar_day(d, cx),
             Hit::Recap(a) => self.recap_act(a, cx),
             Hit::Action("lang") => self.lang_menu(p, cx),
             Hit::Choice(..) | Hit::Toggle(_) | Hit::Action(_) | Hit::Preset(_) | Hit::FolderRemove(_) => self.settings_act(hit, cx),
@@ -1163,6 +1226,7 @@ impl App {
             }
             CardKind::Mix(k) => self.start_radio(&k, cx),
             CardKind::Made(id) => self.open_made(&id, play, cx),
+            CardKind::Saved(title, artist) => self.acc_open_album(title, artist, play, cx),
             CardKind::Track(k) => {
                 // a recently played song: from there on, the recent ones
                 let keys: Vec<String> = self.lib.recent.iter().filter(|k| self.lib.tracks.contains_key(*k)).take(50).cloned().collect();
@@ -1217,6 +1281,8 @@ impl App {
             Modal::Jam(a) => self.jam_modal_ok(a, &text, cx),
             Modal::Share(_) => self.share_send(cx),
             Modal::Tags(_) => self.tags_save(cx),
+            Modal::Smart(_) => self.smart_save(cx),
+            Modal::Song(_) => self.close_modal(cx),
         }
     }
 
@@ -1300,7 +1366,7 @@ impl App {
         }
         self.pick_one(i);
         let pos = match &self.view {
-            View::Playlist(id) => Some((id.clone(), self.rows_at.get(i).copied().unwrap_or(i))),
+            View::Playlist(id) if self.smart_of(id).is_none() => Some((id.clone(), self.rows_at.get(i).copied().unwrap_or(i))),
             _ => None,
         };
         self.track_menu(&k, pos, p, cx);
@@ -1336,6 +1402,9 @@ impl App {
         if t.local() {
             items.push((tr("Show in folder").into(), MenuAct::ShowFile(k.clone())));
             items.push((tr("Edit song info").into(), MenuAct::EditTags(vec![k.clone()])));
+        }
+        if keep {
+            items.push((tr("Song details").into(), MenuAct::Details(k.clone())));
         }
         if t.yt.is_some() || t.url.is_some() {
             items.push((tr("Copy link").into(), MenuAct::CopyLink(k.clone())));
@@ -1381,10 +1450,12 @@ impl App {
     /// The playlists from `from` on that fit in `fit` lines, as "add to" lines; a last "More playlists" line when
     /// some are left.
     fn more_playlists(&self, items: &mut Vec<(String, MenuAct)>, k: &str, from: usize, fit: usize, p: Pt) {
-        let all = self.lib.playlists.len();
+        // (a smart playlist takes no song by hand)
+        let lists: Vec<_> = self.lib.playlists.iter().filter(|p| p.smart.is_none()).collect();
+        let all = lists.len();
         let from = from.min(all);
         let end = if all - from <= fit { all } else { from + fit.saturating_sub(1).max(1) };
-        for pl in &self.lib.playlists[from..end.min(all)] {
+        for pl in &lists[from..end.min(all)] {
             items.push((format!("   {}", pl.name), MenuAct::AddTo(k.to_string(), pl.id.clone())));
         }
         if end < all {
@@ -1393,13 +1464,14 @@ impl App {
     }
 
     pub fn playlist_menu(&mut self, id: &str, p: Pt, cx: &mut Cx) {
-        let items = vec![
+        let mut items = self.smart_menu(id);
+        items.extend([
             (tr("Download all").into(), MenuAct::DownloadPlaylist(id.to_string())),
             (tr("Share on Plume Music").into(), MenuAct::Share(id.to_string())),
             (tr("Save as a playlist file (M3U8)…").into(), MenuAct::Export(id.to_string())),
             (tr("Rename").into(), MenuAct::Rename(id.to_string())),
             (tr("Delete playlist").into(), MenuAct::DeletePlaylist(id.to_string())),
-        ];
+        ]);
         self.menu = Some(Menu { x: p.x, y: p.y, items });
         cx.repaint();
     }
@@ -1510,7 +1582,11 @@ impl App {
                     plume_ui::folder::show(&p);
                 }
             }
+            MenuAct::Details(k) => self.song_open(&k, cx),
             MenuAct::EditTags(keys) => self.tags_open(&keys, cx),
+            MenuAct::SmartEdit(id) => self.smart_open(Some(id), cx),
+            MenuAct::SmartKeep(id) => self.smart_keep(&id, cx),
+            MenuAct::Smart(p) => self.smart_pick(p, cx),
             MenuAct::Export(id) => self.export_list(&id, cx),
             MenuAct::CopyLink(k) => {
                 if let Some(t) = self.lib.tracks.get(&k) {

@@ -57,18 +57,6 @@
    "field": "html"
   },
   {
-   "id": 10,
-   "en": "An instant photo viewer and a video player.",
-   "fr": "Une visionneuse de photos instantanée et un lecteur vidéo.",
-   "field": "html"
-  },
-  {
-   "id": 11,
-   "en": "Read, annotate, sign, merge and split PDFs.",
-   "fr": "Lisez, annotez, signez, fusionnez et découpez vos PDF.",
-   "field": "html"
-  },
-  {
    "id": 13,
    "en": "Your mail as safe text, with no tracking pixel.",
    "fr": "Vos e-mails en texte sûr, sans pixel espion.",
@@ -123,12 +111,6 @@
    "field": "html"
   },
   {
-   "id": 22,
-   "en": "Replaces Windows Notepad, with tabs and sticky pads.",
-   "fr": "Remplace le Bloc-notes, avec onglets et pense-bêtes.",
-   "field": "html"
-  },
-  {
    "id": 23,
    "en": "Alt+Space, type, it's open.",
    "fr": "Alt+Espace, tapez, c'est ouvert.",
@@ -138,12 +120,6 @@
    "id": 24,
    "en": "Ctrl+Shift+V: everything you copied, pins and snippets.",
    "fr": "Ctrl+Maj+V : tout ce que vous avez copié, épingles et extraits.",
-   "field": "html"
-  },
-  {
-   "id": 25,
-   "en": "Your agenda, reminders and subscribed calendars.",
-   "fr": "Votre agenda, vos rappels et vos calendriers abonnés.",
    "field": "html"
   },
   {
@@ -162,12 +138,6 @@
    "id": 28,
    "en": "PC care",
    "fr": "Entretien du PC",
-   "field": "html"
-  },
-  {
-   "id": 29,
-   "en": "What slows your PC down, and End task.",
-   "fr": "Ce qui ralentit votre PC, et Fin de tâche.",
    "field": "html"
   },
   {
@@ -429,42 +399,6 @@
    "field": "html"
   },
   {
-   "id": 99,
-   "en": "<em>0.08&nbsp;%</em><br>of your processor.",
-   "fr": "<em>0,08&nbsp;%</em><br>de votre processeur.",
-   "field": "html"
-  },
-  {
-   "id": 100,
-   "en": "All Plume Task needs to watch everything and name what slows you down.",
-   "fr": "Tout ce qu'il faut à Plume Task pour tout surveiller et nommer ce qui ralentit.",
-   "field": "html"
-  },
-  {
-   "id": 101,
-   "en": "Processor · 23 %",
-   "fr": "Processeur · 23 %",
-   "field": "html"
-  },
-  {
-   "id": 102,
-   "en": "Too big for Discord?<br><em>10 MB, exactly.</em>",
-   "fr": "Trop gros pour Discord ?<br><em>10 Mo, pile.</em>",
-   "field": "html"
-  },
-  {
-   "id": 103,
-   "en": "Two passes land a video just under 10, 25 or 50 MB. With your graphics card when it can.",
-   "fr": "Deux passes posent une vidéo juste sous 10, 25 ou 50 Mo. Avec votre carte graphique quand elle peut.",
-   "field": "html"
-  },
-  {
-   "id": 104,
-   "en": "Discord · 10 MB",
-   "fr": "Discord · 10 Mo",
-   "field": "html"
-  },
-  {
    "id": 105,
    "en": "Your passwords.<br><em>Never online.</em>",
    "fr": "Vos mots de passe.<br><em>Jamais en ligne.</em>",
@@ -531,24 +465,6 @@
    "field": "html"
   },
   {
-   "id": 116,
-   "en": "Say it.<br><em>It's planned.</em>",
-   "fr": "Dites-le.<br><em>C'est prévu.</em>",
-   "field": "html"
-  },
-  {
-   "id": 118,
-   "en": "“<b>Lunch with Max tomorrow 12:30</b>”",
-   "fr": "« <b>Déjeuner avec Max demain 12h30</b> »",
-   "field": "html"
-  },
-  {
-   "id": 119,
-   "en": "Lunch with Max · tomorrow 12:30",
-   "fr": "Déjeuner avec Max · demain 12:30",
-   "field": "html"
-  },
-  {
    "id": 120,
    "en": "Versions that take<br><em>no extra space.</em>",
    "fr": "Des versions qui ne<br><em>prennent pas de place.</em>",
@@ -609,12 +525,6 @@
    "field": "html"
   },
   {
-   "id": 130,
-   "en": "6 apps",
-   "fr": "6 applis",
-   "field": "html"
-  },
-  {
    "id": 131,
    "en": "2 apps",
    "fr": "2 applis",
@@ -642,12 +552,6 @@
    "id": 135,
    "en": "Each app is a single native program. No hidden browser inside.",
    "fr": "Chaque appli est un seul programme natif. Pas de navigateur caché dedans.",
-   "field": "html"
-  },
-  {
-   "id": 147,
-   "en": "1.1 MB",
-   "fr": "1,1 Mo",
    "field": "html"
   },
   {
@@ -750,12 +654,6 @@
    "id": 174,
    "en": "Only your local network.",
    "fr": "Seulement votre réseau local.",
-   "field": "html"
-  },
-  {
-   "id": 176,
-   "en": "Only the calendars you subscribe to.",
-   "fr": "Seulement les calendriers auxquels vous êtes abonné.",
    "field": "html"
   },
   {
@@ -1755,12 +1653,6 @@
    "field": "html"
   },
   {
-   "id": 377,
-   "en": "Add content: to a search, or tick it in the filters, to find the words written inside your text files and code.",
-   "fr": "Ajoutez content: à une recherche, ou cochez-le dans les filtres, pour trouver les mots écrits dans vos fichiers texte et votre code.",
-   "field": "html"
-  },
-  {
    "id": 378,
    "en": "Servers over SFTP (beta)",
    "fr": "Les serveurs en SFTP (bêta)",
@@ -1938,12 +1830,6 @@
    "id": 411,
    "en": "Plume FEx is young. Here is what it does not do today.",
    "fr": "Plume FEx est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 412,
-   "en": "<b>Inside Word documents and PDFs.</b> Search inside files reads plain text and code, not the inside of Office files or PDFs.",
-   "fr": "<b>L'intérieur des documents Word et des PDF.</b> La recherche dans les fichiers lit le texte et le code, pas l'intérieur des fichiers Office ou des PDF.",
    "field": "html"
   },
   {
@@ -2655,12 +2541,6 @@
    "field": "html"
   },
   {
-   "id": 563,
-   "en": "Runs in the background and starts with Windows.",
-   "fr": "Tourne en arrière-plan et démarre avec Windows.",
-   "field": "html"
-  },
-  {
    "id": 565,
    "en": "Take the tour.",
    "fr": "Faites le tour.",
@@ -2700,12 +2580,6 @@
    "id": 571,
    "en": "<b>No cloud destinations</b> (OneDrive, Google Drive) except through a synced folder.",
    "fr": "<b>Pas de destination cloud</b> (OneDrive, Google Drive), sauf via un dossier synchronisé.",
-   "field": "html"
-  },
-  {
-   "id": 572,
-   "en": "<b>No encryption</b> of the backup itself yet.",
-   "fr": "<b>Pas encore de chiffrement</b> de la sauvegarde elle-même.",
    "field": "html"
   },
   {
@@ -2925,12 +2799,6 @@
    "field": "html"
   },
   {
-   "id": 617,
-   "en": "Minimum and maximum processor state and turbo mode, undoable.",
-   "fr": "État minimum et maximum du processeur et mode turbo, annulables.",
-   "field": "html"
-  },
-  {
    "id": 618,
    "en": "Before and after",
    "fr": "Avant et après",
@@ -3039,237 +2907,9 @@
    "field": "html"
   },
   {
-   "id": 639,
-   "en": "Plume Calendar — your agenda, reminders and subscribed calendars",
-   "fr": "Plume Calendar — votre agenda, vos rappels et vos calendriers abonnés",
-   "field": "text"
-  },
-  {
-   "id": 641,
-   "en": "A calendar that stays on your PC",
-   "fr": "Un agenda qui reste sur votre PC",
-   "field": "html"
-  },
-  {
-   "id": 642,
-   "en": "Lunch with Max tomorrow 12:30.<br><span class=\"grad\">Done.</span>",
-   "fr": "Déjeuner avec Max demain 12h30.<br><span class=\"grad\">C'est noté.</span>",
-   "field": "html"
-  },
-  {
-   "id": 644,
-   "en": "Plume Calendar: its main window.",
-   "fr": "Plume Calendar : sa fenêtre principale.",
-   "field": "text"
-  },
-  {
-   "id": 645,
-   "en": "Quick-add",
-   "fr": "Ajout rapide",
-   "field": "html"
-  },
-  {
-   "id": 647,
-   "en": "Reminders",
-   "fr": "Rappels",
-   "field": "html"
-  },
-  {
-   "id": 648,
-   "en": "with snooze",
-   "fr": "avec rappel ultérieur",
-   "field": "html"
-  },
-  {
-   "id": 649,
-   "en": "Subscriptions",
-   "fr": "Abonnements",
-   "field": "html"
-  },
-  {
-   "id": 650,
-   "en": ".ics links, refreshed hourly",
-   "fr": "liens .ics, actualisés chaque heure",
-   "field": "html"
-  },
-  {
-   "id": 652,
-   "en": "views: month, week, day, agenda",
-   "fr": "vues : mois, semaine, jour, agenda",
-   "field": "html"
-  },
-  {
-   "id": 653,
-   "en": "accounts needed",
-   "fr": "compte nécessaire",
-   "field": "html"
-  },
-  {
-   "id": 654,
-   "en": "works offline",
-   "fr": "fonctionne hors ligne",
-   "field": "html"
-  },
-  {
-   "id": 655,
-   "en": "Drag, drop, done",
-   "fr": "Glissez, déposez, c'est fait",
-   "field": "html"
-  },
-  {
-   "id": 657,
-   "en": "Everything an event needs",
-   "fr": "Tout ce qu'il faut",
-   "field": "html"
-  },
-  {
-   "id": 658,
-   "en": "Time or all day, location, notes, colour, calendar, reminder, and repeats: daily, weekly on chosen days, monthly, yearly, until a date or a count.",
-   "fr": "Heure ou journée, lieu, notes, couleur, calendrier, rappel, et répétitions : chaque jour, chaque semaine les jours choisis, chaque mois, chaque année, jusqu'à une date ou un nombre.",
-   "field": "html"
-  },
-  {
-   "id": 659,
-   "en": "What's coming",
-   "fr": "Ce qui arrive",
-   "field": "html"
-  },
-  {
-   "id": 661,
-   "en": "Subscribe by link",
-   "fr": "S'abonner par lien",
-   "field": "html"
-  },
-  {
-   "id": 662,
-   "en": "Any .ics address, read-only, refreshed every hour, with its colour.",
-   "fr": "N'importe quelle adresse .ics, en lecture seule, actualisée chaque heure, avec sa couleur.",
-   "field": "html"
-  },
-  {
-   "id": 663,
-   "en": "Import and export",
-   "fr": "Importer et exporter",
-   "field": "html"
-  },
-  {
-   "id": 664,
-   "en": ".ics files in and out, from any other calendar.",
-   "fr": "Des fichiers .ics en entrée et en sortie, de n'importe quel autre agenda.",
-   "field": "html"
-  },
-  {
-   "id": 665,
-   "en": "Time zones",
-   "fr": "Fuseaux horaires",
-   "field": "html"
-  },
-  {
-   "id": 666,
-   "en": "Events keep their time zone and show in yours.",
-   "fr": "Les événements gardent leur fuseau et s'affichent dans le vôtre.",
-   "field": "html"
-  },
-  {
-   "id": 667,
-   "en": "A popup near the clock or a Windows notification, with snooze.",
-   "fr": "Une fenêtre près de l'horloge ou une notification Windows, avec rappel ultérieur.",
-   "field": "html"
-  },
-  {
-   "id": 668,
-   "en": "Keyboard",
-   "fr": "Clavier",
-   "field": "html"
-  },
-  {
-   "id": 669,
-   "en": "M, W, D, A for the views, N for a new event, arrows to move.",
-   "fr": "M, W, D, A pour les vues, N pour un nouvel événement, flèches pour avancer.",
-   "field": "html"
-  },
-  {
-   "id": 670,
-   "en": "Offline first",
-   "fr": "Hors ligne d'abord",
-   "field": "html"
-  },
-  {
-   "id": 671,
-   "en": "Your calendars live on your PC.",
-   "fr": "Vos calendriers vivent sur votre PC.",
-   "field": "html"
-  },
-  {
-   "id": 673,
-   "en": "The week.",
-   "fr": "La semaine.",
-   "field": "html"
-  },
-  {
-   "id": 674,
-   "en": "The month.",
-   "fr": "Le mois.",
-   "field": "html"
-  },
-  {
-   "id": 675,
-   "en": "The agenda.",
-   "fr": "L'agenda.",
-   "field": "html"
-  },
-  {
-   "id": 676,
-   "en": "A new event.",
-   "fr": "Un nouvel événement.",
-   "field": "html"
-  },
-  {
    "id": 677,
    "en": "Light theme.",
    "fr": "Thème clair.",
-   "field": "html"
-  },
-  {
-   "id": 678,
-   "en": "Plume Calendar is young. Here is what it does not do today.",
-   "fr": "Plume Calendar est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 679,
-   "en": "<b>No Google or Outlook sign-in yet.</b> Subscribe to their .ics link meanwhile (read-only).",
-   "fr": "<b>Pas encore de connexion Google ou Outlook.</b> Abonnez-vous à leur lien .ics en attendant (lecture seule).",
-   "field": "html"
-  },
-  {
-   "id": 680,
-   "en": "<b>No invitations</b> to other people.",
-   "fr": "<b>Pas d'invitations</b> à d'autres personnes.",
-   "field": "html"
-  },
-  {
-   "id": 681,
-   "en": "Plume Calendar for Windows",
-   "fr": "Plume Calendar pour Windows",
-   "field": "html"
-  },
-  {
-   "id": 683,
-   "en": "Can I see my Google or Outlook calendar?",
-   "fr": "Puis-je voir mon agenda Google ou Outlook ?",
-   "field": "html"
-  },
-  {
-   "id": 684,
-   "en": "Yes, read-only: copy its secret .ics address from Google or Outlook and subscribe to it in Plume Calendar.",
-   "fr": "Oui, en lecture seule : copiez son adresse .ics secrète depuis Google ou Outlook et abonnez-vous dans Plume Calendar.",
-   "field": "html"
-  },
-  {
-   "id": 685,
-   "en": "Only the calendars you subscribe to. Local calendars never go online.",
-   "fr": "Seulement les calendriers auxquels vous êtes abonné. Les calendriers locaux ne vont jamais en ligne.",
    "field": "html"
   },
   {
@@ -3609,12 +3249,6 @@
    "field": "html"
   },
   {
-   "id": 757,
-   "en": "Number of items, days kept, largest picture; pause anytime.",
-   "fr": "Nombre d'éléments, jours gardés, plus grande image ; pause à tout moment.",
-   "field": "html"
-  },
-  {
    "id": 758,
    "en": "Pictures",
    "fr": "Images",
@@ -3723,12 +3357,6 @@
    "field": "html"
   },
   {
-   "id": 781,
-   "en": "Discord size, in two passes",
-   "fr": "la taille Discord, en deux passes",
-   "field": "html"
-  },
-  {
    "id": 782,
    "en": "Graphics card",
    "fr": "Carte graphique",
@@ -3759,12 +3387,6 @@
    "field": "html"
   },
   {
-   "id": 787,
-   "en": "Discord sizes: 10, 25, 50 MB",
-   "fr": "tailles Discord : 10, 25, 50 Mo",
-   "field": "html"
-  },
-  {
    "id": 788,
    "en": "files overwritten",
    "fr": "fichier écrasé",
@@ -3792,12 +3414,6 @@
    "id": 793,
    "en": "Trim, mute, rotate",
    "fr": "Couper, sans son, pivoter",
-   "field": "html"
-  },
-  {
-   "id": 794,
-   "en": "Keep the part you want, drop the sound, turn a video the right way up.",
-   "fr": "Gardez le passage voulu, retirez le son, remettez une vidéo à l'endroit.",
    "field": "html"
   },
   {
@@ -3894,12 +3510,6 @@
    "id": 811,
    "en": "Plume Convert is young. Here is what it does not do today.",
    "fr": "Plume Convert est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 812,
-   "en": "<b>No video preview</b> while trimming yet: you type the start and end.",
-   "fr": "<b>Pas encore d'aperçu vidéo</b> pour couper : vous tapez le début et la fin.",
    "field": "html"
   },
   {
@@ -4053,21 +3663,9 @@
    "field": "html"
   },
   {
-   "id": 844,
-   "en": "Free or fixed ratios, and a straighten slider.",
-   "fr": "Libre ou à proportions fixes, et un curseur pour redresser.",
-   "field": "html"
-  },
-  {
    "id": 845,
    "en": "Selections and masks",
    "fr": "Sélections et masques",
-   "field": "html"
-  },
-  {
-   "id": 846,
-   "en": "Select, fill, mask, group, align and distribute.",
-   "fr": "Sélectionner, remplir, masquer, grouper, aligner et répartir.",
    "field": "html"
   },
   {
@@ -4275,33 +3873,9 @@
    "field": "html"
   },
   {
-   "id": 891,
-   "en": "From Plume Media",
-   "fr": "Depuis Plume Media",
-   "field": "html"
-  },
-  {
-   "id": 892,
-   "en": "Open in Plume Cut sends your videos and photos straight to a new project.",
-   "fr": "Ouvrir dans Plume Cut envoie vos vidéos et photos dans un nouveau projet.",
-   "field": "html"
-  },
-  {
    "id": 893,
    "en": "Saved as one small file; recent projects on the start page.",
    "fr": "Enregistrés en un petit fichier ; les projets récents sur la page d'accueil.",
-   "field": "html"
-  },
-  {
-   "id": 894,
-   "en": "Light or dark",
-   "fr": "Clair ou sombre",
-   "field": "html"
-  },
-  {
-   "id": 896,
-   "en": "Also: drag files from Explorer or Plume FEx, preview with sound, frame-rate change, and nothing written outside its folders.",
-   "fr": "Et aussi : glisser des fichiers depuis l'Explorateur ou Plume FEx, aperçu avec le son, changement de cadence, et rien d'écrit hors de ses dossiers.",
    "field": "html"
   },
   {
@@ -4827,258 +4401,6 @@
    "field": "html"
   },
   {
-   "id": 1005,
-   "en": "Plume Media — instant photos and a video player",
-   "fr": "Plume Media — des photos instantanées et un lecteur vidéo",
-   "field": "text"
-  },
-  {
-   "id": 1007,
-   "en": "Photos and videos, at once",
-   "fr": "Photos et vidéos, tout de suite",
-   "field": "html"
-  },
-  {
-   "id": 1008,
-   "en": "Double-click.<br><span class=\"grad\">It's already there.</span>",
-   "fr": "Double-clic.<br><span class=\"grad\">Elle est déjà là.</span>",
-   "field": "html"
-  },
-  {
-   "id": 1009,
-   "en": "A 12-megapixel photo is on screen in about half a second, the next ones are ready before you ask, and the timeline stays smooth with thousands of pictures. Videos play with subtitles and pick up where you stopped.",
-   "fr": "Une photo de 12 mégapixels est à l'écran en une demi-seconde environ, les suivantes sont prêtes avant que vous les demandiez, et la chronologie reste fluide avec des milliers d'images. Les vidéos se lisent avec sous-titres et reprennent là où vous vous êtes arrêté.",
-   "field": "html"
-  },
-  {
-   "id": 1010,
-   "en": "Plume Media: its main window.",
-   "fr": "Plume Media : sa fenêtre principale.",
-   "field": "text"
-  },
-  {
-   "id": 1011,
-   "en": "~0.5 s",
-   "fr": "~0,5 s",
-   "field": "html"
-  },
-  {
-   "id": 1012,
-   "en": "a 12 MP photo, from double-click",
-   "fr": "une photo de 12 Mpx, du double-clic",
-   "field": "html"
-  },
-  {
-   "id": 1013,
-   "en": "Lossless rotation",
-   "fr": "Rotation sans perte",
-   "field": "html"
-  },
-  {
-   "id": 1014,
-   "en": "JPEG pixels untouched",
-   "fr": "pixels JPEG intacts",
-   "field": "html"
-  },
-  {
-   "id": 1015,
-   "en": "Resume",
-   "fr": "Reprise",
-   "field": "html"
-  },
-  {
-   "id": 1016,
-   "en": "videos start where you left",
-   "fr": "les vidéos reprennent où vous étiez",
-   "field": "html"
-  },
-  {
-   "id": 1017,
-   "en": "1.1&nbsp;MB",
-   "fr": "1,1&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 1018,
-   "en": "photos and videos, one app",
-   "fr": "photos et vidéos, une appli",
-   "field": "html"
-  },
-  {
-   "id": 1019,
-   "en": "photos in a smooth timeline*",
-   "fr": "photos dans une chronologie fluide*",
-   "field": "html"
-  },
-  {
-   "id": 1020,
-   "en": "0.5&nbsp;s",
-   "fr": "0,5&nbsp;s",
-   "field": "html"
-  },
-  {
-   "id": 1021,
-   "en": "to open a 12 MP photo*",
-   "fr": "pour ouvrir une photo de 12 Mpx*",
-   "field": "html"
-  },
-  {
-   "id": 1022,
-   "en": "accounts or cloud",
-   "fr": "compte ou cloud",
-   "field": "html"
-  },
-  {
-   "id": 1023,
-   "en": "* Measured on our development PC.",
-   "fr": "* Mesuré sur notre PC de développement.",
-   "field": "html"
-  },
-  {
-   "id": 1024,
-   "en": "Your library as a timeline",
-   "fr": "Votre bibliothèque, mois par mois",
-   "field": "html"
-  },
-  {
-   "id": 1026,
-   "en": "Every detail",
-   "fr": "Tous les détails",
-   "field": "html"
-  },
-  {
-   "id": 1028,
-   "en": "A real video player",
-   "fr": "Un vrai lecteur vidéo",
-   "field": "html"
-  },
-  {
-   "id": 1029,
-   "en": "Subtitles (.srt), audio tracks, speed, a preview over the seek bar, and resume where you stopped.",
-   "fr": "Sous-titres (.srt), pistes audio, vitesse, aperçu au-dessus de la barre, et reprise là où vous vous êtes arrêté.",
-   "field": "html"
-  },
-  {
-   "id": 1030,
-   "en": "JPEG photos turn by their orientation tag: the picture itself isn't re-encoded.",
-   "fr": "Les JPEG pivotent par leur indication d'orientation : l'image elle-même n'est pas réencodée.",
-   "field": "html"
-  },
-  {
-   "id": 1031,
-   "en": "Animated GIFs",
-   "fr": "GIF animés",
-   "field": "html"
-  },
-  {
-   "id": 1032,
-   "en": "Played as they should be.",
-   "fr": "Lus comme il faut.",
-   "field": "html"
-  },
-  {
-   "id": 1033,
-   "en": "Slideshow",
-   "fr": "Diaporama",
-   "field": "html"
-  },
-  {
-   "id": 1034,
-   "en": "Full screen, with the delay you choose.",
-   "fr": "En plein écran, avec le délai choisi.",
-   "field": "html"
-  },
-  {
-   "id": 1035,
-   "en": "Open with",
-   "fr": "Ouvrir avec",
-   "field": "html"
-  },
-  {
-   "id": 1036,
-   "en": "Plume Media can be offered in Explorer's Open with menu.",
-   "fr": "Plume Media peut être proposé dans le menu Ouvrir avec de l'Explorateur.",
-   "field": "html"
-  },
-  {
-   "id": 1037,
-   "en": "Ready before you ask",
-   "fr": "Prête avant la demande",
-   "field": "html"
-  },
-  {
-   "id": 1038,
-   "en": "Neighbouring photos are decoded ahead; on-screen thumbnails only are kept.",
-   "fr": "Les photos voisines sont décodées à l'avance ; seules les miniatures visibles sont gardées.",
-   "field": "html"
-  },
-  {
-   "id": 1039,
-   "en": "No account, no cloud, no telemetry.",
-   "fr": "Pas de compte, pas de cloud, pas de télémétrie.",
-   "field": "html"
-  },
-  {
-   "id": 1041,
-   "en": "The timeline.",
-   "fr": "La chronologie.",
-   "field": "html"
-  },
-  {
-   "id": 1042,
-   "en": "A photo with its details.",
-   "fr": "Une photo et ses détails.",
-   "field": "html"
-  },
-  {
-   "id": 1043,
-   "en": "The video player, with subtitles.",
-   "fr": "Le lecteur vidéo, avec sous-titres.",
-   "field": "html"
-  },
-  {
-   "id": 1044,
-   "en": "Plume Media is young. Here is what it does not do today.",
-   "fr": "Plume Media est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 1045,
-   "en": "<b>No editing</b> beyond rotation: no crop or filters yet.",
-   "fr": "<b>Pas de retouche</b> au-delà de la rotation : pas encore de recadrage ni de filtres.",
-   "field": "html"
-  },
-  {
-   "id": 1046,
-   "en": "<b>HEIC, AVIF and RAW</b> need the free codecs from the Microsoft Store.",
-   "fr": "<b>HEIC, AVIF et RAW</b> demandent les codecs gratuits du Microsoft Store.",
-   "field": "html"
-  },
-  {
-   "id": 1047,
-   "en": "Plume Media for Windows",
-   "fr": "Plume Media pour Windows",
-   "field": "html"
-  },
-  {
-   "id": 1049,
-   "en": "Does it change my photos?",
-   "fr": "Modifie-t-il mes photos ?",
-   "field": "html"
-  },
-  {
-   "id": 1051,
-   "en": "Which video formats?",
-   "fr": "Quels formats vidéo ?",
-   "field": "html"
-  },
-  {
-   "id": 1052,
-   "en": "Those Windows plays: MP4, MKV, MOV, AVI, WebM and more, with Media Foundation.",
-   "fr": "Ceux que Windows lit : MP4, MKV, MOV, AVI, WebM et d'autres, avec Media Foundation.",
-   "field": "html"
-  },
-  {
    "id": 1053,
    "en": "Plume Music — your music, YouTube Music and your Spotify playlists",
    "fr": "Plume Music — votre musique, YouTube Music et vos playlists Spotify",
@@ -5101,12 +4423,6 @@
    "en": "Plume Music: its main window.",
    "fr": "Plume Music : sa fenêtre principale.",
    "field": "text"
-  },
-  {
-   "id": 1061,
-   "en": "from click to sound",
-   "fr": "du clic au son",
-   "field": "html"
   },
   {
    "id": 1062,
@@ -5235,12 +4551,6 @@
    "field": "html"
   },
   {
-   "id": 1088,
-   "en": "Start a Jam and send the link, on Discord or anywhere. Everyone hears the same song at the same moment: each Plume Music plays it on its own PC, kept in step by a small server.",
-   "fr": "Lancez une Jam et envoyez le lien, sur Discord ou ailleurs. Tout le monde entend le même titre au même moment : chaque Plume Music le joue sur son propre PC, gardé synchronisé par un petit serveur.",
-   "field": "html"
-  },
-  {
    "id": 1089,
    "en": "Backgrounds that follow the sound",
    "fr": "Des fonds qui suivent le son",
@@ -5304,12 +4614,6 @@
    "id": 1101,
    "en": "No waiting",
    "fr": "Pas d'attente",
-   "field": "html"
-  },
-  {
-   "id": 1102,
-   "en": "A song starts in about 3 seconds, and the next one is fetched while this one plays. Gapless.",
-   "fr": "Un titre démarre en 3 secondes environ, et le suivant est préparé pendant celui-ci. Sans blanc.",
    "field": "html"
   },
   {
@@ -5421,237 +4725,9 @@
    "field": "html"
   },
   {
-   "id": 1130,
-   "en": "No. Plume Music only reads the public page of the playlist you paste. Nothing is signed in, nothing is sent to these services.",
-   "fr": "Non. Plume Music lit seulement la page publique de la playlist collée. Aucune connexion, rien n'est envoyé à ces services.",
-   "field": "html"
-  },
-  {
    "id": 1134,
    "en": "Does everyone in a Jam need Plume Music?",
    "fr": "Faut-il Plume Music à tout le monde dans une Jam ?",
-   "field": "html"
-  },
-  {
-   "id": 1135,
-   "en": "Yes, on Windows. The link opens a page that says how to get it, then joins the Jam.",
-   "fr": "Oui, sur Windows. Le lien ouvre une page qui dit comment l'avoir, puis rejoint la Jam.",
-   "field": "html"
-  },
-  {
-   "id": 1136,
-   "en": "Plume Notepad — Windows Notepad, with tabs and sticky pads",
-   "fr": "Plume Notepad — le Bloc-notes, avec onglets et pense-bêtes",
-   "field": "text"
-  },
-  {
-   "id": 1138,
-   "en": "Replaces Windows Notepad",
-   "fr": "Remplace le Bloc-notes de Windows",
-   "field": "html"
-  },
-  {
-   "id": 1139,
-   "en": "Notepad,<br><span class=\"grad\">done right.</span>",
-   "fr": "Le Bloc-notes,<br><span class=\"grad\">en mieux.</span>",
-   "field": "html"
-  },
-  {
-   "id": 1140,
-   "en": "Tabs, find and replace, line numbers and every encoding, in a window that opens instantly. One switch and Windows opens Plume Notepad wherever it used to open Notepad. And sticky pads that stay on top of everything.",
-   "fr": "Onglets, rechercher-remplacer, numéros de ligne et tous les encodages, dans une fenêtre qui s'ouvre aussitôt. Un interrupteur, et Windows ouvre Plume Notepad partout où il ouvrait le Bloc-notes. Et des pense-bêtes qui restent au-dessus de tout.",
-   "field": "html"
-  },
-  {
-   "id": 1141,
-   "en": "Plume Notepad: its main window.",
-   "fr": "Plume Notepad : sa fenêtre principale.",
-   "field": "text"
-  },
-  {
-   "id": 1142,
-   "en": "Sticky pads",
-   "fr": "Pense-bêtes",
-   "field": "html"
-  },
-  {
-   "id": 1143,
-   "en": "always on top, Ctrl+Alt+N",
-   "fr": "toujours devant, Ctrl+Alt+N",
-   "field": "html"
-  },
-  {
-   "id": 1144,
-   "en": "33 MB in 0.1 s",
-   "fr": "33 Mo en 0,1 s",
-   "field": "html"
-  },
-  {
-   "id": 1145,
-   "en": "300,000 lines, still smooth",
-   "fr": "300 000 lignes, toujours fluide",
-   "field": "html"
-  },
-  {
-   "id": 1146,
-   "en": "Nothing lost",
-   "fr": "Rien de perdu",
-   "field": "html"
-  },
-  {
-   "id": 1147,
-   "en": "unsaved tabs come back",
-   "fr": "les onglets non enregistrés reviennent",
-   "field": "html"
-  },
-  {
-   "id": 1149,
-   "en": "0.1&nbsp;s",
-   "fr": "0,1&nbsp;s",
-   "field": "html"
-  },
-  {
-   "id": 1150,
-   "en": "to open a 33 MB file",
-   "fr": "pour ouvrir un fichier de 33 Mo",
-   "field": "html"
-  },
-  {
-   "id": 1151,
-   "en": "encodings, detected by itself",
-   "fr": "encodages, détectés seul",
-   "field": "html"
-  },
-  {
-   "id": 1152,
-   "en": "switch to replace Notepad",
-   "fr": "interrupteur pour remplacer le Bloc-notes",
-   "field": "html"
-  },
-  {
-   "id": 1153,
-   "en": "Find and replace, properly",
-   "fr": "Rechercher-remplacer, vraiment",
-   "field": "html"
-  },
-  {
-   "id": 1154,
-   "en": "Match case, whole words or regular expressions, with the number of matches; replace one or all, and undo it in one go.",
-   "fr": "Respecter la casse, mots entiers ou expressions régulières, avec le nombre de résultats ; remplacer un ou tout, et l'annuler d'un coup.",
-   "field": "html"
-  },
-  {
-   "id": 1155,
-   "en": "Little notes that stay on top of every window, in six colours. Ctrl+Alt+N makes a new one from anywhere; they're saved as you type and wait in the tray.",
-   "fr": "De petites notes qui restent au-dessus de toutes les fenêtres, en six couleurs. Ctrl+Alt+N en crée une de partout ; elles s'enregistrent pendant la frappe et attendent près de l'horloge.",
-   "field": "html"
-  },
-  {
-   "id": 1156,
-   "en": "One switch in the settings: Windows then opens Plume Notepad instead of Notepad, everywhere. Turn it off and Notepad is back, exactly as before.",
-   "fr": "Un interrupteur dans les réglages : Windows ouvre alors Plume Notepad à la place du Bloc-notes, partout. Désactivez-le et le Bloc-notes revient, exactement comme avant.",
-   "field": "html"
-  },
-  {
-   "id": 1157,
-   "en": "Tabs that come back",
-   "fr": "Des onglets qui reviennent",
-   "field": "html"
-  },
-  {
-   "id": 1159,
-   "en": "Every encoding",
-   "fr": "Tous les encodages",
-   "field": "html"
-  },
-  {
-   "id": 1161,
-   "en": "Huge files",
-   "fr": "D'énormes fichiers",
-   "field": "html"
-  },
-  {
-   "id": 1162,
-   "en": "A 33 MB log with 300,000 lines opens in 0.1 s and scrolls smoothly.",
-   "fr": "Un journal de 33 Mo et 300 000 lignes s'ouvre en 0,1 s et défile sans à-coups.",
-   "field": "html"
-  },
-  {
-   "id": 1163,
-   "en": "Line numbers and wrap",
-   "fr": "Numéros de ligne et retour",
-   "field": "html"
-  },
-  {
-   "id": 1167,
-   "en": "It follows Windows, or your choice. Fixed-width or sans-serif font.",
-   "fr": "Il suit Windows, ou votre choix. Police à chasse fixe ou sans empattement.",
-   "field": "html"
-  },
-  {
-   "id": 1169,
-   "en": "Find and replace.",
-   "fr": "Rechercher et remplacer.",
-   "field": "html"
-  },
-  {
-   "id": 1170,
-   "en": "Light, in French.",
-   "fr": "En clair, en français.",
-   "field": "html"
-  },
-  {
-   "id": 1171,
-   "en": "The switch that replaces Windows Notepad.",
-   "fr": "L'interrupteur qui remplace le Bloc-notes.",
-   "field": "html"
-  },
-  {
-   "id": 1172,
-   "en": "A sticky pad.",
-   "fr": "Un pense-bête.",
-   "field": "html"
-  },
-  {
-   "id": 1173,
-   "en": "Plume Notepad is young. Here is what it does not do today.",
-   "fr": "Plume Notepad est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 1175,
-   "en": "<b>Windows 11's Store Notepad</b> may still open from the Start menu: turn off its alias in <i>Settings › Apps › Advanced app settings › App execution aliases</i>.",
-   "fr": "<b>Le Bloc-notes du Store de Windows 11</b> peut encore s'ouvrir depuis le menu Démarrer : coupez son alias dans <i>Paramètres › Applications › Paramètres d'applications avancés › Alias d'exécution</i>.",
-   "field": "html"
-  },
-  {
-   "id": 1176,
-   "en": "Plume Notepad for Windows",
-   "fr": "Plume Notepad pour Windows",
-   "field": "html"
-  },
-  {
-   "id": 1178,
-   "en": "How does it replace Notepad?",
-   "fr": "Comment remplace-t-il le Bloc-notes ?",
-   "field": "html"
-  },
-  {
-   "id": 1179,
-   "en": "When you turn the switch on, Windows asks for your OK once (administrator), then starts Plume Notepad every time something asks for notepad.exe. Turn it off, or remove Plume Notepad, and Windows Notepad is back.",
-   "fr": "Quand vous activez l'interrupteur, Windows demande votre accord une fois (administrateur), puis lance Plume Notepad chaque fois que quelque chose demande notepad.exe. Désactivez-le, ou retirez Plume Notepad, et le Bloc-notes de Windows revient.",
-   "field": "html"
-  },
-  {
-   "id": 1180,
-   "en": "Where are my unsaved notes?",
-   "fr": "Où sont mes notes non enregistrées ?",
-   "field": "html"
-  },
-  {
-   "id": 1181,
-   "en": "On your PC only, in %LOCALAPPDATA%\\Plume\\Notepad, saved while you type.",
-   "fr": "Sur votre PC seulement, dans %LOCALAPPDATA%\\Plume\\Notepad, enregistrées pendant la frappe.",
    "field": "html"
   },
   {
@@ -5781,15 +4857,9 @@
    "field": "html"
   },
   {
-   "id": 1208,
-   "en": "CSV import",
-   "fr": "Import CSV",
-   "field": "html"
-  },
-  {
    "id": 1210,
    "en": "Encrypted backups",
-   "fr": "Sauvegardes chiffrées",
+   "fr": "Des sauvegardes chiffrées",
    "field": "html"
   },
   {
@@ -5880,450 +4950,6 @@
    "id": 1227,
    "en": "Nothing. Plume Passwords makes no network connection.",
    "fr": "Rien. Plume Passwords n'ouvre aucune connexion réseau.",
-   "field": "html"
-  },
-  {
-   "id": 1228,
-   "en": "Plume PDF — read, annotate, sign and merge PDFs",
-   "fr": "Plume PDF — lisez, annotez, signez et fusionnez vos PDF",
-   "field": "text"
-  },
-  {
-   "id": 1230,
-   "en": "Everything you do with PDFs",
-   "fr": "Tout ce qu'on fait avec un PDF",
-   "field": "html"
-  },
-  {
-   "id": 1231,
-   "en": "Read it. Sign it.<br><span class=\"grad\">Send it back.</span>",
-   "fr": "Lisez. Signez.<br><span class=\"grad\">Renvoyez.</span>",
-   "field": "html"
-  },
-  {
-   "id": 1232,
-   "en": "Open a PDF, search it, highlight what matters, add a note, sign where it says Sign here. Merge a few files, reorder the pages, split one in two. Saved as real PDF annotations, so every reader shows them.",
-   "fr": "Ouvrez un PDF, cherchez dedans, surlignez l'important, ajoutez une note, signez là où il faut. Fusionnez quelques fichiers, réordonnez les pages, coupez-en un en deux. Enregistré en vraies annotations PDF, visibles dans tous les lecteurs.",
-   "field": "html"
-  },
-  {
-   "id": 1233,
-   "en": "Plume PDF: its main window.",
-   "fr": "Plume PDF : sa fenêtre principale.",
-   "field": "text"
-  },
-  {
-   "id": 1234,
-   "en": "Your signature",
-   "fr": "Votre signature",
-   "field": "html"
-  },
-  {
-   "id": 1235,
-   "en": "drawn once, placed anywhere",
-   "fr": "dessinée une fois, placée partout",
-   "field": "html"
-  },
-  {
-   "id": 1236,
-   "en": "Merge, split, reorder",
-   "fr": "Fusionner, découper, réordonner",
-   "field": "html"
-  },
-  {
-   "id": 1237,
-   "en": "drag the thumbnails",
-   "fr": "glissez les miniatures",
-   "field": "html"
-  },
-  {
-   "id": 1238,
-   "en": "saving the original asks first",
-   "fr": "enregistrer l'original demande d'abord",
-   "field": "html"
-  },
-  {
-   "id": 1240,
-   "en": "ways to annotate: highlight, note, ink, text, signature, forms",
-   "fr": "façons d'annoter : surligner, note, dessin, texte, signature, formulaires",
-   "field": "html"
-  },
-  {
-   "id": 1241,
-   "en": "page edits: merge, split, reorder, rotate, extract",
-   "fr": "retouches de pages : fusionner, découper, réordonner, pivoter, extraire",
-   "field": "html"
-  },
-  {
-   "id": 1242,
-   "en": "Annotate and sign",
-   "fr": "Annoter et signer",
-   "field": "html"
-  },
-  {
-   "id": 1244,
-   "en": "Search and read",
-   "fr": "Chercher et lire",
-   "field": "html"
-  },
-  {
-   "id": 1246,
-   "en": "Pages, your way",
-   "fr": "Les pages, à votre façon",
-   "field": "html"
-  },
-  {
-   "id": 1247,
-   "en": "Merge files, split by ranges, drag thumbnails to reorder, rotate, delete, extract to a new file.",
-   "fr": "Fusionnez des fichiers, découpez par plages, glissez les miniatures pour réordonner, faites pivoter, supprimez, extrayez dans un nouveau fichier.",
-   "field": "html"
-  },
-  {
-   "id": 1248,
-   "en": "Forms",
-   "fr": "Formulaires",
-   "field": "html"
-  },
-  {
-   "id": 1249,
-   "en": "Fill text fields and tick boxes.",
-   "fr": "Remplissez les champs et cochez les cases.",
-   "field": "html"
-  },
-  {
-   "id": 1250,
-   "en": "Protected PDFs",
-   "fr": "PDF protégés",
-   "field": "html"
-  },
-  {
-   "id": 1252,
-   "en": "Safe saving",
-   "fr": "Enregistrement sûr",
-   "field": "html"
-  },
-  {
-   "id": 1254,
-   "en": "Dark pages",
-   "fr": "Pages sombres",
-   "field": "html"
-  },
-  {
-   "id": 1255,
-   "en": "Read white pages as dark ones.",
-   "fr": "Lisez des pages blanches en sombre.",
-   "field": "html"
-  },
-  {
-   "id": 1256,
-   "en": "Where you left",
-   "fr": "Là où vous étiez",
-   "field": "html"
-  },
-  {
-   "id": 1257,
-   "en": "Each file reopens at its last page.",
-   "fr": "Chaque fichier se rouvre à sa dernière page.",
-   "field": "html"
-  },
-  {
-   "id": 1258,
-   "en": "Print",
-   "fr": "Imprimer",
-   "field": "html"
-  },
-  {
-   "id": 1259,
-   "en": "With Windows' print dialog.",
-   "fr": "Avec la boîte d'impression de Windows.",
-   "field": "html"
-  },
-  {
-   "id": 1261,
-   "en": "Reading, with thumbnails.",
-   "fr": "La lecture, avec les miniatures.",
-   "field": "html"
-  },
-  {
-   "id": 1262,
-   "en": "A highlight, a note and a signature.",
-   "fr": "Un surlignage, une note et une signature.",
-   "field": "html"
-  },
-  {
-   "id": 1263,
-   "en": "Search, every hit highlighted.",
-   "fr": "La recherche, chaque résultat surligné.",
-   "field": "html"
-  },
-  {
-   "id": 1264,
-   "en": "Pages: reorder, rotate, extract.",
-   "fr": "Les pages : réordonner, pivoter, extraire.",
-   "field": "html"
-  },
-  {
-   "id": 1265,
-   "en": "A form, filled.",
-   "fr": "Un formulaire, rempli.",
-   "field": "html"
-  },
-  {
-   "id": 1266,
-   "en": "Plume PDF is young. Here is what it does not do today.",
-   "fr": "Plume PDF est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 1267,
-   "en": "<b>No editing of the existing text</b> of a PDF.",
-   "fr": "<b>Pas de modification du texte existant</b> d'un PDF.",
-   "field": "html"
-  },
-  {
-   "id": 1268,
-   "en": "<b>No OCR</b> for scanned pages.",
-   "fr": "<b>Pas d'OCR</b> pour les pages scannées.",
-   "field": "html"
-  },
-  {
-   "id": 1269,
-   "en": "Plume PDF for Windows",
-   "fr": "Plume PDF pour Windows",
-   "field": "html"
-  },
-  {
-   "id": 1271,
-   "en": "Will other readers see my notes?",
-   "fr": "Les autres lecteurs verront-ils mes notes ?",
-   "field": "html"
-  },
-  {
-   "id": 1272,
-   "en": "Yes: they're saved as standard PDF annotations, with their own appearance.",
-   "fr": "Oui : elles sont enregistrées en annotations PDF standard, avec leur propre apparence.",
-   "field": "html"
-  },
-  {
-   "id": 1273,
-   "en": "Can it be my default PDF app?",
-   "fr": "Peut-il être mon appli PDF par défaut ?",
-   "field": "html"
-  },
-  {
-   "id": 1274,
-   "en": "Yes: its settings open Windows' Default apps page, where you choose it.",
-   "fr": "Oui : ses réglages ouvrent la page Applications par défaut de Windows, où vous le choisissez.",
-   "field": "html"
-  },
-  {
-   "id": 1275,
-   "en": "Plume Task — see what slows your PC down",
-   "fr": "Plume Task — voyez ce qui ralentit votre PC",
-   "field": "text"
-  },
-  {
-   "id": 1277,
-   "en": "A task manager you can read",
-   "fr": "Un gestionnaire de tâches lisible",
-   "field": "html"
-  },
-  {
-   "id": 1278,
-   "en": "What's slowing you down?<br><span class=\"grad\">Now you know.</span>",
-   "fr": "Qu'est-ce qui ralentit ?<br><span class=\"grad\">Maintenant, vous savez.</span>",
-   "field": "html"
-  },
-  {
-   "id": 1279,
-   "en": "Plume Task groups processes by program, splits apps from background work, and a card names what slows the PC down right now. One click on End task, and it's gone.",
-   "fr": "Plume Task regroupe les processus par programme, sépare les applis du travail en arrière-plan, et une carte nomme ce qui ralentit le PC en ce moment. Un clic sur Fin de tâche, c'est réglé.",
-   "field": "html"
-  },
-  {
-   "id": 1280,
-   "en": "Plume Task: its main window.",
-   "fr": "Plume Task : sa fenêtre principale.",
-   "field": "text"
-  },
-  {
-   "id": 1281,
-   "en": "0.08 %",
-   "fr": "0,08 %",
-   "field": "html"
-  },
-  {
-   "id": 1282,
-   "en": "of the processor, for Plume Task itself",
-   "fr": "du processeur, pour Plume Task lui-même",
-   "field": "html"
-  },
-  {
-   "id": 1283,
-   "en": "5 live graphs",
-   "fr": "5 graphiques en direct",
-   "field": "html"
-  },
-  {
-   "id": 1284,
-   "en": "CPU, memory, disk, network, GPU",
-   "fr": "processeur, mémoire, disque, réseau, carte graphique",
-   "field": "html"
-  },
-  {
-   "id": 1285,
-   "en": "Startup apps",
-   "fr": "Applis au démarrage",
-   "field": "html"
-  },
-  {
-   "id": 1286,
-   "en": "on or off, one switch each",
-   "fr": "activées ou non, un interrupteur chacune",
-   "field": "html"
-  },
-  {
-   "id": 1287,
-   "en": "&lt;&nbsp;0.1&nbsp;%",
-   "fr": "&lt;&nbsp;0,1&nbsp;%",
-   "field": "html"
-  },
-  {
-   "id": 1288,
-   "en": "of the processor it uses itself*",
-   "fr": "du processeur qu'il utilise lui-même*",
-   "field": "html"
-  },
-  {
-   "id": 1289,
-   "en": "live graphs",
-   "fr": "graphiques en direct",
-   "field": "html"
-  },
-  {
-   "id": 1290,
-   "en": "click to end a task",
-   "fr": "clic pour arrêter une tâche",
-   "field": "html"
-  },
-  {
-   "id": 1291,
-   "en": "* Measured over 60 s at the default 1 s refresh, on our development PC (20 logical processors).",
-   "fr": "* Mesuré sur 60 s avec le rafraîchissement par défaut d'1 s, sur notre PC de développement (20 processeurs logiques).",
-   "field": "html"
-  },
-  {
-   "id": 1292,
-   "en": "Grouped by program",
-   "fr": "Regroupé par programme",
-   "field": "html"
-  },
-  {
-   "id": 1293,
-   "en": "Apps first, background processes below, each program with its icon and description. Expand one to see its processes.",
-   "fr": "Les applis d'abord, les processus en arrière-plan ensuite, chaque programme avec son icône et sa description. Dépliez-en un pour voir ses processus.",
-   "field": "html"
-  },
-  {
-   "id": 1294,
-   "en": "Live graphs",
-   "fr": "Graphiques en direct",
-   "field": "html"
-  },
-  {
-   "id": 1296,
-   "en": "Everything that starts with Windows: Run keys, Startup folders and sign-in tasks, each with its switch.",
-   "fr": "Tout ce qui démarre avec Windows : clés Run, dossiers Démarrage et tâches à l'ouverture de session, chacun avec son interrupteur.",
-   "field": "html"
-  },
-  {
-   "id": 1297,
-   "en": "Type a name to filter the list.",
-   "fr": "Tapez un nom pour filtrer la liste.",
-   "field": "html"
-  },
-  {
-   "id": 1298,
-   "en": "Details",
-   "fr": "Détails",
-   "field": "html"
-  },
-  {
-   "id": 1299,
-   "en": "Path, command line, process IDs, start time, open file location.",
-   "fr": "Chemin, ligne de commande, identifiants, heure de démarrage, emplacement du fichier.",
-   "field": "html"
-  },
-  {
-   "id": 1300,
-   "en": "Quiet when minimized",
-   "fr": "Discret réduit",
-   "field": "html"
-  },
-  {
-   "id": 1301,
-   "en": "Minimized, it reads only the few numbers it needs.",
-   "fr": "Réduit, il ne lit que les quelques chiffres utiles.",
-   "field": "html"
-  },
-  {
-   "id": 1302,
-   "en": "Honest about limits",
-   "fr": "Honnête sur ses limites",
-   "field": "html"
-  },
-  {
-   "id": 1304,
-   "en": "Refresh rate",
-   "fr": "Rafraîchissement",
-   "field": "html"
-  },
-  {
-   "id": 1307,
-   "en": "Apps and background processes, grouped.",
-   "fr": "Applis et processus en arrière-plan, regroupés.",
-   "field": "html"
-  },
-  {
-   "id": 1308,
-   "en": "Live performance graphs.",
-   "fr": "Les graphiques de performance en direct.",
-   "field": "html"
-  },
-  {
-   "id": 1309,
-   "en": "Startup apps, one switch each.",
-   "fr": "Les applis au démarrage, un interrupteur chacune.",
-   "field": "html"
-  },
-  {
-   "id": 1310,
-   "en": "Plume Task is young. Here is what it does not do today.",
-   "fr": "Plume Task est jeune. Voici ce qu'il ne fait pas aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 1311,
-   "en": "<b>No services page</b> and no per-process history yet.",
-   "fr": "<b>Pas de page Services</b> ni d'historique par processus pour l'instant.",
-   "field": "html"
-  },
-  {
-   "id": 1312,
-   "en": "Plume Task for Windows",
-   "fr": "Plume Task pour Windows",
-   "field": "html"
-  },
-  {
-   "id": 1314,
-   "en": "Does it replace Windows' Task Manager?",
-   "fr": "Remplace-t-il le Gestionnaire des tâches ?",
-   "field": "html"
-  },
-  {
-   "id": 1315,
-   "en": "It sits next to it. Use Plume Task to see and stop what slows you down; Windows' tool is still there for services and users.",
-   "fr": "Il se met à côté. Utilisez Plume Task pour voir et arrêter ce qui ralentit ; l'outil de Windows reste là pour les services et les utilisateurs.",
    "field": "html"
   },
   {
@@ -6687,63 +5313,15 @@
    "field": "html"
   },
   {
-   "id": 1433,
-   "en": "Also: temporary files skipped, a dated deleted folder, light or dark, eleven languages.",
-   "fr": "Et aussi : fichiers temporaires ignorés, un dossier daté des fichiers retirés, clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
    "id": 1434,
    "en": "Also: graphics card profiles applied at sign-in, processor energy preference and core parking, light or dark, eleven languages.",
    "fr": "Et aussi : profils de carte graphique appliqués à l'ouverture de session, préférence énergie et mise en veille des cœurs du processeur, clair ou sombre, onze langues.",
    "field": "html"
   },
   {
-   "id": 1435,
-   "en": "Also: week numbers, first day of the week, 24h or 12h, light or dark, eleven languages.",
-   "fr": "Et aussi : numéros de semaine, premier jour de la semaine, 24 h ou 12 h, clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1436,
-   "en": "Also: every drive with its free space, USB drives too, light or dark, eleven languages.",
-   "fr": "Et aussi : chaque disque avec sa place libre, clés USB comprises, clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1437,
-   "en": "Also: light or dark, eleven languages.",
-   "fr": "Et aussi : clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1438,
-   "en": "Also: keep or strip metadata, output folder of your choice, light or dark, eleven languages.",
-   "fr": "Et aussi : garder ou retirer les métadonnées, dossier de sortie au choix, clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1440,
-   "en": "Eleven languages, with a shortcuts sheet.",
-   "fr": "Onze langues, avec une fiche des raccourcis.",
-   "field": "html"
-  },
-  {
    "id": 1441,
    "en": "Also: plume-drop.exe file… sends files from a script, received folder of your choice, eleven languages.",
    "fr": "Et aussi : plume-drop.exe fichier… envoie des fichiers depuis un script, dossier de réception au choix, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1442,
-   "en": "Also: sources you can turn on and off, light or dark, eleven languages, starts with Windows.",
-   "fr": "Et aussi : des sources à activer ou non, clair ou sombre, onze langues, démarre avec Windows.",
-   "field": "html"
-  },
-  {
-   "id": 1443,
-   "en": "Also: light or dark, eleven languages, HEIC, AVIF and RAW when Windows has the codec.",
-   "fr": "Et aussi : clair ou sombre, onze langues, HEIC, AVIF et RAW quand Windows a le codec.",
    "field": "html"
   },
   {
@@ -6783,18 +5361,6 @@
    "field": "html"
   },
   {
-   "id": 1450,
-   "en": "Also: albums and artists, liked songs, shuffle and repeat, lyrics you can choose or import, sleep timer, eleven languages.",
-   "fr": "Et aussi : albums et artistes, titres aimés, aléatoire et répétition, paroles à choisir ou à importer, minuteur de veille, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1455,
-   "en": "Also: sort by any column, light or dark, eleven languages.",
-   "fr": "Et aussi : tri par n'importe quelle colonne, clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
    "id": 1456,
    "en": "Also: Windows key, Esc and full screen buttons on the phone, close to the tray, eleven languages.",
    "fr": "Et aussi : touche Windows, Échap et plein écran sur le téléphone, réduction près de l'horloge, onze langues.",
@@ -6805,12 +5371,6 @@
    "en": "Languages other than English and French were translated by AI and may have mistakes. Tell us on <a data-to=\"discord\">Discord</a> or fix them on <a data-to=\"github\">GitHub</a>.",
    "fr": "Les langues autres que le français et l'anglais ont été traduites par IA et peuvent contenir des erreurs. Dites-le-nous sur <a data-to=\"discord\">Discord</a> ou corrigez-les sur <a data-to=\"github\">GitHub</a>.",
    "field": "html"
-  },
-  {
-   "id": 1495,
-   "en": "Six Plume apps, each shown plain and then with Glass on.",
-   "fr": "Six applis Plume, chacune montrée sans verre puis avec le Verre activé.",
-   "field": "text"
   },
   {
    "id": 1497,
@@ -6921,21 +5481,9 @@
    "field": "html"
   },
   {
-   "id": 1540,
-   "en": "The Today page of Plume Suite: the song playing, the next event, the last backup.",
-   "fr": "La page Aujourd'hui de Plume Suite : le titre en cours, le prochain rendez-vous, la dernière sauvegarde.",
-   "field": "text"
-  },
-  {
    "id": 1541,
    "en": "Today",
    "fr": "Aujourd'hui",
-   "field": "html"
-  },
-  {
-   "id": 1542,
-   "en": "One line per app with something to say: the song playing, your next event, the last backup, a file just received. All read on your PC.",
-   "fr": "Une ligne par appli qui a quelque chose à dire : le titre en cours, votre prochain rendez-vous, la dernière sauvegarde, un fichier reçu. Tout est lu sur votre PC.",
    "field": "html"
   },
   {
@@ -7167,12 +5715,6 @@
    "field": "text"
   },
   {
-   "id": 1599,
-   "en": "Plume Calendar: month, week, day and agenda views, quick-add in plain words, recurring events, reminders and .ics files. Works offline. Free, open source.",
-   "fr": "Plume Calendar : vues mois, semaine, jour et agenda, ajout rapide en mots simples, événements récurrents, rappels, fichiers .ics. Hors ligne. Gratuit.",
-   "field": "text"
-  },
-  {
    "id": 1600,
    "en": "Plume Clean maps what fills each drive, lists the biggest files and suggests safe cleanups, each one explained. Free and open source.",
    "fr": "Plume Clean montre ce qui remplit chaque disque, liste les plus gros fichiers et propose des nettoyages sûrs, chacun expliqué. Gratuit et open source.",
@@ -7209,39 +5751,15 @@
    "field": "text"
   },
   {
-   "id": 1606,
-   "en": "Plume Media opens photos instantly, shows your library as a timeline, rotates JPEGs without loss and plays videos with subtitles. Free and open source.",
-   "fr": "Plume Media ouvre les photos instantanément, montre votre bibliothèque par mois, pivote les JPEG sans perte, lit les vidéos sous-titrées. Gratuit.",
-   "field": "text"
-  },
-  {
    "id": 1607,
    "en": "Plume Music plays your files and any song of YouTube Music, imports your Spotify, Apple Music and Deezer playlists, and shows synced lyrics. Free.",
    "fr": "Plume Music joue vos fichiers et tout YouTube Music, importe vos playlists Spotify, Apple Music et Deezer, et affiche les paroles synchronisées. Gratuit.",
    "field": "text"
   },
   {
-   "id": 1608,
-   "en": "Plume Notepad replaces Windows Notepad: tabs that come back after a restart, regex find and replace, huge files in a blink, sticky pads. Free, open source.",
-   "fr": "Plume Notepad remplace le Bloc-notes de Windows : onglets qui reviennent au redémarrage, rechercher-remplacer par regex, énormes fichiers, pense-bêtes.",
-   "field": "text"
-  },
-  {
    "id": 1609,
    "en": "Plume Passwords keeps your logins, 2FA codes and cards in an encrypted vault on your PC, with auto-type and Windows Hello. Never online. Free, open source.",
    "fr": "Plume Passwords garde identifiants, codes 2FA et cartes dans un coffre chiffré sur votre PC, avec saisie automatique et Windows Hello. Jamais en ligne.",
-   "field": "text"
-  },
-  {
-   "id": 1610,
-   "en": "Plume PDF reads PDFs fast and lets you highlight, add notes, sign, fill forms, merge, split and reorder pages. Native, free and open source.",
-   "fr": "Plume PDF lit les PDF vite et permet de surligner, annoter, signer, remplir des formulaires, fusionner, découper et réordonner les pages. Gratuit.",
-   "field": "text"
-  },
-  {
-   "id": 1611,
-   "en": "Plume Task shows what uses your processor, memory, disk, network and graphics card, with End task, live graphs and startup apps. Free and open source.",
-   "fr": "Plume Task montre ce qui utilise processeur, mémoire, disque, réseau et carte graphique, avec Fin de tâche, graphiques en direct et démarrage. Gratuit.",
    "field": "text"
   },
   {
@@ -7461,12 +5979,6 @@
    "field": "html"
   },
   {
-   "id": 1693,
-   "en": "Only when you rotate one: a JPEG gets a new orientation tag (the picture is untouched); a PNG, TIFF or BMP is rewritten with its colour depth, colour profile and information kept. When a format cannot keep something, Plume Media asks first, and can rotate the picture in the app only.",
-   "fr": "Seulement quand vous en faites pivoter une : un JPEG reçoit une nouvelle indication d'orientation (l'image est intacte) ; un PNG, un TIFF ou un BMP est réécrit en gardant sa profondeur de couleur, son profil de couleur et ses informations. Quand un format ne peut pas tout garder, Plume Media demande d'abord, et peut faire pivoter l'image dans l'appli seulement.",
-   "field": "html"
-  },
-  {
    "id": 1694,
    "en": "Playlists, albums and songs. One link, every song, whatever the length: Plume Music reads the public page as a visitor sees it. Only if an import comes back incomplete does it say how many songs are missing and suggest copying them from Spotify.",
    "fr": "Playlists, albums et titres. Un lien, tous les titres, quelle que soit la longueur : Plume Music lit la page publique comme un visiteur la voit. Seulement si un import revient incomplet, il dit combien de titres manquent et propose de les copier depuis Spotify.",
@@ -7485,33 +5997,9 @@
    "field": "html"
   },
   {
-   "id": 1698,
-   "en": "Changed elsewhere? It asks",
-   "fr": "Modifié ailleurs ? Il demande",
-   "field": "html"
-  },
-  {
-   "id": 1699,
-   "en": "When another program changed an open file, saving asks: keep your text, or reload the file and move yours to a new tab. Nothing is lost, and a file you did not touch reloads by itself.",
-   "fr": "Quand un autre programme a modifié un fichier ouvert, l'enregistrement demande : garder votre texte, ou recharger le fichier et déplacer le vôtre dans un nouvel onglet. Rien n'est perdu, et un fichier que vous n'avez pas touché se recharge tout seul.",
-   "field": "html"
-  },
-  {
-   "id": 1700,
-   "en": "UTF-8 with or without BOM, UTF-16, ANSI; Windows, Unix or mixed line ends, each kept as it was. Text that cannot be read in the PC's own encoding is reported, never changed silently.",
-   "fr": "UTF-8 avec ou sans BOM, UTF-16, ANSI ; fins de ligne Windows, Unix ou mélangées, chacune gardée telle quelle. Un texte illisible dans l'encodage du PC est signalé, jamais modifié en silence.",
-   "field": "html"
-  },
-  {
    "id": 1701,
    "en": "Unlock with your face, fingerprint or PIN once the master password is set. The app says plainly that it is less safe than the master password: a program running under your account could open the vault.",
    "fr": "Déverrouillez avec votre visage, votre empreinte ou votre code PIN une fois le mot de passe maître choisi. L'appli dit clairement que c'est moins sûr que le mot de passe maître : un programme qui tourne sous votre compte pourrait ouvrir le coffre.",
-   "field": "html"
-  },
-  {
-   "id": 1702,
-   "en": "Opens files with a password, and keeps their protection exactly when saved. If it cannot, it asks before saving a copy without protection.",
-   "fr": "Ouvre les fichiers à mot de passe, et garde exactement leur protection à l'enregistrement. Sinon, il demande avant d'enregistrer une copie sans protection.",
    "field": "html"
   },
   {
@@ -7523,13 +6011,7 @@
   {
    "id": 1729,
    "en": "<b>No account sync.</b> Your likes and playlists stay on this PC; a linked phone keeps only the copies it fetched.",
-   "fr": "<b>Pas de synchronisation de compte.</b> Vos titres aimés et playlists restent sur ce PC ; un téléphone associé ne garde que les copies qu'il a récupérées.",
-   "field": "html"
-  },
-  {
-   "id": 1730,
-   "en": "YouTube Music (search, artist pages and sound), YouTube for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. With <i>Settings › Phone</i> on, the songs a linked phone asks for go to it directly or, away from home, through Plume's relay, sealed so that it cannot read them. Your listening history, your Recap and your mixes stay on your PC. No account, no telemetry.",
-   "fr": "YouTube Music (recherche, pages d'artiste et son), YouTube pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Réglages › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Avec <i>Réglages › Téléphone</i> activé, les titres qu'un téléphone associé demande lui sont envoyés directement ou, hors de chez vous, par le relais de Plume, scellés pour qu'il ne puisse pas les lire. Votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de compte, pas de télémétrie.",
+   "fr": "<b>Pas de synchronisation de compte.</b> Vos titres likés et playlists restent sur ce PC ; un téléphone associé ne garde que les copies qu'il a récupérées.",
    "field": "html"
   },
   {
@@ -7587,27 +6069,9 @@
    "field": "html"
   },
   {
-   "id": 1783,
-   "en": "A feather opens Plume Suite",
-   "fr": "Une plume ouvre Plume Suite",
-   "field": "html"
-  },
-  {
-   "id": 1784,
-   "en": "It glows for a moment in the middle of the screen. A click skips it, and Settings › Appearance turns it off.",
-   "fr": "Elle brille un instant au milieu de l'écran. Un clic la passe, et Réglages › Apparence la désactive.",
-   "field": "html"
-  },
-  {
    "id": 1785,
    "en": "One place for what starts with Windows",
    "fr": "Un seul endroit pour le démarrage de Windows",
-   "field": "html"
-  },
-  {
-   "id": 1786,
-   "en": "Plume Suite's Startup and shortcuts page has a switch for every app you installed. Adding one from Plume Task is gone: it is all here.",
-   "fr": "La page Démarrage et raccourcis de Plume Suite a un interrupteur pour chaque application installée. L'ajout depuis Plume Task disparaît : tout est ici.",
    "field": "html"
   },
   {
@@ -7659,28 +6123,10 @@
    "field": "html"
   },
   {
-   "id": 1799,
-   "en": "Your files are played from your PC. For other songs, Plume Music finds them on YouTube Music and plays their audio, fetched with the open-source tool yt-dlp, downloaded when you install Plume Music or the first time it's needed, and installed only when its own release confirms the file.",
-   "fr": "Vos fichiers sont lus depuis votre PC. Pour les autres titres, Plume Music les trouve sur YouTube Music et lit leur son, récupéré avec l'outil open source yt-dlp, téléchargé à l'installation de Plume Music ou la première fois qu'il en a besoin, et installé seulement quand sa propre version publiée confirme le fichier.",
-   "field": "html"
-  },
-  {
-   "id": 1800,
-   "en": "Plume Suite {v}: every app redesigned, and ads blocked from the start",
-   "fr": "Plume Suite {v} : toutes les applis redessinées, et les pubs bloquées dès le départ",
-   "field": "html"
-  },
-  {
    "id": 1801,
    "en": "Plume Suite: every app on one screen, in groups, with a search box.",
    "fr": "Plume Suite : toutes les applis sur un seul écran, par groupes, avec une recherche.",
    "field": "text"
-  },
-  {
-   "id": 1802,
-   "en": "Every app has a new look and most have learned something new. Plume Web blocks ads by itself. Plume Suite updates each app on its own and leaves the others alone. The installer weighs only {size}.",
-   "fr": "Chaque application a une nouvelle apparence, et la plupart ont appris quelque chose. Plume Web bloque les pubs tout seul. Plume Suite met à jour chaque application séparément, sans toucher aux autres. L'installeur ne pèse que {size}.",
-   "field": "html"
   },
   {
    "id": 1803,
@@ -7713,12 +6159,6 @@
    "field": "html"
   },
   {
-   "id": 1808,
-   "en": "A playlist in Plume Music.",
-   "fr": "Une playlist dans Plume Music.",
-   "field": "text"
-  },
-  {
    "id": 1809,
    "en": "Find and sort in your playlists",
    "fr": "Cherchez et triez dans vos playlists",
@@ -7728,24 +6168,6 @@
    "id": 1810,
    "en": "Every playlist has its own search and sort menu. Took out a song by mistake? Undo puts it back, in the queue too.",
    "fr": "Chaque playlist a sa recherche et son menu de tri. Un titre retiré par erreur ? Annuler le remet, dans la file aussi.",
-   "field": "html"
-  },
-  {
-   "id": 1811,
-   "en": "The timeline of Plume Media: photos by month.",
-   "fr": "La chronologie de Plume Media : les photos par mois.",
-   "field": "text"
-  },
-  {
-   "id": 1812,
-   "en": "Your photos, in their own shape",
-   "fr": "Vos photos, dans leur vraie forme",
-   "field": "html"
-  },
-  {
-   "id": 1813,
-   "en": "The timeline no longer crops them, a rail jumps to any month, and you can select several to copy, favorite or delete.",
-   "fr": "La chronologie ne les recadre plus, une réglette mène à n'importe quel mois, et on peut en sélectionner plusieurs pour les copier, les mettre en favoris ou les supprimer.",
    "field": "html"
   },
   {
@@ -7770,24 +6192,6 @@
    "id": 1817,
    "en": "Plume Mail waits a few seconds before a message leaves, so you can take it back. Archive it or move it to a folder with a right-click.",
    "fr": "Plume Mail attend quelques secondes avant qu'un message parte, pour que vous puissiez le reprendre. Archivez-le ou déplacez-le d'un clic droit.",
-   "field": "html"
-  },
-  {
-   "id": 1818,
-   "en": "Every app made safer",
-   "fr": "Toutes les applications plus sûres",
-   "field": "html"
-  },
-  {
-   "id": 1819,
-   "en": "Every app was read again, line by line, to protect your data better. If Plume Notepad replaces Windows Notepad on your PC, turn that switch on once more in its settings.",
-   "fr": "Chaque application a été relue ligne par ligne pour mieux protéger vos données. Si Plume Notepad remplace le Bloc-notes de Windows sur votre PC, réactivez cet interrupteur dans ses réglages.",
-   "field": "html"
-  },
-  {
-   "id": 1820,
-   "en": "Quick-add in plain words, in eleven languages.",
-   "fr": "Ajout rapide en mots simples, en onze langues.",
    "field": "html"
   },
   {
@@ -7860,12 +6264,6 @@
    "id": 1832,
    "en": "Ctrl+K for everything, a web search too. In the address bar: calculations, conversions, and Tab to search YouTube, Wikipedia, Amazon… directly.",
    "fr": "Ctrl+K pour tout faire, chercher sur le web aussi. Dans la barre d'adresse : calculs, conversions, et Tab pour chercher directement sur YouTube, Wikipédia, Amazon…",
-   "field": "html"
-  },
-  {
-   "id": 1833,
-   "en": "Also: Glass, your default browser in one click, adaptive tint, new tab widgets, custom CSS per site, Zen and compact modes, QR codes, a task manager. Every feature can be switched off, and costs nothing once it is.",
-   "fr": "Et aussi : le Verre, navigateur par défaut en un clic, teinte adaptative, widgets de la nouvelle page, CSS par site, modes zen et compact, QR codes, gestionnaire de tâches. Chaque fonction se coupe, et ne coûte rien une fois coupée.",
    "field": "html"
   },
   {
@@ -8031,36 +6429,6 @@
    "field": "html"
   },
   {
-   "id": 1863,
-   "en": "Type it the way you'd say it: Plume Calendar shows what it understood, and it's in your week. Drag to create, move and resize. Recurring events, reminders, several calendars, and the calendars you subscribe to: school, sports, public holidays.",
-   "fr": "Tapez-le comme vous le diriez : Plume Calendar montre ce qu'il a compris, et c'est dans votre semaine. Glissez pour créer, déplacer et redimensionner. Événements récurrents, rappels, plusieurs calendriers, et ceux auxquels vous êtes abonné : école, sport, jours fériés.",
-   "field": "html"
-  },
-  {
-   "id": 1864,
-   "en": "in eleven languages",
-   "fr": "en onze langues",
-   "field": "html"
-  },
-  {
-   "id": 1865,
-   "en": "Drag on the grid to create, drag an event to move it, pull its edge to resize. Ctrl+D copies it. A recurring event asks: this one or all?",
-   "fr": "Glissez sur la grille pour créer, glissez un événement pour le déplacer, tirez son bord pour le redimensionner. Ctrl+D le duplique. Un événement récurrent demande : celui-ci ou tous ?",
-   "field": "html"
-  },
-  {
-   "id": 1866,
-   "en": "Your next event is always in view beside the calendar. The agenda lists the days ahead, and T jumps to today.",
-   "fr": "Votre prochain événement est toujours visible à côté du calendrier. L'agenda liste les jours à venir, et T revient à aujourd'hui.",
-   "field": "html"
-  },
-  {
-   "id": 1867,
-   "en": "Run it: Plume Suite opens. Click Install next to Plume Calendar. No admin rights needed.",
-   "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Calendar. Sans droits administrateur.",
-   "field": "html"
-  },
-  {
    "id": 1868,
    "en": "kinds of suggestions, each explained",
    "fr": "sortes de suggestions, chacune expliquée",
@@ -8136,12 +6504,6 @@
    "id": 1880,
    "en": "Not those copied from a password manager: they are marked private, and Plume Clipboard skips them. Anything else that looks like a password is hidden, then removed after an hour unless you pin it. You can also ignore any app by name.",
    "fr": "Pas ceux copiés depuis un gestionnaire : ils sont marqués privés, et Plume Clipboard les ignore. Ce qui ressemble à un mot de passe sans venir de là est masqué, puis retiré au bout d'une heure, sauf si vous l'épinglez. Vous pouvez aussi ignorer n'importe quelle appli par son nom.",
-   "field": "html"
-  },
-  {
-   "id": 1881,
-   "en": "Drop a video, a song or a picture, pick what you want among the choices that fit it, and it's converted next to the original. Videos fit Discord's 10, 25 or 50 MB in two passes, phones get a file they play, and nothing is ever overwritten.",
-   "fr": "Déposez une vidéo, un son ou une image, choisissez parmi ce qui lui convient, et il est converti à côté de l'original. Les vidéos tiennent dans les 10, 25 ou 50 Mo de Discord en deux passes, les téléphones reçoivent un fichier qu'ils lisent, et rien n'est jamais écrasé.",
    "field": "html"
   },
   {
@@ -8265,12 +6627,6 @@
    "field": "html"
   },
   {
-   "id": 1902,
-   "en": "Type a folder's path or a web address and Enter opens it. The last line searches the web, only if you pick it.",
-   "fr": "Tapez le chemin d'un dossier ou une adresse web et Entrée l'ouvre. La dernière ligne cherche sur le web, seulement si vous la choisissez.",
-   "field": "html"
-  },
-  {
    "id": 1903,
    "en": "Actions, with Tab",
    "fr": "Des actions, avec Tab",
@@ -8286,24 +6642,6 @@
    "id": 1905,
    "en": "Run it: Plume Suite opens. Click Install next to Plume Launcher. No admin rights needed.",
    "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Launcher. Sans droits administrateur.",
-   "field": "html"
-  },
-  {
-   "id": 1906,
-   "en": "Your photos in their own shape, by month, with a rail that jumps to any month. Select several to copy, favorite or delete.",
-   "fr": "Vos photos dans leur vraie forme, par mois, avec une réglette qui mène à n'importe quel mois. Sélectionnez-en plusieurs pour les copier, les mettre en favoris ou les supprimer.",
-   "field": "html"
-  },
-  {
-   "id": 1907,
-   "en": "Zoom where the pointer is, 100% in one key, the neighbouring photos in a strip, and the camera, exposure, date and place in the info panel.",
-   "fr": "Zoom là où est le pointeur, 100 % d'une touche, les photos voisines dans une bande, et l'appareil, l'exposition, la date et le lieu dans le volet d'infos.",
-   "field": "html"
-  },
-  {
-   "id": 1908,
-   "en": "Run it: Plume Suite opens. Click Install next to Plume Media. No admin rights needed.",
-   "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Media. Sans droits administrateur.",
    "field": "html"
   },
   {
@@ -8349,48 +6687,6 @@
    "field": "html"
   },
   {
-   "id": 1916,
-   "en": "Close it, restart the PC: your tabs, even unsaved ones, are where you left them. Ctrl+Shift+T reopens a tab you closed.",
-   "fr": "Fermez-le, redémarrez le PC : vos onglets, même non enregistrés, sont là où vous les avez laissés. Ctrl+Maj+T rouvre un onglet fermé.",
-   "field": "html"
-  },
-  {
-   "id": 1917,
-   "en": "Turn them on or off, with a status bar that shows line, column, number of words and encoding.",
-   "fr": "À activer ou non, avec une barre d'état qui montre ligne, colonne, nombre de mots et encodage.",
-   "field": "html"
-  },
-  {
-   "id": 1918,
-   "en": "Lines, from the keyboard",
-   "fr": "Les lignes, au clavier",
-   "field": "html"
-  },
-  {
-   "id": 1919,
-   "en": "Ctrl+G goes to a line. Alt+Up or Down moves the selected lines.",
-   "fr": "Ctrl+G va à une ligne. Alt+Haut ou Bas déplace les lignes choisies.",
-   "field": "html"
-  },
-  {
-   "id": 1920,
-   "en": "Also: your recent files, printing, drag and drop, file types in Windows' Default apps, eleven languages.",
-   "fr": "Et aussi : vos fichiers récents, l'impression, le glisser-déposer, types de fichiers dans les Applications par défaut de Windows, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1921,
-   "en": "<b>No syntax highlighting</b> and no spell check.",
-   "fr": "<b>Pas de coloration du code</b> ni de correcteur d'orthographe.",
-   "field": "html"
-  },
-  {
-   "id": 1922,
-   "en": "Run it: Plume Suite opens. Click Install next to Plume Notepad. No admin rights needed.",
-   "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Notepad. Sans droits administrateur.",
-   "field": "html"
-  },
-  {
    "id": 1923,
    "en": "Each login can hold its 2FA code, with its countdown, added from a picture of the QR code if you like. It also shows how safe it is. Favorites, folders, tags and search keep a big vault tidy.",
    "fr": "Chaque identifiant peut porter son code 2FA, avec son compte à rebours, ajouté depuis une image du QR code si vous voulez. Il montre aussi s'il est sûr. Favoris, dossiers, étiquettes et recherche gardent un gros coffre en ordre.",
@@ -8403,12 +6699,6 @@
    "field": "html"
   },
   {
-   "id": 1925,
-   "en": "Bring logins from Chrome, Edge, Brave, Opera, Firefox, Bitwarden or Plume Web; duplicates are skipped.",
-   "fr": "Reprenez les identifiants de Chrome, Edge, Brave, Opera, Firefox, Bitwarden ou Plume Web ; les doublons sont ignorés.",
-   "field": "html"
-  },
-  {
    "id": 1926,
    "en": "Also: copying from the list with the keyboard, cards with the number hidden until you ask, secure notes, light or dark, eleven languages.",
    "fr": "Et aussi : copie au clavier depuis la liste, cartes au numéro masqué jusqu'à ce que vous le demandiez, notes sécurisées, clair ou sombre, onze langues.",
@@ -8418,60 +6708,6 @@
    "id": 1927,
    "en": "Run it: Plume Suite opens. Click Install next to Plume Passwords. No admin rights needed.",
    "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Passwords. Sans droits administrateur.",
-   "field": "html"
-  },
-  {
-   "id": 1928,
-   "en": "Each tool has its name, with its colours, pen widths and text sizes beside it: highlights that snap to the text, notes, ink, text, and your signature, drawn once and kept.",
-   "fr": "Chaque outil a son nom, avec ses couleurs, ses épaisseurs et ses tailles de texte à côté : surlignages qui suivent le texte, notes, dessin, texte, et votre signature, dessinée une fois et gardée.",
-   "field": "html"
-  },
-  {
-   "id": 1929,
-   "en": "Search with every hit highlighted, select and copy text, the outline, thumbnails, zoom, fit width or page, and dark pages at night.",
-   "fr": "Recherche avec chaque résultat surligné, sélection et copie du texte, sommaire, miniatures, zoom, largeur ou page, et des pages sombres le soir.",
-   "field": "html"
-  },
-  {
-   "id": 1930,
-   "en": "Save as a new file; replacing the original always asks, and so does closing with changes not saved.",
-   "fr": "Enregistrez sous un nouveau fichier ; remplacer l'original demande toujours, et fermer avec des modifications non enregistrées aussi.",
-   "field": "html"
-  },
-  {
-   "id": 1931,
-   "en": "Also: several files in tabs, drag a file on the window, undo and redo, light or dark, eleven languages.",
-   "fr": "Et aussi : plusieurs fichiers en onglets, glissez un fichier sur la fenêtre, annuler et rétablir, clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
-   "id": 1932,
-   "en": "Run it: Plume Suite opens. Click Install next to Plume PDF. No admin rights needed.",
-   "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume PDF. Sans droits administrateur.",
-   "field": "html"
-  },
-  {
-   "id": 1933,
-   "en": "Processor, memory, disk, network and graphics card, over the last minute, with the numbers that matter under each graph.",
-   "fr": "Processeur, mémoire, disque, réseau et carte graphique sur la dernière minute, avec les chiffres utiles sous chaque graphique.",
-   "field": "html"
-  },
-  {
-   "id": 1934,
-   "en": "Programs it can't end say so, and it can restart as administrator.",
-   "fr": "Les programmes qu'il ne peut arrêter le disent, et il peut redémarrer en administrateur.",
-   "field": "html"
-  },
-  {
-   "id": 1935,
-   "en": "Every half second, every second or every two seconds, or paused.",
-   "fr": "Toutes les demi-secondes, chaque seconde ou toutes les deux secondes, ou en pause.",
-   "field": "html"
-  },
-  {
-   "id": 1936,
-   "en": "Run it: Plume Suite opens. Click Install next to Plume Task. No admin rights needed.",
-   "fr": "Lancez-le : Plume Suite s'ouvre. Cliquez sur Installer à côté de Plume Task. Sans droits administrateur.",
    "field": "html"
   },
   {
@@ -8505,18 +6741,6 @@
    "field": "html"
   },
   {
-   "id": 1942,
-   "en": "The apps in Plume Suite: an Update button on the one that has a newer version, and its menu.",
-   "fr": "Les applications dans Plume Suite : un bouton Mettre à jour sur celle qui a une version plus récente, et son menu.",
-   "field": "text"
-  },
-  {
-   "id": 1943,
-   "en": "The menu of each app shows its version, and its tile an Update button when there is a newer one, for this app alone. An app that did not change is left alone: nothing to restart.",
-   "fr": "Le menu de chaque application montre sa version, et sa tuile un bouton Mettre à jour s'il y en a une plus récente, pour elle seule. Celle qui n'a pas changé ne bouge pas : rien à relancer.",
-   "field": "html"
-  },
-  {
    "id": 1944,
    "en": "The Ctrl+Shift+V panel.",
    "fr": "Le panneau Ctrl+Maj+V.",
@@ -8547,12 +6771,6 @@
    "field": "html"
   },
   {
-   "id": 1954,
-   "en": "2.2 MB",
-   "fr": "2,2 Mo",
-   "field": "html"
-  },
-  {
    "id": 1956,
    "en": "1.5 MB",
    "fr": "1,5 Mo",
@@ -8562,18 +6780,6 @@
    "id": 1957,
    "en": "1.4 MB",
    "fr": "1,4 Mo",
-   "field": "html"
-  },
-  {
-   "id": 1958,
-   "en": "2.2&nbsp;MB",
-   "fr": "2,2&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 1962,
-   "en": "Open a photo to crop, straighten, adjust and give it a look, or start a story, a post or a thumbnail from a template. Layers, text effects and a one-click background remover, in an app that weighs 1.5 MB.",
-   "fr": "Ouvrez une photo pour la recadrer, la redresser, la régler et lui donner un style, ou partez d'un modèle de story, de post ou de miniature. Calques, effets de texte et détourage en un clic, dans une appli de 1,5 Mo.",
    "field": "html"
   },
   {
@@ -8589,27 +6795,9 @@
    "field": "html"
   },
   {
-   "id": 1971,
-   "en": "Plume Suite is 21 ultra-light apps for Windows, written in Rust: a browser, a file explorer, a music player, a password vault and more. Free, open source.",
-   "fr": "Plume Suite : 21 applications ultra-légères pour Windows, écrites en Rust. Navigateur, explorateur, lecteur de musique, coffre de mots de passe. Gratuites.",
-   "field": "text"
-  },
-  {
    "id": 1972,
    "en": "Freeze the screen, draw on it, copy. Records video too.",
    "fr": "Figez l'écran, dessinez dessus, copiez. Filme aussi.",
-   "field": "html"
-  },
-  {
-   "id": 1973,
-   "en": "A browser, a file explorer, a music player, your mail, a password vault, files between PC and phone, and 15 more. Native Windows apps written in Rust that open instantly and keep your data on your PC.",
-   "fr": "Un navigateur, un explorateur de fichiers, un lecteur de musique, vos e-mails, un coffre de mots de passe, vos fichiers entre PC et téléphone, et 15 autres. Des applis Windows natives écrites en Rust, qui s'ouvrent tout de suite et gardent vos données sur votre PC.",
-   "field": "html"
-  },
-  {
-   "id": 1974,
-   "en": "21 apps",
-   "fr": "21 applis",
    "field": "html"
   },
   {
@@ -8617,12 +6805,6 @@
    "en": "An area of the frozen screen in Plume Snap, with an arrow, a box, a hidden number and the tools beside it.",
    "fr": "Une zone de l'écran figé dans Plume Snap, avec une flèche, un cadre, un numéro masqué et les outils à côté.",
    "field": "text"
-  },
-  {
-   "id": 1977,
-   "en": "A new app: Plume Snap",
-   "fr": "Une nouvelle application : Plume Snap",
-   "field": "html"
   },
   {
    "id": 1978,
@@ -8634,18 +6816,6 @@
    "id": 1979,
    "en": "3 apps",
    "fr": "3 applis",
-   "field": "html"
-  },
-  {
-   "id": 1980,
-   "en": "for all 21 apps and Plume Suite, together.",
-   "fr": "pour les 21 applis et Plume Suite, ensemble.",
-   "field": "html"
-  },
-  {
-   "id": 1981,
-   "en": "A family of 21 small Windows apps that share one look and one way of working, from a browser and a file explorer to a music player, a password vault and files between your PC and your phone. They are written in Rust, free and open source.",
-   "fr": "Une famille de 21 petites applications Windows qui partagent le même style et les mêmes habitudes, d'un navigateur et d'un explorateur à un lecteur de musique, un coffre de mots de passe et vos fichiers entre PC et téléphone. Elles sont écrites en Rust, gratuites et open source.",
    "field": "html"
   },
   {
@@ -8961,42 +7131,6 @@
    "field": "html"
   },
   {
-   "id": 2034,
-   "en": "47&nbsp;MB",
-   "fr": "47 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2035,
-   "en": "7.8 MB",
-   "fr": "7,8 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2036,
-   "en": "3.7 MB",
-   "fr": "3,7 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2037,
-   "en": "2.9 MB",
-   "fr": "2,9 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2038,
-   "en": "2.6 MB",
-   "fr": "2,6 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2039,
-   "en": "2.3 MB",
-   "fr": "2,3 Mo",
-   "field": "html"
-  },
-  {
    "id": 2040,
    "en": "1.8 MB",
    "fr": "1,8 Mo",
@@ -9009,69 +7143,9 @@
    "field": "html"
   },
   {
-   "id": 2042,
-   "en": "2.3&nbsp;MB",
-   "fr": "2,3&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2043,
-   "en": "One file: PlumeSetup.exe (12.8&nbsp;MB).",
-   "fr": "Un seul fichier : PlumeSetup.exe (12,8 Mo).",
-   "field": "html"
-  },
-  {
-   "id": 2044,
-   "en": "Plume FEx is a file explorer built for speed. Folders open in a few milliseconds, and the search box finds any file on your PC while you type. No web engine inside: one 3.7&nbsp;MB program.",
-   "fr": "Plume FEx est un explorateur de fichiers pensé pour la vitesse. Les dossiers s'ouvrent en quelques millisecondes, et la recherche trouve n'importe quel fichier de votre PC pendant que vous tapez. Aucun moteur web à l'intérieur : un seul programme de 3,7 Mo.",
-   "field": "html"
-  },
-  {
-   "id": 2045,
-   "en": "3.7&nbsp;MB",
-   "fr": "3,7 Mo",
-   "field": "html"
-  },
-  {
    "id": 2046,
    "en": "1.3&nbsp;MB",
    "fr": "1,3&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2047,
-   "en": "A video editor in 1.5 MB",
-   "fr": "Un éditeur vidéo en 1,5 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2048,
-   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 7.8&nbsp;MB.",
-   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 7,8&nbsp;Mo.",
-   "field": "html"
-  },
-  {
-   "id": 2049,
-   "en": "7.8&nbsp;MB",
-   "fr": "7,8&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2050,
-   "en": "2.6&nbsp;MB",
-   "fr": "2,6&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2051,
-   "en": "2.9&nbsp;MB",
-   "fr": "2,9&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2052,
-   "en": "One 2.9 MB program on the PC, a web page on the phone.",
-   "fr": "Un programme de 2,9 Mo sur le PC, une page web sur le téléphone.",
    "field": "html"
   },
   {
@@ -9081,45 +7155,9 @@
    "field": "html"
   },
   {
-   "id": 2054,
-   "en": "Plume Suite {v}: Plume Boost finds what slows your PC down",
-   "fr": "Plume Suite {v} : Plume Boost trouve ce qui freine votre PC",
-   "field": "html"
-  },
-  {
-   "id": 2055,
-   "en": "Plume Boost now looks for what really holds your PC back. And since 2.0.0, every app has a new look, Plume Web blocks ads by itself and Plume Suite updates each app on its own. The installer weighs only {size}.",
-   "fr": "Plume Boost cherche maintenant ce qui retient vraiment votre PC. Et depuis la 2.0.0, chaque application a une nouvelle apparence, Plume Web bloque les pubs tout seul et Plume Suite met à jour chaque application séparément. L'installeur ne pèse que {size}.",
-   "field": "html"
-  },
-  {
-   "id": 2056,
-   "en": "The page What slows this PC of Plume Boost: what was found, what it costs, who measured it and what to do.",
-   "fr": "La page Ce qui freine ce PC de Plume Boost : ce qui a été trouvé, ce que cela coûte, qui l'a mesuré et que faire.",
-   "field": "text"
-  },
-  {
    "id": 2057,
    "en": "What slows this PC",
    "fr": "Ce qui freine ce PC",
-   "field": "html"
-  },
-  {
-   "id": 2058,
-   "en": "Plume Boost looks for what really holds your PC back: a single memory stick, a game's picture that goes through the wrong graphics chip, a screen left at 60 Hz and more. Each one says what it costs, who measured it and what to do. It only reads.",
-   "fr": "Plume Boost cherche ce qui retient vraiment votre PC : une seule barrette de mémoire, une image de jeu qui passe par la mauvaise puce graphique, un écran resté à 60 Hz, et d'autres. Chacun dit ce qu'il coûte, qui l'a mesuré et que faire. Il ne fait que lire.",
-   "field": "html"
-  },
-  {
-   "id": 2059,
-   "en": "Every kind of core",
-   "fr": "Toutes les sortes de cœurs",
-   "field": "html"
-  },
-  {
-   "id": 2060,
-   "en": "On Intel processors with two kinds of cores, Plume Boost's Processor page now reaches the fast ones too.",
-   "fr": "Sur les processeurs Intel qui ont deux sortes de cœurs, la page Processeur de Plume Boost atteint maintenant aussi les rapides.",
    "field": "html"
   },
   {
@@ -9153,45 +7191,9 @@
    "field": "html"
   },
   {
-   "id": 2066,
-   "en": "One file: PlumeSetup.exe (12.9&nbsp;MB).",
-   "fr": "Un seul fichier : PlumeSetup.exe (12,9 Mo).",
-   "field": "html"
-  },
-  {
    "id": 2067,
    "en": "2.5&nbsp;MB",
-   "fr": "2,5&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2068,
-   "en": "Plume Suite {v}: songs start sooner, all at the same level",
-   "fr": "Plume Suite {v} : les titres démarrent plus vite, tous au même niveau",
-   "field": "html"
-  },
-  {
-   "id": 2069,
-   "en": "Plume Music now starts songs in under a second, most of the time, and plays them all at the same level. And since 2.0.0, every app has a new look, Plume Web blocks ads by itself and Plume Suite updates each app on its own. The installer weighs only {size}.",
-   "fr": "Plume Music démarre maintenant les titres en moins d'une seconde, la plupart du temps, et les joue tous au même niveau. Et depuis la 2.0.0, chaque application a une nouvelle apparence, Plume Web bloque les pubs tout seul et Plume Suite met à jour chaque application séparément. L'installeur ne pèse que {size}.",
-   "field": "html"
-  },
-  {
-   "id": 2070,
-   "en": "The home page of Plume Music: playlists, mixes and what was played.",
-   "fr": "L'accueil de Plume Music : les playlists, les mix et ce qui a été écouté.",
-   "field": "text"
-  },
-  {
-   "id": 2071,
-   "en": "Songs start sooner",
-   "fr": "Les titres démarrent plus vite",
-   "field": "html"
-  },
-  {
-   "id": 2072,
-   "en": "Plume Music now asks YouTube for a song directly: it usually starts in under a second. When YouTube refuses, it tries again by itself. And every song plays at the same level, from YouTube, SoundCloud or your files.",
-   "fr": "Plume Music demande maintenant le titre directement à YouTube : il démarre en général en moins d'une seconde. Si YouTube refuse, il réessaie tout seul. Et tous les titres sont au même niveau, qu'ils viennent de YouTube, de SoundCloud ou de vos fichiers.",
+   "fr": "2,5 Mo",
    "field": "html"
   },
   {
@@ -9231,51 +7233,9 @@
    "field": "html"
   },
   {
-   "id": 2079,
-   "en": "YouTube Music (search, artist pages), YouTube for the sound and the music videos, with an anonymous visitor number it gives and that stays on your PC for 5 hours at most, and for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. With <i>Settings › Phone</i> on, the songs a linked phone asks for go to it directly or, away from home, through Plume's relay, sealed so that it cannot read them. Your listening history, your Recap and your mixes stay on your PC. No account, no telemetry.",
-   "fr": "YouTube Music (recherche, pages d'artiste), YouTube pour le son et les clips, avec un numéro de visiteur anonyme qu'il donne et qui reste sur votre PC 5 heures au plus, et pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Réglages › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Avec <i>Réglages › Téléphone</i> activé, les titres qu'un téléphone associé demande lui sont envoyés directement ou, hors de chez vous, par le relais de Plume, scellés pour qu'il ne puisse pas les lire. Votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de compte, pas de télémétrie.",
-   "field": "html"
-  },
-  {
-   "id": 2080,
-   "en": "Plume Suite is 22 ultra-light apps for Windows, written in Rust: a browser, a file explorer, a music player, a password vault and more. Free, open source.",
-   "fr": "Plume Suite : 22 applications ultra-légères pour Windows, écrites en Rust. Navigateur, explorateur, lecteur de musique, coffre de mots de passe. Gratuites.",
-   "field": "text"
-  },
-  {
    "id": 2081,
    "en": "Press a key, keep what just happened in your game.",
    "fr": "Une touche, et vous gardez ce qui vient de se passer dans votre jeu.",
-   "field": "html"
-  },
-  {
-   "id": 2082,
-   "en": "Plume Suite {v}: a new app for your game clips, Plume Replay",
-   "fr": "Plume Suite {v} : une nouvelle appli pour vos clips de jeu, Plume Replay",
-   "field": "html"
-  },
-  {
-   "id": 2083,
-   "en": "A browser, a file explorer, a music player, your mail, a password vault, files between PC and phone, and 16 more. Native Windows apps written in Rust that open instantly and keep your data on your PC.",
-   "fr": "Un navigateur, un explorateur de fichiers, un lecteur de musique, vos e-mails, un coffre de mots de passe, vos fichiers entre PC et téléphone, et 16 autres. Des applis Windows natives écrites en Rust, qui s'ouvrent tout de suite et gardent vos données sur votre PC.",
-   "field": "html"
-  },
-  {
-   "id": 2084,
-   "en": "22 apps",
-   "fr": "22 applis",
-   "field": "html"
-  },
-  {
-   "id": 2085,
-   "en": "49&nbsp;MB",
-   "fr": "49 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2086,
-   "en": "Plume Replay keeps the last moments of your game, and one key makes a clip of them. Plume Music starts songs in under a second, most of the time, and plays them all at the same level. And since 2.0.0, every app has a new look, Plume Web blocks ads by itself and Plume Suite updates each app on its own. The installer weighs only {size}.",
-   "fr": "Plume Replay garde les derniers instants de votre jeu, et une touche en fait un clip. Plume Music démarre les titres en moins d'une seconde, la plupart du temps, et les joue tous au même niveau. Et depuis la 2.0.0, chaque application a une nouvelle apparence, Plume Web bloque les pubs tout seul et Plume Suite met à jour chaque application séparément. L'installeur ne pèse que {size}.",
    "field": "html"
   },
   {
@@ -9283,18 +7243,6 @@
    "en": "The clips of Plume Replay, by day and by game.",
    "fr": "Les clips de Plume Replay, par jour et par jeu.",
    "field": "text"
-  },
-  {
-   "id": 2088,
-   "en": "A new app: Plume Replay",
-   "fr": "Une nouvelle application : Plume Replay",
-   "field": "html"
-  },
-  {
-   "id": 2089,
-   "en": "Press Alt+F8 and the last minute of your game is a clip: cut it, copy it and paste it to your friends, in one window. Plume Replay notices your games by itself, the graphics card does the encoding, and nothing is written to the disk until you save.",
-   "fr": "Appuyez sur Alt+F8 et la dernière minute de votre jeu devient un clip : coupez-le, copiez-le et collez-le à vos amis, dans une seule fenêtre. Plume Replay repère vos jeux tout seul, la carte graphique encode, et rien n'est écrit sur le disque tant que vous n'enregistrez pas.",
-   "field": "html"
   },
   {
    "id": 2090,
@@ -9313,24 +7261,6 @@
    "en": "A clip in Plume Replay, with the part to keep on its timeline.",
    "fr": "Un clip dans Plume Replay, avec le passage à garder sur sa ligne de temps.",
    "field": "text"
-  },
-  {
-   "id": 2093,
-   "en": "for all 22 apps and Plume Suite, together.",
-   "fr": "pour les 22 applis et Plume Suite, ensemble.",
-   "field": "html"
-  },
-  {
-   "id": 2094,
-   "en": "1.7 MB",
-   "fr": "1,7 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2095,
-   "en": "A family of 22 small Windows apps that share one look and one way of working, from a browser and a file explorer to a music player, a password vault and files between your PC and your phone. They are written in Rust, free and open source.",
-   "fr": "Une famille de 22 petites applications Windows qui partagent le même style et les mêmes habitudes, d'un navigateur et d'un explorateur à un lecteur de musique, un coffre de mots de passe et vos fichiers entre PC et téléphone. Elles sont écrites en Rust, gratuites et open source.",
-   "field": "html"
   },
   {
    "id": 2096,
@@ -9399,12 +7329,6 @@
    "field": "html"
   },
   {
-   "id": 2107,
-   "en": "1.7&nbsp;MB",
-   "fr": "1,7&nbsp;Mo",
-   "field": "html"
-  },
-  {
    "id": 2108,
    "en": "of your game at most, 1 min at first",
    "fr": "de votre jeu au plus, 1 min par défaut",
@@ -9423,21 +7347,9 @@
    "field": "html"
   },
   {
-   "id": 2111,
-   "en": "Play the clip, drag both ends to keep the part that counts, and save it as a new clip at once. Nothing is encoded again, so nothing is lost, and the original never changes.",
-   "fr": "Lisez le clip, tirez les deux bouts pour garder le bon passage, et enregistrez-le aussitôt comme un nouveau clip. Rien n'est encodé une deuxième fois, donc rien n'est perdu, et l'original ne change jamais.",
-   "field": "html"
-  },
-  {
    "id": 2112,
    "en": "Ready to paste, ready for phones",
    "fr": "Prêt à coller, prêt pour les téléphones",
-   "field": "html"
-  },
-  {
-   "id": 2113,
-   "en": "Copy a clip under 20 MB, the limit of a free Discord account, and paste it. Or choose what a tall picture shows, and save a clip for phones.",
-   "fr": "Copiez un clip à moins de 20 Mo, la limite d'un compte Discord gratuit, et collez-le. Ou choisissez ce que montre une image verticale, et enregistrez un clip pour téléphone.",
    "field": "html"
   },
   {
@@ -9447,21 +7359,9 @@
    "field": "html"
   },
   {
-   "id": 2115,
-   "en": "The video part of your graphics card does the encoding, and the last moments stay in memory. The settings show what Plume Replay takes from the processor, the graphics card and the memory of your PC, measured as you play.",
-   "fr": "C'est la partie vidéo de votre carte graphique qui encode, et les derniers instants restent en mémoire. Les réglages montrent ce que Plume Replay prend au processeur, à la carte graphique et à la mémoire de votre PC, mesuré pendant que vous jouez.",
-   "field": "html"
-  },
-  {
    "id": 2116,
    "en": "You decide what is kept",
    "fr": "C'est vous qui décidez",
-   "field": "html"
-  },
-  {
-   "id": 2117,
-   "en": "Nothing is captured before you agree, nor when no game runs. Your microphone is off until you turn it on. On Windows 11, only the window of the game is captured: a message that comes over it is not in the clip.",
-   "fr": "Rien n'est capturé avant votre accord, ni quand aucun jeu n'est ouvert. Votre micro est coupé tant que vous ne l'activez pas. Sur Windows 11, seule la fenêtre du jeu est capturée : un message qui passe devant n'est pas dans le clip.",
    "field": "html"
   },
   {
@@ -9483,21 +7383,9 @@
    "field": "html"
   },
   {
-   "id": 2121,
-   "en": "A game you have just closed can still be saved for three minutes.",
-   "fr": "Un jeu que vous venez de fermer peut encore être enregistré pendant trois minutes.",
-   "field": "html"
-  },
-  {
    "id": 2122,
    "en": "The sound you want",
    "fr": "Le son que vous voulez",
-   "field": "html"
-  },
-  {
-   "id": 2123,
-   "en": "Everything the PC plays, the game only, or nothing. Your microphone can have a track of its own, for a video editor.",
-   "fr": "Tout ce que joue le PC, le jeu seul, ou rien. Votre micro peut avoir sa propre piste, pour un logiciel de montage.",
    "field": "html"
   },
   {
@@ -9534,12 +7422,6 @@
    "id": 2129,
    "en": "Plume Replay never deletes a clip by itself, and the ones you delete go to the Recycle Bin.",
    "fr": "Plume Replay ne supprime jamais un clip de lui-même, et ceux que vous supprimez vont à la Corbeille.",
-   "field": "html"
-  },
-  {
-   "id": 2130,
-   "en": "Also: from 15 seconds to 5 minutes, three qualities, up to 1440p or as the game, 30 or 60 frames per second, full screen, frame by frame, light or dark, eleven languages.",
-   "fr": "Et aussi : de 15 secondes à 5 minutes, trois qualités, jusqu'à 1440p ou comme le jeu, 30 ou 60 images par seconde, plein écran, image par image, clair ou sombre, onze langues.",
    "field": "html"
   },
   {
@@ -9585,12 +7467,6 @@
    "field": "html"
   },
   {
-   "id": 2138,
-   "en": "<b>Not tried on every PC</b>: so far, on Windows 11 with an Intel graphics card. It needs a graphics card that can encode video, as nearly all can. NVIDIA and AMD cards, HDR screens and Windows 10 use the same code: tell us if something is wrong.",
-   "fr": "<b>Pas essayé sur tous les PC</b> : pour l'instant, sur Windows 11 avec une carte graphique Intel. Il faut une carte graphique qui sait encoder la vidéo, comme presque toutes. Les cartes NVIDIA et AMD, les écrans HDR et Windows 10 passent par le même code : dites-nous si quelque chose ne va pas.",
-   "field": "html"
-  },
-  {
    "id": 2139,
    "en": "Plume Replay for Windows",
    "fr": "Plume Replay pour Windows",
@@ -9609,45 +7485,15 @@
    "field": "html"
   },
   {
-   "id": 2142,
-   "en": "Any capture takes a little, and how much depends on the PC and the game. Plume Replay is made to take as little as it can: the video part of the graphics card encodes, nothing of the game is written to the disk while you play, and nothing is captured when no game runs. Its settings show what it costs on your PC.",
-   "fr": "Toute capture prend un peu, et combien dépend du PC et du jeu. Plume Replay est fait pour prendre le moins possible : c'est la partie vidéo de la carte graphique qui encode, rien du jeu n'est écrit sur le disque pendant que vous jouez, et rien n'est capturé quand aucun jeu n'est ouvert. Ses réglages montrent ce qu'il coûte sur votre PC.",
-   "field": "html"
-  },
-  {
    "id": 2143,
    "en": "Does it touch the game?",
    "fr": "Est-ce qu'il touche au jeu ?",
    "field": "html"
   },
   {
-   "id": 2144,
-   "en": "No. It puts nothing in the game and never reads its memory: it asks Windows for the picture of its window. We cannot speak for every anti-cheat, but Plume Replay leaves nothing in the game.",
-   "fr": "Non. Il n'ajoute rien dans le jeu et ne lit jamais sa mémoire : il demande à Windows l'image de sa fenêtre. Nous ne pouvons pas parler au nom de tous les anti-triche, mais Plume Replay ne laisse rien dans le jeu.",
-   "field": "html"
-  },
-  {
    "id": 2145,
    "en": "How much memory does it take?",
    "fr": "Combien de mémoire prend-il ?",
-   "field": "html"
-  },
-  {
-   "id": 2146,
-   "en": "About 145 MB for one minute in 1080p at 60 frames per second and normal quality, plus what the program needs to work. The settings show the figure for your choice.",
-   "fr": "Environ 145 Mo pour une minute en 1080p à 60 images par seconde et en qualité normale, en plus de ce qu'il faut au programme pour travailler. Les réglages montrent le chiffre pour votre choix.",
-   "field": "html"
-  },
-  {
-   "id": 2147,
-   "en": "The picture of my game is black. Why?",
-   "fr": "L'image de mon jeu est noire. Pourquoi ?",
-   "field": "html"
-  },
-  {
-   "id": 2148,
-   "en": "Choose the borderless window mode in the video settings of the game: it solves most cases. A few games forbid being captured, and Plume Replay does not look for a way around.",
-   "fr": "Choisissez le mode fenêtré sans bordure dans les réglages vidéo du jeu : cela règle la plupart des cas. Quelques jeux interdisent la capture, et Plume Replay ne cherche pas à contourner.",
    "field": "html"
   },
   {
@@ -9663,33 +7509,15 @@
    "field": "html"
   },
   {
-   "id": 2151,
-   "en": "Drop a video, a song or a picture, pick what you want among the choices that fit it, and it's converted next to the original. Videos fit under 10, 25 or 50 MB for Discord, in two passes, phones get a file they play, and nothing is ever overwritten.",
-   "fr": "Déposez une vidéo, un son ou une image, choisissez parmi ce qui lui convient, et il est converti à côté de l'original. Les vidéos passent sous 10, 25 ou 50 Mo pour Discord, en deux passes, les téléphones reçoivent un fichier qu'ils lisent, et rien n'est jamais écrasé.",
-   "field": "html"
-  },
-  {
    "id": 2152,
    "en": "for Discord, in two passes",
    "fr": "pour Discord, en deux passes",
    "field": "html"
   },
   {
-   "id": 2153,
-   "en": "sizes for Discord: 10, 25, 50 MB",
-   "fr": "tailles pour Discord : 10, 25, 50 Mo",
-   "field": "html"
-  },
-  {
    "id": 2154,
    "en": "5 min",
    "fr": "5&nbsp;min",
-   "field": "html"
-  },
-  {
-   "id": 2155,
-   "en": "Play the clip, drag both ends to keep the part that counts (the start moves about a second at a time), and save it as a new clip at once. Nothing is encoded again, so nothing is lost, and the original never changes.",
-   "fr": "Regardez le clip, tirez les deux bords pour garder le bon passage (le début avance d'environ une seconde à la fois), et enregistrez-le aussitôt comme un nouveau clip. Rien n'est encodé une deuxième fois, donc rien n'est perdu, et l'original ne change jamais.",
    "field": "html"
   },
   {
@@ -9723,12 +7551,6 @@
    "field": "html"
   },
   {
-   "id": 2161,
-   "en": "Also: from 15 seconds to 5 minutes, three qualities, up to 1440p or the same as the game, 30 or 60 frames per second, full screen, frame by frame, light or dark, eleven languages.",
-   "fr": "Et aussi : de 15 secondes à 5 minutes, trois qualités, jusqu'à 1440p ou comme le jeu, 30 ou 60 images par seconde, plein écran, image par image, clair ou sombre, onze langues.",
-   "field": "html"
-  },
-  {
    "id": 2162,
    "en": "<b>Not tried on every PC</b>: so far, only on Windows 11 with an Intel graphics card. It needs a graphics card that can encode video, as nearly all can. NVIDIA and AMD cards go through the same code; HDR screens and Windows 10 go through parts that were never tried on a real one. Tell us if something is wrong.",
    "fr": "<b>Pas essayé sur tous les PC</b> : pour l'instant, seulement sur Windows 11 avec une carte graphique Intel. Il faut une carte graphique qui sait encoder la vidéo, ce que presque toutes savent faire. Les cartes NVIDIA et AMD passent par le même code ; les écrans HDR et Windows 10 passent par des parties jamais essayées en vrai. Dites-nous si quelque chose ne va pas.",
@@ -9759,12 +7581,6 @@
    "field": "html"
   },
   {
-   "id": 2167,
-   "en": "Choose the borderless window mode in the video settings of the game: it solves most cases. A few games forbid being captured: they stay black.",
-   "fr": "Choisissez le mode fenêtré sans bordure dans les réglages vidéo du jeu : cela règle la plupart des cas. Quelques jeux interdisent la capture : ils restent noirs.",
-   "field": "html"
-  },
-  {
    "id": 2168,
    "en": "Nothing: Plume Replay makes no connection at all. Your clips go to your Videos folder: if OneDrive or another program copies that folder online, choose another one in the settings.",
    "fr": "Rien : Plume Replay n'ouvre aucune connexion. Vos clips vont dans votre dossier Vidéos : si OneDrive ou un autre programme copie ce dossier en ligne, choisissez-en un autre dans les réglages.",
@@ -9774,12 +7590,6 @@
    "id": 2169,
    "en": "2.0 MB",
    "fr": "2,0 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2170,
-   "en": "One file: PlumeSetup.exe (13.5&nbsp;MB).",
-   "fr": "Un seul fichier : PlumeSetup.exe (13,5 Mo).",
    "field": "html"
   },
   {
@@ -9807,30 +7617,6 @@
    "field": "html"
   },
   {
-   "id": 2175,
-   "en": "Every app read again",
-   "fr": "Chaque application relue",
-   "field": "html"
-  },
-  {
-   "id": 2176,
-   "en": "More than 300 defects corrected in the 22 apps, above all where a file, a draft or a setting could be lost.",
-   "fr": "Plus de 300 défauts corrigés dans les 22 applications, surtout là où un fichier, un brouillon ou un réglage pouvait se perdre.",
-   "field": "html"
-  },
-  {
-   "id": 2177,
-   "en": "Clips in the shape you see",
-   "fr": "Des clips dans la forme que vous voyez",
-   "field": "html"
-  },
-  {
-   "id": 2178,
-   "en": "When your graphics card stretches a game to fill a wide screen, Plume Replay stretches the new clips too.",
-   "fr": "Quand la carte graphique étire un jeu pour remplir un écran large, Plume Replay étire aussi les nouveaux clips.",
-   "field": "html"
-  },
-  {
    "id": 2179,
    "en": "Drop a video, a song or a picture, pick what you want among the choices that fit it, and it's converted next to the original. Videos fit under 10, 20 or 50 MB for Discord, in two passes, phones get a file they play, and nothing is ever overwritten.",
    "fr": "Déposez une vidéo, un son ou une image, choisissez parmi ce qui lui convient, et il est converti à côté de l'original. Les vidéos passent sous 10, 20 ou 50 Mo pour Discord, en deux passes, les téléphones reçoivent un fichier qu'ils lisent, et rien n'est jamais écrasé.",
@@ -9843,63 +7629,9 @@
    "field": "html"
   },
   {
-   "id": 2181,
-   "en": "50&nbsp;MB",
-   "fr": "50 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2182,
-   "en": "8.0 MB",
-   "fr": "8,0 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2183,
-   "en": "3.8 MB",
-   "fr": "3,8 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2184,
-   "en": "2.7 MB",
-   "fr": "2,7 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2185,
-   "en": "2.4 MB",
-   "fr": "2,4 Mo",
-   "field": "html"
-  },
-  {
    "id": 2186,
    "en": "1.6 MB",
    "fr": "1,6 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2187,
-   "en": "2.4&nbsp;MB",
-   "fr": "2,4 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2188,
-   "en": "One file: PlumeSetup.exe (13.7&nbsp;MB).",
-   "fr": "Un seul fichier : PlumeSetup.exe (13,7 Mo).",
-   "field": "html"
-  },
-  {
-   "id": 2189,
-   "en": "Plume FEx is a file explorer built for speed. Folders open in a few milliseconds, and the search box finds any file on your PC while you type. No web engine inside: one 3.8&nbsp;MB program.",
-   "fr": "Plume FEx est un explorateur de fichiers pensé pour la vitesse. Les dossiers s'ouvrent en quelques millisecondes, et la recherche trouve n'importe quel fichier de votre PC pendant que vous tapez. Aucun moteur web à l'intérieur : un seul programme de 3,8 Mo.",
-   "field": "html"
-  },
-  {
-   "id": 2190,
-   "en": "3.8&nbsp;MB",
-   "fr": "3,8 Mo",
    "field": "html"
   },
   {
@@ -9915,30 +7647,6 @@
    "field": "html"
   },
   {
-   "id": 2193,
-   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 8.0&nbsp;MB.",
-   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 8,0&nbsp;Mo.",
-   "field": "html"
-  },
-  {
-   "id": 2194,
-   "en": "8.0&nbsp;MB",
-   "fr": "8,0&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2195,
-   "en": "2.7&nbsp;MB",
-   "fr": "2,7&nbsp;Mo",
-   "field": "html"
-  },
-  {
-   "id": 2196,
-   "en": "Plume Suite {v} · Fixes for all 22 apps",
-   "fr": "Plume Suite {v} · Des correctifs pour les 22 applications",
-   "field": "html"
-  },
-  {
    "id": 2197,
    "en": "Save your last minute of play",
    "fr": "Gardez votre dernière minute de jeu",
@@ -9951,12 +7659,6 @@
    "field": "text"
   },
   {
-   "id": 2199,
-   "en": "Plume Suite {v} · Fixes for all 17 apps",
-   "fr": "Plume Suite {v} · Des correctifs pour les 17 applications",
-   "field": "html"
-  },
-  {
    "id": 2200,
    "en": "A browser, a file explorer, a music player, your mail, a password vault, files between PC and phone, and 11 more. Native Windows apps written in Rust that open instantly and keep your data on your PC.",
    "fr": "Un navigateur, un explorateur de fichiers, un lecteur de musique, vos e-mails, un coffre de mots de passe, vos fichiers entre PC et téléphone, et 11 autres. Des applis Windows natives écrites en Rust, qui s'ouvrent tout de suite et gardent vos données sur votre PC.",
@@ -9966,18 +7668,6 @@
    "id": 2201,
    "en": "17 apps",
    "fr": "17 applis",
-   "field": "html"
-  },
-  {
-   "id": 2202,
-   "en": "41&nbsp;MB",
-   "fr": "41 Mo",
-   "field": "html"
-  },
-  {
-   "id": 2203,
-   "en": "More than 300 defects corrected across the suite, above all where a file, a draft or a setting could be lost.",
-   "fr": "Plus de 300 défauts corrigés dans toute la suite, surtout là où un fichier, un brouillon ou un réglage pouvait se perdre.",
    "field": "html"
   },
   {
@@ -10134,6 +7824,420 @@
    "id": 2229,
    "en": "Plume Task stopped getting updates with Plume Suite 2.3.1.",
    "fr": "Plume Task ne reçoit plus de mises à jour depuis Plume Suite 2.3.1.",
+   "field": "html"
+  },
+  {
+   "id": 2230,
+   "en": "Add content: to a search, or tick it in the filters, to find the words written inside your text files, your code, and your Word, Excel, PowerPoint, OpenDocument and PDF documents. All on your PC; scanned pages are not read.",
+   "fr": "Ajoutez content: à une recherche, ou cochez-le dans les filtres, pour trouver les mots écrits dans vos textes, votre code, et vos documents Word, Excel, PowerPoint, OpenDocument et PDF. Tout se passe sur votre PC ; les documents scannés ne sont pas lus.",
+   "field": "html"
+  },
+  {
+   "id": 2231,
+   "en": "Encrypted, if you choose it",
+   "fr": "Chiffrée, si vous le voulez",
+   "field": "html"
+  },
+  {
+   "id": 2232,
+   "en": "A password, or a recovery text you print, opens it on another PC. File names, sizes and dates stay visible.",
+   "fr": "Un mot de passe, ou un texte de secours à imprimer, l'ouvre sur un autre PC. Les noms, tailles et dates des fichiers restent visibles.",
+   "field": "html"
+  },
+  {
+   "id": 2233,
+   "en": "Also: runs near the clock and starts with Windows, opens the backups of another PC, temporary files skipped, a dated deleted folder, light or dark, eleven languages.",
+   "fr": "Et aussi : tourne près de l'horloge et démarre avec Windows, ouvre les sauvegardes d'un autre PC, fichiers temporaires ignorés, un dossier daté des fichiers retirés, clair ou sombre, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2234,
+   "en": "Also: leave a file or a folder alone for good, every drive with its free space, USB drives too, light or dark, eleven languages.",
+   "fr": "Et aussi : ne plus jamais proposer un fichier ou un dossier, chaque disque avec sa place libre, clés USB comprises, clair ou sombre, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2235,
+   "en": "Any number of items or days, or no limit, with the room it takes shown. Pause anytime.",
+   "fr": "Autant d'éléments ou de jours que vous voulez, ou sans limite, avec la place prise affichée. Pause à tout moment.",
+   "field": "html"
+  },
+  {
+   "id": 2236,
+   "en": "Also: what the Copy buttons of websites copy, light or dark, eleven languages.",
+   "fr": "Et aussi : ce que copient les boutons Copier des sites, clair ou sombre, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2237,
+   "en": "Free or fixed ratios, quarter turns, and a straighten slider.",
+   "fr": "Libre ou à proportions fixes, des quarts de tour, et un curseur pour redresser.",
+   "field": "html"
+  },
+  {
+   "id": 2238,
+   "en": "Select, fill, group, align, and paint on a mask with the brush and the eraser.",
+   "fr": "Sélectionner, remplir, grouper, aligner, et peindre sur un masque au pinceau et à la gomme.",
+   "field": "html"
+  },
+  {
+   "id": 2239,
+   "en": "Without the silences",
+   "fr": "Sans les silences",
+   "field": "html"
+  },
+  {
+   "id": 2240,
+   "en": "One click takes the silences out of a clip, and one undo brings them back.",
+   "fr": "Un clic retire les silences d'un clip, et une annulation les remet.",
+   "field": "html"
+  },
+  {
+   "id": 2241,
+   "en": "Also: save a frame as a picture, light or dark, eleven languages, drag files from Explorer or Plume FEx, preview with sound, frame-rate change, and nothing written outside its folders.",
+   "fr": "Et aussi : enregistrer une image du film, clair ou sombre, onze langues, glisser des fichiers depuis l'Explorateur ou Plume FEx, aperçu avec le son, changement de cadence, et rien d'écrit hors de ses dossiers.",
+   "field": "html"
+  },
+  {
+   "id": 2242,
+   "en": "Type a folder's path or a web address and Enter opens it. Short words search a site: yt cats looks for cats on YouTube, and you can add your own.",
+   "fr": "Tapez le chemin d'un dossier ou une adresse web et Entrée l'ouvre. Des mots courts cherchent sur un site : yt chats cherche des chats sur YouTube, et vous pouvez ajouter les vôtres.",
+   "field": "html"
+  },
+  {
+   "id": 2243,
+   "en": "Also: a short name of your own for an app or a file, sources you can turn on and off, light or dark, eleven languages, starts with Windows.",
+   "fr": "Et aussi : un nom court à vous pour une appli ou un fichier, des sources à activer ou non, clair ou sombre, onze langues, démarre avec Windows.",
+   "field": "html"
+  },
+  {
+   "id": 2244,
+   "en": "ads, and no account needed",
+   "fr": "pub, et aucun compte requis",
+   "field": "html"
+  },
+  {
+   "id": 2245,
+   "en": "Your songs from Spotify and the others",
+   "fr": "Vos titres de Spotify et des autres",
+   "field": "html"
+  },
+  {
+   "id": 2246,
+   "en": "Connect your own Spotify account (Premium), and your liked songs, playlists, albums and artists join your library. For Apple Music, YouTube Music, Deezer and others, give the file or the link the service gives you. The songs are then found on YouTube Music, and those not found are listed.",
+   "fr": "Connectez votre propre compte Spotify (Premium), et vos titres likés, playlists, albums et artistes rejoignent votre bibliothèque. Pour Apple Music, YouTube Music, Deezer et d'autres, donnez le fichier ou le lien que le service vous donne. Les titres sont ensuite retrouvés sur YouTube Music, et ceux qui manquent sont listés.",
+   "field": "html"
+  },
+  {
+   "id": 2247,
+   "en": "A mini player, and the shape of the song",
+   "fr": "Un mini-lecteur, et la forme du titre",
+   "field": "html"
+  },
+  {
+   "id": 2248,
+   "en": "Ctrl+M leaves a small player over your windows, in three shapes, with the line being sung. The seek bar shows where the song is quiet and where it is loud, and smart playlists fill themselves from your rules.",
+   "fr": "Ctrl+M laisse un petit lecteur par-dessus vos fenêtres, en trois formes, avec la ligne chantée. La barre de lecture montre où le titre est calme et où il est fort, et les playlists intelligentes se remplissent d'après vos règles.",
+   "field": "html"
+  },
+  {
+   "id": 2249,
+   "en": "Also: unreleased songs on an artist's page, song details, a listening calendar, ListenBrainz, albums and artists, liked songs, shuffle and repeat, lyrics you can choose or import, sleep timer, eleven languages.",
+   "fr": "Et aussi : les titres inédits sur la page d'un artiste, les détails d'un titre, un calendrier d'écoute, ListenBrainz, albums et artistes, titres likés, aléatoire et répétition, paroles à choisir ou à importer, minuteur de veille, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2250,
+   "en": "No. For a link you paste, Plume Music only reads the public page of the playlist: nothing is signed in. You can also connect your own Spotify account, which needs Premium and about five minutes, once: Spotify asks each person for a free key of their own, and Plume Music shows every step. Without Premium, bring the file Spotify gives you with your data.",
+   "fr": "Non. Pour un lien collé, Plume Music lit seulement la page publique de la playlist : aucune connexion. Vous pouvez aussi connecter votre propre compte Spotify, ce qui demande Premium et cinq minutes environ, une seule fois : Spotify demande à chacun sa propre clé gratuite, et Plume Music montre chaque étape. Sans Premium, apportez le fichier que Spotify vous donne avec vos données.",
+   "field": "html"
+  },
+  {
+   "id": 2251,
+   "en": "YouTube Music (search, artist pages), YouTube for the sound and the music videos, with an anonymous visitor number it gives and that stays on your PC for 5 hours at most, and for the title and channel of a music video before it is shown, LRCLIB and YouTube for lyrics, and the pages of the playlists you import. For <i>For you</i>, the titles and artists of the songs of your playlists go to Apple's public search to learn their genre (switch it off in <i>Settings › Suggestions for you</i>); Apple's search also gives animated covers when they're on. When you click <i>Translate</i>, the lines of the lyrics go to MyMemory, which keeps what it is sent, or to DeepL with your own key. Discord sees your song only through the Discord app on your PC, and you can switch it off. In a Jam only: a small server that sees the names people chose, the song and where you are in it, never any sound. The list of community playlists comes from this site, at most once every six hours. When you choose <i>Share on Plume Music</i>, and only then, the playlist goes to the Plume team's Discord through a small relay on this site: its name, the description and signature you type, and each song's title and artist, with its album, length and YouTube id when it has them. Never a file path, nothing about your PC, and you see all of it before it is sent. With <i>Settings › Phone</i> on, the songs a linked phone asks for go to it directly or, away from home, through Plume's relay, sealed so that it cannot read them. If you connect Spotify, Plume Music reads your liked songs, playlists, albums and followed artists from it; if you give a ListenBrainz name, your loved songs and playlists, and it sends what you listen to only if you switch that on. Otherwise your listening history, your Recap and your mixes stay on your PC. No telemetry.",
+   "fr": "YouTube Music (recherche, pages d'artiste), YouTube pour le son et les clips, avec un numéro de visiteur anonyme qu'il donne et qui reste sur votre PC 5 heures au plus, et pour le titre et la chaîne d'un clip avant de le montrer, LRCLIB et YouTube pour les paroles, et les pages des playlists que vous importez. Pour <i>Pour vous</i>, les titres et artistes des chansons de vos playlists vont à la recherche publique d'Apple pour connaître leur genre (désactivable dans <i>Réglages › Suggestions pour vous</i>) ; la recherche d'Apple donne aussi les pochettes animées quand elles sont activées. Quand vous cliquez sur <i>Traduire</i>, les lignes des paroles vont à MyMemory, qui garde ce qu'on lui envoie, ou à DeepL avec votre propre clé. Discord ne voit votre chanson qu'à travers l'appli Discord de votre PC, et vous pouvez le désactiver. Dans une Jam seulement : un petit serveur qui voit les noms choisis, le titre et l'endroit où vous en êtes, jamais de son. La liste des playlists de la communauté vient de ce site, au plus une fois toutes les six heures. Quand vous choisissez <i>Partager sur Plume Music</i>, et seulement alors, la playlist part au Discord de l'équipe Plume par un petit relais sur ce site : son nom, la description et la signature que vous tapez, et le titre et l'artiste de chaque morceau, avec son album, sa durée et son identifiant YouTube quand il les a. Jamais un chemin de fichier, rien sur votre PC, et vous voyez tout avant l'envoi. Avec <i>Réglages › Téléphone</i> activé, les titres qu'un téléphone associé demande lui sont envoyés directement ou, hors de chez vous, par le relais de Plume, scellés pour qu'il ne puisse pas les lire. Si vous connectez Spotify, Plume Music y lit vos titres likés, vos playlists, vos albums et les artistes suivis ; si vous donnez un nom ListenBrainz, vos titres likés et vos playlists, et il n'envoie ce que vous écoutez que si vous l'activez. Sinon, votre historique d'écoute, votre récap et vos mix restent sur votre PC. Pas de télémétrie.",
+   "field": "html"
+  },
+  {
+   "id": 2252,
+   "en": "Come and go freely",
+   "fr": "Arrivez et partez librement",
+   "field": "html"
+  },
+  {
+   "id": 2253,
+   "en": "Bring logins from Chrome, Edge, Brave, Opera, Firefox, Bitwarden or Plume Web; duplicates are skipped. And export your vault to a CSV file to move elsewhere.",
+   "fr": "Reprenez les identifiants de Chrome, Edge, Brave, Opera, Firefox, Bitwarden ou Plume Web ; les doublons sont ignorés. Et exportez votre coffre en CSV pour aller ailleurs.",
+   "field": "html"
+  },
+  {
+   "id": 2254,
+   "en": "Also: from 15 seconds to 5 minutes, three qualities, up to 1440p or the same as the game, 30 or 60 frames per second, full screen, frame by frame, copy a frame as a picture, light or dark, eleven languages.",
+   "fr": "Et aussi : de 15 secondes à 5 minutes, trois qualités, jusqu'à 1440p ou comme le jeu, 30 ou 60 images par seconde, plein écran, image par image, copier une image du clip, clair ou sombre, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2255,
+   "en": "Also: a whole page saved as a picture, copy a link without its trackers, paste and go, Glass, your default browser in one click, adaptive tint, new tab widgets, custom CSS per site, Zen and compact modes, QR codes, a task manager. Every feature can be switched off, and costs nothing once it is.",
+   "fr": "Et aussi : une page entière enregistrée en image, copier un lien sans ses mouchards, coller et y aller, le Verre, navigateur par défaut en un clic, teinte adaptative, widgets de la nouvelle page, CSS par site, modes zen et compact, QR codes, gestionnaire de tâches. Chaque fonction se coupe, et ne coûte rien une fois coupée.",
+   "field": "html"
+  },
+  {
+   "id": 2256,
+   "en": "Drag the two handles on the film and see the first and the last picture of the part you keep. Or drop the sound, or turn a video the right way up.",
+   "fr": "Glissez les deux poignées sur le film et voyez la première et la dernière image du passage gardé. Ou retirez le son, ou remettez une vidéo à l'endroit.",
+   "field": "html"
+  },
+  {
+   "id": 2257,
+   "en": "Also: HEIC and AVIF photos, keep or strip metadata, keep the date of the file, output folder of your choice, light or dark, eleven languages.",
+   "fr": "Et aussi : photos HEIC et AVIF, garder ou retirer les métadonnées, garder la date du fichier, dossier de sortie au choix, clair ou sombre, onze langues.",
+   "field": "html"
+  },
+  {
+   "id": 2258,
+   "en": "Plume Suite {v} · Bring your music from Spotify and others",
+   "fr": "Plume Suite {v} · Apportez votre musique de Spotify et d'autres",
+   "field": "html"
+  },
+  {
+   "id": 2259,
+   "en": "Plume Music brings your songs from Spotify, Apple Music and others, and shows an artist's unreleased songs. Plume Clipboard keeps what the Copy buttons of websites copy. Plume Backup can encrypt your backups, and Plume FEx finds words inside your documents. The installer weighs only {size}.",
+   "fr": "Plume Music apporte vos titres de Spotify, d'Apple Music et d'autres, et montre les titres inédits d'un artiste. Plume Clipboard garde ce que copient les boutons Copier des sites. Plume Backup peut chiffrer vos sauvegardes, et Plume FEx trouve des mots dans vos documents. L'installeur ne pèse que {size}.",
+   "field": "html"
+  },
+  {
+   "id": 2260,
+   "en": "The accounts page of Plume Music: Spotify, Apple Music, YouTube Music, Deezer and others.",
+   "fr": "La page des comptes de Plume Music : Spotify, Apple Music, YouTube Music, Deezer et d'autres.",
+   "field": "text"
+  },
+  {
+   "id": 2261,
+   "en": "Bring your music with you",
+   "fr": "Apportez votre musique",
+   "field": "html"
+  },
+  {
+   "id": 2262,
+   "en": "Your liked songs, playlists and albums from Spotify, Apple Music, YouTube Music, Deezer and others join your library: connect your Spotify account, or give the file or the link of the service. An artist's page now lists unreleased songs too, and a mini player stays over your windows.",
+   "fr": "Vos titres likés, playlists et albums de Spotify, Apple Music, YouTube Music, Deezer et d'autres rejoignent votre bibliothèque : connectez votre compte Spotify, ou donnez le fichier ou le lien du service. La page d'un artiste montre aussi ses titres inédits, et un mini-lecteur reste par-dessus vos fenêtres.",
+   "field": "html"
+  },
+  {
+   "id": 2263,
+   "en": "The history of Plume Clipboard and its limits.",
+   "fr": "L'historique de Plume Clipboard et ses limites.",
+   "field": "text"
+  },
+  {
+   "id": 2264,
+   "en": "Copy buttons are kept too",
+   "fr": "Les boutons Copier aussi",
+   "field": "html"
+  },
+  {
+   "id": 2265,
+   "en": "What the Copy buttons of websites copy now reaches your history, in every browser. You choose how many days and how many items to keep, or no limit at all.",
+   "fr": "Ce que copient les boutons Copier des sites arrive maintenant dans votre historique, dans tous les navigateurs. Vous choisissez combien de jours et combien d'éléments garder, ou sans aucune limite.",
+   "field": "html"
+  },
+  {
+   "id": 2266,
+   "en": "Words inside your documents",
+   "fr": "Les mots dans vos documents",
+   "field": "html"
+  },
+  {
+   "id": 2267,
+   "en": "Plume FEx now finds the words inside your Word, Excel, PowerPoint, OpenDocument and PDF files, all on your PC.",
+   "fr": "Plume FEx trouve maintenant les mots écrits dans vos fichiers Word, Excel, PowerPoint, OpenDocument et PDF, le tout sur votre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2268,
+   "en": "Cut out the silences",
+   "fr": "Retirez les silences",
+   "field": "html"
+  },
+  {
+   "id": 2269,
+   "en": "In Plume Cut, a right click takes the silences out of a clip, and a button saves the frame you see as a picture.",
+   "fr": "Dans Plume Cut, un clic droit retire les silences d'un clip, et un bouton enregistre l'image que vous voyez.",
+   "field": "html"
+  },
+  {
+   "id": 2271,
+   "en": "Paint on a mask",
+   "fr": "Peignez sur un masque",
+   "field": "html"
+  },
+  {
+   "id": 2272,
+   "en": "In Plume Create, the eraser hides a part of a photo and the brush shows it again. Nothing is lost.",
+   "fr": "Dans Plume Create, la gomme cache une partie d'une photo et le pinceau la remet. Rien n'est perdu.",
+   "field": "html"
+  },
+  {
+   "id": 2273,
+   "en": "Picture credits",
+   "fr": "Crédits des images",
+   "field": "html"
+  },
+  {
+   "id": 2274,
+   "en": "Picture credits — Plume",
+   "fr": "Crédits des images — Plume",
+   "field": "text"
+  },
+  {
+   "id": 2275,
+   "en": "The photos, covers, games and films shown in the pictures of the Plume apps, and who made them.",
+   "fr": "Les photos, pochettes, jeux et vidéos montrés dans les images des applis Plume, et qui les a faits.",
+   "field": "text"
+  },
+  {
+   "id": 2276,
+   "en": "Thank you",
+   "fr": "Merci",
+   "field": "html"
+  },
+  {
+   "id": 2278,
+   "en": "Album covers",
+   "fr": "Pochettes d'albums",
+   "field": "html"
+  },
+  {
+   "id": 2279,
+   "en": "Games",
+   "fr": "Jeux",
+   "field": "html"
+  },
+  {
+   "id": 2280,
+   "en": "Photos",
+   "fr": "Photos",
+   "field": "html"
+  },
+  {
+   "id": 2281,
+   "en": "Films",
+   "fr": "Vidéos",
+   "field": "html"
+  },
+  {
+   "id": 2282,
+   "en": "Give a new plan of Plume Backup a password: on another PC, only that password or a recovery text you print opens the files.",
+   "fr": "Donnez un mot de passe à un nouveau plan de Plume Backup : lui seul, ou un texte de secours à imprimer, ouvre les fichiers sur un autre PC.",
+   "field": "html"
+  },
+  {
+   "id": 2283,
+   "en": "The pictures of this site show the real apps, with the work of these people in them. The works were resized and cropped, nothing else. A picture that shows a work under a CC BY-SA or GPL licence keeps that licence.",
+   "fr": "Les images du site montrent les vraies applis, avec le travail de ces personnes. Les œuvres ont été redimensionnées et recadrées, rien d'autre. Une image qui montre une œuvre sous licence CC BY-SA ou GPL garde cette licence.",
+   "field": "html"
+  },
+  {
+   "id": 2284,
+   "en": "Play the clip, drag both ends to keep the part that counts (the start moves about a second at a time), then trim the clip or save that part as a new one. Nothing is encoded again, so nothing is lost. A clip you trim goes whole to the Recycle Bin.",
+   "fr": "Regardez le clip, tirez les deux bords pour garder le bon passage (le début avance d'environ une seconde à la fois), puis raccourcissez le clip ou enregistrez ce passage comme un nouveau clip. Rien n'est encodé une deuxième fois, donc rien n'est perdu. Un clip raccourci va en entier à la Corbeille.",
+   "field": "html"
+  },
+  {
+   "id": 2285,
+   "en": "43&nbsp;MB",
+   "fr": "43 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2286,
+   "en": "9.5 MB",
+   "fr": "9,5 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2287,
+   "en": "3.6 MB",
+   "fr": "3,6 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2288,
+   "en": "3.0 MB",
+   "fr": "3,0 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2289,
+   "en": "2.6 MB",
+   "fr": "2,6 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2290,
+   "en": "One file: PlumeSetup.exe (14.4&nbsp;MB).",
+   "fr": "Un seul fichier : PlumeSetup.exe (14,4 Mo).",
+   "field": "html"
+  },
+  {
+   "id": 2291,
+   "en": "Plume FEx is a file explorer built for speed. Folders open in a few milliseconds, and the search box finds any file on your PC while you type. No web engine inside: one 3.6&nbsp;MB program.",
+   "fr": "Plume FEx est un explorateur de fichiers pensé pour la vitesse. Les dossiers s'ouvrent en quelques millisecondes, et la recherche trouve n'importe quel fichier de votre PC pendant que vous tapez. Aucun moteur web à l'intérieur : un seul programme de 3,6 Mo.",
+   "field": "html"
+  },
+  {
+   "id": 2292,
+   "en": "3.6&nbsp;MB",
+   "fr": "3,6 Mo",
+   "field": "html"
+  },
+  {
+   "id": 2293,
+   "en": "2.6&nbsp;MB",
+   "fr": "2,6&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2294,
+   "en": "Open a photo to crop, straighten, adjust and give it a look, or start a story, a post or a thumbnail from a template. Layers, text effects and a one-click background remover, in an app that weighs 1.6 MB.",
+   "fr": "Ouvrez une photo pour la recadrer, la redresser, la régler et lui donner un style, ou partez d'un modèle de story, de post ou de miniature. Calques, effets de texte et détourage en un clic, dans une appli de 1,6 Mo.",
+   "field": "html"
+  },
+  {
+   "id": 2295,
+   "en": "Your music files, any song of YouTube Music, and the playlists you made on Spotify, Apple Music, Deezer or SoundCloud: paste a link and they're here. Synced lyrics, animated covers, gapless playback. One native program of 9.5&nbsp;MB.",
+   "fr": "Vos fichiers, n'importe quel titre de YouTube Music, et les playlists faites sur Spotify, Apple Music, Deezer ou SoundCloud : collez un lien, elles sont là. Paroles synchronisées, pochettes animées, enchaînement sans blanc. Un programme natif de 9,5&nbsp;Mo.",
+   "field": "html"
+  },
+  {
+   "id": 2296,
+   "en": "9.5&nbsp;MB",
+   "fr": "9,5&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2297,
+   "en": "Start a Jam and send the link, on Discord or anywhere. Everyone hears the same song at the same moment: each Plume Music plays it by itself, on Windows or in the browser, kept in step by a small server.",
+   "fr": "Lancez une Jam et envoyez le lien, sur Discord ou ailleurs. Tout le monde entend le même titre au même moment : chaque Plume Music le joue lui-même, sur Windows ou dans le navigateur, gardé synchronisé par un petit serveur.",
+   "field": "html"
+  },
+  {
+   "id": 2298,
+   "en": "Nothing to install: the link also opens in a browser, on a phone or a computer. On Windows, Plume Music joins the Jam directly.",
+   "fr": "Rien à installer : le lien s'ouvre aussi dans un navigateur, sur un téléphone ou un ordinateur. Sur Windows, Plume Music rejoint directement la Jam.",
+   "field": "html"
+  },
+  {
+   "id": 2299,
+   "en": "3.0&nbsp;MB",
+   "fr": "3,0&nbsp;Mo",
+   "field": "html"
+  },
+  {
+   "id": 2300,
+   "en": "One 3.0 MB program on the PC, a web page on the phone.",
+   "fr": "Un programme de 3,0 Mo sur le PC, une page web sur le téléphone.",
    "field": "html"
   }
  ]

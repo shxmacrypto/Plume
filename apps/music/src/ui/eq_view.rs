@@ -102,7 +102,7 @@ impl App {
         let (flo, fhi) = (31.25 * 2f32.powf(-0.5), 31.25 * 2f32.powf(9.5));
         let pts: Vec<(f32, f32)> = (0..=140)
             .map(|i| flo * (fhi / flo).powf(i as f32 / 140.0))
-            .map(|f| (fx(f).clamp(x0, x1), ydb(eq::response(&fitted, f.min(RATE * 0.48), RATE))))
+            .map(|f| (fx(f).clamp(x0, x1.max(x0)), ydb(eq::response(&fitted, f.min(RATE * 0.48), RATE))))
             .collect();
         let rt = c.target();
         unsafe {

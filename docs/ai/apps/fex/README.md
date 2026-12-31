@@ -16,6 +16,7 @@ Plume FEx: native file explorer for Windows 10 and 11 with instant search of all
 | index lifetime, search requests, export, folder sizes | `src/app/search.rs` (`service`, `spawn`) | [internals-index-service.md](internals-index-service.md) |
 | search syntax | `crates/fex-core/src/query.rs` | [fex-core syntax](../../crates/fex-core/internals-query-syntax.md) |
 | drag and drop, undo | `src/app/transfer.rs`, `src/app/undo.rs`, `src/shell/dnd.rs` | [internals-file-ops-undo.md](internals-file-ops-undo.md) |
+| text of documents (search inside files) | `src/shell/documents.rs` | [features.md](features.md) |
 | archives | `src/shell/archive.rs` | [internals-archives.md](internals-archives.md) |
 | SFTP | `src/shell/sftp.rs`, `src/app/remote.rs` | [internals-sftp.md](internals-sftp.md) |
 | registry, default explorer, Win+E | `src/shell/integration.rs`, `src/shell/hotkey.rs` | [internals-windows-integration.md](internals-windows-integration.md) |

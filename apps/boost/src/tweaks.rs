@@ -528,8 +528,8 @@ pub static TWEAKS: &[Tweak] = &[
             "Les premières secondes après la connexion sont plus chargées ; sur un disque dur (pas SSD), le bureau peut sembler plus lent à se poser.",
         ),
         evidence: l(
-            "Explorer reads StartupDelayInMSec under Explorer\\Serialize (described by Microsoft engineers in Windows Performance Toolkit talks). WaitForIdleState is not documented by Microsoft: users of 24H2 and later timed 90 s down to 47 s, others only 3 to 6 s (Windows Latest, 2026).",
-            "L'Explorateur lit StartupDelayInMSec sous Explorer\\Serialize (décrit par des ingénieurs Microsoft dans des présentations du Windows Performance Toolkit). WaitForIdleState n'est pas documenté par Microsoft : des utilisateurs de 24H2 et plus sont passés de 90 à 47 s, d'autres n'ont gagné que 3 à 6 s (Windows Latest, 2026).",
+            "Explorer reads StartupDelayInMSec under Explorer\\Serialize (described by Microsoft engineers in Windows Performance Toolkit talks). WaitForIdleState is not documented by Microsoft: users of 24H2 and later timed 90 s down to 47 s, others only 3 to 6 s (Windows Latest, 2026). The Explorer of version 26H2 does not mention it: it may do nothing there.",
+            "L'Explorateur lit StartupDelayInMSec sous Explorer\\Serialize (décrit par des ingénieurs Microsoft dans des présentations du Windows Performance Toolkit). WaitForIdleState n'est pas documenté par Microsoft : des utilisateurs de 24H2 et plus sont passés de 90 à 47 s, d'autres n'ont gagné que 3 à 6 s (Windows Latest, 2026). L'Explorateur de la version 26H2 ne la mentionne pas : elle peut n'y avoir aucun effet.",
         ),
         check: l(
             "A stopwatch from sign-in to your startup apps' icons near the clock: several seconds sooner.",
@@ -650,8 +650,8 @@ pub static TWEAKS: &[Tweak] = &[
             "La vidéo et les jeux fenêtrés consomment un peu plus de GPU et d'énergie. Réglage non documenté publiquement par Microsoft.",
         ),
         evidence: l(
-            "NVIDIA's support article on MPO flickering ships this exact value (and its undo). Reports agree it still works on Windows 11 24H2.",
-            "L'article d'assistance NVIDIA sur le scintillement MPO fournit exactement cette valeur (et son annulation). Les retours confirment qu'elle marche encore sous Windows 11 24H2.",
+            "NVIDIA's support article on MPO flickering ships this exact value (and its undo). Not documented by Microsoft, but the desktop compositor of version 26H2 still contains it. Reports differ since 24H2: the author of the usual MPO fix sees it work on 25H2, others see no change.",
+            "L'article d'assistance NVIDIA sur le scintillement MPO fournit exactement cette valeur (et son annulation). Non documentée par Microsoft, mais le compositeur du bureau de la version 26H2 la contient encore. Les retours divergent depuis 24H2 : l'auteur du correctif MPO habituel la voit agir sous 25H2, d'autres ne voient aucun changement.",
         ),
         check: l("The flicker or black flashes stop (or not: then undo it).", "Les scintillements ou flashs noirs disparaissent (sinon, annulez-le)."),
         after: After::Restart,

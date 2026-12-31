@@ -134,6 +134,11 @@ impl Totp {
     pub fn left(&self, unix: u64) -> u64 {
         self.period - unix % self.period
     }
+
+    /// The same in milliseconds, at this Unix time in milliseconds.
+    pub fn left_ms(&self, ms: u64) -> u64 {
+        self.period * 1000 - ms % (self.period * 1000)
+    }
 }
 
 fn hmac_of<M: Mac + hmac::digest::KeyInit>(key: &[u8], msg: &[u8]) -> Vec<u8> {

@@ -4,7 +4,7 @@
 //! what was chosen in the sidebar change; an image only draws the lines in sight.
 
 use super::{
-    Core, Do, Page, Pick, State, Where,
+    Core, Do, Page, Pick, State, Then, Where,
     kit::{Board, Did, Menu, MenuLine, Menued, Scroll, item},
 };
 use crate::{
@@ -968,7 +968,7 @@ impl Home {
     /// What can be done with what is selected, or the file being made, at the bottom of the page.
     fn bar(&mut self, c: &mut Canvas, r: Rect, core: &Core) {
         let t = core.theme.clone();
-        let making = core.making.as_ref().map(|m| (m.work.progress().clamp(0.0, 1.0), m.copy));
+        let making = core.making.as_ref().map(|m| (m.work.progress().clamp(0.0, 1.0), m.then == Then::Copy));
         let n = self.sel.len();
         let on = n > 0 || making.is_some();
         let k = c.ease(&"bar", 0, on as u8 as f32, 0.2);

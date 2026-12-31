@@ -98,6 +98,25 @@ unsafe fn eval_gesture(w: &ICoreWebView2, expr: &str, done: impl FnOnce(Value) +
     }
 }
 
+/// Chromium draws no picture larger than this, in points of the screen.
+const PICTURE_MAX: f64 = 16_384.0;
+
+/// The part of a page of `w` × `h` that fits in a picture with `ratio` points for each of its own, and whether some is missing.
+fn picture_size(w: f64, h: f64, ratio: f64) -> Option<(f64, f64, bool)> {
+    if !(w >= 1.0 && h >= 1.0 && ratio.is_finite() && ratio > 0.0) {
+        return None;
+    }
+    let max = (PICTURE_MAX / ratio).floor();
+    Some((w.min(max), h.min(max), h > max || w > max))
+}
+
+/// The pictures a page keeps for later are asked for now, and waited for (4 seconds at most).
+const LAZY_JS: &str = "(async () => {
+  const l = [...document.images].filter((i) => i.loading === 'lazy' && !i.complete);
+  for (const i of l) i.loading = 'eager';
+  await Promise.race([Promise.all(l.map((i) => i.decode().catch(() => 0))), new Promise((r) => setTimeout(r, 4000))]);
+})()";
+
 /// Nom de fichier sûr à partir du titre d'une page.
 pub fn file_name(title: &str, ext: &str) -> String {
     let mut n: String = title.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { ' ' } else { c }).collect();
@@ -647,12 +666,7 @@ impl App {
         if self.cfg["expAsk"] != false {
             return save_dialog(HWND(self.window.hwnd() as _), &name, filter, ext);
         }
-        let d = self.cfg["expDir"]
-            .as_str()
-            .map(str::trim)
-            .filter(|d| !d.is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::var_os("USERPROFILE").map(|u| std::path::PathBuf::from(u).join("Downloads")).unwrap_or_else(std::env::temp_dir));
+        let d = self.cfg["expDir"].as_str().map(str::trim).filter(|d| !d.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(media::downloads_dir);
         let _ = std::fs::create_dir_all(&d);
         Some(free_path(&d, &name))
     }
@@ -666,6 +680,9 @@ impl App {
             let img = self.cfg["expImg"] != false;
             self.asks.ask(self.tabs[i].id, "md");
             return self.eval_tab(i, &format!("window.__plume&&__plume.mdExport&&__plume.mdExport({img})"));
+        }
+        if fmt == "png" {
+            return self.export_png(i);
         }
         let title = self.tabs[i].title.clone();
         let Some(path) = self.export_target(&title, "pdf", "PDF (*.pdf)\0*.pdf\0\0") else { return };
@@ -692,6 +709,42 @@ impl App {
         let Some(path) = self.export_target(&title, "md", "Markdown (*.md)\0*.md\0\0") else { return };
         let ok = std::fs::write(&path, str_of(&v["md"])).is_ok();
         self.js(&format!("expDone({})", json!({"ok": ok, "path": path.display().to_string()})));
+    }
+
+    /// The whole page as a picture, from its top to its end, as it is drawn on this screen.
+    fn export_png(&mut self, i: usize) {
+        let title = self.tabs[i].title.clone();
+        let Some(path) = self.export_target(&title, "png", "PNG (*.png)\0*.png\0\0") else { return };
+        // (the box above lets the tabs live: this one may have gone)
+        let Some(v) = self.tabs.get(i).and_then(|t| t.view.as_ref()) else { return };
+        let (w, p) = (v.webview(), self.proxy.clone());
+        let screen = self.window.scale_factor();
+        self.toast("exp-busy");
+        let done = move |r: Option<bool>, path: &std::path::Path| {
+            let r = json!({"ok": r.is_some(), "path": path.display().to_string(), "cut": r == Some(true)});
+            let _ = p.send_event(Ev::Do(Box::new(move |app: &mut App| app.js(&format!("expDone({r})")))));
+        };
+        let w2 = w.clone();
+        unsafe {
+            // what a page only loads near the screen is loaded first (4 seconds at most)
+            site07::cdp(&w, "Runtime.evaluate", json!({"expression": LAZY_JS, "awaitPromise": true}), move |_| {
+                let w3 = w2.clone();
+                site07::cdp(&w2, "Page.getLayoutMetrics", json!({}), move |m| {
+                    let n = |a: &str, b: &str| m[a][b].as_f64().unwrap_or(0.0);
+                    let (w, h) = (n("cssContentSize", "width"), n("cssContentSize", "height"));
+                    // (points of the picture for one of the page: the scale of the screen and the zoom)
+                    let Some((width, height, cut)) = picture_size(w, h, (n("contentSize", "width") / w).max(screen)) else { return done(None, &path) };
+                    let clip = json!({"x": 0, "y": 0, "width": width, "height": height, "scale": 1});
+                    site07::cdp(&w3, "Page.captureScreenshot", json!({"format": "png", "captureBeyondViewport": true, "clip": clip}), move |mut r| {
+                        let data = r["data"].take();
+                        std::thread::spawn(move || {
+                            let png = data.as_str().and_then(ext::unb64).filter(|b| b.starts_with(b"\x89PNG"));
+                            done(png.filter(|b| std::fs::write(&path, b).is_ok()).map(|_| cut), &path);
+                        });
+                    });
+                });
+            });
+        }
     }
 
     /* ---------- #38 Lire plus tard (hors ligne) ---------- */
@@ -919,6 +972,15 @@ mod tests {
     use super::*;
 
     /// The images of a saved article: public addresses only, whatever the way the address is written.
+    #[test]
+    fn a_picture_of_a_page_has_a_limit() {
+        assert_eq!(picture_size(1200.0, 9000.0, 1.5), Some((1200.0, 9000.0, false)));
+        assert_eq!(picture_size(1200.0, 90000.0, 2.0), Some((1200.0, 8192.0, true)));
+        for bad in [(0.0, 5.0, 1.0), (f64::NAN, 5.0, 1.0), (5.0, 5.0, f64::NAN), (5.0, 5.0, f64::INFINITY)] {
+            assert_eq!(picture_size(bad.0, bad.1, bad.2), None);
+        }
+    }
+
     #[test]
     fn article_images_come_from_public_addresses_only() {
         for h in ["127.0.0.1", "[::1]", "[::]", "[::ffff:127.0.0.1]", "[::ffff:c0a8:101]:8080", "[64:ff9b::a00:1]", "[2002:c0a8:1::]", "[fd00::1]", "[fe80::1]"]

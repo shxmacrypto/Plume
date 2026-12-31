@@ -68,6 +68,7 @@ src/capture.rs   the screen: Desktop Duplication (GDI fallback), changed tiles, 
 src/net.rs       the addresses of this PC offered to the phone
 src/input.rs     the viewer's mouse, wheel, keys and text, played with SendInput
 src/clip.rs      the clipboard, once allowed
+src/files.rs     files of a session, both ways, once allowed
 src/crypto.rs    keys, signatures, DPAPI
 relay/           the Cloudflare Worker and the viewer page (see relay/README.md)
 ```

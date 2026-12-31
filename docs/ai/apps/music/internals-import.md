@@ -1,5 +1,7 @@
 # music: importing playlists from links
 
+Whole accounts (Spotify, ListenBrainz) and the files the services give are not here: [internals-accounts.md](internals-accounts.md). The sidebar's import entry (`Hit::ImportOpen`) opens the page "Accounts"; the dialog of links opens from its button, the top bar and Ctrl+I (`"import"`).
+
 Read this when you change "Import a playlist" (Spotify, Apple Music, Deezer, SoundCloud, YouTube), the hidden WebView2 page reader for long Spotify lists, copied Spotify songs, re-imports, or the matching to YouTube Music.
 
 Files: `src/import.rs` (`service`, `read`, Spotify/Apple/Deezer readers, `spotify_more`, page-reader folders), `src/webpage.rs` (`read_list`, hidden WebView2), `src/webpage_grid.js` (helper script injected in the page), `src/order.rs` (`merge`), `src/ui/mod.rs` (`start_import`, `import_clipboard`, import dialog stages). Matching: `yt::find_match` ([internals-youtube-music.md](internals-youtube-music.md)).

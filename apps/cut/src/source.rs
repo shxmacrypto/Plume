@@ -1,9 +1,10 @@
-//! What FFmpeg is given for a media file. Most files are read as they are. Two kinds need help:
+//! What FFmpeg is given for a media file. Most files are read as they are. Some need help:
 //!
 //! - a picture FFmpeg cannot loop (HEIC, HEIF, AVIF), one the camera turned (EXIF orientation: FFmpeg turns it, its
 //!   probe does not say so, and the picture came out stretched), or one in another colour space (Display P3, Adobe
 //!   RGB…): Windows decodes it once, upright and in sRGB, into a PNG of `Stills` in the app's folder;
-//! - an HDR film (HDR10, HLG): its frames are brought to the ordinary range by `Hdr::filter`.
+//! - an HDR film (HDR10, HLG): its frames are brought to the ordinary range by `Hdr::filter`;
+//! - an HD film that does not say how its colours are written (`Light::hd`).
 //!
 //! `look` finds out (on a worker thread) and remembers it for the file as it is now; `of` answers at once.
 
@@ -57,6 +58,17 @@ impl Hdr {
     }
 }
 
+/// How the light and the colours of a film are written, as its probe said (`ffmpeg::light`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Light {
+    pub hdr: Option<Hdr>,
+    /// An HD film that does not say how its colours are written (many screen recorders): as HD does (BT.709), which is
+    /// how players show it. FFmpeg would take it for old television, and its colours would change.
+    pub hd: bool,
+    /// It has transparent parts (ProRes 4444…).
+    pub clear: bool,
+}
+
 /// What was found out about a file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Source {
@@ -64,7 +76,7 @@ pub struct Source {
     pub input: PathBuf,
     /// The size of the PNG (None: the file's own).
     pub size: Option<(u32, u32)>,
-    pub hdr: Option<Hdr>,
+    pub light: Light,
     /// The file it was found out for: its length and date.
     stamp: (u64, Option<SystemTime>),
 }
@@ -86,12 +98,22 @@ pub fn input(path: &Path) -> PathBuf {
 }
 
 pub fn hdr(path: &Path) -> Option<Hdr> {
-    of(path).and_then(|s| s.hdr)
+    of(path).and_then(|s| s.light.hdr)
 }
 
-/// The probe of a film said how its light is coded.
-pub fn film(path: &Path, hdr: Option<Hdr>) {
-    let s = Source { input: path.to_path_buf(), size: None, hdr, stamp: stamp(path) };
+/// What to tell FFmpeg of the colours of a film, before any other filter (it ends with a comma), or nothing.
+pub fn colours(path: &Path) -> &'static str {
+    if of(path).is_some_and(|s| s.light.hd) { "setparams=colorspace=bt709," } else { "" }
+}
+
+/// A film with transparent parts.
+pub fn clear(path: &Path) -> bool {
+    of(path).is_some_and(|s| s.light.clear)
+}
+
+/// The probe of a film said how its light and its colours are.
+pub fn film(path: &Path, light: Light) {
+    let s = Source { input: path.to_path_buf(), size: None, light, stamp: stamp(path) };
     KNOWN.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), s);
 }
 
@@ -102,27 +124,26 @@ pub fn look(path: &Path) -> Result<(), String> {
         return Ok(());
     }
     if !is_picture(path) {
-        film(path, transfer(path));
+        film(path, light(path));
         return Ok(());
     }
     let s = match still(path, now)? {
-        Some((input, size)) => Source { input, size: Some(size), hdr: None, stamp: now },
-        None => Source { input: path.to_path_buf(), size: None, hdr: None, stamp: now },
+        Some((input, size)) => Source { input, size: Some(size), light: Light::default(), stamp: now },
+        None => Source { input: path.to_path_buf(), size: None, light: Light::default(), stamp: now },
     };
     KNOWN.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), s);
     Ok(())
 }
 
-fn transfer(path: &Path) -> Option<Hdr> {
+fn light(path: &Path) -> Light {
     let out = ffmpeg::command(&tools::ffprobe())
         .args(ffmpeg::MEDIA)
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer", "-of", "default=nw=1:nk=1"])
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer,color_space,pix_fmt,width,height", "-of", "json"])
         .arg(path)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().find_map(|l| Hdr::from_transfer(l.trim()))
+        .output();
+    out.map_or_else(|_| Light::default(), |o| ffmpeg::light(&String::from_utf8_lossy(&o.stdout)))
 }
 
 // ───────────────────────── pictures ─────────────────────────

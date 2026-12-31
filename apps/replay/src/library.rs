@@ -486,9 +486,7 @@ impl Library {
                 return Err(Refused::Taken);
             }
         } else {
-            // never over another file (`std::fs::rename` would)
-            let moved = unsafe { MoveFileExW(&HSTRING::from(long(&from).as_os_str()), &HSTRING::from(long(&to).as_os_str()), MOVE_FILE_FLAGS(0)) };
-            if let Err(e) = moved {
+            if let Err(e) = give_name(&from, &to) {
                 if !from.exists() {
                     self.look();
                     return Err(Refused::Gone);
@@ -525,20 +523,7 @@ impl Library {
             let (go, away): (Vec<_>, Vec<_>) = picked.iter().partition(|(_, p)| sure(p));
             stayed.extend(away.iter().map(|p| p.0));
             let paths: Vec<PathBuf> = go.iter().map(|p| p.1.clone()).collect();
-            // Windows handles messages while it moves a file: on a thread of its own, or the key that saves a clip could
-            // be read there, in the middle of an event, and be lost
-            let left = std::thread::scope(|s| {
-                s.spawn(|| unsafe {
-                    let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-                    let left = files::to_bin(&paths);
-                    if com {
-                        CoUninitialize();
-                    }
-                    left
-                })
-                .join()
-            })
-            .unwrap_or_else(|_| paths.clone());
+            let left = to_bin(&paths);
             stayed.extend(go.iter().filter(|p| left.contains(&p.1)).map(|p| p.0));
         }
         let gone: HashSet<u64> = picked.iter().map(|p| p.0).filter(|id| !stayed.contains(id)).collect();
@@ -550,6 +535,66 @@ impl Library {
         }
         stayed
     }
+
+    /// The file `new`, just written beside a clip, takes its place; the clip goes to the Recycle Bin. Its number, its name
+    /// and its star stay. `Err`: the clip is gone, or does not leave its place; `new` is then one more clip (its number).
+    pub fn replace(&mut self, id: u64, new: &Path) -> Result<u64, Option<u64>> {
+        let Some(c) = self.get(id).filter(|c| self.there(c)).cloned() else { return Err(self.add(new)) };
+        let away = || to_bin(std::slice::from_ref(&c.path)).is_empty();
+        // (what makes its small pictures may still read it: a moment later it no longer does)
+        if !away() {
+            std::thread::sleep(Duration::from_millis(300));
+            if !away() {
+                return Err(self.add(new));
+            }
+        }
+        // (another program may hold the new file for a moment, and take the free name: the clip then has the name of `new`)
+        let mut tries = 0;
+        while give_name(new, &c.path).is_err() && !c.path.exists() && tries < 10 {
+            tries += 1;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let path = if new.exists() { new.to_path_buf() } else { c.path.clone() };
+        if let Some(o) = self.clips.iter_mut().find(|o| o.id == id) {
+            o.path = path.clone();
+        }
+        let old = Mark::of(&c.path, c.size, self.changed.get(&id).copied().unwrap_or(0));
+        let Some(now) = self.add(&path) else {
+            self.look();
+            return Err(None);
+        };
+        if c.star
+            && let Some(n) = self.get(now)
+        {
+            let mark = Mark::of(&n.path, n.size, self.changed.get(&now).copied().unwrap_or(0));
+            self.stars.set(&self.folder, &c.path, &old, false);
+            self.stars.set(&self.folder, &path, &mark, true);
+            self.stars.save();
+        }
+        Ok(now)
+    }
+}
+
+/// Never over another file (`std::fs::rename` would).
+fn give_name(from: &Path, to: &Path) -> windows::core::Result<()> {
+    unsafe { MoveFileExW(&HSTRING::from(long(from).as_os_str()), &HSTRING::from(long(to).as_os_str()), MOVE_FILE_FLAGS(0)) }
+}
+
+/// [`files::to_bin`] on a thread of its own: Windows handles messages while it moves a file, and the key that saves a clip
+/// could be read there, in the middle of an event, and be lost.
+fn to_bin(paths: &[PathBuf]) -> Vec<PathBuf> {
+    std::thread::scope(|s| {
+        s.spawn(|| unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let left = files::to_bin(paths);
+            if com {
+                CoUninitialize();
+            }
+            left
+        })
+        .join()
+    })
+    .unwrap_or_else(|_| paths.to_vec())
 }
 
 /// The newest first; made in the same second: by name.
@@ -1607,6 +1652,41 @@ mod tests {
         assert!(l.l.clips().is_empty());
         l.look();
         assert!(l.l.clips().is_empty() && d.join("clips/Game/bin/Taken.mp4").exists());
+        drop(l);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A part that takes the place of its clip: the same clip for the library, the whole one in the Recycle Bin.
+    #[test]
+    fn a_part_in_the_place_of_its_clip() {
+        let d = temp("replace");
+        let a = put(&d, "Game/Game 2026-12-01 10.00.00.mp4", "10");
+        let mut l = open(&d);
+        let id = l.id("Game");
+        l.l.star(id, true);
+        let part = put(&d, "Game/Game 2026-12-01 10.00.00 (2).mp4", "4");
+        // it is open in a program that does not let go of it: nothing is lost, and there is one more clip
+        let held = fs::File::options().read(true).custom_share(1).open(&a).unwrap();
+        let other = l.l.replace(id, &part).unwrap_err().unwrap();
+        assert!(other != id && l.l.clips().len() == 2 && part.exists() && fs::read_to_string(&a).unwrap() == "10");
+        drop(held);
+        l.l.bin(&[other]);
+        let part = put(&d, "Game/Game 2026-12-01 10.00.00 (2).mp4", "4");
+        assert_eq!(l.l.replace(id, &part), Ok(id));
+        assert_eq!((fs::read_to_string(&a).unwrap().as_str(), part.exists()), ("4", false));
+        assert_eq!(fs::read_to_string(d.join("clips/Game/bin/Game 2026-12-01 10.00.00.mp4")).unwrap(), "10", "the whole one can be taken back");
+        let c = l.l.get(id).unwrap().clone();
+        assert_eq!((c.title.as_str(), c.star, c.when.d, c.secs, c.path == a, l.l.clips().len()), ("Game", true, 1, 4.0, true, 1));
+        l.look();
+        assert_eq!(l.l.get(id), Some(&c), "the same for the worker");
+        drop(l);
+        assert!(open(&d).l.clips()[0].star, "and at the next start");
+        // the clip was deleted meanwhile
+        let mut l = open(&d);
+        let id = l.id("Game");
+        fs::remove_file(&a).unwrap();
+        let part = put(&d, "Game/Part.mp4", "3");
+        assert!(l.l.replace(id, &part).is_err_and(|n| n.is_some_and(|n| n != id)) && part.exists());
         drop(l);
         let _ = fs::remove_dir_all(&d);
     }

@@ -149,6 +149,18 @@ fn fr(en: &'static str) -> &'static str {
         "Pin to the top" => "Épingler en haut",
         "Pinned" => "Épinglés",
         "Unpin" => "Désépingler",
+        "Add" => "Ajouter",
+        "Address, with {q} where the words go" => "Adresse, avec {q} à la place des mots",
+        "Change" => "Modifier",
+        "Choose another short name: one word, not used yet" => "Choisissez un autre nom court : un seul mot, pas encore utilisé",
+        "Give it a short name" => "Lui donner un nom court",
+        "Remove" => "Retirer",
+        "Remove its short name" => "Retirer son nom court",
+        "Save" => "Enregistrer",
+        "Short name" => "Nom court",
+        "Short name of {name}" => "Nom court de {name}",
+        "Web shortcuts" => "Raccourcis web",
+        "“yt cats” searches YouTube for cats" => "« yt chats » cherche « chats » sur YouTube",
         _ => en,
     }
 }

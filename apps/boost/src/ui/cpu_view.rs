@@ -1,10 +1,10 @@
-//! Processor: the clocks as Windows reports them, and the processor settings Windows itself has in each power plan —
+//! Processor: the clocks as Windows reports them, Windows 11's power mode, and the processor settings Windows itself has in each power plan —
 //! minimum and maximum state, turbo boost mode, energy performance preference (EPP) and core parking — each with what
 //! it does and where it is documented. A choice applies at once to the active plan, after a snapshot, and Changes can
 //! undo it. Then why Plume Boost doesn't undervolt or touch clock multipliers.
 
 use super::{
-    App, Hit, LIMIT_ROWS, choices_of,
+    App, Hit, LIMIT_ROWS, MODE_ROWS, choices_of,
     draw::{self, ic},
     limit_index,
     overview::MINUTE,
@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     backend::guids,
+    engine::{mode_name, mode_title},
     i18n::{fill, tf, tr},
 };
 use plume_ui::{Align, Btn, Canvas, Font, Rect, parts::PAGE_PAD, rect};
@@ -141,6 +142,7 @@ impl App {
             let rows: Vec<usize> = (0..LIMIT_ROWS.len()).filter(|&i| LIMIT_ROWS[i].1 == ac).collect();
             // each row as high as its words
             struct Line {
+                key: &'static str,
                 label: String,
                 sub: &'static str,
                 labels: Vec<String>,
@@ -149,8 +151,28 @@ impl App {
                 sh: f32,
             }
             let mut lines: Vec<Line> = Vec::new();
+            // Windows 11's own power mode comes first: it counts more than what follows
+            if let Some(mode) = self.modes[if ac { 0 } else { 1 }] {
+                let labels: Vec<String> = guids::MODES.iter().map(|m| mode_name(m).to_string()).collect();
+                let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let cw = if self.plan_has_modes { c.choices_w(&refs).min(w * 0.6) } else { 0.0 };
+                let sub = if self.plan_has_modes {
+                    tf(
+                        "The choice of Settings › System › Power. Unless it is Balanced, it brings its own EPP and core parking, which replace those below. Windows can set it aside, for example while the energy saver is on.",
+                        "Le choix de Paramètres › Système › Alimentation. Sauf Équilibré, il apporte ses propres EPP et parcage des cœurs, qui remplacent ceux d'en dessous. Windows peut l'écarter, par exemple quand l'économiseur d'énergie est actif.",
+                    )
+                } else {
+                    tf(
+                        "This power plan does not use it: Windows only looks at it with the Balanced plan. What is set below counts alone.",
+                        "Le mode de gestion actif ne s'en sert pas : Windows ne regarde ce choix qu'avec le mode de gestion Équilibré. Seul compte ce qui est réglé en dessous.",
+                    )
+                };
+                let sh = c.text_height(sub, w - 36.0 - cw - 24.0, Font::Small);
+                let sel = guids::MODES.iter().position(|m| *m == mode);
+                lines.push(Line { key: MODE_ROWS[if ac { 0 } else { 1 }], label: mode_title().into(), sub, labels, sel, cw, sh });
+            }
             for &i in &rows {
-                let (_, _, setting) = LIMIT_ROWS[i];
+                let (key, _, setting) = LIMIT_ROWS[i];
                 let all = self.limits[if ac { 0 } else { 1 }][limit_index(setting)].clone();
                 let cur = all.first().copied();
                 // the kinds of cores of a hybrid processor can have different values
@@ -178,12 +200,12 @@ impl App {
                 let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
                 let cw = if cur.is_some() { c.choices_w(&refs).min(w * 0.6) } else { 0.0 };
                 let sh = c.text_height(sub, w - 36.0 - cw - 24.0, Font::Small);
-                lines.push(Line { label, sub, labels, sel, cw, sh });
+                lines.push(Line { key, label, sub, labels, sel, cw, sh });
             }
             let card = rect(x, y, w, lines.iter().map(|l| l.sh + 44.0).sum());
             c.card(card);
             let mut ry = card.y;
-            for (k, (l, &i)) in lines.iter().zip(&rows).enumerate() {
+            for (k, l) in lines.iter().enumerate() {
                 let r = rect(card.x + 18.0, ry, card.w - 36.0, l.sh + 44.0);
                 if k > 0 {
                     c.hline(r.x, r.y, r.w, p.line);
@@ -193,7 +215,7 @@ impl App {
                 c.text_block(l.sub, rect(r.x, r.y + 32.0, tw, l.sh), Font::Small, p.t3);
                 if l.cw > 0.0 {
                     let refs: Vec<&str> = l.labels.iter().map(String::as_str).collect();
-                    self.choices(c, rect(r.right() - l.cw, r.y, l.cw, r.h), &refs, l.sel, LIMIT_ROWS[i].0);
+                    self.choices(c, rect(r.right() - l.cw, r.y, l.cw, r.h), &refs, l.sel, l.key);
                 }
                 ry += r.h;
             }

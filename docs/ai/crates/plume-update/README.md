@@ -14,7 +14,7 @@ Network through WinINet with Windows' proxy settings.
 | an app's own version, or reading a program's version | `src/lib.rs` (`VERSION`, `file_version`, `resource_range`) | [internals-own-version.md](internals-own-version.md) |
 | per-app versions of a release | `src/catalog.rs` (`Catalog::parse`, `KEYS`) | [internals-catalog.md](internals-catalog.md) |
 | which Run value each program writes | `src/startup.rs` (`STARTERS`) | [internals-own-version.md](internals-own-version.md) |
-| FFmpeg/yt-dlp lock, `--install-tools` | `src/tools.rs` | [internals-tools.md](internals-tools.md) |
+| FFmpeg/yt-dlp lock, `--install-tools`, an older tool replaced, QuickJS-NG's pin | `src/tools.rs` | [internals-tools.md](internals-tools.md) |
 | what's new files, video download, limits | `src/whatsnew.rs` | [internals-whatsnew-fetch.md](internals-whatsnew-fetch.md) |
 | POST to a server | `src/lib.rs` (`http_post`) | [internals-download-and-hash.md](internals-download-and-hash.md) |
 

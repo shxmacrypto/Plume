@@ -42,6 +42,12 @@ class App:
         out = os.path.join(SHOTS, name + ".png")
         r = subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", PW, "-ProcId", str(self.p.pid), "-Out", out], capture_output=True, text=True)
         return out
+    def saved(self):
+        """Waits for the project being written (away from the window): `dirty`, the copies and the message are only right then."""
+        for _ in range(600):
+            if not self("state").get("saving"):
+                return
+            time.sleep(0.05)
     def hit(self, prefix):
         return [h for h in self("hits") if h["id"].startswith(prefix)]
     def close(self):

@@ -28,8 +28,12 @@ dragging (onto another place or into a group). Shift / Ctrl pick several.
   Brush, eraser and fill stay inside the selection.
 - Crop and straighten (C): free or fixed ratio (original, 1:1, 4:5, 9:16, 16:9), straighten ±45° (the frame shrinks
   so no empty corner comes in). Layers keep their pixels: nothing is lost outside the frame.
+- Turn the whole picture by a quarter turn (R, Shift+R): every layer goes with it, no pixel is drawn again.
 - Brush (B) and eraser (E): size, hardness, opacity; the opacity of a stroke is never exceeded however often the
   brush passes. Painting on a text or a shape makes a new painting layer.
+- On a layer with a mask, both choose what they paint: Layer, or Mask. On the mask the brush shows the layer and the
+  eraser hides it, with the same size, hardness and opacity; the layer itself is never changed. "See the mask" lays a
+  red veil over what is hidden, on the screen only.
 - Fill (G): an area of a picture (tolerance), or a shape's / text's colour in one click.
 - Eyedropper (I), Text (T), Shapes (U), Hand (H or Space).
 - Clone and heal (S): Alt+click where to copy from; heal keeps the light and colour of the place painted.
@@ -97,5 +101,4 @@ the colours used lately, a colour picker (hue, saturation, brightness, opacity, 
 
 - Curves with points (levels are there), adjustment layers, layer effects on pictures and shapes (stroke, shadow),
   text on a path, more than one text style inside a text layer.
-- Painting on a mask with the brush and eraser (it is done with the Remove background tool's brush).
 - Animated GIF frames beyond the first, PSD files, printing.

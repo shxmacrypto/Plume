@@ -78,6 +78,46 @@
    "fr": "Trouver…"
   },
   {
+   "id": 235,
+   "en": "Add as music at the playhead",
+   "fr": "Ajouter comme musique à la tête de lecture"
+  },
+  {
+   "id": 236,
+   "en": "Save this frame as a picture",
+   "fr": "Enregistrer cette image de la vidéo"
+  },
+  {
+   "id": 237,
+   "en": "Picture saved: {}",
+   "fr": "Image enregistrée : {}"
+  },
+  {
+   "id": 238,
+   "en": "Cut out the silences",
+   "fr": "Retirer les silences"
+  },
+  {
+   "id": 239,
+   "en": "No silence long enough to cut out",
+   "fr": "Aucun silence assez long à retirer"
+  },
+  {
+   "id": 240,
+   "en": "Silences cut out: {} ({} shorter)",
+   "fr": "Silences retirés : {} ({} de moins)"
+  },
+  {
+   "id": 241,
+   "en": "Remove from the project",
+   "fr": "Retirer du projet"
+  },
+  {
+   "id": 242,
+   "en": "Remove with its clips ({})",
+   "fr": "Retirer avec ses clips ({})"
+  },
+  {
    "id": 217,
    "en": "Captions made elsewhere (.srt) come in as texts; those of the timeline can be saved the same way.",
    "fr": "Des sous-titres faits ailleurs (.srt) arrivent comme des textes ; ceux de la timeline s'enregistrent de la même façon."
@@ -511,21 +551,6 @@
    "id": 61,
    "en": "Format",
    "fr": "Format"
-  },
-  {
-   "id": 62,
-   "en": "16:9 YouTube",
-   "fr": "16:9 YouTube"
-  },
-  {
-   "id": 63,
-   "en": "9:16 TikTok, Reels",
-   "fr": "9:16 TikTok, Reels"
-  },
-  {
-   "id": 64,
-   "en": "1:1 Square",
-   "fr": "1:1 Carré"
   },
   {
    "id": 65,

@@ -1,18 +1,23 @@
 //! Files and folders: a light index of the user's own folders (Desktop, Documents, Downloads, Pictures, Music,
 //! Videos, OneDrive), built with Plume FEx's index and searched with its search, without admin rights.
 //! Plume FEx's own index covers whole disks and needs its service to stay current: the launcher keeps its own,
-//! smaller one, rebuilt in the background every half hour and kept on disk for a quick start.
+//! smaller one, kept on disk for a quick start. The folders are watched (`watch.rs`): what came, went or was renamed is
+//! put right the next time the box opens. The whole is read again in the background when that is not enough (a folder
+//! that cannot be watched, too much at once), and a few times a day for the dates.
 //!
 //! Developer folders full of generated files (node_modules, Rust's target, dot folders) are left out.
 
-use crate::apps::known_folder;
+use crate::{
+    apps::known_folder,
+    watch::{Changes, Watch},
+};
 use fex_core::{
-    index::{F_DELETED, F_DIR, F_HIDDEN, F_LINK, F_SYSTEM, Index, NO_PARENT},
+    index::{DirSync, F_DELETED, F_DIR, F_HIDDEN, F_LINK, F_SYSTEM, Index, Listed, NO_PARENT},
     listing::{ATTR_HIDDEN, ATTR_SYSTEM, Entry, read_dir},
     query::{Clock, Order, Query},
 };
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock,
@@ -28,7 +33,13 @@ use windows::Win32::{
 
 /// At most this many files and folders in the index (about 55 bytes each).
 const MAX_ENTRIES: usize = 1_500_000;
+/// The whole is read again this often when something was not told, else this often.
 const REBUILD_EVERY: Duration = Duration::from_secs(30 * 60);
+const REBUILD_CALM: Duration = Duration::from_secs(6 * 3600);
+/// Something was not told and the box opens: the whole is read again, if this many times what the last reading took is past.
+const REBUILD_REST: u32 = 20;
+/// Putting the index right may take this long, while the person begins to type; what takes longer is read in the background.
+const CATCH_UP: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
@@ -39,6 +50,7 @@ pub struct Hit {
     pub mtime: u64,
 }
 
+/// Takes the number of a search and what it found. Number 0: the folders have been read, what is typed is to be searched again.
 pub type Deliver = Box<dyn Fn(u64, Vec<Hit>) + Send>;
 
 enum Req {
@@ -46,6 +58,10 @@ enum Req {
     Rebuild,
     /// The switch "Files and folders" was turned.
     Switched,
+    /// The box opens: what changed since is put right.
+    Shown,
+    /// The whole was read (or dropped on the way).
+    Built,
 }
 
 pub struct Files {
@@ -73,8 +89,13 @@ impl Files {
         self.on.store(on, Ordering::Relaxed);
         let _ = self.tx.lock().unwrap().send(Req::Switched);
     }
+    /// The box, or the settings, are about to say what there is.
+    pub fn shown(&self) {
+        let _ = self.tx.lock().unwrap().send(Req::Shown);
+    }
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
+        let _ = self.tx.lock().unwrap().send(Req::Switched);
     }
     /// A reading of the folders under way must end.
     fn cancelled(&self) -> bool {
@@ -120,7 +141,7 @@ fn nest(all: &mut Vec<PathBuf>) {
 }
 
 /// Folders that are left out: generated, hidden-by-convention or system ones.
-fn skip_dir(name: &str, rust_project: bool) -> bool {
+pub fn skip_dir(name: &str, rust_project: bool) -> bool {
     name.starts_with('.')
         || name.starts_with('$')
         || name.eq_ignore_ascii_case("node_modules")
@@ -138,6 +159,57 @@ fn entered(e: &Entry) -> bool {
     e.is_dir() && !e.is_link() && e.attrs & ATTR_RECALL_ON_OPEN == 0
 }
 
+/// What is indexed of a folder. None: it cannot be read (it is gone).
+fn kids(path: &Path) -> Option<Vec<Entry>> {
+    let mut kids: Vec<Entry> = vec![];
+    let read = read_dir(path, None, &mut |e| kids.push(e.into()));
+    if read.is_err() && kids.is_empty() {
+        return None;
+    }
+    let rust_project = kids.iter().any(|k| k.name.eq_ignore_ascii_case("Cargo.toml"));
+    kids.retain(|e| e.attrs & (ATTR_HIDDEN | ATTR_SYSTEM) == 0 && !(e.is_dir() && skip_dir(&e.name, rust_project)));
+    Some(kids)
+}
+
+fn flags(e: &Entry) -> u8 {
+    match (e.is_dir(), entered(e)) {
+        (true, true) => F_DIR,
+        (true, false) => F_DIR | F_LINK,
+        _ if e.is_link() => F_LINK,
+        _ => 0,
+    }
+}
+
+/// Puts the index right for `dirs`, the folders in which something came or went, and reads the folders that are new.
+/// False: there is too much of it to be done before `until`; what is done is right.
+fn catch_up(ix: &mut Index, dirs: &BTreeSet<PathBuf>, until: Instant) -> bool {
+    let listed = |dir: u32, path: &Path, fresh: bool| {
+        let listing = kids(path)?.into_iter().map(|e| Listed { flags: flags(&e), name: e.name, size: e.size, mtime: e.mtime, file_id: e.file_id }).collect();
+        Some(DirSync { dir, listing, fresh })
+    };
+    let mut batch = vec![];
+    for d in dirs {
+        if Instant::now() > until {
+            return false;
+        }
+        // (one that is not known yet is new, and is read with the folder it is in)
+        if let Some(id) = ix.find(d).filter(|i| ix.flags[*i as usize] & (F_DIR | F_LINK) == F_DIR) {
+            batch.extend(listed(id, d, false));
+        }
+    }
+    while !batch.is_empty() {
+        let (new, _) = ix.sync_dirs(&batch);
+        batch.clear();
+        for id in new {
+            if Instant::now() > until || ix.len() >= MAX_ENTRIES {
+                return false;
+            }
+            batch.extend(listed(id, &ix.path(id), true));
+        }
+    }
+    true
+}
+
 /// Reads the folders `roots` into an index (breadth first: a folder is always before what it contains).
 pub fn build(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Index {
     let mut ix = Index::default();
@@ -147,20 +219,12 @@ pub fn build(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Index {
         let id = ix.push(name.trim_end_matches('\\'), NO_PARENT, 0, 0, F_DIR);
         queue.push_back((id, r.clone(), 0u32));
     }
-    let mut kids: Vec<Entry> = vec![];
     while let Some((id, path, depth)) = queue.pop_front() {
         if cancelled() || ix.len() >= MAX_ENTRIES {
             break;
         }
-        kids.clear();
-        let _ = read_dir(&path, None, &mut |e| kids.push(e.into()));
-        let rust_project = kids.iter().any(|k| k.name.eq_ignore_ascii_case("Cargo.toml"));
-        for e in kids.drain(..) {
-            if e.attrs & (ATTR_HIDDEN | ATTR_SYSTEM) != 0 || e.is_dir() && skip_dir(&e.name, rust_project) {
-                continue;
-            }
-            let flags = if e.is_dir() { F_DIR } else { 0 } | if e.is_link() { F_LINK } else { 0 };
-            let child = ix.push(&e.name, id, e.size, e.mtime, flags);
+        for e in kids(&path).unwrap_or_default() {
+            let child = ix.push(&e.name, id, e.size, e.mtime, flags(&e));
             if entered(&e) && depth < 24 {
                 queue.push_back((child, path.join(&e.name), depth + 1));
             }
@@ -248,6 +312,7 @@ fn rebuild(files: &Arc<Files>, file: &Path) {
             f.built.store(now(), Ordering::Relaxed);
         }
         f.building.store(false, Ordering::Relaxed);
+        let _ = f.tx.lock().unwrap().send(Req::Built);
         // turned off while this was written; or off and on again, which this reading knew nothing of
         if !f.on.load(Ordering::Relaxed) {
             f.forget(&file);
@@ -259,14 +324,17 @@ fn rebuild(files: &Arc<Files>, file: &Path) {
 
 fn service(files: Arc<Files>, dir: PathBuf, rx: mpsc::Receiver<Req>, deliver: Deliver) {
     let file = dir.join("files.bin");
+    let on = || files.on.load(Ordering::Relaxed);
+    let watched = |roots: Vec<PathBuf>| if on() { Watch::start(roots) } else { None };
+    // watched before the folders are read: what happens meanwhile is told
+    let mut roots = roots();
+    let mut watch = watched(roots.clone());
     // the index of last time, if it covers the same folders: searches work at once
-    let roots = roots();
-    let names: Vec<String> = roots.iter().map(|r| r.display().to_string()).collect();
     let mut fresh = false;
-    if !files.on.load(Ordering::Relaxed) {
+    if !on() {
         files.forget(&file);
     } else if let Ok((ix, saved)) = Index::load(&file)
-        && saved.iter().map(|v| &v.0).eq(names.iter())
+        && saved.iter().map(|v| v.0.clone()).eq(roots.iter().map(|r| r.display().to_string()))
     {
         files.count.store(ix.len(), Ordering::Relaxed);
         *files.index.write().unwrap() = ix;
@@ -274,40 +342,90 @@ fn service(files: Arc<Files>, dir: PathBuf, rx: mpsc::Receiver<Req>, deliver: De
         files.built.store(now().saturating_sub(age.as_secs().min(now())), Ordering::Relaxed);
         fresh = age < Duration::from_secs(10 * 60);
     }
+    // (what happened since that file was written was told to nobody)
+    let mut missed = fresh;
     if !fresh {
         rebuild(&files, &file);
     }
     let mut last = Instant::now();
+    let mut took = Duration::from_secs(5);
+    // the folders changed while the whole is being read: it may have read them before
+    let mut during = BTreeSet::new();
     while !files.stop.load(Ordering::Relaxed) {
-        let req = match rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(r) => r,
+        let (mut latest, mut again, mut catch, mut built) = (None, false, false, false);
+        let told = !missed && watch.as_ref().is_some_and(|w| w.whole && !w.lost());
+        let left = if told { REBUILD_CALM } else { REBUILD_EVERY }.saturating_sub(last.elapsed());
+        match rx.recv_timeout(left.clamp(Duration::from_secs(60), REBUILD_EVERY)) {
+            // (something may have been lost since, or a folder be there that was not: OneDrive installed)
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                if last.elapsed() >= REBUILD_EVERY {
-                    last = Instant::now();
-                    rebuild(&files, &file);
-                }
-                continue;
+                let other = || watch.as_ref().is_none_or(Watch::lost) || self::roots() != roots;
+                again = left.is_zero() || on() && last.elapsed() >= REBUILD_EVERY && other();
             }
             Err(_) => return,
-        };
-        // only the latest search counts: the ones typed over are dropped
-        let mut latest = None;
-        let mut again = false;
-        for r in std::iter::once(req).chain(rx.try_iter()) {
-            match r {
-                Req::Search(g, q) => latest = Some((g, q)),
-                Req::Rebuild => again = true,
-                Req::Switched if files.on.load(Ordering::Relaxed) => again = true,
-                Req::Switched => files.forget(&file),
+            Ok(_) if files.stop.load(Ordering::Relaxed) => return,
+            Ok(req) => {
+                // only the latest search counts: the ones typed over are dropped
+                for r in std::iter::once(req).chain(rx.try_iter()) {
+                    match r {
+                        Req::Search(g, q) => latest = Some((g, q)),
+                        Req::Rebuild => again = true,
+                        Req::Shown => catch = true,
+                        Req::Built => {
+                            if let Some(w) = &watch {
+                                w.give_back(std::mem::take(&mut during));
+                            }
+                            built = true;
+                            took = last.elapsed();
+                        }
+                        Req::Switched if on() => again = true,
+                        Req::Switched => {
+                            watch = None;
+                            during.clear();
+                            files.forget(&file);
+                        }
+                    }
+                }
             }
         }
-        if again {
+        if (catch || latest.is_some())
+            && let Some(w) = &watch
+        {
+            let Changes { dirs, lost } = w.take();
+            let building = files.building.load(Ordering::Relaxed);
+            let mut whole = !lost;
+            if !dirs.is_empty() {
+                let mut ix = files.index.write().unwrap();
+                whole = catch_up(&mut ix, &dirs, Instant::now() + CATCH_UP);
+                files.count.store(ix.len() - ix.deleted(), Ordering::Relaxed);
+                if building {
+                    during.extend(dirs);
+                }
+            }
+            if !whole {
+                w.lose();
+            }
+            if !whole || missed {
+                again |= catch && last.elapsed() > took * REBUILD_REST;
+            } else if w.whole && !building && files.count.load(Ordering::Relaxed) > 0 {
+                // (as good as read again)
+                files.built.store(now(), Ordering::Relaxed);
+            }
+        }
+        if again && !files.building.load(Ordering::Relaxed) {
             last = Instant::now();
+            // watched anew: a folder may have moved elsewhere, or be another one of the same name (deleted, then made again)
+            roots = self::roots();
+            watch = watched(roots.clone());
+            missed = false;
+            during.clear();
             rebuild(&files, &file);
         }
         if let Some((g, q)) = latest {
             let hits = search_index(&files.index.read().unwrap(), &q, 60);
             deliver(g, hits);
+        }
+        if built {
+            deliver(0, vec![]);
         }
     }
 }
@@ -362,6 +480,94 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         assert!(!file.exists() && !files.building.load(Ordering::Relaxed) && files.count.load(Ordering::Relaxed) == 0);
         files.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What is saved, renamed, deleted or unpacked is found as it is now, without reading the whole again; a search typed
+    /// while the folders are being read for the first time is answered when they are.
+    #[test]
+    fn what_happens_on_the_disk_is_known() {
+        let dir = std::env::temp_dir().join(format!("plume-launcher-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (docs, data) = (dir.join("docs"), dir.join("data"));
+        std::fs::create_dir_all(docs.join("Été")).unwrap();
+        std::fs::write(docs.join("Été").join("budget one.txt"), b"x").unwrap();
+        // (no other test reads this variable: "Files and folders" is off in the one that starts the service)
+        unsafe { std::env::set_var("PLUME_LAUNCHER_FILE_ROOTS", &docs) };
+        let (tx, rx) = mpsc::channel();
+        let files = start(data.clone(), true, Box::new(move |g, hits| tx.send((g, hits)).unwrap()));
+        let names = |g: u64, want: &[&str]| {
+            let t = Instant::now();
+            loop {
+                let (n, hits) = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
+                let mut got: Vec<String> = hits.into_iter().map(|h| h.name).collect();
+                got.sort();
+                if n == g && got == want {
+                    return;
+                }
+                assert!(t.elapsed() < Duration::from_secs(20), "{want:?}, not {got:?}");
+                // (the first reading is waited for; then asked again and again: Windows tells a moment later)
+                if n == 0 && g == 1 {
+                    files.search(g, "budget");
+                } else if g > 1 {
+                    std::thread::sleep(Duration::from_millis(20));
+                    files.shown();
+                    files.search(g, "budget");
+                }
+            }
+        };
+        files.search(1, "budget");
+        names(1, &["budget one.txt"]);
+        let read = files.built.load(Ordering::Relaxed);
+        std::fs::write(docs.join("Budget two.txt"), b"x").unwrap();
+        files.search(2, "budget");
+        names(2, &["Budget two.txt", "budget one.txt"]);
+        std::fs::rename(docs.join("Budget two.txt"), docs.join("Été").join("budget 2.txt")).unwrap();
+        files.search(3, "budget");
+        names(3, &["budget 2.txt", "budget one.txt"]);
+        // a folder unpacked, with what is in it; what a program generates stays out
+        let deep = docs.join("project").join("budget");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(docs.join("project").join("node_modules")).unwrap();
+        std::fs::write(deep.join("budget 3.txt"), b"x").unwrap();
+        std::fs::write(docs.join("project").join("node_modules").join("budget.js"), b"x").unwrap();
+        files.search(4, "budget");
+        names(4, &["budget", "budget 2.txt", "budget 3.txt", "budget one.txt"]);
+        // a folder renamed takes what it holds with it; one deleted too
+        std::fs::rename(docs.join("project"), docs.join("other")).unwrap();
+        std::fs::remove_dir_all(docs.join("Été")).unwrap();
+        files.search(5, "budget");
+        names(5, &["budget", "budget 3.txt"]);
+        files.shown();
+        files.search(6, "budget 3");
+        let hit = loop {
+            let (n, mut hits) = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            if n == 6 {
+                break hits.remove(0);
+            }
+        };
+        assert_eq!(hit.path, docs.join("other").join("budget").join("budget 3.txt"));
+        // (docs, other, budget, budget 3.txt)
+        assert_eq!(files.count.load(Ordering::Relaxed), 4);
+        assert!(files.built.load(Ordering::Relaxed) >= read);
+        files.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Too much to put right while the person waits: it is said, and nothing wrong is left.
+    #[test]
+    fn too_much_at_once_is_left_for_later() {
+        let dir = std::env::temp_dir().join(format!("plume-launcher-much-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a").join("b")).unwrap();
+        std::fs::write(dir.join("a").join("gone.txt"), b"x").unwrap();
+        let mut ix = build(std::slice::from_ref(&dir), &|| false);
+        std::fs::remove_file(dir.join("a").join("gone.txt")).unwrap();
+        std::fs::write(dir.join("a").join("came.txt"), b"x").unwrap();
+        let dirs = BTreeSet::from([dir.join("a"), dir.join("not known")]);
+        assert!(!catch_up(&mut ix, &dirs, Instant::now() - Duration::from_millis(1)));
+        assert!(catch_up(&mut ix, &dirs, Instant::now() + Duration::from_secs(20)));
+        assert!(search_index(&ix, "gone", 9).is_empty() && search_index(&ix, "came", 9).len() == 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

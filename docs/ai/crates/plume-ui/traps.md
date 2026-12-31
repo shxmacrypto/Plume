@@ -24,6 +24,7 @@ Read this before changing the kit or when an app's window behaves oddly: events 
 18. **Looking for the open window with `find` alone at the start**: two starts at the same moment both see nobody. `launch::start`. A program that starts itself again as administrator calls `Window::unmark` first.
 19. **Calling `Window::rest` on a window that is on the screen**: it stays there with its last image. Hide it first.
 20. **Expecting `create_hidden` to open maximised**: `Placement::maximized` is not kept. The app must maximise the window itself when it shows it.
+21. **Doing in `paint` something that must go on while the window is minimised** (a film that moves on, a next part to start): `paint` is not called then, and is again, at once, when the window is back (`WM_SIZE`). `Resized` comes in both cases: `Window::is_minimized` says which. Pause there, or use a timer.
 
 ## Invariants of the kit
 
@@ -45,6 +46,7 @@ Read this before changing the kit or when an app's window behaves oddly: events 
 | Enter/Esc beep in EDIT | `edit_proc_inner` | matching `WM_CHAR` eaten |
 | Emoji typed as two `WM_CHAR` | `State::high` | surrogates joined |
 | Empty bands during live resize | `WM_SIZE` | paint at once |
+| A minimised window still gets `WM_PAINT`, with a client area of the size of a title: `clamp(a, b)` with b < a in a page ended the program (Music, Create, up to 2.3.1) | `window::paint` | nothing is drawn while `IsIconic` |
 | Shell submenus | hook | `IContextMenu2/3::HandleMenuMsg` in FEx |
 | The keyboard goes to the window, not to its field, when it is activated | `WM_ACTIVATE` | the field that had it is focused instead of calling `DefWindowProcW` |
 | `ReleaseCapture` sends `WM_CAPTURECHANGED` at once | `release` | `left` is cleared first, or every drag would be told lost |

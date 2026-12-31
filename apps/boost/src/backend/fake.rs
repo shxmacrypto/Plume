@@ -194,6 +194,8 @@ pub struct State {
     /// Every change, in order ("set HKCU\…", "plan …", "service …", "gpu …").
     pub writes: Vec<String>,
     pub next_id: u32,
+    /// Windows 11's power mode, plugged in and on battery (empty: a Windows that has none).
+    pub modes: [String; 2],
     /// Power settings' attributes (setting GUID → 1 hidden, 0 shown).
     pub attribs: BTreeMap<String, u32>,
     pub gpus: Vec<FakeGpu>,
@@ -245,6 +247,7 @@ impl Default for State {
             restore_points: Vec::new(),
             writes: Vec::new(),
             next_id: 1,
+            modes: [guids::MODE_BALANCED.into(), guids::MODE_BALANCED.into()],
             attribs: BTreeMap::new(),
             gpus: Vec::new(),
             boot: now.saturating_sub(3600),
@@ -288,6 +291,11 @@ impl Default for State {
             ] {
                 s.power.insert(pkey(plan, setting, true), ac);
                 s.power.insert(pkey(plan, setting, false), dc);
+            }
+        }
+        for (plan, kind) in [(guids::BALANCED, 2), (guids::HIGH, 1), (guids::ULTIMATE, 1), (guids::POWER_SAVER, 0)] {
+            for ac in [true, false] {
+                s.power.insert(pkey(plan, guids::PERSONALITY, ac), kind);
             }
         }
         // hidden from Windows' advanced power options, as shipped
@@ -578,6 +586,22 @@ impl Backend for Fake {
         })
     }
 
+    fn power_mode(&self, ac: bool) -> Option<&'static str> {
+        super::known_mode(&self.state.lock().unwrap().modes[if ac { 0 } else { 1 }])
+    }
+    fn set_power_mode(&self, ac: bool, mode: &str) -> Res {
+        let m = mode.to_lowercase();
+        self.change(false, format!("mode {} = {m}", if ac { "ac" } else { "dc" }), move |s| {
+            let now = &mut s.modes[if ac { 0 } else { 1 }];
+            // (like Windows: only its three modes, and none at all on Windows 10)
+            if now.is_empty() || super::known_mode(&m).is_none() {
+                return Err(Fail::Missing);
+            }
+            *now = m;
+            Ok(())
+        })
+    }
+
     fn service_start(&self, name: &str) -> Option<u32> {
         self.state.lock().unwrap().services.get(&name.to_lowercase()).copied()
     }
@@ -622,8 +646,11 @@ impl Backend for Fake {
                     let plan = s.active.clone();
                     s.power.insert(pkey(&plan, guids::PROC_MAX_1, true), 99);
                     s.power.insert(pkey(&plan, guids::BOOST_MODE, true), 0);
+                    s.modes[0] = guids::MODE_EFFICIENCY.into();
                 })
             }
+            // Windows 10: no power mode
+            "no_modes" => self.poke(|s| s.modes = Default::default()),
             // nothing of it can be read
             "blind" => self.poke(|s| s.facts = Default::default()),
             // an update of Windows that turns the captures on again

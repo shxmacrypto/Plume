@@ -41,6 +41,7 @@ Relay protocol details: [relay](internals-relay.md); pairing messages: [pairing]
 | `PLUME_VIEWER_FAKE_INPUT` | test-hook | viewer input written to this file |
 | `PLUME_VIEWER_FAKE_FIREWALL` | test-hook | a file stands for the firewall |
 | `PLUME_VIEWER_FAKE_CLIPBOARD` | test-hook | a file stands for the clipboard (content `private`: a text marked private) |
+| `PLUME_VIEWER_DOWNLOADS` | test-hook | a folder stands for Downloads |
 | `PLUME_VIEWER_FAKE_FRONT` | test-hook | a file stands for the windows (numbers: the one in front, then the others that are open) |
 | `PLUME_VIEWER_RUN_KEY` | test-hook | registry key for start with Windows |
 
@@ -54,11 +55,13 @@ JSON lines on `127.0.0.1:<PLUME_VIEWER_TEST_PORT>`, 15 s answer timeout.
 
 | `cmd` | Effect |
 |---|---|
-| `state` | `id`, `code`, `qr`, `net`, `asks` (names), `live` (name, linked, mode), `password`, `autostart`, `editing`, `locked`, `failures`, `keep`, `visible`, `toast`, `log`, `hwnd`, `dark`, `stats`, `clip_asked`, `clipboard`, `away` (name, secs), `awake`, `unsaved`, `used`, `history` |
+| `state` | `id`, `code`, `qr`, `net`, `asks` (names), `live` (name, linked, mode), `password`, `autostart`, `editing`, `locked`, `failures`, `keep`, `visible`, `toast`, `log`, `hwnd`, `dark`, `stats`, `clip_asked`, `clipboard`, `files_asked`, `files` (null: the page cannot, or nothing on its way; else way and bytes done), `files_said`, `away` (name, secs), `awake`, `unsaved`, `used`, `history` |
 | `hits` | clickable elements with rectangles |
 | `click` | `id` = Debug name of an `Id` (`Allow`, `NewCode`…) |
 | `type` | text into the open password field |
-| `pretend` | shows a state without a device: `what` = `ask`, `linking`, `live`, `clip`, `cut`, `end` (with `name`, `secs`) |
+| `pretend` | shows a state without a device: `what` = `ask`, `linking`, `live`, `clip`, `fileask`, `files`, `saved`, `cut`, `end` (with `name`, `secs`) |
+| `shot` | `file`: a BMP picture of the window, also on an invisible desktop |
+| `send_files` | `paths`: offers files to the device, as after the dialog (which never opens in test builds) |
 | `scroll` | `y` |
 | `key` | `vk` |
 | `quit` | quit for good |

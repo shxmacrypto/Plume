@@ -4,6 +4,7 @@
 #![recursion_limit = "512"]
 
 mod adblock;
+mod address;
 mod bicon;
 mod bookfile;
 mod clip;
@@ -23,6 +24,7 @@ mod import;
 mod look07;
 mod marks;
 mod media;
+mod menus;
 mod perf;
 mod popups;
 mod priv07;
@@ -179,6 +181,8 @@ pub(crate) enum Ev {
     /// address of the page shown (true: it changed without a new document)
     Url(u32, String, bool),
     Loading(u32, bool),
+    /// the navigation with this number starts (true) or ends
+    Way(u32, u64, bool),
     Fav(u32, String),
     Nav(u32, bool, bool),
     Blocked(u32, String),
@@ -307,6 +311,8 @@ struct Tab {
     pip: bool,
     /// onglet ouvert par un lien d'un autre onglet (fermé s'il ne sert qu'à un téléchargement)
     opener: u32,
+    /// the tab that was in front when it was opened behind it: the next one opened from there comes after
+    from: u32,
     /// autorisations demandées par le site affiché : (origine, autorisation) (panneau du site)
     asked: Vec<(String, i32)>,
     /// origine dont le certificat a été refusé par le moteur
@@ -328,6 +334,10 @@ struct Tab {
     dead: bool,
     /// when its page last stopped while it was on screen
     fell: Option<Instant>,
+    /// how many times the engine did not make its view (engine.rs)
+    tries: u8,
+    /// number of the navigation on its way (0: asked for, not started yet): the page is not suspended before its end
+    way: Option<u64>,
     /// the zoom Plume gave its view (zoom.rs): another one comes from the person
     zoom: f64,
     /// last visit written for an address its page took without a new document, and when (ms)
@@ -364,6 +374,7 @@ impl Tab {
             auto_muted: false,
             pip: false,
             opener: 0,
+            from: 0,
             asked: vec![],
             bad_cert: None,
             committed: true,
@@ -374,6 +385,8 @@ impl Tab {
             cfg_js: String::new(),
             dead: false,
             fell: None,
+            tries: 0,
+            way: None,
             zoom: 1.0,
             step: None,
         }
@@ -405,6 +418,7 @@ impl Tab {
     /// Its page is gone: nothing plays, loads or waits in it any more.
     fn still(&mut self) {
         self.loading = false;
+        self.way = None;
         self.audio = 0;
         self.speaking = false;
         self.dirty = false;
@@ -488,6 +502,14 @@ fn visit(history: &mut Vec<Value>, instead: Option<&str>, mut v: Value) {
     v["c"] = json!(c + 1);
     history.insert(0, v);
     history.truncate(3000);
+}
+
+/// Where an address opens: a tab in front, a tab behind, a window of its own.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    Front,
+    Behind,
+    Window,
 }
 
 /// Demande d'ouverture de fenêtre (traitée dans la boucle, qui seule peut créer des fenêtres).
@@ -1728,39 +1750,41 @@ impl App {
                 let _ = p4.send_event(Ev::Page(id, r.uri().to_string(), r.body().clone()));
             })
             .build_as_child(&self.window);
+        #[cfg(feature = "test-hook")]
+        let built = engine::refuse(built);
         self.tabs[i].dead = false;
-        if let Ok(v) = built {
-            clip_siblings(&v);
-            unsafe {
-                let _ = hook_tab(&v, id, self.wid, private, &self.proxy);
-                App::hook_audio(&v, id, &self.proxy);
-                search::hook_menu(&v, id, &self.proxy);
-                if rl && let Ok(w3) = v.webview().cast::<ICoreWebView2_3>() {
-                    let _ = w3.SetVirtualHostNameToFolderMapping(
-                        w!("reading.plume"),
-                        &HSTRING::from(App::rl_dir().as_path()),
-                        COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
-                    );
-                }
-                if rl {
-                    tools07::hook_reading(&v);
-                }
+        let v = match built {
+            Ok(v) => v,
+            Err(e) => return self.no_view(i, &e),
+        };
+        self.has_view(i);
+        clip_siblings(&v);
+        unsafe {
+            let _ = hook_tab(&v, id, self.wid, private, &self.proxy);
+            App::hook_audio(&v, id, &self.proxy);
+            search::hook_menu(&v, id, &self.proxy);
+            if rl && let Ok(w3) = v.webview().cast::<ICoreWebView2_3>() {
+                let _ = w3.SetVirtualHostNameToFolderMapping(
+                    w!("reading.plume"),
+                    &HSTRING::from(App::rl_dir().as_path()),
+                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
+                );
             }
-            zoom::watch(&v, id, &self.proxy);
-            if cont > 0 {
-                self.cont_exts(cont, &v);
+            if rl {
+                tools07::hook_reading(&v);
             }
-            // la configuration avant le premier document (page.js la prend quand ce script l'appelle)
-            self.tabs[i].cfg_js = add_doc_script(&v.webview(), &self.cfg_script()).unwrap_or_default();
-            if !blank {
-                let _ = v.load_url(&url);
-            }
-            self.tabs[i].view = Some(v);
-            self.zoom_apply(id);
-        } else {
-            // the engine did not make the view: the tab stays, with a way to try again
-            self.tabs[i].info = Some(json!({"k": "noview"}));
         }
+        zoom::watch(&v, id, &self.proxy);
+        if cont > 0 {
+            self.cont_exts(cont, &v);
+        }
+        // la configuration avant le premier document (page.js la prend quand ce script l'appelle)
+        self.tabs[i].cfg_js = add_doc_script(&v.webview(), &self.cfg_script()).unwrap_or_default();
+        if !blank && v.load_url(&url).is_ok() {
+            self.tabs[i].way = Some(0);
+        }
+        self.tabs[i].view = Some(v);
+        self.zoom_apply(id);
     }
 
     /// Onglet protégé de la veille (#3) : site en liste blanche, formulaire en cours, appel en cours.
@@ -1834,10 +1858,15 @@ impl App {
 
     /// Onglet en arrière-plan : caché + suspendu (scripts et rendu arrêtés) + mémoire minimale.
     fn sleep(&mut self, i: usize) {
-        let keep = self.protected(&self.tabs[i]) || self.tabs[i].pip || self.dl_running(self.tabs[i].id);
-        let t = &mut self.tabs[i];
-        t.left();
-        if let Some(v) = &t.view {
+        self.tabs[i].left();
+        self.suspend(i);
+    }
+
+    /// The page of a tab that is not on screen. One still on its way is only hidden: suspended, it would stay as it is,
+    /// without its title, until the tab is chosen (it comes back here once loaded, Ev::Way).
+    fn suspend(&mut self, i: usize) {
+        let keep = self.protected(&self.tabs[i]) || self.tabs[i].pip || self.dl_running(self.tabs[i].id) || self.tabs[i].way.is_some();
+        if let Some(v) = &self.tabs[i].view {
             let _ = v.set_visible(false);
             if keep {
                 return; // liste blanche : caché mais jamais suspendu
@@ -1848,6 +1877,14 @@ impl App {
                     let _ = c3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
                 }
             }
+        }
+    }
+
+    fn loaded_behind(&mut self, id: u32) {
+        if self.focus_tab(id)
+            && let Some(i) = self.idx(id).filter(|i| !self.on_screen(*i))
+        {
+            self.suspend(i);
         }
     }
 
@@ -2082,8 +2119,14 @@ impl App {
         let id = self.next();
         // jamais au milieu des onglets épinglés
         let pins = self.tabs.iter().filter(|t| t.pinned).count();
-        let pos = if self.tabs.is_empty() { 0 } else { (self.active + 1).max(pins) };
+        let from = if fg { 0 } else { self.tabs.get(self.active).map_or(0, |a| a.id) };
+        let mut pos = if self.tabs.is_empty() { 0 } else { (self.active + 1).max(pins) };
+        // several links opened behind, one after the other, stay in that order
+        while from > 0 && self.tabs.get(pos).is_some_and(|t| t.from == from) {
+            pos += 1;
+        }
         let mut t = Tab::new(id, url.clone().unwrap_or_default(), String::new(), String::new());
+        t.from = from;
         t.private = private;
         t.opener = std::mem::take(&mut self.next_opener);
         // InPrivate : jamais de conteneur, et le conteneur demandé pour cet onglet ne passe pas au suivant
@@ -2729,13 +2772,16 @@ impl App {
 
     /// Adresse à ouvrir dans un nouvel onglet, selon sa provenance : seul endroit où se décide quels schémas une
     /// page (popup, coup d'œil, extension, navigation refusée de l'interface) ou un glisser-déposer peut ouvrir.
-    fn open_from(&mut self, u: &str, src: guard::Src) {
+    fn open_from(&mut self, u: &str, src: guard::Src, how: How) {
         let url = if src == guard::Src::Typed { self.to_url(u) } else { u.trim().to_string() };
         if !guard::may_open(&url, src) {
             return;
         }
-        let p = self.tabs.get(self.active).is_some_and(|t| t.private) || self.private_win;
-        self.new_tab(Some(url), true, p)
+        let private = self.tabs.get(self.active).is_some_and(|t| t.private) || self.private_win;
+        match how {
+            How::Window => self.want_window.push(WinReq { url: Some(url), private, tab: None, restore: vec![], active: 0, pos: None, space: 0 }),
+            _ => self.new_tab(Some(url), how == How::Front, private),
+        }
     }
 
     /// Relu quand une fenêtre reprend le focus (retour des Paramètres Windows).
@@ -2830,8 +2876,9 @@ impl App {
                           "groups": self.groups, "active": first["active"], "space": first["space"], "cfg": self.cfg, "pwhosts": self.pw_hosts,
                           "spaces": self.spaces, "lost": self.lost});
         store::save_state(f, data.to_string().into_bytes());
-        if self.stats_dirty {
-            self.stats_dirty = !store::write(&f.with_file_name("stats.json"), self.stats.to_string().as_bytes());
+        // (each page with a blocked advert changes it: its write must not hold the window)
+        if std::mem::take(&mut self.stats_dirty) {
+            store::later(&f.with_file_name("stats.json"), self.stats.to_string().into_bytes());
         }
     }
 
@@ -3610,7 +3657,8 @@ impl App {
                             e.Name(&mut name)?;
                             Ok((webview2_com::take_pwstr(id), webview2_com::take_pwstr(name), d2))
                         }
-                        (r, _) => Err(format!("{:?}", r.err())),
+                        // (its own words, when it has some: a manifest it cannot read, one made for browsers of before 2024…)
+                        (r, _) => Err(i18n::trf("The engine refused this extension. {error}", &[("error", &r.err().map(|e| e.message()).unwrap_or_default())])),
                     };
                     let _ = p.send_event(Ev::ExtAdded(out));
                     Ok(())
@@ -3620,7 +3668,7 @@ impl App {
                 if let Some(d) = self.ext_swap.take() {
                     ext::swap_back(&d);
                 }
-                self.js(&format!("extErr({})", json!(e.message())));
+                self.js(&format!("extErr({})", json!(i18n::trf("The engine refused this extension. {error}", &[("error", &e.message())]))));
             }
         }
     }
@@ -3690,7 +3738,14 @@ impl App {
             Ev::Ui(w, _) | Ev::Active(w, _) | Ev::Cmd(Who::Win(w), _) | Ev::PopupSize(w, ..) | Ev::Remote(w, _) | Ev::Open(w, ..) => self.focus_win(*w),
             Ev::Page(id, ..) | Ev::FramePage(id, ..) | Ev::PageFs(id, _) | Ev::Cmd(Who::Tab(id), _) => self.focus_tab(*id),
             // (a page kept open in a space that is not shown: only its tab changes, that space stays hidden)
-            Ev::Title(id, _) | Ev::Url(id, ..) | Ev::Loading(id, _) | Ev::Fav(id, _) | Ev::Nav(id, ..) | Ev::Blocked(id, _) | Ev::Audio(id, _) => {
+            Ev::Title(id, _)
+            | Ev::Url(id, ..)
+            | Ev::Loading(id, _)
+            | Ev::Way(id, ..)
+            | Ev::Fav(id, _)
+            | Ev::Nav(id, ..)
+            | Ev::Blocked(id, _)
+            | Ev::Audio(id, _) => {
                 self.focus_tab(*id);
                 true
             }
@@ -3753,7 +3808,7 @@ impl App {
             }
             Ev::Moving(..) => {}
             Ev::NewWin(_) | Ev::PopTitle(..) | Ev::PopClose(_) | Ev::PopUrl(..) => {} // traités dans la boucle (fenêtres popup)
-            Ev::Open(_, u, src) => self.open_from(&u, src),
+            Ev::Open(_, u, src) => self.open_from(&u, src, How::Front),
             Ev::Media(v) => self.js(&format!("MEDIA({v})")),
             Ev::Upd(v) => {
                 let st = v["state"].as_str().unwrap_or("");
@@ -3870,6 +3925,22 @@ impl App {
                 }
                 if self.idx(id).is_some() {
                     self.push();
+                }
+            }
+            Ev::Way(id, n, starts) => {
+                let Some(t) = self.tab_mut(id) else { return };
+                if starts {
+                    t.way = Some(n);
+                } else if t.way.is_some_and(|w| w == n || w == 0) {
+                    t.way = None;
+                    if self.idx(id).is_some_and(|i| !self.on_screen(i)) {
+                        // (a moment later: its picture and what it does when it is ready)
+                        let p = self.proxy.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_secs(2));
+                            let _ = p.send_event(Ev::Do(Box::new(move |a: &mut App| a.loaded_behind(id))));
+                        });
+                    }
                 }
             }
             Ev::Fav(id, f) => {
@@ -4405,6 +4476,7 @@ impl App {
                         // mise à jour de yt-dlp (au plus une fois par jour) après l'analyse : lancée en même temps,
                         // elle la ralentissait (deux yt-dlp qui se décompressent, l'exécutable remplacé en route)
                         media::self_update();
+                        media::renew();
                     });
                 }
             }
@@ -4412,7 +4484,16 @@ impl App {
                 media::start(s("u"), s("kind"), s("fmt"), v["h"].as_u64().unwrap_or(0), s("title"), self.private_win, self.proxy.clone());
             }
             // ouvert depuis l'interface (favori, historique, menu) ou lien lâché sur la barre d'onglets
-            "open" => self.open_from(&s("u"), if v["drop"] == true { guard::Src::Drop } else { guard::Src::Typed }),
+            "open" => {
+                let how = match v["how"].as_str() {
+                    Some("behind") => How::Behind,
+                    Some("window") => How::Window,
+                    _ => How::Front,
+                };
+                self.open_from(&s("u"), if v["drop"] == true { guard::Src::Drop } else { guard::Src::Typed }, how)
+            }
+            // the address bar has the keyboard, or has it no more (its menu, menus.rs)
+            "bar-in" => menus::BAR.store(if v["v"] == true { self.wid } else { 0 }, Ordering::Relaxed),
             // a folder of favorites: the first in front, the others behind
             "open-all" => {
                 let p = self.tabs.get(self.active).is_some_and(|t| t.private) || self.private_win;
@@ -5061,7 +5142,7 @@ impl App {
                     self.downloads.retain(|x| x["id"] != d["id"]);
                     self.dl_let_go();
                     self.next_opener = self.tabs[self.active].id;
-                    self.open_from(&str_of(&d["url"]), guard::Src::Page);
+                    self.open_from(&str_of(&d["url"]), guard::Src::Page, How::Front);
                     self.next_opener = 0;
                     self.push_downloads();
                 }
@@ -5205,7 +5286,6 @@ fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev
         .with_bounds(Rect { position: PhysicalPosition::new(0, 0).into(), size: window.inner_size().into() })
         .with_background_color((28, 28, 30, 255))
         .with_devtools(cfg!(debug_assertions))
-        .with_default_context_menus(false)
         .with_browser_accelerator_keys(false)
         .with_hotkeys_zoom(false)
         // le canal de l'interface : seul le document de l'interface (plume.ui, cadre principal : WebView2 ne livre
@@ -5228,6 +5308,7 @@ fn build_ui(window: &Window, base: WebViewBuilder<'_>, proxy: &EventLoopProxy<Ev
         .build_as_child(window)?;
     clip_siblings(&ui);
     engine::watch(&ui.webview(), proxy, Who::Win(wid));
+    menus::hook_fields(&ui, wid, proxy);
     unsafe {
         let _ = hook_accel(&ui.controller(), proxy, Who::Win(wid));
         // SmartScreen vérifie les pages web, pas l'interface de Plume (servie par Plume lui-même)
@@ -5501,6 +5582,9 @@ unsafe fn hook_tab(v: &WebView, id: u32, wid: u32, private: bool, proxy: &EventL
                     if on.as_bool() == js_off {
                         st.SetIsScriptEnabled(!js_off)?;
                     }
+                    let mut n = 0u64;
+                    args.NavigationId(&mut n)?;
+                    let _ = pfb.send_event(Ev::Way(id, n, true));
                 }
                 Ok(())
             })),
@@ -5531,6 +5615,9 @@ unsafe fn hook_tab(v: &WebView, id: u32, wid: u32, private: bool, proxy: &EventL
                     if s.Source(&mut cur).is_ok() {
                         let _ = pc.send_event(Ev::Url(id, webview2_com::take_pwstr(cur), false));
                     }
+                    let mut n = 0u64;
+                    args.NavigationId(&mut n)?;
+                    let _ = pc.send_event(Ev::Way(id, n, false));
                     let mut ok = BOOL(0);
                     let mut st = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
                     args.IsSuccess(&mut ok)?;
@@ -5539,7 +5626,7 @@ unsafe fn hook_tab(v: &WebView, id: u32, wid: u32, private: bool, proxy: &EventL
                         let mut u = PWSTR::null();
                         s.Source(&mut u)?;
                         let u = webview2_com::take_pwstr(u);
-                        if let Some(rest) = u.strip_prefix("https://").filter(|r| is_local(r)) {
+                        if let Some(rest) = u.strip_prefix("https://").filter(|r| address::is_local(r)) {
                             s.Navigate(&HSTRING::from(format!("http://{rest}")))?;
                         }
                     }
@@ -5818,52 +5905,15 @@ fn top_window_at(p: POINT, skip: isize) -> Option<isize> {
     }
 }
 
-/// Texte tapé → URL (ou recherche)
 /// Zones `[x, y, largeur, hauteur]` envoyées par l'interface.
 fn rects_of(v: &Value) -> Vec<[f64; 4]> {
     v.as_array().into_iter().flatten().filter_map(|r| Some([r[0].as_f64()?, r[1].as_f64()?, r[2].as_f64()?, r[3].as_f64()?])).collect()
 }
 
+/// Texte tapé → URL (ou recherche)
 fn to_url(s: &str, search: &str) -> String {
     let s = s.trim();
-    if s.is_empty() {
-        return String::new();
-    }
-    if s.contains("://") || s.starts_with("about:") || s.starts_with("file:") {
-        return s.into();
-    }
-    if !s.contains(' ') {
-        // Serveurs locaux / réseau privé : en HTTP comme Chrome (localhost:3000, 192.168.1.10, monpc:8080)
-        let port = s
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or("")
-            .rsplit_once(':')
-            .is_some_and(|(h, p)| !h.is_empty() && !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-        if is_local(s) || (port && !s.contains('.')) {
-            return format!("http://{s}");
-        }
-        if s.contains('.') {
-            return format!("https://{s}");
-        }
-    }
-    search::fill(search, s)
-}
-
-/// Hôte local ou réseau privé (accepte « hôte[:port][/chemin] » sans schéma).
-fn is_local(s: &str) -> bool {
-    let a = s.split(['/', '?', '#']).next().unwrap_or("");
-    let h = if let Some(r) = a.strip_prefix('[') { r.split(']').next().unwrap_or("") } else { a.split(':').next().unwrap_or("") }.to_ascii_lowercase();
-    let second = h.split('.').nth(1).and_then(|x| x.parse::<u8>().ok()).unwrap_or(0);
-    h == "localhost"
-        || h.ends_with(".localhost")
-        || h.ends_with(".local")
-        || h == "::1"
-        || h == "0.0.0.0"
-        || h.starts_with("127.")
-        || h.starts_with("10.")
-        || h.starts_with("192.168.")
-        || (h.starts_with("172.") && (16..32).contains(&second))
+    if s.is_empty() { String::new() } else { address::typed(s).unwrap_or_else(|| search::fill(search, s)) }
 }
 
 /// Hauteur (px logiques) de la ligne d'adresse des fenêtres popup.

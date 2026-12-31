@@ -552,9 +552,18 @@ struct Search {
 /// The first sure lyrics: timed ones of this recording from LRCLIB, then from YouTube Music, then untimed ones, then
 /// the captions of the video.
 fn best_online(t: &Track) -> Search {
+    match &t.upload {
+        // somebody's upload of a song that never came out: looked for as what it is (a demo is not the song), and only
+        // the words of this very recording (another song often has its name)
+        Some(u) => best_at_least(&Track { title: u.whole_title(&t.title), ..t.clone() }, Match::Same),
+        None => best_at_least(t, Match::Words),
+    }
+}
+
+fn best_at_least(t: &Track, least: Match) -> Search {
     let mut l = lrclib::search(t, false);
     let mut error = l.error.is_some();
-    l.found.retain(|f| f.fit != Match::No);
+    l.found.retain(|f| f.fit >= least);
     let timed = |f: &Found| f.synced && f.same();
     if let Some(f) = l.found.iter().find(|f| timed(f)) {
         return Search { best: Some(f.clone()), instrumental: false, error };
@@ -563,7 +572,7 @@ fn best_online(t: &Track) -> Search {
         error = true;
         Vec::new()
     });
-    y.retain(|f| f.fit != Match::No);
+    y.retain(|f| f.fit >= least);
     if let Some(f) = y.iter().find(|f| timed(f)) {
         return Search { best: Some(f.clone()), instrumental: false, error };
     }

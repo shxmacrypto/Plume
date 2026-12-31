@@ -5,7 +5,7 @@ Read this when you make a usual change: a setting, a kind of sensitive copy, a c
 ## Add a setting
 
 1. `Settings` field and its default in `impl Default` (`src/settings.rs`); old files get the default through `#[serde(default)]`.
-2. A row in `paint_settings` (`src/ui/settings_view.rs`): `self.switch(c, r, value, "name")` or `self.choices(c, r, labels, cur, "name")`.
+2. A row in `paint_settings` (`src/ui/settings_view.rs`): `self.switch(…)`, `self.choices(…)`, or a list: a `MenuOf` in `src/ui/menu.rs`.
 3. The arm in `App::toggle` or `App::choose` (`src/ui/mod.rs`); both go through `App::change_setting`.
 4. If something must follow the change (re-register, reseal, prune, reclassify), add it to `App::settings_changed`, which compares with the old settings and saves.
 5. Texts with `tr("…")`; French in `french_of` in `src/i18n.rs` (test `all_translated`).
@@ -19,10 +19,14 @@ Mistake: matching common code or paths; check against `normal_texts_are_left_alo
 ## Keep a new clipboard format
 
 1. Register it in `clip::formats()` (`Formats`).
-2. Read it in `clip::read_open` at the right priority (files, then text, then pictures) with a size bound.
+2. Read it in `clip::content` at the right priority (files, then text, then pictures) with a size bound.
 3. Carry it in `Captured` and `Item` (a new optional field; `#[serde(default)]`).
 4. Write it back in `Model::put_item` / `clip::write_ex` (`Put`).
 5. If it can hold secrets, handle it in `Store::for_disk` and on reclassify.
+
+## Add a line to the right-click menu
+
+`menu::item_lines`: `Line::new(words, Hit::…)`, the `Hit` being one `App::act` already does. Update `what_a_right_click_offers` in `tests/ui/test_clipboard.py`.
 
 ## Add a panel key
 

@@ -18,6 +18,7 @@ Source of each reason in brackets: (comment) = a comment in the code, (code) = w
 - Settings keys are shared by Rust and the interface through `settings.json`; a key with `dm` changes when the mode changes unless it is in `mod`. (code)
 - Files are read and written through `store.rs`: flushed `.tmp` + rename, never over a file that could not be read. A new file name goes in `setup::OWN_FILES`. (code)
 - No wait for WebView2 without a limit: `wry::wait_for_answer`, never `wait_with_pump`; a completed handler sends its error too. (comment)
+- `App::build_view` may leave the tab without a view for a few seconds (WebView2 refused, `no_view` asks again): test `view` after it, never unwrap it. (comment)
 - A new view that belongs to a tab or a window calls `engine::watch`. (code)
 
 ## WebView2 and wry quirks handled
@@ -37,6 +38,8 @@ Source of each reason in brackets: (comment) = a comment in the code, (code) = w
 - A user gesture for PiP is given by CDP `Runtime.evaluate` with `userGesture`, without a debug port. (comment)
 - The extension popup loses focus right after creation: ignore `lost` in the first 900 ms. (comment)
 - WebView2's unpacked extensions never update by themselves (component updates off): uBOL updates are staged and swapped before WebView2 starts. (comment)
+- A folder just unpacked is given its name by `ext::settle`, never by `fs::rename` alone: Windows refuses while an antivirus still reads one of its new files. (test)
+- `SelectionText` of a WebView2 menu request is an error when nothing is selected: a `?` there leaves the handler before its end. (test)
 - Defender trap: tests copy `WebView2Loader.dll` next to the copied exe. (test docstrings)
 - The zoom made by the person in a page (keys, wheel) lasts one navigation: `zoom.rs` sets it again as the view's own. (comment)
 - `chrome-search://` and `edge://newtab` addresses are shown as a blank tab. (code)

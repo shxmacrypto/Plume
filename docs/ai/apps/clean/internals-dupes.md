@@ -6,7 +6,7 @@ Source: `src/dupes.rs` (`find`, `split`, `hash`, `identity`, `Group`, `Progress`
 
 ## Finding (`dupes::find(files, threads, progress)`)
 
-1. Candidates (`duplicate_candidates`): files of the last scan ≥ max(`dup_mb` MB, 1 byte), not `SYSTEM`/`LINK`/`CLOUD`, not protected, scan root not protected. Choices of `dup_mb`: 1, 10 (default), 100, 1000 MB.
+1. Candidates (`duplicate_candidates`): files of the last scan ≥ max(`dup_mb` MB, 1 byte), not `SYSTEM`/`LINK`/`CLOUD`, not protected, scan root not protected, not in another user's profile, not left alone (`Alone`). Choices of `dup_mb`: 1, 10 (default), 100, 1000 MB.
 2. Group by size (size 0 dropped), keep groups of 2+.
 3. Each size group, on one of 4 threads (`find_dupes` passes 4): keep one name per real file (`identity` = volume serial + file index from `GetFileInformationByHandle`); files that cannot be opened are dropped. Hard links are therefore not duplicates.
 4. Split by SHA-256 of the first 64 KB; for files > 64 KB, split again by SHA-256 of the whole file (`sha2` crate, 1 MB reads). Bytes read go to `Progress.read` ("Comparing files… {size} read"); `Progress.cancel` stops it (then nothing is kept: status back to "not yet").

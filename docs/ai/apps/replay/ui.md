@@ -43,7 +43,9 @@ Colours: `theme_for` (small grey words darker than the kit's in the light theme;
 | Home, End | start, end of the part; once more: of the clip |
 | I, O | the part starts here, ends here |
 | Enter | saves the part as a new clip |
+| Ctrl+S | trims: the part takes the place of the clip |
 | Ctrl+C | copies the part |
+| Ctrl+Shift+C | copies the frame that is seen (first line of the "..." menu too, and of a right click on the picture) |
 | Up, Down, M | volume, mute |
 | F, F2, Delete | favourite, rename, Recycle Bin |
 | Page Up, Page Down | the clip before, the next one |

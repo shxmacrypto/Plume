@@ -26,7 +26,9 @@ Source: `src/clean.rs` (`Kind`, `ALL`, `Places`, `suggest`, `contents`, `browser
 
 For folder kinds, the folders themselves stay; each direct child (file or whole subfolder) is one `Item`, measured with `scan::size_of` (links not followed, cloud-only files count 0). `selected` is true for every item of a non-review kind and false for review kinds.
 
-`old_temp` (both temp kinds): the date of an entry is the newest of its own creation and modification times and of the files inside (`temp_measure`): what was unpacked today keeps old dates but was put there today.
+`old_temp` (both temp kinds): the date of an entry is the newest of its own creation and modification times and of everything inside (`last_touched`): what was unpacked today keeps old dates but was put there today.
+
+`kinds(places)`: the suggestions made; only the three admin kinds when `Places::other`. After every kind, what `Rules::alone` keeps (`Settings::never`) is dropped.
 
 ## Where things are (`Places`)
 
@@ -57,9 +59,12 @@ A blocked suggestion cannot be ticked and frees 0.
 - `EmptyFolders`: `Tree::empty_dirs` (no file inside, not `LINK`, `DENIED`, `UNSURE`, `HIDDEN`, `SYSTEM`, not protected, nor holding a protected folder), outermost only; size 0.
 - `Duplicates` candidates: files ≥ max(`dup_mb` MB, 1 byte), same flag and protection filters.
 
+- `Large`, `Duplicates`, `EmptyFolders` also leave out the profiles of the PC's other users (`Users::other`; `Public` is shared), and what is left alone (`Alone::keeps`: one of them, in one, or a folder that holds one).
+- `EmptyFolders` never takes the user's own folders (`Places::guarded`, `made_by_windows`: Videos, Saved Games…), even empty, nor a folder that holds one.
+
 ## Old downloads
 
-`old_downloads(dir, days, now)`: top-level entries of Downloads, `desktop.ini` skipped; `download_measure`: a file uses its own size and the later of its modified and created times (a copy keeps the date of the original, but was put there today); a folder is scanned (2 threads) and uses the newest time inside (a folder with no file: its own). Offered when that time is older than now − days (FILETIME units). Choices of `old_days`: 30, 90 (default), 180, 365.
+`old_downloads(dir, days, now)`: top-level entries of Downloads, `desktop.ini` skipped, and files that are online only (OneDrive); `last_touched`: the later of its modified and created times (a copy keeps the date of the original, but was put there today); a folder is scanned (2 threads) and also uses the newest time inside. Offered when that time is older than now − days (FILETIME units). Choices of `old_days`: 30, 90 (default), 180, 365.
 
 ## Sizes and counts
 

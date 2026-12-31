@@ -21,14 +21,26 @@ fn store() -> String {
     "https://clients2.google.com/service/update2/crx".into()
 }
 
+/// The version of the engine as the store reads it: it only gives what this version can run. (The builds of Edge and of
+/// Chrome have other numbers: the first one is the same.)
+fn engine() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| engine_of(&wry::webview_version().unwrap_or_default()))
+}
+
+fn engine_of(v: &str) -> String {
+    let major = v.split('.').next().and_then(|n| n.parse::<u32>().ok()).filter(|n| *n >= 100).unwrap_or(140);
+    format!("{major}.0.9999.0")
+}
+
 /// The address of the file of an extension.
 pub fn crx_url(id: &str) -> String {
-    format!("{}?response=redirect&prodversion=140.0.0.0&acceptformat=crx2,crx3&x=id%3D{id}%26installsource%3Dondemand%26uc", store())
+    format!("{}?response=redirect&prodversion={}&acceptformat=crx2,crx3&x=id%3D{id}%26installsource%3Dondemand%26uc", store(), engine())
 }
 
 fn ask_url(list: &[(String, String)]) -> String {
     let x: String = list.iter().map(|(id, v)| format!("&x=id%3D{id}%26v%3D{v}%26uc")).collect();
-    format!("{}?response=updatecheck&prodversion=140.0.0.0&acceptformat=crx2,crx3{x}", store())
+    format!("{}?response=updatecheck&prodversion={}&acceptformat=crx2,crx3{x}", store(), engine())
 }
 
 /// A version as the store writes them: numbers and dots.
@@ -104,7 +116,7 @@ fn stage(root: &Path, id: &str, sha: &str, data: &[u8]) -> Res<Got> {
         Ok(Got::Ask)
     } else {
         let _ = std::fs::remove_dir_all(&next);
-        std::fs::rename(&part, &next).map(|_| Got::Ready).map_err(|e| e.to_string())
+        ext::settle(&part, &next, std::time::Duration::from_secs(5)).map(|_| Got::Ready).map_err(|e| e.to_string())
     };
     let _ = std::fs::remove_dir_all(&part);
     r
@@ -234,6 +246,9 @@ mod tests {
         assert!(newer("1.10", "1.9.9") && newer("2", "1.99") && newer("1.0.0.1", "1"));
         assert!(!newer("1.0", "1") && !newer("1.9", "1.10") && !newer("", "0"));
         assert!(plain("4.9.135") && !plain("") && !plain("1&x=2") && !plain("1.0-beta"));
+        // the store is asked for what this engine runs, not for what a Chrome of 2025 ran
+        assert_eq!((engine_of("159.0.3650.80"), engine_of("")), ("159.0.9999.0".into(), "140.0.9999.0".into()));
+        assert!(crx_url(ID).contains(&format!("&prodversion={}&", engine())));
         assert!(ask_url(&[(ID.into(), "1.2".into())]).ends_with(&format!("&x=id%3D{ID}%26v%3D1.2%26uc")));
     }
 

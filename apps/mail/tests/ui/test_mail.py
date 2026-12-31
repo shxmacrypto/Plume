@@ -194,6 +194,21 @@ try:
     x.click("Row(0)")
     s = x.wait(lambda s: s["reading"] and s["reading"]["uid"] == 4 and not s["reading"]["loading"])
     check("it reads back as written", s["reading"]["text"] == "Un message\npour moi." and s["reading"]["attachments"] == [{"name": "note.txt", "size": 5}] and s["reading"]["subject"] == "Été à Montréal", s["reading"])
+    # ── replying to a message of one's own, in Sent: it goes to who it was written to, not back to oneself
+    x.click("Folder(0, 2)")
+    x.wait(lambda s: s["cur"]["folder"] == "Sent" and s["rows"] >= 1, what="Sent folder")
+    x.click("Row(%d)" % (x.state()["rows"] - 1))
+    x.wait(lambda s: s["reading"] and s["reading"]["subject"] == "Re: Lunch?" and not s["reading"]["loading"], what="the reply read in Sent")
+    for label, keys in (("Reply", {"ctrl": True}), ("Reply all", {"ctrl": True, "shift": True})):
+        x.key(ord("R"), **keys)
+        s = x.wait(lambda s: s["sheet"], what="answer to my own message")
+        check("%s to my own message goes to who it was written to" % label, s["sheet"]["fields"][0] == "Bob <bob@example.test>" and s["sheet"]["fields"][1] == "", s["sheet"]["fields"][:2])
+        x.key(VK["ESC"])
+        x.wait(lambda s: s["sheet"] is None, what="answer closed")
+    x.click("Folder(0, 0)")
+    x.wait(lambda s: s["cur"]["folder"] == "INBOX" and s["rows"] == 4, what="back to the inbox")
+    x.click("Row(0)")
+    x.wait(lambda s: s["reading"] and s["reading"]["uid"] == 4 and not s["reading"]["loading"])
     # ── signature: written once, under every new message and reply
     x.menu("More", "Signature: sam@example.test…")
     s = x.wait(lambda s: s["sheet"] and s["sheet"]["kind"] == "signature", what="signature box")

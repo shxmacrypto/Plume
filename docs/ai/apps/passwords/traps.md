@@ -10,11 +10,12 @@ Read this when you are about to change something that looks odd: these hold for 
 - **A failed save is never silent and loses nothing**: `Vault::unsaved` holds the sealed bytes until they are written, through a lock and, when the folder accepts it, a restart (`vault-unsaved.ppw`).
 - **A change of master password is all or nothing** (`Vault::set_key`).
 - **The bin is not the vault**: `Data::bin` is in no list, count, report, auto-type or import; anything new that walks the entries must stay with `Data::entries`.
+- **The file is looked at before it is written over** (`Vault::seen`, the SHA-256 of what was last read or written): one that something else put there is kept first; when it cannot be kept, the save fails and is tried again.
 - **Writes are atomic** with `sync_all` before `rename`, and the temp name is the full name plus `.tmp`. (Comments in `write_atomic`.)
 - **Every freed heap block is zeroed** by the global allocator; do not remove it or bypass it with another allocator. `realloc` must stay copy+wipe. (`src/alloc.rs`.)
 - **Auto-type never types without the person's choice** after the shortcut, and checks the foreground window before every step. (Doc comment of `autotype::rank`, `send_steps`; changelog.)
 - **Copies go through `App::copy`** so they get exclusion formats and timed clearing; also those made in a text field with Ctrl+C, Ctrl+X or its menu (`field::watch`; `App::secret` says which fields hold a secret: a new secret field must be added there).
-- **A form with something typed in it is never lost without a word**: `keep_form` (leaving it), `App.aside` (the shortcut), `App.sealed` (a lock), `must_stay` (quitting, asked once).
+- **A form with something typed in it is never lost without a word**: `keep_form` (leaving it), `Form.esc` (Esc, asked once), `form.bin` (Windows signing out), `App.aside` (the shortcut), `App.sealed` (a lock), `must_stay` (quitting, asked once).
 - **`HOTKEYS` keeps its order**: the settings file and Plume Suite know a shortcut by its place. A new one goes at the end.
 - **Slow crypto is off the UI thread** (unlock, create, Hello, restore, change of master password).
 - **A lock always wins**: an unlock or Hello unlock that ends after a lock request is not used (`App.locks`).
@@ -28,13 +29,14 @@ Read this when you are about to change something that looks odd: these hold for 
 - The tray menu does not close on outside clicks unless the window is foreground: `SetForegroundWindow` before `TrackPopupMenu`, and `WM_NULL` after (`sys::tray_menu`).
 - `SendInput` while Ctrl/Alt of the shortcut are still down turns letters into shortcuts: wait up to 2 s for release (`type_into`).
 - `KEYEVENTF_UNICODE` makes typing independent of the keyboard layout.
-- `SendInput` into an elevated window is refused by Windows (UIPI).
+- `SendInput` into an elevated window is refused by Windows (UIPI), and `SendInput` still says that all went: `autotype::out_of_reach` compares the rights first, and the person is told. A program whose rights cannot be read is typed into as before.
 - `UserConsentVerifier` blocks: call it on a thread; `RequestVerificationForWindowAsync` parents the prompt to our window.
 - Windows' realloc can move a block and free the old copy unwiped: replaced in `src/alloc.rs`.
 - Foreground tracking uses an out-of-context WinEvent hook; its callbacks arrive with the UI thread's messages.
 
 ## Looks wrong but is right
 
+- The timer `GLIDE` is set again at the end of images, not once: it follows what was drawn (`App.code_bar`) and stops by itself when the bar is hidden, covered by another window or gone; the image of each second (`TICK`) starts it again. The kit draws whole images only (the surface keeps nothing from one image to the next): 16 to 30 a second at most, never faster, whatever the screen.
 - The window title of the target is shown to the user although it is not trusted: it is only a label for the pick list, never a reason to type.
 - `Error::Wrong` is returned for a tampered header too: GCM cannot tell the difference.
 - `clear_if_ours` does nothing if the sequence number changed: something else was copied, the user's clipboard is not erased.

@@ -53,7 +53,7 @@ fn lang_name(setting: &str) -> &'static str {
 }
 
 /// The groups of the page, in its order (a button for each at its top).
-const GROUPS: [&str; 12] = [
+const GROUPS: [&str; 13] = [
     "Appearance",
     "Now playing",
     "Lyrics over games",
@@ -64,6 +64,7 @@ const GROUPS: [&str; 12] = [
     "Tools",
     "Jam",
     "Phone",
+    "Accounts",
     "Lyrics translation",
     "Keyboard shortcuts",
 ];
@@ -386,6 +387,8 @@ impl App {
             let cur = self.set.glass_strength.min(1) as usize;
             rows.push(SetRow::new(tr("Glass intensity"), "", Ctl::one(&[tr("Subtle"), tr("Strong")], cur, "glass_strength")));
         }
+        let (label, line) = Self::wave_words();
+        rows.push(SetRow::new(label, line, Ctl::Toggle(Hit::Toggle("seek_wave"), self.set.seek_wave)));
         rows.push(SetRow::new(tr("Reduce motion"), "", Ctl::Toggle(Hit::Toggle("reduce_motion"), self.set.reduce_motion)));
         y = self.set_card(c, x, y, w, rows) + GAP;
 
@@ -616,8 +619,13 @@ impl App {
         // the phone (ui/phone.rs)
         y = self.paint_phone(c, x, y, w) + GAP;
 
-        // translating lyrics: what goes where, said next to the key
+        // the accounts of other services (their page: ui/accounts.rs)
         y = self.group(c, x, y, w, tr(GROUPS[10]));
+        let rows = self.accounts_rows();
+        y = self.set_card(c, x, y, w, rows) + GAP;
+
+        // translating lyrics: what goes where, said next to the key
+        y = self.group(c, x, y, w, tr(GROUPS[11]));
         let keyed = !self.set.deepl_key.trim().is_empty();
         let sub = if keyed {
             let k = self.set.deepl_key.trim();
@@ -641,8 +649,8 @@ impl App {
         y = self.set_card(c, x, y, w, rows) + GAP;
 
         // shortcuts
-        y = self.group(c, x, y, w, tr(GROUPS[11]));
-        let keys: [(&str, &str); 18] = [
+        y = self.group(c, x, y, w, tr(GROUPS[12]));
+        let keys: [(&str, &str); 20] = [
             ("Space", tr("Play")),
             ("Ctrl + →  /  Ctrl + ←", tr("Next / Previous")),
             ("Shift + →  /  Shift + ←", "+10 s / -10 s"),
@@ -650,6 +658,8 @@ impl App {
             ("Ctrl + F", tr("Search")),
             ("Ctrl + Shift + F", tr("Find in this list")),
             ("Ctrl + L", tr("Lyrics")),
+            ("Ctrl + M", tr("Mini player")),
+            ("Alt + Enter", tr("Song details")),
             ("Ctrl + S  /  Ctrl + R", tr("Shuffle / Repeat")),
             ("Ctrl + I", tr("Import a playlist")),
             ("Ctrl + N", tr("New playlist")),
@@ -707,6 +717,7 @@ impl App {
                     "animated_covers" => s.animated_covers = !s.animated_covers,
                     "reduce_motion" => s.reduce_motion = !s.reduce_motion,
                     "glass" => s.choose_glass(!s.glass),
+                    "seek_wave" => s.seek_wave = !s.seek_wave,
                     "gapless" => s.gapless = !s.gapless,
                     "normalize" => s.normalize = !s.normalize,
                     "autoplay" => s.autoplay = !s.autoplay,
@@ -817,7 +828,8 @@ impl App {
             Hit::Action(a) => match a {
                 // (the same as the sidebar's entries, under ids of their own: two controls with one id would be one for Tab)
                 "start_search" => self.go(super::View::Search, cx),
-                "import" | "start_import" => {
+                "accounts" | "start_import" => self.go(super::View::Accounts, cx),
+                "import" => {
                     self.open_import(None, cx);
                     self.edit_shown = None;
                 }

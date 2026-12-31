@@ -100,6 +100,65 @@ fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value
     }
 }
 
+/// The mini player, driven with the events its window would get.
+fn mini(app: &mut App, cmd: &Value, cx: &mut plume_ui::Cx) -> Value {
+    use crate::ui::mini::Mini;
+    if let Some(on) = cmd["on"].as_bool()
+        && on != app.mini_on()
+    {
+        app.mini_toggle(cx);
+        return json!({ "ok": true });
+    }
+    let Some(win) = app.mini else { return json!({ "open": false, "form": app.set.mini_form, "at": app.set.mini_at, "w": app.set.mini_w }) };
+    if let Some(v) = cmd["size"].as_array() {
+        use windows::Win32::{
+            Foundation::{LPARAM, RECT, WPARAM},
+            UI::WindowsAndMessaging::{SendMessageW, WM_EXITSIZEMOVE, WM_SIZING},
+        };
+        let s = win.scale() as f64;
+        let n = |i: usize| (v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0) * s) as i32;
+        let mut r = RECT { left: 0, top: 0, right: n(0), bottom: n(1) };
+        unsafe {
+            SendMessageW(win.hwnd, WM_SIZING, Some(WPARAM(8)), Some(LPARAM(&mut r as *mut RECT as isize)));
+            SendMessageW(win.hwnd, WM_EXITSIZEMOVE, None, None);
+        }
+        return json!({ "ok": true });
+    }
+    let cmd = cmd.clone();
+    let state = win.with(move |h, cx| {
+        let mods_ = mods(&cmd);
+        let at = match (cmd["click"].as_str(), cmd["x"].as_f64(), cmd["y"].as_f64()) {
+            (Some(name), ..) => h.as_any().downcast_mut::<Mini>().and_then(|m| m.target(name)).map(|r| {
+                let f = cmd["f"].as_f64().unwrap_or(0.5) as f32;
+                pt(r.x + r.w * f, r.y + r.h / 2.0)
+            }),
+            (None, Some(x), Some(y)) => Some(pt(x as f32, y as f32)),
+            _ => None,
+        };
+        if let Some(p) = at {
+            h.event(Event::MouseMove { p, mods: mods_ }, cx);
+            if cmd["click"].is_string() {
+                h.event(Event::MouseDown { p, button: Button::Left, clicks: 1, mods: mods_ }, cx);
+                h.event(Event::MouseUp { p, button: Button::Left, mods: mods_ }, cx);
+            }
+        }
+        if cmd["leave"].as_bool() == Some(true) {
+            h.event(Event::MouseLeave, cx);
+        }
+        if let Some(vk) = cmd["key"].as_u64() {
+            h.event(Event::Key { vk: vk as u16, mods: mods_, repeat: false }, cx);
+        }
+        let hwnd = cx.window.hwnd;
+        let m = h.as_any().downcast_mut::<Mini>()?;
+        if let Some(path) = cmd["save"].as_str() {
+            m.shoot = Some((path.into(), None));
+            cx.repaint();
+        }
+        Some(m.state(hwnd))
+    });
+    state.flatten().unwrap_or_default()
+}
+
 fn run(sender: &Sender, line: &str) -> String {
     let Ok(cmd) = serde_json::from_str::<Value>(line) else { return json!({ "error": "bad json" }).to_string() };
     let (tx, rx) = mpsc::channel();
@@ -170,6 +229,8 @@ fn run(sender: &Sender, line: &str) -> String {
                         "downloads" => View::Downloads,
                         "settings" => View::Settings,
                         "recap" => View::Recap,
+                        "accounts" => View::Accounts,
+                        "account" => View::Account,
                         p if p.starts_with("artist:") => View::Artist(p["artist:".len()..].to_string()),
                         p if p.starts_with("release:") => View::Release(p["release:".len()..].to_string()),
                         p if p.starts_with("made:") => View::Made(p[5..].to_string()),
@@ -255,6 +316,10 @@ fn run(sender: &Sender, line: &str) -> String {
                 "community" => crate::ui::community::hook(app, &cmd),
                 // the listening history and the Recap: {"period": "month"}, {"reload": true}, {"card": "<path>.png"}
                 "recap" => crate::ui::recap::hook(app, &cmd, cx),
+                // the accounts (no sign-in, no token): {"drop": ["<path>"]} brings files as if dropped on the window
+                "accounts" => crate::ui::accounts::hook(app, &cmd, cx),
+                // the Plume account (never a token): {"do": "google"}, {"do": "sync"}…
+                "account" => crate::ui::account::hook(app, &cmd, cx),
                 "open" => {
                     app.open_args(cmd["text"].as_str().unwrap_or(""), cx);
                     json!({ "ok": true })
@@ -265,7 +330,7 @@ fn run(sender: &Sender, line: &str) -> String {
                         "bands": f.bands.to_vec(), "level": f.level, "bass": f.bass, "beat": f.beat, "peak_hz": f.peak_hz, "seq": f.seq,
                         "still": f.still(), "fps": app.viz.fps(), "busy_us": app.viz.busy_us(), "paints": app.paints, "anim": app.anim_on,
                         "energy": app.motion_viz.energy, "phase": app.motion_viz.phase, "band_1k": crate::viz::band_of(1000.0),
-                        "underruns": app.st.underruns, "hidden": app.hidden,
+                        "underruns": app.st.underruns, "hidden": app.hidden, "covers": app.covers.size(), "arts": app.arts.len(),
                     })
                 }
                 "cover_check" => {
@@ -323,6 +388,19 @@ fn run(sender: &Sender, line: &str) -> String {
                     draw.sort_by(f32::total_cmp);
                     let at = |v: &Vec<f32>, q: f32| v.get(((v.len() as f32 - 1.0) * q) as usize).copied().unwrap_or(0.0);
                     json!({ "n": f.len(), "between_median": at(&between, 0.5), "between_worst": at(&between, 1.0), "draw_median": at(&draw, 0.5), "draw_worst": at(&draw, 1.0) })
+                }
+                // the mini player: {"on": true}, {"click": "Next"}, {"key": 77}, {"size": [w, h]} (its edge pulled, DIP), {"save": "file"}
+                "mini" => mini(app, &cmd, cx),
+                // the shape of the song in the seek bar
+                "wave" => app.wave_state(),
+                // the next image, written to a file as the graphics card drew it (blue, green, red, 255): {"save": "…"};
+                // then its size, once it is written
+                "picture" => {
+                    if let Some(path) = cmd["save"].as_str() {
+                        app.shoot = Some((path.into(), None));
+                        cx.repaint();
+                    }
+                    json!(app.shoot.as_ref().and_then(|s| s.1))
                 }
                 "repaint" => {
                     cx.repaint();
@@ -482,6 +560,8 @@ fn state(app: &mut App) -> Value {
     let cur = app.current().cloned();
     let modal = app.modal.as_ref().map(|m| format!("{m:?}"));
     let mut v = state_main(app, cur, modal);
+    v["loose"] = json!(app.loose.iter().filter_map(|k| app.lib.tracks.get(k)).map(|t| json!([t.key, t.artist, t.title, t.upload])).collect::<Vec<_>>());
+    v["loose_first"] = json!(app.loose_first);
     // what the dialog wrote in its last image, and its box
     let b = app.modal_texts.1;
     v["modal_texts"] = json!(app.modal_texts.0);
@@ -597,5 +677,7 @@ fn more(app: &App) -> Value {
         "engine_gain": app.engine.status().gain_db,
         "gain": app.cur.as_ref().and_then(|c| app.lib.tracks.get(&c.1)).map(|t| app.gain(t)),
         "tags": crate::ui::tags::hook(app),
+        "smart": crate::ui::smart::hook(app),
+        "song": crate::ui::song::hook(app),
     })
 }

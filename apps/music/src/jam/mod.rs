@@ -48,11 +48,6 @@ impl Epoch {
     pub fn start() -> Epoch {
         Epoch(Instant::now())
     }
-    /// (For the tests: a PC whose clock started earlier.)
-    #[allow(dead_code)]
-    pub fn at(i: Instant) -> Epoch {
-        Epoch(i)
-    }
     pub fn now(&self) -> f64 {
         self.0.elapsed().as_secs_f64() * 1000.0
     }

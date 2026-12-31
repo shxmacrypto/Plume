@@ -159,51 +159,39 @@ pub fn menu_query(sel: &str) -> Option<(String, String)> {
 }
 
 /// Clic droit sur du texte sélectionné dans la page : « Rechercher « … » » en tête du menu de WebView2, avec le
-/// moteur choisi, dans un nouvel onglet (privé si l'onglet l'est). Rien d'autre du menu n'est touché.
+/// moteur choisi, dans un nouvel onglet (privé si l'onglet l'est) ; sur un lien, « Copier le lien nettoyé » (menus.rs).
+/// Rien d'autre du menu n'est touché.
 pub(crate) unsafe fn hook_menu(v: &wry::WebView, id: u32, proxy: &tao::event_loop::EventLoopProxy<crate::Ev>) {
-    use webview2_com::{ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, Microsoft::Web::WebView2::Win32::*};
-    use windows::core::{BOOL, HSTRING, Interface, PWSTR};
+    use crate::menus;
+    use webview2_com::{ContextMenuRequestedEventHandler, Microsoft::Web::WebView2::Win32::*};
+    use windows::core::{BOOL, Interface, PWSTR};
     use wry::WebViewExtWindows;
     unsafe {
         let core = v.webview();
-        let (Ok(c11), Ok(c2)) = (core.cast::<ICoreWebView2_11>(), core.cast::<ICoreWebView2_2>()) else { return };
-        let Ok(env) = c2.Environment().and_then(|e| e.cast::<ICoreWebView2Environment9>()) else { return };
+        let (Ok(c11), Ok(env)) = (core.cast::<ICoreWebView2_11>(), menus::environment(&core)) else { return };
         let p = proxy.clone();
         let mut tok = 0i64;
         let _ = c11.add_ContextMenuRequested(
             &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let target = args.ContextMenuTarget()?;
-                let mut has = BOOL(0);
+                let items = args.MenuItems()?;
+                menus::on_link(&env, &target, &items, &p)?;
+                let (mut has, mut raw) = (BOOL(0), PWSTR::null());
                 target.HasSelection(&mut has)?;
-                if !has.as_bool() {
-                    return Ok(());
-                }
-                let mut raw = PWSTR::null();
-                target.SelectionText(&mut raw)?;
-                let Some((q, short)) = menu_query(&webview2_com::take_pwstr(raw)) else { return Ok(()) };
-                let label = crate::i18n::trf("Search for “{q}”", &[("q", &short)]);
-                let item = env.CreateContextMenuItem(&HSTRING::from(label), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
-                let p2 = p.clone();
-                let mut t2 = 0i64;
-                item.add_CustomItemSelected(
-                    &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
-                        let q = q.clone();
-                        let _ = p2.send_event(crate::Ev::Do(Box::new(move |app: &mut crate::App| {
+                if has.as_bool() {
+                    target.SelectionText(&mut raw)?;
+                    if let Some((q, short)) = menu_query(&webview2_com::take_pwstr(raw)) {
+                        let label = crate::i18n::trf("Search for “{q}”", &[("q", &short)]);
+                        menus::insert(&env, &items, 0, &label, &p, move |app| {
                             if app.focus_tab(id) {
                                 app.search_new_tab(id, &q);
                             }
-                        })));
-                        Ok(())
-                    })),
-                    &mut t2,
-                )?;
-                let items = args.MenuItems()?;
-                items.InsertValueAtIndex(0, &item)?;
-                if let Ok(sep) = env.CreateContextMenuItem(&HSTRING::new(), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR) {
-                    let _ = items.InsertValueAtIndex(1, &sep);
+                        })?;
+                        menus::separator(&env, &items, 1);
+                    }
                 }
-                Ok(())
+                menus::test_menu(&args, &items)
             })),
             &mut tok,
         );

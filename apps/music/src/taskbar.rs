@@ -1,4 +1,4 @@
-//! The buttons under the window's preview in the taskbar (previous, play or pause, next): the song is driven from
+//! The buttons under the window's preview in the taskbar (previous, play or pause, next, the mini player): the song is driven from
 //! there without bringing Plume Music forward. Their pictures are drawn here, at the size the screen asks for, light
 //! or dark like the taskbar.
 
@@ -25,6 +25,7 @@ use windows::{
 pub const PREV: u32 = 0x5001;
 pub const PLAY: u32 = 0x5002;
 pub const NEXT: u32 = 0x5003;
+pub const MINI: u32 = 0x5004;
 
 /// The message Windows sends when the taskbar made (or made again, after Explorer restarted) the window's button:
 /// only then can buttons be given.
@@ -35,7 +36,7 @@ pub fn created_msg() -> u32 {
 /// A click on one of the buttons, from a window message.
 pub fn clicked(msg: u32, wp: WPARAM) -> Option<u32> {
     let (id, code) = ((wp.0 & 0xffff) as u32, ((wp.0 >> 16) & 0xffff) as u32);
-    (msg == WM_COMMAND && code == THBN_CLICKED && (PREV..=NEXT).contains(&id)).then_some(id)
+    (msg == WM_COMMAND && code == THBN_CLICKED && (PREV..=MINI).contains(&id)).then_some(id)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -44,7 +45,10 @@ enum Shape {
     Play,
     Pause,
     Next,
+    Mini,
 }
+
+const ICONS: [Shape; 5] = [Shape::Prev, Shape::Play, Shape::Pause, Shape::Next, Shape::Mini];
 
 /// The shape, as convex pieces in a 16 by 16 box.
 fn pieces(s: Shape) -> Vec<Vec<(f32, f32)>> {
@@ -54,6 +58,10 @@ fn pieces(s: Shape) -> Vec<Vec<(f32, f32)>> {
         Shape::Play => vec![vec![(4.0, 2.5), (13.0, 8.0), (4.0, 13.5)]],
         Shape::Pause => vec![bar(3.0, 7.0, 3.0, 13.0), bar(9.0, 13.0, 3.0, 13.0)],
         Shape::Next => vec![vec![(2.0, 3.0), (10.0, 8.0), (2.0, 13.0)], bar(11.0, 13.0, 3.0, 13.0)],
+        // (a window, and the small one in its corner)
+        Shape::Mini => {
+            vec![bar(2.0, 14.0, 3.0, 4.0), bar(2.0, 3.0, 3.0, 12.0), bar(2.0, 7.0, 11.0, 12.0), bar(13.0, 14.0, 3.0, 7.0), bar(8.0, 14.0, 8.0, 13.0)]
+        }
         Shape::Prev => vec![vec![(14.0, 3.0), (6.0, 8.0), (14.0, 13.0)], bar(3.0, 5.0, 3.0, 13.0)],
     }
 }
@@ -161,7 +169,7 @@ fn light_taskbar() -> bool {
 pub struct Thumb {
     list: ITaskbarList3,
     hwnd: HWND,
-    /// previous, play, pause, next
+    /// previous, play, pause, next, mini
     icons: Vec<Icon>,
     look: (usize, bool),
     added: bool,
@@ -175,7 +183,7 @@ impl Thumb {
         unsafe { list.HrInit() }.ok()?;
         let mut t = Thumb { list, hwnd: win.hwnd, icons: Vec::new(), look: (0, false), added: false, shown: None, retry: Instant::now() };
         t.draw();
-        (t.icons.len() == 4).then_some(t)
+        (t.icons.len() == ICONS.len()).then_some(t)
     }
 
     /// The pictures for this screen and this taskbar. True when they changed.
@@ -183,12 +191,12 @@ impl Thumb {
         let dpi = unsafe { GetDpiForWindow(self.hwnd) }.max(96);
         let size = (unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) }.clamp(16, 64)) as usize;
         let light = light_taskbar();
-        if self.look == (size, light) && self.icons.len() == 4 {
+        if self.look == (size, light) && self.icons.len() == ICONS.len() {
             return false;
         }
         let ink = if light { [0x1c, 0x1c, 0x1e] } else { [0xff, 0xff, 0xff] };
-        let icons: Vec<Icon> = [Shape::Prev, Shape::Play, Shape::Pause, Shape::Next].into_iter().filter_map(|s| icon(s, size, ink)).collect();
-        if icons.len() != 4 {
+        let icons: Vec<Icon> = ICONS.into_iter().filter_map(|s| icon(s, size, ink)).collect();
+        if icons.len() != ICONS.len() {
             return false;
         }
         self.icons = icons;
@@ -210,7 +218,7 @@ impl Thumb {
         }
     }
 
-    fn buttons(&self, playing: bool, any: bool) -> [THUMBBUTTON; 3] {
+    fn buttons(&self, playing: bool, any: bool) -> [THUMBBUTTON; 4] {
         let make = |id: u32, icon: &Icon, tip: &str, on: bool| {
             let mut b = THUMBBUTTON {
                 dwMask: THB_ICON | THB_TOOLTIP | THB_FLAGS,
@@ -228,6 +236,7 @@ impl Thumb {
             make(PREV, &self.icons[0], tr("Previous"), any),
             make(PLAY, &self.icons[if playing { 2 } else { 1 }], if playing { tr("Pause") } else { tr("Play") }, true),
             make(NEXT, &self.icons[3], tr("Next"), any),
+            make(MINI, &self.icons[4], tr("Mini player"), true),
         ]
     }
 
@@ -248,7 +257,7 @@ impl Thumb {
         }
     }
 
-    /// For the tests: the four pictures side by side as Windows draws them, on the taskbar's color (width, height,
+    /// For the tests: the five pictures side by side as Windows draws them, on the taskbar's color (width, height,
     /// then blue, green, red, alpha per pixel).
     #[cfg(feature = "test-hook")]
     pub fn picture(&self) -> Option<(usize, usize, Vec<u8>)> {
@@ -257,7 +266,7 @@ impl Thumb {
             UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx},
         };
         let (size, light) = self.look;
-        let (w, h) = (size * 4 + 40, size + 16);
+        let (w, h) = (size * 5 + 48, size + 16);
         unsafe {
             let bi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -302,7 +311,7 @@ mod tests {
     #[test]
     fn shapes() {
         for size in [16usize, 20, 24, 32] {
-            for s in [Shape::Prev, Shape::Play, Shape::Pause, Shape::Next] {
+            for s in ICONS {
                 let c = coverage(s, size);
                 let ink: u32 = c.iter().map(|v| *v as u32).sum::<u32>() / 255;
                 let area = (size * size) as u32;
@@ -322,6 +331,7 @@ mod tests {
         let wp = |id: u32, code: u32| WPARAM(((code << 16) | id) as usize);
         assert_eq!(clicked(WM_COMMAND, wp(PLAY, THBN_CLICKED)), Some(PLAY));
         assert_eq!(clicked(WM_COMMAND, wp(NEXT, THBN_CLICKED)), Some(NEXT));
+        assert_eq!(clicked(WM_COMMAND, wp(MINI, THBN_CLICKED)), Some(MINI));
         // the search field's own notifications, and other ids, are not ours
         assert_eq!(clicked(WM_COMMAND, wp(PLAY, 0x0300)), None);
         assert_eq!(clicked(WM_COMMAND, wp(7, THBN_CLICKED)), None);
@@ -330,7 +340,7 @@ mod tests {
 
     #[test]
     fn icons_are_made() {
-        for s in [Shape::Prev, Shape::Play, Shape::Pause, Shape::Next] {
+        for s in ICONS {
             assert!(icon(s, 20, [255, 255, 255]).is_some());
         }
     }

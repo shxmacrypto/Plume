@@ -1,0 +1,34 @@
+# The settings of the project, for the Supabase command line. The dashboard is what counts: README.md gives each of them.
+project_id = "plume"
+
+[api]
+schemas = ["public"]
+max_rows = 1000
+
+[db]
+major_version = 17
+
+[auth]
+site_url = "https://plumeweb.netlify.app"
+additional_redirect_urls = ["https://plumeweb.netlify.app/musique"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+
+[auth.email]
+enable_signup = false
+
+[auth.sms]
+enable_signup = false
+
+[auth.external.google]
+enabled = true
+client_id = "env(PLUME_GOOGLE_CLIENT_ID)"
+secret = "env(PLUME_GOOGLE_SECRET)"
+
+[functions.delete-account]
+# the function checks the caller itself (session and device)
+verify_jwt = false

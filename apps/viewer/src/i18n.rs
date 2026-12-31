@@ -420,6 +420,285 @@ pub fn clip_ask_sub() -> &'static str {
     )
 }
 
+/// The files of a session.
+pub fn files() -> &'static str {
+    each("Files", "Fichiers", ["Archivos", "Dateien", "File", "Arquivos", "Bestanden", "Pliki", "Dosyalar", "ファイル", "文件"])
+}
+
+/// {name}: the connected device.
+pub fn files_sub() -> &'static str {
+    each(
+        "Send files to {name}. What it sends you arrives in Downloads.",
+        "Envoyez des fichiers à {name}. Ce qu'il vous envoie arrive dans Téléchargements.",
+        [
+            "Envía archivos a {name}. Lo que te envíe llega a Descargas.",
+            "Dateien an {name} senden. Was es Ihnen sendet, kommt in „Downloads“ an.",
+            "Invia file a {name}. Quello che ti manda arriva in Download.",
+            "Envie arquivos para {name}. O que ele enviar chega em Downloads.",
+            "Stuur bestanden naar {name}. Wat het jou stuurt, komt in Downloads.",
+            "Wysyłaj pliki do {name}. To, co wyśle ci to urządzenie, trafi do Pobranych.",
+            "{name} cihazına dosya gönderin. Onun gönderdikleri İndirilenler klasörüne gelir.",
+            "{name} にファイルを送れます。届いたファイルは「ダウンロード」に入ります。",
+            "向 {name} 发送文件。它发来的文件会保存到“下载”。",
+        ],
+    )
+}
+
+pub fn files_send() -> &'static str {
+    each(
+        "Send files",
+        "Envoyer des fichiers",
+        [
+            "Enviar archivos",
+            "Dateien senden",
+            "Invia file",
+            "Enviar arquivos",
+            "Bestanden sturen",
+            "Wyślij pliki",
+            "Dosya gönder",
+            "ファイルを送る",
+            "发送文件",
+        ],
+    )
+}
+
+pub fn files_in() -> &'static str {
+    each(
+        "Receiving from {name}",
+        "Réception depuis {name}",
+        [
+            "Recibiendo de {name}",
+            "Empfang von {name}",
+            "Ricezione da {name}",
+            "Recebendo de {name}",
+            "Ontvangen van {name}",
+            "Odbieranie z {name}",
+            "{name} cihazından alınıyor",
+            "{name} から受信中",
+            "正在从 {name} 接收",
+        ],
+    )
+}
+
+pub fn files_out() -> &'static str {
+    each(
+        "Sending to {name}",
+        "Envoi vers {name}",
+        [
+            "Enviando a {name}",
+            "Senden an {name}",
+            "Invio a {name}",
+            "Enviando para {name}",
+            "Sturen naar {name}",
+            "Wysyłanie do {name}",
+            "{name} cihazına gönderiliyor",
+            "{name} に送信中",
+            "正在发送到 {name}",
+        ],
+    )
+}
+
+/// The device has not said yes yet.
+pub fn files_wait() -> &'static str {
+    each(
+        "Waiting for {name} to accept",
+        "En attente de l'accord de {name}",
+        [
+            "Esperando a que {name} acepte",
+            "Warten auf die Annahme durch {name}",
+            "In attesa che {name} accetti",
+            "Aguardando {name} aceitar",
+            "Wachten tot {name} accepteert",
+            "Czekanie na zgodę: {name}",
+            "{name} cihazının kabul etmesi bekleniyor",
+            "{name} の承認を待っています",
+            "正在等待 {name} 接受",
+        ],
+    )
+}
+
+/// The question to the person at the PC.
+pub fn files_ask() -> &'static str {
+    each(
+        "{name} wants to send files to this PC",
+        "{name} veut envoyer des fichiers à ce PC",
+        [
+            "{name} quiere enviar archivos a este PC",
+            "{name} möchte Dateien an diesen PC senden",
+            "{name} vuole inviare file a questo PC",
+            "{name} quer enviar arquivos para este PC",
+            "{name} wil bestanden naar deze pc sturen",
+            "{name} chce wysłać pliki na ten komputer",
+            "{name} bu bilgisayara dosya göndermek istiyor",
+            "{name} がこのPCにファイルを送ろうとしています",
+            "{name} 想向这台电脑发送文件",
+        ],
+    )
+}
+
+pub fn files_ask_sub() -> &'static str {
+    each(
+        "They are saved in Downloads. Nothing is replaced and nothing is opened.",
+        "Ils sont enregistrés dans Téléchargements. Rien n'est remplacé ni ouvert.",
+        [
+            "Se guardan en Descargas. No se reemplaza ni se abre nada.",
+            "Sie werden in „Downloads“ gespeichert. Nichts wird ersetzt oder geöffnet.",
+            "Vengono salvati in Download. Niente viene sostituito né aperto.",
+            "Eles são salvos em Downloads. Nada é substituído nem aberto.",
+            "Ze worden in Downloads bewaard. Er wordt niets vervangen of geopend.",
+            "Zostaną zapisane w Pobranych. Nic nie zostanie zastąpione ani otwarte.",
+            "İndirilenler klasörüne kaydedilir. Hiçbir şey değiştirilmez veya açılmaz.",
+            "「ダウンロード」に保存します。上書きしたり開いたりはしません。",
+            "它们会保存到“下载”。不会替换也不会打开任何文件。",
+        ],
+    )
+}
+
+pub fn files_always() -> &'static str {
+    each(
+        "Allow every file until this session ends",
+        "Tout accepter jusqu'à la fin de la session",
+        [
+            "Permitir todos los archivos hasta que termine la sesión",
+            "Alle Dateien bis zum Ende der Sitzung zulassen",
+            "Consenti tutti i file fino alla fine della sessione",
+            "Permitir todos os arquivos até o fim da sessão",
+            "Alle bestanden toestaan tot de sessie eindigt",
+            "Zezwalaj na wszystkie pliki do końca sesji",
+            "Oturum bitene kadar tüm dosyalara izin ver",
+            "このセッションの間はすべて許可",
+            "在本次会话结束前允许所有文件",
+        ],
+    )
+}
+
+pub fn files_saved() -> &'static str {
+    each(
+        "In Downloads: {files}",
+        "Dans Téléchargements : {files}",
+        [
+            "En Descargas: {files}",
+            "In „Downloads“: {files}",
+            "In Download: {files}",
+            "Em Downloads: {files}",
+            "In Downloads: {files}",
+            "W Pobranych: {files}",
+            "İndirilenler klasöründe: {files}",
+            "「ダウンロード」に保存しました: {files}",
+            "已保存到“下载”：{files}",
+        ],
+    )
+}
+
+pub fn files_sent() -> &'static str {
+    each(
+        "Sent: {files}",
+        "Envoyé : {files}",
+        [
+            "Enviado: {files}",
+            "Gesendet: {files}",
+            "Inviato: {files}",
+            "Enviado: {files}",
+            "Verstuurd: {files}",
+            "Wysłano: {files}",
+            "Gönderildi: {files}",
+            "送信しました: {files}",
+            "已发送：{files}",
+        ],
+    )
+}
+
+pub fn files_refused() -> &'static str {
+    each(
+        "{name} did not take the files.",
+        "{name} n'a pas pris les fichiers.",
+        [
+            "{name} no aceptó los archivos.",
+            "{name} hat die Dateien nicht angenommen.",
+            "{name} non ha accettato i file.",
+            "{name} não aceitou os arquivos.",
+            "{name} heeft de bestanden niet aangenomen.",
+            "{name}: pliki nie zostały przyjęte.",
+            "{name} dosyaları almadı.",
+            "{name} はファイルを受け取りませんでした。",
+            "{name} 没有接收这些文件。",
+        ],
+    )
+}
+
+pub fn files_stopped() -> &'static str {
+    each(
+        "The transfer was stopped.",
+        "Le transfert a été arrêté.",
+        [
+            "La transferencia se detuvo.",
+            "Die Übertragung wurde beendet.",
+            "Il trasferimento è stato interrotto.",
+            "A transferência foi interrompida.",
+            "De overdracht is gestopt.",
+            "Przesyłanie zostało przerwane.",
+            "Aktarım durduruldu.",
+            "転送は中止されました。",
+            "传输已停止。",
+        ],
+    )
+}
+
+pub fn files_disk() -> &'static str {
+    each(
+        "The files could not be read or saved. Check the free space on the disk.",
+        "Les fichiers n'ont pas pu être lus ou enregistrés. Vérifiez la place libre sur le disque.",
+        [
+            "No se pudieron leer o guardar los archivos. Comprueba el espacio libre del disco.",
+            "Die Dateien konnten nicht gelesen oder gespeichert werden. Prüfen Sie den freien Speicherplatz.",
+            "Non è stato possibile leggere o salvare i file. Controlla lo spazio libero sul disco.",
+            "Não foi possível ler ou salvar os arquivos. Verifique o espaço livre no disco.",
+            "De bestanden konden niet worden gelezen of bewaard. Controleer de vrije ruimte op de schijf.",
+            "Nie udało się odczytać lub zapisać plików. Sprawdź wolne miejsce na dysku.",
+            "Dosyalar okunamadı veya kaydedilemedi. Diskteki boş alanı kontrol edin.",
+            "ファイルを読み取りまたは保存できませんでした。ディスクの空き容量を確認してください。",
+            "无法读取或保存文件。请检查磁盘的可用空间。",
+        ],
+    )
+}
+
+/// `files::MAX_FILES`, `files::MAX_OUT`.
+pub fn files_limit() -> &'static str {
+    each(
+        "At most 50 files and 500 MB at once.",
+        "50 fichiers et 500 Mo au plus à la fois.",
+        [
+            "Como máximo 50 archivos y 500 MB a la vez.",
+            "Höchstens 50 Dateien und 500 MB auf einmal.",
+            "Al massimo 50 file e 500 MB alla volta.",
+            "No máximo 50 arquivos e 500 MB por vez.",
+            "Hoogstens 50 bestanden en 500 MB tegelijk.",
+            "Najwyżej 50 plików i 500 MB naraz.",
+            "Tek seferde en fazla 50 dosya ve 500 MB.",
+            "一度に送れるのは50ファイル、500 MBまでです。",
+            "一次最多 50 个文件、500 MB。",
+        ],
+    )
+}
+
+pub fn files_show() -> &'static str {
+    each(
+        "Show in folder",
+        "Afficher dans le dossier",
+        [
+            "Mostrar en la carpeta",
+            "Im Ordner anzeigen",
+            "Mostra nella cartella",
+            "Mostrar na pasta",
+            "In map tonen",
+            "Pokaż w folderze",
+            "Klasörde göster",
+            "フォルダーで表示",
+            "在文件夹中显示",
+        ],
+    )
+}
+
 /// The link was cut ({name}: the device, {time}: how long it may still come back by itself).
 pub fn away() -> &'static str {
     each(

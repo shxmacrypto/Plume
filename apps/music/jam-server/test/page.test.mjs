@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { LANGS, TEXTS, esc, invite, pick } from "../src/page.js";
 
 const CODES = ["en", "fr", "es", "de", "it", "pt", "nl", "pl", "tr", "ja", "zh"];
-const KEYS = ["title", "head", "sub", "now", "open", "none", "get", "how", "over", "oversub", "desc"];
+const KEYS = ["title", "head", "sub", "now", "open", "web", "none", "get", "how", "over", "oversub", "desc"];
 const page = (lang, more = {}) => invite({ code: "abcdefgh2345", song: null, origin: "https://x.test", lang, ...more });
 const over = (lang) => invite({ code: null, song: null, origin: "https://x.test", lang });
 
@@ -18,7 +18,7 @@ test("eleven languages, every text written", () => {
       assert.ok(!/[<>&"`{}]/.test(s), `${l}.${k}: ${s}`);
     }
     // nothing left in English (the names of the apps stay)
-    if (l !== "en") for (const k of ["head", "sub", "open", "get", "how", "over", "oversub", "desc"]) assert.notEqual(TEXTS[l][k], TEXTS.en[k], `${l}.${k}`);
+    if (l !== "en") for (const k of ["head", "sub", "open", "web", "get", "how", "over", "oversub", "desc"]) assert.notEqual(TEXTS[l][k], TEXTS.en[k], `${l}.${k}`);
   }
 });
 
@@ -76,13 +76,14 @@ test("each page is in its language, and says so", () => {
     const h = page(l, { song: { title: "Paper Lanterns", artist: "The Quiet Pines" } });
     const tag = l === "zh" ? "zh-Hans" : l;
     assert.ok(h.includes(`<html lang="${tag}">`), l);
-    for (const k of ["title", "head", "sub", "now", "open", "none", "get", "how"]) assert.ok(h.includes(t[k]), `${l}.${k}`);
+    for (const k of ["title", "head", "sub", "now", "open", "web", "none", "get", "how"]) assert.ok(h.includes(t[k]), `${l}.${k}`);
     assert.ok(h.includes(`<title>${t.title}</title>`) && h.includes(`og:title" content="${t.title}"`), l);
     assert.ok(h.includes('href="plume-music://jam/abcdefgh2345"') && h.includes("PlumeSetup.exe"), l);
+    assert.ok(h.includes('href="https://plumeweb.netlify.app/musique#jam=abcdefgh2345"'), `${l}: the web player`);
     assert.ok(/<meta name="description" content="[^"]*Paper Lanterns · The Quiet Pines">/.test(h), l);
     if (l !== "en") assert.ok(!h.includes(TEXTS.en.head) && !h.includes(TEXTS.en.open), `${l}: English left`);
     const o = over(l);
-    assert.ok(o.includes(`<h1>${t.over}</h1>`) && o.includes(t.oversub) && !o.includes("plume-music://"), `${l}: over`);
+    assert.ok(o.includes(`<h1>${t.over}</h1>`) && o.includes(t.oversub) && !o.includes("plume-music://") && !o.includes("#jam="), `${l}: over`);
     assert.ok(o.includes(`<meta name="description" content="${t.oversub}">`), `${l}: over description`);
   }
   // without a song: the invitation itself is the description

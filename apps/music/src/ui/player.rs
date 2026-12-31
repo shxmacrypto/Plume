@@ -17,13 +17,17 @@ use serde_json::json;
 pub const PAUSE: f32 = 2.0;
 
 /// The file of a song once it is whole: a song of the web is still coming in when it starts to play.
-fn whole_file(t: &Track) -> Option<std::path::PathBuf> {
+pub(super) fn whole_file(t: &Track) -> Option<std::path::PathBuf> {
     if t.local() {
         return t.path.clone();
     }
     for _ in 0..60 {
         if let Some(p) = yt::cached(t) {
             return Some(p);
+        }
+        // (skipped meanwhile: nobody waits for it)
+        if !crate::wave::wanted(&t.key) {
+            return None;
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
@@ -90,6 +94,7 @@ impl App {
             _ => {}
         }
         let (rows, i) = match self.page_keys() {
+            _ if self.view == super::View::Recap => self.recap_playing(i),
             _ if self.list_name().is_some() => self.rows_playing(i),
             rows => (rows, i),
         };
@@ -184,6 +189,10 @@ impl App {
         }
         let Some(key) = self.queue.get(i).cloned() else { return };
         self.qpos = i;
+        // (brought from another service, its sound not found yet)
+        if self.acc_play(i, at, cx) {
+            return;
+        }
         let Some(t) = self.lib.tracks.get(&key).cloned().filter(|t| t.playable()) else {
             // a file that is not there any more (a drive unplugged, a file moved) and nothing to stream it from: said,
             // and the next song that can play (never yt-dlp asked for, never one call per missing song). A song the
@@ -191,7 +200,7 @@ impl App {
             if let Some(t) = self.lib.tracks.get(&key) {
                 self.say(fill(tr("File not found: {s}"), &[&t.title]), cx);
             }
-            let next = (i + 1..self.queue.len()).find(|j| self.lib.tracks.get(&self.queue[*j]).is_some_and(|t| t.playable()));
+            let next = (i + 1..self.queue.len()).find(|j| self.startable(&self.queue[*j]));
             if let Some(j) = next {
                 self.play_at(j, cx);
             } else if self.cur.is_none() && self.loading.is_none() {
@@ -305,26 +314,26 @@ impl App {
         }
         // (one song at a time; a file that cannot be measured stays here, not read again and again)
         static ASKED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
-        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         if !ASKED.lock().unwrap_or_else(|e| e.into_inner()).insert(t.key.clone()) {
             return;
         }
+        crate::wave::want_too(&t.key);
         let (t, sender) = (t.clone(), self.win.sender());
         std::thread::spawn(move || {
             let said = t.yt.as_deref().and_then(crate::direct::loudness).and_then(crate::loud::from_youtube);
-            let mut unreadable = false;
+            let (mut unreadable, mut tempo) = (false, None);
             let level = said.or_else(|| {
                 let file = whole_file(&t)?;
-                let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-                crate::viz::quietly();
-                match crate::loud::measure(&file) {
-                    Ok(l) => Some(l.correction()),
-                    Err(e) => {
-                        crate::clip::log(format!("loudness of {}: {e}", t.key));
-                        unreadable = true;
-                        None
-                    }
+                // (the same reading gives the shape of the song)
+                let found = crate::wave::of(&t, &file, || crate::wave::wanted(&t.key)).and_then(|s| {
+                    tempo = Some((s.bpm, s.key));
+                    s.loud.ok_or_else(|| "nothing to hear".into())
+                });
+                if let Err(e) = &found {
+                    crate::clip::log(format!("loudness of {}: {e}", t.key));
+                    unreadable = e != crate::loud::GIVEN_UP;
                 }
+                found.ok().map(|l| l.correction())
             });
             if !unreadable {
                 ASKED.lock().unwrap_or_else(|e| e.into_inner()).remove(&t.key);
@@ -335,6 +344,9 @@ impl App {
                 if let Some(x) = app.lib.tracks.get_mut(&t.key) {
                     x.level = Some(level);
                     app.lib.dirty = true;
+                }
+                if let Some((bpm, tone)) = tempo {
+                    app.tempo_learned(&t.key, bpm, tone);
                 }
                 app.note(format!("level {} {level:.1}", t.key));
                 // (whatever the engine calls it by now: it may have been started again meanwhile)
@@ -427,7 +439,7 @@ impl App {
             self.engine.send(Cmd::Next(Some(Spec { id, path: t.path.clone().unwrap(), growth: None, gain_db: gain, start_at: 0.0 })));
             return;
         }
-        if !yt::can_fetch(&t) || self.resolving.contains(&key) {
+        if self.acc_ahead(&key) || !yt::can_fetch(&t) || self.resolving.contains(&key) {
             return;
         }
         self.resolving.insert(key.clone());
@@ -435,6 +447,7 @@ impl App {
         std::thread::spawn(move || {
             // fetched now: the next song starts at once, without the few seconds of yt-dlp
             let r = yt::fetch(&t);
+            let online = r.is_ok() || yt::reachable(&t);
             sender.send(move |h, _cx| {
                 let Some(app) = with_app(h) else { return };
                 app.resolving.remove(&key);
@@ -456,7 +469,7 @@ impl App {
                     }
                     Err(e) => {
                         app.note(format!("next not ready {key}: {e}"));
-                        app.ahead_failed(&key);
+                        app.ahead_failed(&key, online);
                     }
                 }
             });
@@ -614,6 +627,7 @@ impl App {
         let sender = self.win.sender();
         std::thread::spawn(move || {
             let r = yt::radio(&seed);
+            let online = r.is_ok() || yt::youtube_answers();
             sender.send(move |h, cx| {
                 let Some(app) = with_app(h) else { return };
                 app.resolving.remove("radio");
@@ -621,7 +635,7 @@ impl App {
                     Ok(v) => v,
                     Err(e) => {
                         app.note(format!("autoplay: {e}"));
-                        app.ahead_failed(&format!("radio {seed}"));
+                        app.ahead_failed(&format!("radio {seed}"), online);
                         return;
                     }
                 };

@@ -156,5 +156,13 @@
  "153": "Qui i programmi tengono impostazioni e dati: uno di essi potrebbe perdere i suoi.",
  "154": "OneDrive lo elimina anche dagli altri tuoi dispositivi.",
  "155": "Spostare nel Cestino?",
- "156": "Sposta"
+ "156": "Sposta",
+ "158": "OneDrive rimuove i suoi file anche dagli altri tuoi dispositivi.",
+ "159": "I file vengono eliminati definitivamente: il Cestino di questo account non è il tuo.",
+ "160": "Questa finestra ha i diritti di un altro account: pulisce solo i file di Windows. Per pulire i tuoi, chiudila e riapri Plume Clean.",
+ "161": "Non suggerirlo mai",
+ "162": "Non suggerire mai la sua cartella",
+ "163": "Mai suggeriti",
+ "164": "Suggerisci di nuovo",
+ "165": "“{name}” non verrà più suggerito. L'elenco è nelle Impostazioni."
 }

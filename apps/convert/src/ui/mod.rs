@@ -4,6 +4,7 @@
 mod choices;
 pub mod draw;
 mod paint;
+mod preview;
 mod settings_view;
 
 use crate::{
@@ -75,6 +76,9 @@ pub enum Hit {
     Drop(&'static str),
     /// A click outside an open list: closes it.
     LangShut,
+    /// "Trim": the line of pictures of the film, and the way of each handle (the end's, else the start's).
+    Cut,
+    Slide(bool),
     /// The scroll bars: of the files (or of the settings), of the panel.
     Scroll(bool),
 }
@@ -105,6 +109,8 @@ pub struct Item {
     pub out_size: u64,
     /// What it was asked to become (set when it is started).
     pub spec: Option<Spec>,
+    /// A photo Windows cannot read, tried once: it waits for FFmpeg.
+    pub needs_ffmpeg: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -177,6 +183,12 @@ pub struct App {
     pub ask: bool,
     /// Its answer was to stop and close.
     leave: bool,
+    /// What "Trim" shows of the film, and the handle being moved.
+    preview: Option<preview::Preview>,
+    grip: Option<preview::Grip>,
+    /// The names of the pictures drawn: the last one given, those to forget.
+    next_pic: u64,
+    stale: Vec<u64>,
 }
 
 pub fn with_app(h: &mut dyn Handler) -> Option<&mut App> {
@@ -227,6 +239,11 @@ impl App {
             left_view: 0.0,
             ask: false,
             leave: false,
+            preview: None,
+            grip: None,
+            // (below: the logo)
+            next_pic: 100,
+            stale: Vec::new(),
             set,
         };
         app.win.timer(TICK, Some(500));
@@ -314,6 +331,7 @@ impl App {
                 out: None,
                 out_size: 0,
                 spec: None,
+                needs_ffmpeg: false,
             });
             self.next_id += 1;
             added += 1;
@@ -397,6 +415,7 @@ impl App {
             out_dir: self.set.out_dir.clone(),
             sub: sub.to_path_buf(),
             keep_meta: self.set.keep_meta,
+            keep_date: self.set.keep_date,
             hw: self.set.hw,
             extra: Vec::new(),
         }
@@ -416,8 +435,8 @@ impl App {
             self.say(why.unwrap_or_default(), cx);
             return;
         }
-        if self.set.preset == Preset::Trim && !self.trim_reads() {
-            self.say(tr(BAD_TIME), cx);
+        if let Some(why) = trim_wrong(&self.trim_text).filter(|_| self.set.preset == Preset::Trim) {
+            self.say(tr(why), cx);
             return;
         }
         self.group_photos();
@@ -589,6 +608,12 @@ impl App {
                     it.note.clear();
                 }
                 Err(e) if e == queue::CANCELLED => it.state = State::Cancelled,
+                // (`pump` fetches it, and this photo is made then)
+                Err(e) if e == queue::NEEDS_FFMPEG => {
+                    it.needs_ffmpeg = true;
+                    it.state = State::Waiting;
+                    it.frac = 0.0;
+                }
                 Err(e) => it.state = State::Failed(e),
             }
             crate::today::finished(it);
@@ -772,6 +797,7 @@ impl Handler for App {
 
     fn cursor(&self, p: Pt) -> Cursor {
         match self.hits.at(p) {
+            Some(Hit::Cut | Hit::Slide(_)) => Cursor::SizeWE,
             Some(Hit::Min | Hit::Max | Hit::Close | Hit::Field(_) | Hit::LangShut | Hit::Scroll(_) | Hit::AskBack | Hit::AskCard) | None => Cursor::Arrow,
             Some(_) => Cursor::Hand,
         }
@@ -797,6 +823,11 @@ impl App {
                     cx.repaint();
                     return;
                 }
+                if self.grip.is_some() {
+                    self.move_handle(p.x);
+                    cx.repaint();
+                    return;
+                }
                 if let (Some(Hit::Chip(key, k)), Some(m)) = (&h, &mut self.menu)
                     && m.key == *key
                 {
@@ -818,12 +849,16 @@ impl App {
                         if panel { (self.left_scroll, self.left_h, self.left_view) } else { (self.queue_scroll, self.queue_h, self.queue_view) };
                     self.drag = Some((panel, p.y, from, (view + over) / view.max(1.0)));
                 }
+                if let Some(hit @ (Hit::Cut | Hit::Slide(_))) = self.pressed.clone() {
+                    self.take_handle(p, &hit);
+                }
                 cx.capture(true);
                 cx.repaint();
             }
             Event::MouseUp { p, button: Button::Left, .. } => {
                 cx.capture(false);
                 self.drag = None;
+                self.grip = None;
                 let up = self.hits.at(p).cloned();
                 if let (Some(a), Some(b)) = (self.pressed.take(), up)
                     && a == b
@@ -888,6 +923,7 @@ impl App {
             }
             Event::Close | Event::EndSession => {
                 self.set.save();
+                self.end_preview();
                 if let Some((_, ctl)) = &self.running {
                     ctl.cancel();
                     // the job removes its half-written file before the process ends (else it looks like a result)
@@ -939,11 +975,6 @@ impl App {
         self.set.opts.trim_end = typed_time(&self.trim_text.1).unwrap_or(0.0);
     }
 
-    /// Both trim fields hold a time, or nothing.
-    pub fn trim_reads(&self) -> bool {
-        typed_time(&self.trim_text.0).is_some() && typed_time(&self.trim_text.1).is_some()
-    }
-
     pub fn act(&mut self, hit: Hit, cx: &mut Cx) {
         match hit {
             Hit::Min => cx.after(|w| w.minimize()),
@@ -982,6 +1013,10 @@ impl App {
             Hit::Toggle(name) => match name {
                 "keep_meta" => {
                     self.set.keep_meta = !self.set.keep_meta;
+                    self.set.save();
+                }
+                "keep_date" => {
+                    self.set.keep_date = !self.set.keep_date;
                     self.set.save();
                 }
                 "hw" => {
@@ -1045,9 +1080,19 @@ impl App {
     }
 }
 
+/// Why nothing can be cut with the two times typed (each may be empty), if so.
+pub fn trim_wrong((start, end): &(String, String)) -> Option<&'static str> {
+    match (typed_time(start), typed_time(end)) {
+        // (an end at 0:00 has always meant the end of the film)
+        (Some(a), Some(b)) if b == 0.0 || b > a => None,
+        (Some(_), Some(_)) => Some("The end must come after the start"),
+        _ => Some(BAD_TIME),
+    }
+}
+
 /// This file waits its turn and cannot be made without FFmpeg.
 fn waits_for_ffmpeg(it: &Item) -> bool {
-    it.state == State::Waiting && it.spec.as_ref().is_some_and(|s| !s.preset.is_image() || Fmt::from_name(&s.opts.img_fmt) == Fmt::Webp)
+    it.state == State::Waiting && it.spec.as_ref().is_some_and(|s| it.needs_ffmpeg || !s.preset.is_image() || Fmt::from_name(&s.opts.img_fmt) == Fmt::Webp)
 }
 
 /// The next file to convert: the first one waiting; while FFmpeg is not there, the first that does without it.
@@ -1141,6 +1186,7 @@ mod tests {
             out: None,
             out_size,
             spec: None,
+            needs_ffmpeg: false,
         }
     }
 
@@ -1173,6 +1219,7 @@ mod tests {
                 out_dir: None,
                 sub: PathBuf::new(),
                 keep_meta: true,
+                keep_date: false,
                 hw: false,
                 extra: Vec::new(),
             });
@@ -1188,6 +1235,23 @@ mod tests {
         assert_eq!((next_file(&list, false), next_file(&list, true)), (Some(4), Some(1)));
         assert_eq!(list.iter().filter(|i| waits_for_ffmpeg(i)).map(|i| i.id).collect::<Vec<_>>(), [2, 3, 4]);
         assert_eq!((next_file(&list[..4], false), next_file(&list[..1], true)), (None, None));
+        // a photo that only FFmpeg reads waits for it too
+        let mut heic = waiting(6, Preset::Images, "jpeg");
+        assert_eq!(next_file(std::slice::from_ref(&heic), false), Some(0));
+        heic.needs_ffmpeg = true;
+        assert_eq!((next_file(std::slice::from_ref(&heic), false), next_file(&[heic], true)), (None, Some(0)));
+    }
+
+    #[test]
+    fn the_times_of_a_cut() {
+        let wrong = |a: &str, b: &str| trim_wrong(&(a.into(), b.into()));
+        for (a, b) in [("", ""), ("0:05", ""), ("", "0:05"), ("0:05", "0:06"), ("1:00", " "), ("0:05", "0:00")] {
+            assert_eq!(wrong(a, b), None, "{a} {b}");
+        }
+        for (a, b) in [("0:10", "0:05"), ("0:05", "5")] {
+            assert_eq!(wrong(a, b), Some("The end must come after the start"), "{a} {b}");
+        }
+        assert_eq!((wrong("1h30", ""), wrong("0:10", "2m")), (Some(BAD_TIME), Some(BAD_TIME)));
     }
 
     #[test]

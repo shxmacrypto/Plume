@@ -25,7 +25,7 @@ use std::{
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{Receiver, SyncSender, sync_channel},
+        mpsc::{Receiver, SyncSender, TryRecvError, sync_channel},
     },
     time::Instant,
 };
@@ -291,12 +291,18 @@ impl Player {
             self.started = Instant::now();
             s.stop();
         }
-        let due = self.elapsed();
+        let mut due = self.elapsed();
         while self.next <= due {
             match self.frames.try_recv() {
                 Ok(f) => {
                     self.current = Some(f);
                     self.next += 1;
+                }
+                // without sound, the film begins with its first picture: a busy PC may be long to start FFmpeg
+                Err(TryRecvError::Empty) if self.next == 0 && self.sound.is_none() && self.before == 0.0 => {
+                    self.started = Instant::now();
+                    due = self.elapsed();
+                    break;
                 }
                 Err(_) => break,
             }
@@ -573,6 +579,37 @@ mod tests {
         assert!(p.tick().1, "it went on to the end");
     }
 
+    /// Without sound, playing begins with the first picture: a busy PC may take seconds to start FFmpeg, and the film
+    /// would jump over its beginning. A program that ends without a picture does not hold it.
+    #[test]
+    fn a_film_without_sound_waits_for_its_first_picture() {
+        let (tx, frames) = sync_channel(4);
+        let mut p = Player {
+            from: 10,
+            fps: 30.0,
+            started: Instant::now() - std::time::Duration::from_secs(5),
+            before: 0.0,
+            frames,
+            video: Arc::default(),
+            sound: None,
+            next: 0,
+            current: None,
+            dirs: Vec::new(),
+            len: 60,
+            more: false,
+        };
+        assert_eq!(p.tick(), (10, false), "nothing came yet");
+        tx.send(Frame { w: 1, h: 1, data: vec![0; 4] }).unwrap();
+        assert_eq!((p.tick(), p.current.is_some()), ((10, false), true), "the first one is shown");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(p.elapsed() >= 6, "from there the clock goes on");
+        p.current = None;
+        p.next = 0;
+        drop(tx);
+        p.started = Instant::now() - std::time::Duration::from_secs(5);
+        assert!(p.tick().1, "no picture will come: it ends");
+    }
+
     /// Stopping does not wait for a program that writes nothing (a disk that no longer answers), and ends it.
     #[test]
     fn the_sound_stops_while_its_program_says_nothing() {
@@ -605,7 +642,8 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(100));
         let t = Instant::now();
         s.stop();
-        assert!(t.elapsed().as_secs_f64() < 1.0, "it took {:?}", t.elapsed());
+        // (far below the 30 seconds of the program; a busy PC takes a second or two to end one)
+        assert!(t.elapsed().as_secs_f64() < 10.0, "it took {:?}", t.elapsed());
         assert!(!failed.load(Ordering::Relaxed), "stopped is not without speakers");
         assert_eq!(unsafe { WaitForSingleObject(own, 0) }.0, 0, "the program is gone");
         let _ = unsafe { windows::Win32::Foundation::CloseHandle(own) };

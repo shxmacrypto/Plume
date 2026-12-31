@@ -2,13 +2,16 @@
 
 Read this when you change how typed text becomes an address, the search engines and their templates, the custom engine checks, the "Plume" engine, the right-click search, or site search keywords.
 
-## Typed text → address (`to_url` in `src/main.rs`)
+## Typed text → address (`src/address.rs`)
 
-1. Trimmed; empty → nothing.
-2. Contains `://`, or starts with `about:` or `file:` → as is.
-3. No space and a local or private host (`is_local`: `localhost`, `*.localhost`, `*.local`, `::1`, `0.0.0.0`, `127.*`, `10.*`, `192.168.*`, `172.16–31.*`), or `host:port` without a dot → `http://…`.
-4. No space and a dot → `https://…`.
-5. Else `search::fill(template, text)`.
+`address::typed(s)` gives the address, or `None` = words to search; `to_url` in `src/main.rs`, the favorites (`marks::address`) and links dropped use it. The interface asks itself the same question before Enter with `isAddress` (`ui/search_pure.js`): `tests/search.test.js` reads the cases of the Rust test and runs them on it, so a new case goes in `address.rs` only.
+
+1. Trimmed. A path of this PC or of the network (`C:\page.html`, `\\server\share\page.html`, with or without the quotes of "Copy as path") → `file:///…`, its `%` `#` `?` and spaces encoded.
+2. `file:…`, `about:…` without a space, `<scheme>://…` (also behind `view-source:`) → as is. `https://site.example is down` is a sentence: words.
+3. Anything with a space → words.
+4. A local or private host (`is_local`: `localhost`, `*.localhost`, `*.local`, `::1`, `0.0.0.0`, `127.*`, `10.*`, `192.168.*`, `172.16–31.*`), or `host:port` without a dot → `http://…`.
+5. A dotted name or an IPv4 address, `name:password@site`, a machine of the network with a path, `[ipv6]` → `https://…`. Not `3.14`, not `Math.max(1,2)`, not `name@site` (somebody's address): words.
+6. Words → `search::fill(template, text)`.
 
 A `https://localhost…` navigation that fails (not cancelled) is retried once in `http://` (`add_NavigationCompleted` in `hook_tab`). The interface's `go()` handles `plume://<page>` itself and shows Google-style suggestions (calculation, then the typed address or search, then bookmarks and history matches, ≤ 8) and inline host completion.
 
@@ -24,6 +27,12 @@ A `https://localhost…` navigation that fails (not cancelled) is retried once i
 ## Right-click search (`search::hook_menu`)
 
 `add_ContextMenuRequested` on each tab: when there is a selection, inserts "Search for “…”" (`menu_query`: whitespace collapsed, ≤ 400 chars searched, 32 shown + `…`) and a separator at the top of WebView2's menu. Selecting it → `search_new_tab(from, q)`: new foreground tab, private if the source tab or window is.
+
+The other lines of the menus are in `src/menus.rs`: on a link whose address carries tracking codes, "Copy clean link" after WebView2's own "Copy link" (`menus::on_link`); `menus::clean(url)` takes out `utm_*`, `fbclid`, `gclid`… and the codes that a few sites add to their own links, never another parameter, and gives `None` when there is nothing to take out (the line is then not shown).
+
+## Right click in the fields of the interface (`menus::hook_fields`)
+
+The interface lets the native menu of WebView2 open in its text fields only (`FIELDS` in `ui/app.js`; elsewhere its own menus or none). `hook_fields` takes out what makes no sense there (`superfluous`), and adds "Paste and go" when the address bar has the keyboard (`menus::BAR`, message `bar-in`) and there is text to paste, and "Copy clean link" when the selection is an address with codes. "Paste and go" gives the text, on one line, to the interface's `go(text)`: same rules as Enter. The text of the clipboard is read when the line is chosen (`clip::text`, bounded), only its presence before (`clip::has_text`).
 
 ## "Add this site's search" (`site-search`)
 

@@ -156,5 +156,13 @@
  "153": "Programy trzymają tu ustawienia i dane: któryś może stracić swoje.",
  "154": "OneDrive usunie to także z innych urządzeń.",
  "155": "Przenieść do Kosza?",
- "156": "Przenieś"
+ "156": "Przenieś",
+ "158": "OneDrive usunie te pliki także z innych urządzeń.",
+ "159": "Pliki są usuwane na stałe: Kosz tego konta nie jest twój.",
+ "160": "To okno ma uprawnienia innego konta: czyści tylko pliki samego Windows. Aby wyczyścić swoje, zamknij je i otwórz Plume Clean ponownie.",
+ "161": "Nigdy tego nie proponuj",
+ "162": "Nigdy nie proponuj jego folderu",
+ "163": "Nigdy nieproponowane",
+ "164": "Proponuj ponownie",
+ "165": "„{name}” nie będzie proponowane. Lista jest w Ustawieniach."
 }

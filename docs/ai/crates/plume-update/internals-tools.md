@@ -5,8 +5,8 @@ the lines and exit codes the hub reads.
 
 Code: `src/tools.rs`. The tools live in `%LOCALAPPDATA%\Plume\tools` (module comment). The download addresses and
 checksums are not here: each app keeps its own (a test in Plume Convert's `tools.rs` compares them). This module only
-(1) keeps two programs from fetching the same tool at once and (2) runs the windowless `--install-tools` command the
-hub starts after installing one of these apps.
+(1) keeps two programs from fetching the same tool at once, (2) runs the windowless `--install-tools` command the hub
+starts after installing one of these apps and (3) puts a pinned program in place of an older or missing one (`renew`).
 
 ## The lock
 
@@ -25,6 +25,22 @@ hub starts after installing one of these apps.
 - `busy(dir, tool)`: true when another program or thread holds it (opens the lock file for reading without sharing;
   creates nothing).
 - `writing()`: a process-wide mutex held while a tool is written into the folder; `--hub` never exits in the middle.
+
+## A pinned program in place of an older one (`renew`)
+
+- `Pinned { tool, names, check, mark, url, sha256, older }`: the lock's name, the programs, the arguments that prove the first
+  one runs, the mark file holding the SHA-256 of what is there (`ffmpeg.pinned`). `current(dir)`: programs there and the
+  mark is this SHA-256. `older`: the SHA-256 pinned before; a mark that is in neither was written by a later Plume and
+  is left alone (else two apps of two versions would replace each other's 120 MB at each launch). **When a pin changes,
+  the former SHA-256 goes into `older`.** `QUICKJS` is the one pin kept here: yt-dlp's JavaScript runtime.
+- `renew(dir, pin, download, unpack) -> Result<bool, Fail>`, blocking, for a background thread. `Ok(false)`: nothing to
+  do, or not now: current, tried in the last 24 h (`<tool>.tried`), a connection paid by the amount (`metered()`).
+- Order: lock, SHA-256 of the download, unpacked in `<tool>.part`, run once with `check`, then `swap`: each old program
+  is renamed `<name>.old-<stamp>` and the new one takes its name; a rename that fails puts the old ones back. A program
+  that runs can be renamed: another app's FFmpeg goes on to its end. `sweep` deletes the old ones nobody runs, now or
+  at a later call.
+- A failure changes nothing: the older program stays in use.
+- An app calls it for what it already uses; it never decides to download an FFmpeg nobody asked for.
 
 ## The command
 

@@ -5,41 +5,42 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 ## apps/backup
 
-- [README.md](apps/backup/README.md) (902) backup: card
-- [MAP.md](apps/backup/MAP.md) (805) apps/backup: files
-- [SYMBOLS.md](apps/backup/SYMBOLS.md) (10.9k) apps/backup: items, with their line
-- [architecture.md](apps/backup/architecture.md) (860) backup: architecture (start to finish)
-- [data.md](apps/backup/data.md) (1.2k) backup: files, settings, registry
-- [features.md](apps/backup/features.md) (954) backup: features
-- [interfaces.md](apps/backup/interfaces.md) (1.3k) backup: interfaces (command line, window messages, other apps, test hook)
-- [internals-engine.md](apps/backup/internals-engine.md) (3.5k) backup: the engine (snapshot format, a run, retention)
-- [internals-restore.md](apps/backup/internals-restore.md) (1.6k) backup: browsing and restoring
-- [internals-scheduling.md](apps/backup/internals-scheduling.md) (1.8k) backup: schedules, queue, drives, notifications
+- [README.md](apps/backup/README.md) (1.1k) backup: card
+- [MAP.md](apps/backup/MAP.md) (995) apps/backup: files
+- [SYMBOLS.md](apps/backup/SYMBOLS.md) (14.0k) apps/backup: items, with their line
+- [architecture.md](apps/backup/architecture.md) (901) backup: architecture (start to finish)
+- [data.md](apps/backup/data.md) (1.4k) backup: files, settings, registry
+- [features.md](apps/backup/features.md) (1.2k) backup: features
+- [interfaces.md](apps/backup/interfaces.md) (1.4k) backup: interfaces (command line, window messages, other apps, test hook)
+- [internals-encryption.md](apps/backup/internals-encryption.md) (1.1k) backup: encrypted plans
+- [internals-engine.md](apps/backup/internals-engine.md) (4.1k) backup: the engine (snapshot format, a run, retention)
+- [internals-restore.md](apps/backup/internals-restore.md) (1.8k) backup: browsing and restoring
+- [internals-scheduling.md](apps/backup/internals-scheduling.md) (1.9k) backup: schedules, queue, drives, notifications
 - [recipes.md](apps/backup/recipes.md) (601) backup: recipes
-- [tests.md](apps/backup/tests.md) (1.5k) backup: tests
-- [traps.md](apps/backup/traps.md) (1.4k) backup: invariants, decisions, traps
-- [ui.md](apps/backup/ui.md) (1.3k) backup: interface
+- [tests.md](apps/backup/tests.md) (2.0k) backup: tests
+- [traps.md](apps/backup/traps.md) (1.6k) backup: invariants, decisions, traps
+- [ui.md](apps/backup/ui.md) (1.5k) backup: interface
 
 ## apps/boost
 
 - [README.md](apps/boost/README.md) (915) apps/boost: the card
 - [MAP.md](apps/boost/MAP.md) (1.7k) apps/boost: files
-- [SYMBOLS.md](apps/boost/SYMBOLS.md) (21.0k) apps/boost: items, with their line
+- [SYMBOLS.md](apps/boost/SYMBOLS.md) (21.7k) apps/boost: items, with their line
 - [architecture.md](apps/boost/architecture.md) (1.6k) apps/boost: architecture
-- [data.md](apps/boost/data.md) (1.6k) apps/boost: files, registry and settings
-- [features.md](apps/boost/features.md) (1.9k) apps/boost: features (what the user sees and does)
+- [data.md](apps/boost/data.md) (1.7k) apps/boost: files, registry and settings
+- [features.md](apps/boost/features.md) (2.0k) apps/boost: features (what the user sees and does)
 - [interfaces.md](apps/boost/interfaces.md) (1.5k) apps/boost: command line, other programs, environment, features
-- [internals-checkup.md](apps/boost/internals-checkup.md) (651) apps/boost: "What slows this PC", from the reads to the words
+- [internals-checkup.md](apps/boost/internals-checkup.md) (854) apps/boost: "What slows this PC", from the reads to the words
 - [internals-gpu.md](apps/boost/internals-gpu.md) (3.0k) apps/boost: graphics card tuning, stability test, crash guard
 - [internals-live.md](apps/boost/internals-live.md) (993) apps/boost: live numbers and the wake-up delay
 - [internals-snapshots.md](apps/boost/internals-snapshots.md) (1.6k) apps/boost: snapshots, .reg files and the Plume Backup copy
-- [internals-undo.md](apps/boost/internals-undo.md) (2.1k) apps/boost: the engine and the undo log
+- [internals-undo.md](apps/boost/internals-undo.md) (2.2k) apps/boost: the engine and the undo log
 - [recipes.md](apps/boost/recipes.md) (972) apps/boost: recipes
-- [tests.md](apps/boost/tests.md) (1.8k) apps/boost: tests
-- [traps.md](apps/boost/traps.md) (1.3k) apps/boost: traps and invariants
+- [tests.md](apps/boost/tests.md) (1.9k) apps/boost: tests
+- [traps.md](apps/boost/traps.md) (1.4k) apps/boost: traps and invariants
 - [tweaks-profiles.md](apps/boost/tweaks-profiles.md) (1.1k) apps/boost: profiles, retired tweaks, "not offered" list, categories
-- [tweaks.md](apps/boost/tweaks.md) (2.1k) apps/boost: the tweak catalogue (every tweak, what it writes)
-- [ui.md](apps/boost/ui.md) (1.1k) apps/boost: window, hits, dialogs, keys
+- [tweaks.md](apps/boost/tweaks.md) (2.2k) apps/boost: the tweak catalogue (every tweak, what it writes)
+- [ui.md](apps/boost/ui.md) (1.2k) apps/boost: window, hits, dialogs, keys
 
 ## apps/calendar
 
@@ -64,96 +65,96 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 - [README.md](apps/clean/README.md) (639) apps/clean: the card
 - [MAP.md](apps/clean/MAP.md) (728) apps/clean: files
-- [SYMBOLS.md](apps/clean/SYMBOLS.md) (6.5k) apps/clean: items, with their line
-- [architecture.md](apps/clean/architecture.md) (938) apps/clean: architecture
-- [data.md](apps/clean/data.md) (474) apps/clean: files and settings
-- [features.md](apps/clean/features.md) (1.3k) apps/clean: features
-- [interfaces.md](apps/clean/interfaces.md) (541) apps/clean: command line, environment, test socket
-- [internals-dupes.md](apps/clean/internals-dupes.md) (511) apps/clean: duplicate files
-- [internals-removal.md](apps/clean/internals-removal.md) (1.8k) apps/clean: the removal and its safety rules
-- [internals-rules.md](apps/clean/internals-rules.md) (1.8k) apps/clean: the cleaning rules (every suggestion and its folders)
+- [SYMBOLS.md](apps/clean/SYMBOLS.md) (7.6k) apps/clean: items, with their line
+- [architecture.md](apps/clean/architecture.md) (1.0k) apps/clean: architecture
+- [data.md](apps/clean/data.md) (505) apps/clean: files and settings
+- [features.md](apps/clean/features.md) (1.5k) apps/clean: features
+- [interfaces.md](apps/clean/interfaces.md) (633) apps/clean: command line, environment, test socket
+- [internals-dupes.md](apps/clean/internals-dupes.md) (525) apps/clean: duplicate files
+- [internals-removal.md](apps/clean/internals-removal.md) (2.0k) apps/clean: the removal and its safety rules
+- [internals-rules.md](apps/clean/internals-rules.md) (1.9k) apps/clean: the cleaning rules (every suggestion and its folders)
 - [internals-scan.md](apps/clean/internals-scan.md) (800) apps/clean: the scan, the flat tree and the treemap
 - [recipes.md](apps/clean/recipes.md) (451) apps/clean: recipes
-- [tests.md](apps/clean/tests.md) (885) apps/clean: tests
-- [traps.md](apps/clean/traps.md) (884) apps/clean: traps and invariants
-- [ui.md](apps/clean/ui.md) (907) apps/clean: window, controls, keys
+- [tests.md](apps/clean/tests.md) (1.1k) apps/clean: tests
+- [traps.md](apps/clean/traps.md) (972) apps/clean: traps and invariants
+- [ui.md](apps/clean/ui.md) (944) apps/clean: window, controls, keys
 
 ## apps/clipboard
 
-- [README.md](apps/clipboard/README.md) (731) clipboard: card
-- [MAP.md](apps/clipboard/MAP.md) (991) apps/clipboard: files
-- [SYMBOLS.md](apps/clipboard/SYMBOLS.md) (11.2k) apps/clipboard: items, with their line
+- [README.md](apps/clipboard/README.md) (872) clipboard: card
+- [MAP.md](apps/clipboard/MAP.md) (1.2k) apps/clipboard: files
+- [SYMBOLS.md](apps/clipboard/SYMBOLS.md) (13.6k) apps/clipboard: items, with their line
 - [architecture.md](apps/clipboard/architecture.md) (1.0k) clipboard: architecture
-- [data.md](apps/clipboard/data.md) (923) clipboard: files, registry, settings
-- [features.md](apps/clipboard/features.md) (1.3k) clipboard: features
-- [interfaces.md](apps/clipboard/interfaces.md) (1.1k) clipboard: interfaces
-- [internals-capture-and-paste.md](apps/clipboard/internals-capture-and-paste.md) (2.6k) clipboard: capture, formats, exclusions, pictures, paste
+- [data.md](apps/clipboard/data.md) (1.1k) clipboard: files, registry, settings
+- [features.md](apps/clipboard/features.md) (1.6k) clipboard: features
+- [interfaces.md](apps/clipboard/interfaces.md) (1.2k) clipboard: interfaces
+- [internals-capture-and-paste.md](apps/clipboard/internals-capture-and-paste.md) (3.0k) clipboard: capture, formats, exclusions, pictures, paste
 - [internals-sensitive.md](apps/clipboard/internals-sensitive.md) (1.0k) clipboard: sensitive copies (passwords, IP addresses, keys)
 - [internals-store.md](apps/clipboard/internals-store.md) (1.7k) clipboard: the history store, saving, search
-- [recipes.md](apps/clipboard/recipes.md) (588) clipboard: recipes
-- [tests.md](apps/clipboard/tests.md) (827) clipboard: tests
-- [traps.md](apps/clipboard/traps.md) (876) clipboard: traps and invariants
-- [ui.md](apps/clipboard/ui.md) (1.5k) clipboard: windows, pages, controls, keys
+- [recipes.md](apps/clipboard/recipes.md) (639) clipboard: recipes
+- [tests.md](apps/clipboard/tests.md) (1.0k) clipboard: tests
+- [traps.md](apps/clipboard/traps.md) (1.1k) clipboard: traps and invariants
+- [ui.md](apps/clipboard/ui.md) (1.7k) clipboard: windows, pages, controls, keys
 
 ## apps/convert
 
 - [README.md](apps/convert/README.md) (661) apps/convert: card
-- [MAP.md](apps/convert/MAP.md) (886) apps/convert: files
-- [SYMBOLS.md](apps/convert/SYMBOLS.md) (8.1k) apps/convert: items, with their line
-- [architecture.md](apps/convert/architecture.md) (936) apps/convert: architecture
-- [data.md](apps/convert/data.md) (1.3k) apps/convert: settings, files and registry
-- [features.md](apps/convert/features.md) (1.1k) apps/convert: every feature
-- [interfaces.md](apps/convert/interfaces.md) (933) apps/convert: command line, network, environment, test socket
-- [internals-ffmpeg.md](apps/convert/internals-ffmpeg.md) (2.4k) apps/convert: FFmpeg command lines of every preset
-- [internals-images.md](apps/convert/internals-images.md) (861) apps/convert: pictures through WIC
-- [internals-queue.md](apps/convert/internals-queue.md) (1.9k) apps/convert: the queue, one job start to finish, output names, cancel
+- [MAP.md](apps/convert/MAP.md) (927) apps/convert: files
+- [SYMBOLS.md](apps/convert/SYMBOLS.md) (9.9k) apps/convert: items, with their line
+- [architecture.md](apps/convert/architecture.md) (978) apps/convert: architecture
+- [data.md](apps/convert/data.md) (1.4k) apps/convert: settings, files and registry
+- [features.md](apps/convert/features.md) (1.3k) apps/convert: every feature
+- [interfaces.md](apps/convert/interfaces.md) (1.0k) apps/convert: command line, network, environment, test socket
+- [internals-ffmpeg.md](apps/convert/internals-ffmpeg.md) (2.9k) apps/convert: FFmpeg command lines of every preset
+- [internals-images.md](apps/convert/internals-images.md) (946) apps/convert: pictures through WIC
+- [internals-queue.md](apps/convert/internals-queue.md) (2.0k) apps/convert: the queue, one job start to finish, output names, cancel
 - [internals-tools.md](apps/convert/internals-tools.md) (1.0k) apps/convert: getting FFmpeg (download, check, ZIP)
 - [recipes.md](apps/convert/recipes.md) (641) apps/convert: recipes
-- [tests.md](apps/convert/tests.md) (1.0k) apps/convert: tests
-- [traps.md](apps/convert/traps.md) (1.0k) apps/convert: traps and invariants
-- [ui.md](apps/convert/ui.md) (1.2k) apps/convert: the window
+- [tests.md](apps/convert/tests.md) (1.3k) apps/convert: tests
+- [traps.md](apps/convert/traps.md) (1.3k) apps/convert: traps and invariants
+- [ui.md](apps/convert/ui.md) (1.6k) apps/convert: the window
 
 ## apps/create
 
-- [README.md](apps/create/README.md) (662) create: card
-- [MAP.md](apps/create/MAP.md) (1.7k) apps/create: files
-- [SYMBOLS.md](apps/create/SYMBOLS.md) (15.1k) apps/create: items, with their line
-- [architecture.md](apps/create/architecture.md) (1.5k) create: architecture
+- [README.md](apps/create/README.md) (672) create: card
+- [MAP.md](apps/create/MAP.md) (1.8k) apps/create: files
+- [SYMBOLS.md](apps/create/SYMBOLS.md) (16.2k) apps/create: items, with their line
+- [architecture.md](apps/create/architecture.md) (1.7k) create: architecture
 - [data.md](apps/create/data.md) (1.9k) create: data
-- [features.md](apps/create/features.md) (2.7k) create: features
-- [interfaces.md](apps/create/interfaces.md) (1.2k) create: interfaces
+- [features.md](apps/create/features.md) (3.0k) create: features
+- [interfaces.md](apps/create/interfaces.md) (1.3k) create: interfaces
 - [internals-compositor.md](apps/create/internals-compositor.md) (1.8k) create: compositor, blend modes, adjustments, looks, shapes
-- [internals-geometry.md](apps/create/internals-geometry.md) (1.7k) create: layer geometry, transforms, crop, snapping, layer tree, undo
+- [internals-geometry.md](apps/create/internals-geometry.md) (1.9k) create: layer geometry, transforms, crop, snapping, layer tree, undo
 - [internals-painting.md](apps/create/internals-painting.md) (1.5k) create: painting, selections, fill, background remover
 - [internals-text.md](apps/create/internals-text.md) (1.1k) create: text rendering, outline and shadow
 - [recipes.md](apps/create/recipes.md) (1.1k) create: recipes
-- [tests.md](apps/create/tests.md) (1.4k) create: tests
-- [traps.md](apps/create/traps.md) (1.7k) create: traps
-- [ui.md](apps/create/ui.md) (2.1k) create: ui
+- [tests.md](apps/create/tests.md) (1.6k) create: tests
+- [traps.md](apps/create/traps.md) (1.8k) create: traps
+- [ui.md](apps/create/ui.md) (2.3k) create: ui
 
 ## apps/cut
 
-- [README.md](apps/cut/README.md) (636) cut: card
-- [MAP.md](apps/cut/MAP.md) (1.2k) apps/cut: files
-- [SYMBOLS.md](apps/cut/SYMBOLS.md) (15.4k) apps/cut: items, with their line
+- [README.md](apps/cut/README.md) (664) cut: card
+- [MAP.md](apps/cut/MAP.md) (1.3k) apps/cut: files
+- [SYMBOLS.md](apps/cut/SYMBOLS.md) (16.7k) apps/cut: items, with their line
 - [architecture.md](apps/cut/architecture.md) (1.5k) cut: architecture
 - [data.md](apps/cut/data.md) (1.6k) cut: data
-- [features.md](apps/cut/features.md) (2.2k) cut: features
+- [features.md](apps/cut/features.md) (2.6k) cut: features
 - [interfaces.md](apps/cut/interfaces.md) (1.4k) cut: interfaces
-- [internals-ffmpeg.md](apps/cut/internals-ffmpeg.md) (1.4k) cut: FFmpeg install, probing, running
-- [internals-model.md](apps/cut/internals-model.md) (1.8k) cut: timeline model and edits
+- [internals-ffmpeg.md](apps/cut/internals-ffmpeg.md) (1.5k) cut: FFmpeg install, probing, running
+- [internals-model.md](apps/cut/internals-model.md) (1.9k) cut: timeline model and edits
 - [internals-preview.md](apps/cut/internals-preview.md) (1.3k) cut: preview, playback, sound, thumbnails
-- [internals-render.md](apps/cut/internals-render.md) (2.0k) cut: the FFmpeg plan (export graph and playback graph)
+- [internals-render.md](apps/cut/internals-render.md) (2.2k) cut: the FFmpeg plan (export graph and playback graph)
 - [recipes.md](apps/cut/recipes.md) (836) cut: recipes
-- [tests.md](apps/cut/tests.md) (1.4k) cut: tests
-- [traps.md](apps/cut/traps.md) (1.6k) cut: traps
-- [ui.md](apps/cut/ui.md) (1.5k) cut: ui
+- [tests.md](apps/cut/tests.md) (1.7k) cut: tests
+- [traps.md](apps/cut/traps.md) (1.7k) cut: traps
+- [ui.md](apps/cut/ui.md) (1.7k) cut: ui
 
 ## apps/drop
 
 - [README.md](apps/drop/README.md) (812) apps/drop: Plume Drop (card)
 - [MAP.md](apps/drop/MAP.md) (905) apps/drop: files
-- [SYMBOLS.md](apps/drop/SYMBOLS.md) (10.9k) apps/drop: items, with their line
+- [SYMBOLS.md](apps/drop/SYMBOLS.md) (11.0k) apps/drop: items, with their line
 - [architecture.md](apps/drop/architecture.md) (1.2k) apps/drop: architecture
 - [data.md](apps/drop/data.md) (1.1k) apps/drop: files and settings
 - [features.md](apps/drop/features.md) (1.2k) apps/drop: features
@@ -163,58 +164,58 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 - [internals-transfers.md](apps/drop/internals-transfers.md) (2.2k) apps/drop: transfers (uploads, downloads, offers, names)
 - [internals-zip.md](apps/drop/internals-zip.md) (1.0k) apps/drop: a folder sent as one ZIP
 - [recipes.md](apps/drop/recipes.md) (647) apps/drop: recipes
-- [tests.md](apps/drop/tests.md) (1.5k) apps/drop: tests
-- [traps.md](apps/drop/traps.md) (1.4k) apps/drop: traps and invariants
+- [tests.md](apps/drop/tests.md) (1.6k) apps/drop: tests
+- [traps.md](apps/drop/traps.md) (1.5k) apps/drop: traps and invariants
 - [ui.md](apps/drop/ui.md) (1.1k) apps/drop: the window
 
 ## apps/fex
 
 - [README.md](apps/fex/README.md) (1.1k) fex: card
-- [MAP.md](apps/fex/MAP.md) (2.5k) apps/fex: files
-- [SYMBOLS.md](apps/fex/SYMBOLS.md) (27.8k) apps/fex: items, with their line
+- [MAP.md](apps/fex/MAP.md) (2.6k) apps/fex: files
+- [SYMBOLS.md](apps/fex/SYMBOLS.md) (28.7k) apps/fex: items, with their line
 - [architecture.md](apps/fex/architecture.md) (2.0k) fex: architecture (start to finish)
 - [data.md](apps/fex/data.md) (1.6k) fex: files, registry and settings
 - [features.md](apps/fex/features.md) (1.5k) fex: features
-- [interfaces.md](apps/fex/interfaces.md) (1.7k) fex: interfaces (command line, messages, processes, environment, test hook)
+- [interfaces.md](apps/fex/interfaces.md) (1.8k) fex: interfaces (command line, messages, processes, environment, test hook)
 - [internals-archives.md](apps/fex/internals-archives.md) (2.5k) fex: archives (extract, compress, passwords)
 - [internals-file-ops-undo.md](apps/fex/internals-file-ops-undo.md) (2.1k) fex: file operations, clipboard, drag and drop, undo
-- [internals-index-service.md](apps/fex/internals-index-service.md) (2.1k) fex: the index service and instant search
+- [internals-index-service.md](apps/fex/internals-index-service.md) (2.2k) fex: the index service and instant search
 - [internals-sftp.md](apps/fex/internals-sftp.md) (2.6k) fex: SFTP servers (beta)
 - [internals-windows-integration.md](apps/fex/internals-windows-integration.md) (1.2k) fex: Windows integration (right-click entry, default explorer, Win+E)
 - [recipes.md](apps/fex/recipes.md) (890) fex: recipes
-- [tests.md](apps/fex/tests.md) (2.2k) fex: tests
-- [traps.md](apps/fex/traps.md) (1.6k) fex: invariants, decisions, traps
-- [ui.md](apps/fex/ui.md) (3.1k) fex: interface (layout, input, menus, painting)
+- [tests.md](apps/fex/tests.md) (2.3k) fex: tests
+- [traps.md](apps/fex/traps.md) (1.7k) fex: invariants, decisions, traps
+- [ui.md](apps/fex/ui.md) (3.2k) fex: interface (layout, input, menus, painting)
 
 ## apps/launcher
 
-- [README.md](apps/launcher/README.md) (1.1k) apps/launcher: Plume Launcher, the Alt+Space search app (card)
-- [MAP.md](apps/launcher/MAP.md) (909) apps/launcher: files
-- [SYMBOLS.md](apps/launcher/SYMBOLS.md) (9.0k) apps/launcher: items, with their line
-- [architecture.md](apps/launcher/architecture.md) (1.8k) apps/launcher (Plume Launcher app): architecture
-- [data.md](apps/launcher/data.md) (1.2k) apps/launcher (Plume Launcher app): files, registry, settings
-- [features.md](apps/launcher/features.md) (1.9k) apps/launcher (Plume Launcher app): features
+- [README.md](apps/launcher/README.md) (1.2k) apps/launcher: Plume Launcher, the Alt+Space search app (card)
+- [MAP.md](apps/launcher/MAP.md) (996) apps/launcher: files
+- [SYMBOLS.md](apps/launcher/SYMBOLS.md) (10.9k) apps/launcher: items, with their line
+- [architecture.md](apps/launcher/architecture.md) (2.1k) apps/launcher (Plume Launcher app): architecture
+- [data.md](apps/launcher/data.md) (1.4k) apps/launcher (Plume Launcher app): files, registry, settings
+- [features.md](apps/launcher/features.md) (2.1k) apps/launcher (Plume Launcher app): features
 - [interfaces.md](apps/launcher/interfaces.md) (1.5k) apps/launcher (Plume Launcher app): interfaces
 - [internals-calc.md](apps/launcher/internals-calc.md) (1.7k) apps/launcher (Plume Launcher app): the calculator
-- [internals-file-index.md](apps/launcher/internals-file-index.md) (1.1k) apps/launcher (Plume Launcher app): the file index
-- [internals-ranking.md](apps/launcher/internals-ranking.md) (1.2k) apps/launcher (Plume Launcher app): matching, ranking and history
+- [internals-file-index.md](apps/launcher/internals-file-index.md) (1.7k) apps/launcher (Plume Launcher app): the file index
+- [internals-ranking.md](apps/launcher/internals-ranking.md) (1.4k) apps/launcher (Plume Launcher app): matching, ranking and history
 - [internals-settings-pages.md](apps/launcher/internals-settings-pages.md) (876) apps/launcher (Plume Launcher app): Windows settings pages
-- [recipes.md](apps/launcher/recipes.md) (745) apps/launcher (Plume Launcher app): recipes
-- [tests.md](apps/launcher/tests.md) (1.1k) apps/launcher (Plume Launcher app): tests
-- [traps.md](apps/launcher/traps.md) (1.2k) apps/launcher (Plume Launcher app): traps and invariants
-- [ui.md](apps/launcher/ui.md) (1.4k) apps/launcher (Plume Launcher app): interface
+- [recipes.md](apps/launcher/recipes.md) (788) apps/launcher (Plume Launcher app): recipes
+- [tests.md](apps/launcher/tests.md) (1.3k) apps/launcher (Plume Launcher app): tests
+- [traps.md](apps/launcher/traps.md) (1.3k) apps/launcher (Plume Launcher app): traps and invariants
+- [ui.md](apps/launcher/ui.md) (1.5k) apps/launcher (Plume Launcher app): interface
 
 ## apps/mail
 
 - [README.md](apps/mail/README.md) (947) mail: card
 - [MAP.md](apps/mail/MAP.md) (988) apps/mail: files
-- [SYMBOLS.md](apps/mail/SYMBOLS.md) (11.5k) apps/mail: items, with their line
+- [SYMBOLS.md](apps/mail/SYMBOLS.md) (11.6k) apps/mail: items, with their line
 - [architecture.md](apps/mail/architecture.md) (1.9k) mail: architecture
 - [data.md](apps/mail/data.md) (1.3k) mail: files, settings and secrets
 - [features.md](apps/mail/features.md) (2.8k) mail: features
 - [interfaces.md](apps/mail/interfaces.md) (1.4k) mail: command line, messages, environment, test hook
 - [internals-account-form.md](apps/mail/internals-account-form.md) (1.8k) mail: the account dialog (add, edit, check, discover, Microsoft)
-- [internals-compose.md](apps/mail/internals-compose.md) (2.6k) mail: writing, drafts and the unsent message
+- [internals-compose.md](apps/mail/internals-compose.md) (2.7k) mail: writing, drafts and the unsent message
 - [recipes.md](apps/mail/recipes.md) (925) mail: recipes
 - [tests.md](apps/mail/tests.md) (1.6k) mail: tests
 - [traps.md](apps/mail/traps.md) (1.5k) mail: traps and invariants
@@ -239,15 +240,17 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 ## apps/music
 
-- [README.md](apps/music/README.md) (1.4k) music: the card
-- [MAP.md](apps/music/MAP.md) (4.9k) apps/music: files
-- [SYMBOLS.md](apps/music/SYMBOLS.md) (68.2k) apps/music: items, with their line
+- [README.md](apps/music/README.md) (1.6k) music: the card
+- [MAP.md](apps/music/MAP.md) (6.2k) apps/music: files
+- [SYMBOLS.md](apps/music/SYMBOLS.md) (86.4k) apps/music: items, with their line
 - [architecture.md](apps/music/architecture.md) (1.5k) music: architecture (start, threads, state, message flow, shutdown)
-- [data.md](apps/music/data.md) (2.9k) music: files, folders and settings
-- [features.md](apps/music/features.md) (2.3k) music: every feature (what, where, limits, default)
-- [interfaces.md](apps/music/interfaces.md) (2.3k) music: command line, messages, network addresses, environment, test hook
-- [internals-art-and-clips.md](apps/music/internals-art-and-clips.md) (2.1k) music: covers, colours, animated covers, GIFs and music videos
-- [internals-artist-pages.md](apps/music/internals-artist-pages.md) (863) music: artist and album pages (YouTube Music)
+- [data.md](apps/music/data.md) (3.4k) music: files, folders and settings
+- [features.md](apps/music/features.md) (2.9k) music: every feature (what, where, limits, default)
+- [interfaces.md](apps/music/interfaces.md) (2.8k) music: command line, messages, network addresses, environment, test hook
+- [internals-account.md](apps/music/internals-account.md) (1.1k) music: the Plume account
+- [internals-accounts.md](apps/music/internals-accounts.md) (1.7k) music: accounts of other services, and the files they give
+- [internals-art-and-clips.md](apps/music/internals-art-and-clips.md) (2.4k) music: covers, colours, animated covers, GIFs and music videos
+- [internals-artist-pages.md](apps/music/internals-artist-pages.md) (1.6k) music: artist and album pages (YouTube Music)
 - [internals-audio.md](apps/music/internals-audio.md) (2.9k) music: audio engine and output
 - [internals-cache.md](apps/music/internals-cache.md) (967) music: cache of streamed songs
 - [internals-community.md](apps/music/internals-community.md) (1.0k) music: community playlists (share and published list)
@@ -255,23 +258,25 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 - [internals-equalizer.md](apps/music/internals-equalizer.md) (938) music: equalizer and limiter
 - [internals-files-and-tags.md](apps/music/internals-files-and-tags.md) (2.0k) music: the person's files (tags, watched folders, playlist files, safe writing)
 - [internals-foryou-mixes.md](apps/music/internals-foryou-mixes.md) (2.0k) music: "For you", genres and home mixes (recommendations)
-- [internals-import.md](apps/music/internals-import.md) (1.3k) music: importing playlists from links
-- [internals-jam-server.md](apps/music/internals-jam-server.md) (1.8k) music: jam-server (Cloudflare Worker: Jams, invite page, phone link rooms)
+- [internals-import.md](apps/music/internals-import.md) (1.4k) music: importing playlists from links
+- [internals-jam-server.md](apps/music/internals-jam-server.md) (2.0k) music: jam-server (Cloudflare Worker: Jams, invite page, phone link rooms)
 - [internals-jam.md](apps/music/internals-jam.md) (2.1k) music: Jam client (listening together)
 - [internals-lyrics-timing.md](apps/music/internals-lyrics-timing.md) (1.3k) music: word timing and sound alignment
 - [internals-lyrics.md](apps/music/internals-lyrics.md) (2.2k) music: lyrics (sources, LRC, per-song records, display actions)
-- [internals-phone-link.md](apps/music/internals-phone-link.md) (2.0k) music: phone link (Plume Music on the person's own phone)
+- [internals-memory.md](apps/music/internals-memory.md) (947) music: memory, where it goes and what to respect
+- [internals-phone-link.md](apps/music/internals-phone-link.md) (2.1k) music: phone link (Plume Music on the person's own phone)
 - [internals-playback-queue.md](apps/music/internals-playback-queue.md) (3.3k) music: playback, queue, order, crossfade on screen, media controls
-- [internals-recap-history.md](apps/music/internals-recap-history.md) (1.5k) music: listening history and Recap
+- [internals-recap-history.md](apps/music/internals-recap-history.md) (1.6k) music: listening history and Recap
 - [internals-stage-overlay.md](apps/music/internals-stage-overlay.md) (1.3k) music: stage, lyrics over games, Liquid glass
 - [internals-translate-romanize.md](apps/music/internals-translate-romanize.md) (1.3k) music: lyric translation and Latin letters (romanization)
+- [internals-visual.md](apps/music/internals-visual.md) (1.4k) music: the shape of a song, the mini player, smart playlists, song details, the listening calendar
 - [internals-visualizer.md](apps/music/internals-visualizer.md) (1.3k) music: visualizer (spectrum analysis and moving backgrounds)
-- [internals-youtube-music.md](apps/music/internals-youtube-music.md) (1.6k) music: YouTube Music client (search, matching, versions, radio)
-- [internals-ytdlp-ffmpeg.md](apps/music/internals-ytdlp-ffmpeg.md) (2.8k) music: yt-dlp, FFmpeg, song fetching and saving
+- [internals-youtube-music.md](apps/music/internals-youtube-music.md) (1.8k) music: YouTube Music client (search, matching, versions, radio)
+- [internals-ytdlp-ffmpeg.md](apps/music/internals-ytdlp-ffmpeg.md) (3.5k) music: yt-dlp, FFmpeg, song fetching and saving
 - [recipes.md](apps/music/recipes.md) (1.3k) music: recipes for usual changes
-- [tests.md](apps/music/tests.md) (1.5k) music: tests
-- [traps.md](apps/music/traps.md) (1.9k) music: traps, invariants and reasons
-- [ui.md](apps/music/ui.md) (2.8k) music: the window (pages, controls, menus, dialogs, keys)
+- [tests.md](apps/music/tests.md) (1.8k) music: tests
+- [traps.md](apps/music/traps.md) (2.3k) music: traps, invariants and reasons
+- [ui.md](apps/music/ui.md) (3.0k) music: the window (pages, controls, menus, dialogs, keys)
 
 ## apps/notepad
 
@@ -296,20 +301,20 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 ## apps/passwords
 
 - [README.md](apps/passwords/README.md) (825) passwords: card
-- [MAP.md](apps/passwords/MAP.md) (962) apps/passwords: files
-- [SYMBOLS.md](apps/passwords/SYMBOLS.md) (9.7k) apps/passwords: items, with their line
+- [MAP.md](apps/passwords/MAP.md) (1.0k) apps/passwords: files
+- [SYMBOLS.md](apps/passwords/SYMBOLS.md) (10.7k) apps/passwords: items, with their line
 - [architecture.md](apps/passwords/architecture.md) (1.9k) passwords: architecture
-- [data.md](apps/passwords/data.md) (1.2k) passwords: files, registry, settings
-- [features.md](apps/passwords/features.md) (1.6k) passwords: features
-- [interfaces.md](apps/passwords/interfaces.md) (1.5k) passwords: interfaces
-- [internals-autotype.md](apps/passwords/internals-autotype.md) (1.7k) passwords: auto-type
+- [data.md](apps/passwords/data.md) (1.4k) passwords: files, registry, settings
+- [features.md](apps/passwords/features.md) (1.9k) passwords: features
+- [interfaces.md](apps/passwords/interfaces.md) (1.6k) passwords: interfaces
+- [internals-autotype.md](apps/passwords/internals-autotype.md) (1.8k) passwords: auto-type
 - [internals-generator.md](apps/passwords/internals-generator.md) (785) passwords: generator and strength meter
 - [internals-memory-and-clipboard.md](apps/passwords/internals-memory-and-clipboard.md) (1.6k) passwords: secrets in memory, copying, clipboard clearing
-- [internals-totp-qr-import.md](apps/passwords/internals-totp-qr-import.md) (1.7k) passwords: 2FA codes, QR pictures, CSV import
-- [internals-vault-crypto.md](apps/passwords/internals-vault-crypto.md) (2.8k) passwords: vault file format, key derivation, encryption
+- [internals-totp-qr-import.md](apps/passwords/internals-totp-qr-import.md) (2.0k) passwords: 2FA codes, QR pictures, CSV import and export
+- [internals-vault-crypto.md](apps/passwords/internals-vault-crypto.md) (3.0k) passwords: vault file format, key derivation, encryption
 - [recipes.md](apps/passwords/recipes.md) (885) passwords: recipes
-- [tests.md](apps/passwords/tests.md) (1.1k) passwords: tests
-- [traps.md](apps/passwords/traps.md) (1.2k) passwords: traps and invariants
+- [tests.md](apps/passwords/tests.md) (1.3k) passwords: tests
+- [traps.md](apps/passwords/traps.md) (1.4k) passwords: traps and invariants
 - [ui.md](apps/passwords/ui.md) (1.9k) passwords: window, pages, controls, keys
 
 ## apps/pdf
@@ -335,60 +340,60 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 - [README.md](apps/replay/README.md) (803) replay: card
 - [MAP.md](apps/replay/MAP.md) (1.9k) apps/replay: files
-- [SYMBOLS.md](apps/replay/SYMBOLS.md) (40.7k) apps/replay: items, with their line
+- [SYMBOLS.md](apps/replay/SYMBOLS.md) (41.2k) apps/replay: items, with their line
 - [architecture.md](apps/replay/architecture.md) (1.8k) replay: architecture
 - [data.md](apps/replay/data.md) (1.1k) replay: data
-- [features.md](apps/replay/features.md) (1.0k) replay: features
-- [interfaces.md](apps/replay/interfaces.md) (2.4k) replay: interfaces
+- [features.md](apps/replay/features.md) (1.2k) replay: features
+- [interfaces.md](apps/replay/interfaces.md) (2.5k) replay: interfaces
 - [internals-capture.md](apps/replay/internals-capture.md) (2.3k) replay: how the pictures are taken
 - [internals-encoder-and-ring.md](apps/replay/internals-encoder-and-ring.md) (1.1k) replay: encoder and memory
 - [internals-games.md](apps/replay/internals-games.md) (978) replay: which program is a game
 - [internals-mp4.md](apps/replay/internals-mp4.md) (726) replay: MP4 files
 - [internals-player.md](apps/replay/internals-player.md) (670) replay: player and small pictures
 - [internals-sound.md](apps/replay/internals-sound.md) (1.2k) replay: sound
-- [recipes.md](apps/replay/recipes.md) (973) replay: recipes
-- [tests.md](apps/replay/tests.md) (1.9k) replay: tests
-- [traps.md](apps/replay/traps.md) (2.3k) replay: traps
+- [recipes.md](apps/replay/recipes.md) (994) replay: recipes
+- [tests.md](apps/replay/tests.md) (2.2k) replay: tests
+- [traps.md](apps/replay/traps.md) (2.4k) replay: traps
 - [ui.md](apps/replay/ui.md) (1.6k) replay: window, pages, keys
 
 ## apps/snap
 
-- [README.md](apps/snap/README.md) (708) snap: card
-- [MAP.md](apps/snap/MAP.md) (2.7k) apps/snap: files
-- [SYMBOLS.md](apps/snap/SYMBOLS.md) (17.6k) apps/snap: items, with their line
+- [README.md](apps/snap/README.md) (714) snap: card
+- [MAP.md](apps/snap/MAP.md) (2.8k) apps/snap: files
+- [SYMBOLS.md](apps/snap/SYMBOLS.md) (18.6k) apps/snap: items, with their line
 - [architecture.md](apps/snap/architecture.md) (817) snap: architecture
 - [data.md](apps/snap/data.md) (818) snap: files, registry, settings
-- [features.md](apps/snap/features.md) (539) snap: features
-- [interfaces.md](apps/snap/interfaces.md) (718) snap: interfaces
-- [internals-frozen-screen.md](apps/snap/internals-frozen-screen.md) (659) snap: the frozen screen and the drawing board
-- [internals-recording.md](apps/snap/internals-recording.md) (704) snap: recording
+- [features.md](apps/snap/features.md) (589) snap: features
+- [interfaces.md](apps/snap/interfaces.md) (822) snap: interfaces
+- [internals-frozen-screen.md](apps/snap/internals-frozen-screen.md) (737) snap: the frozen screen and the drawing board
+- [internals-recording.md](apps/snap/internals-recording.md) (964) snap: recording
 - [internals-sharing.md](apps/snap/internals-sharing.md) (411) snap: sharing
 - [recipes.md](apps/snap/recipes.md) (355) snap: recipes
-- [tests.md](apps/snap/tests.md) (702) snap: tests
-- [traps.md](apps/snap/traps.md) (808) snap: traps and invariants
+- [tests.md](apps/snap/tests.md) (856) snap: tests
+- [traps.md](apps/snap/traps.md) (1.4k) snap: traps and invariants
 - [ui.md](apps/snap/ui.md) (863) snap: windows, pages, controls, keys
 
 ## apps/suite
 
 - [README.md](apps/suite/README.md) (959) suite: card
 - [MAP.md](apps/suite/MAP.md) (2.1k) apps/suite: files
-- [SYMBOLS.md](apps/suite/SYMBOLS.md) (31.7k) apps/suite: items, with their line
+- [SYMBOLS.md](apps/suite/SYMBOLS.md) (32.0k) apps/suite: items, with their line
 - [architecture.md](apps/suite/architecture.md) (1.5k) suite: architecture
 - [data.md](apps/suite/data.md) (1.4k) suite: files, folders, registry
 - [features.md](apps/suite/features.md) (1.6k) suite: features
 - [interfaces.md](apps/suite/interfaces.md) (1.6k) suite: command line, programs started, addresses, environment, test hook
 - [internals-app-table.md](apps/suite/internals-app-table.md) (1.6k) suite: the app table, folders and Windows registration
 - [internals-install-and-update.md](apps/suite/internals-install-and-update.md) (2.2k) suite: installing, removing, updating everything, restarting stale apps
-- [internals-moving.md](apps/suite/internals-moving.md) (3.3k) suite: Move to another PC (`.plumepack` save, restore, undo)
+- [internals-moving.md](apps/suite/internals-moving.md) (3.4k) suite: Move to another PC (`.plumepack` save, restore, undo)
 - [internals-repair.md](apps/suite/internals-repair.md) (1.5k) suite: Repair, the kept installer and going back a version
 - [internals-settings.md](apps/suite/internals-settings.md) (1.2k) suite: settings shared with every app (language, theme, accent, size, glass), Appearance and the welcome screen
 - [internals-splash.md](apps/suite/internals-splash.md) (1.7k) suite: the feather at start (transparent window, halo, host backdrop blur)
 - [internals-startup.md](apps/suite/internals-startup.md) (2.2k) suite: start with Windows (`--startup`, the Run key, Startup and shortcuts page)
 - [internals-tools.md](apps/suite/internals-tools.md) (866) suite: fetching FFmpeg and yt-dlp after an install
 - [internals-versions.md](apps/suite/internals-versions.md) (1.0k) suite: each app's own version and updating one app
-- [internals-whatsnew.md](apps/suite/internals-whatsnew.md) (1.7k) suite: the what's new screen, its pictures, "What you missed" and the video
+- [internals-whatsnew.md](apps/suite/internals-whatsnew.md) (1.8k) suite: the what's new screen, its pictures, "What you missed" and the video
 - [recipes.md](apps/suite/recipes.md) (1.2k) suite: recipes
-- [tests.md](apps/suite/tests.md) (1.7k) suite: tests
+- [tests.md](apps/suite/tests.md) (1.9k) suite: tests
 - [traps.md](apps/suite/traps.md) (2.0k) suite: traps, invariants and why
 - [ui.md](apps/suite/ui.md) (1.2k) suite: interface
 
@@ -413,62 +418,62 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 - [README.md](apps/viewer/README.md) (794) viewer: card
 - [MAP.md](apps/viewer/MAP.md) (1.5k) apps/viewer: files
-- [SYMBOLS.md](apps/viewer/SYMBOLS.md) (9.9k) apps/viewer: items, with their line
-- [architecture.md](apps/viewer/architecture.md) (1.1k) viewer: architecture
-- [data.md](apps/viewer/data.md) (1.1k) viewer: files, registry, firewall rule, settings
-- [features.md](apps/viewer/features.md) (894) viewer: features
-- [interfaces.md](apps/viewer/interfaces.md) (982) viewer: interfaces
+- [SYMBOLS.md](apps/viewer/SYMBOLS.md) (11.8k) apps/viewer: items, with their line
+- [architecture.md](apps/viewer/architecture.md) (1.2k) viewer: architecture
+- [data.md](apps/viewer/data.md) (1.2k) viewer: files, registry, firewall rule, settings
+- [features.md](apps/viewer/features.md) (1.0k) viewer: features
+- [interfaces.md](apps/viewer/interfaces.md) (1.1k) viewer: interfaces
 - [internals-pairing.md](apps/viewer/internals-pairing.md) (2.1k) viewer: pairing, keys and who may connect
 - [internals-relay.md](apps/viewer/internals-relay.md) (1.5k) viewer: the relay (Cloudflare Worker) and the PC's link to it
-- [internals-session.md](apps/viewer/internals-session.md) (2.7k) viewer: the session (WebRTC, screen capture and encoding, input)
+- [internals-session.md](apps/viewer/internals-session.md) (3.0k) viewer: the session (WebRTC, screen capture and encoding, input)
 - [recipes.md](apps/viewer/recipes.md) (680) viewer: recipes
-- [tests.md](apps/viewer/tests.md) (1.2k) viewer: tests
-- [traps.md](apps/viewer/traps.md) (1.1k) viewer: traps and invariants
-- [ui.md](apps/viewer/ui.md) (1.0k) viewer: the window
+- [tests.md](apps/viewer/tests.md) (1.3k) viewer: tests
+- [traps.md](apps/viewer/traps.md) (1.2k) viewer: traps and invariants
+- [ui.md](apps/viewer/ui.md) (1.2k) viewer: the window
 
 ## apps/web
 
 - [README.md](apps/web/README.md) (1.3k) web: Plume Web, the browser (card)
 - [MAP.md](apps/web/MAP.md) (3.7k) apps/web: files
-- [SYMBOLS.md](apps/web/SYMBOLS.md) (37.3k) apps/web: items, with their line
+- [SYMBOLS.md](apps/web/SYMBOLS.md) (39.2k) apps/web: items, with their line
 - [architecture.md](apps/web/architecture.md) (1.9k) web: architecture (start, threads, state, event flow, shutdown)
 - [data.md](apps/web/data.md) (2.1k) web: data (files, folders, registry, formats, settings mechanics)
-- [features.md](apps/web/features.md) (1.9k) web: features the user can see
-- [interfaces.md](apps/web/interfaces.md) (2.0k) web: interfaces (command line, other programs, network, environment, features, wry patch)
+- [features.md](apps/web/features.md) (2.0k) web: features the user can see
+- [interfaces.md](apps/web/interfaces.md) (2.2k) web: interfaces (command line, other programs, network, environment, features, wry patch)
 - [internals-adblock-ubol.md](apps/web/internals-adblock-ubol.md) (1.6k) web: internals of ad blocking, Lite mode and uBlock Origin Lite
-- [internals-downloads-media.md](apps/web/internals-downloads-media.md) (1.7k) web: internals of downloads and video/audio downloads
-- [internals-engine-recovery.md](apps/web/internals-engine-recovery.md) (1.2k) web: internals of the engine's falls, recovery after a bad end, and how the files are written
-- [internals-extensions.md](apps/web/internals-extensions.md) (1.8k) web: internals of browser extensions
+- [internals-downloads-media.md](apps/web/internals-downloads-media.md) (1.9k) web: internals of downloads and video/audio downloads
+- [internals-engine-recovery.md](apps/web/internals-engine-recovery.md) (1.3k) web: internals of the engine's falls, recovery after a bad end, and how the files are written
+- [internals-extensions.md](apps/web/internals-extensions.md) (1.9k) web: internals of browser extensions
 - [internals-import-devtools.md](apps/web/internals-import-devtools.md) (1.1k) web: internals of profile import and the built-in DevTools
 - [internals-install-default-updates.md](apps/web/internals-install-default-updates.md) (1.3k) web: internals of install, uninstall, default browser and updates
 - [internals-perf-sleep.md](apps/web/internals-perf-sleep.md) (1.0k) web: internals of performance, tab sleep, battery saver, memory and task manager
 - [internals-popups-frames-guards.md](apps/web/internals-popups-frames-guards.md) (1.5k) web: internals of popups, frames and the security guards
 - [internals-private.md](apps/web/internals-private.md) (1.5k) web: internals of private windows, clearing data, the privacy report and secure DNS
-- [internals-search.md](apps/web/internals-search.md) (1.0k) web: internals of the address bar, search engines and site search
+- [internals-search.md](apps/web/internals-search.md) (1.5k) web: internals of the address bar, search engines and site search
 - [internals-site-panel.md](apps/web/internals-site-panel.md) (1.1k) web: internals of the site panel (connection, permissions, cookies and data, about)
-- [internals-tabs.md](apps/web/internals-tabs.md) (2.4k) web: internals of tabs, windows, groups, spaces, split, peek, sessions and containers
-- [internals-tools-look.md](apps/web/internals-tools-look.md) (1.8k) web: internals of the tools (PiP, media, focus, eyedropper, export, read later) and appearance features
+- [internals-tabs.md](apps/web/internals-tabs.md) (2.5k) web: internals of tabs, windows, groups, spaces, split, peek, sessions and containers
+- [internals-tools-look.md](apps/web/internals-tools-look.md) (1.9k) web: internals of the tools (PiP, media, focus, eyedropper, export, read later) and appearance features
 - [internals-vault.md](apps/web/internals-vault.md) (2.1k) web: internals of the password vault, filling, saving, Windows Hello, generator and breach checks
 - [messages-page.md](apps/web/messages-page.md) (1.8k) web: page.js and the messages between web pages and Rust
 - [messages-rust.md](apps/web/messages-rust.md) (1.4k) web: messages from Rust to the interface, and the state object
-- [messages-ui.md](apps/web/messages-ui.md) (2.9k) web: messages from the interface to Rust
+- [messages-ui.md](apps/web/messages-ui.md) (3.0k) web: messages from the interface to Rust
 - [recipes.md](apps/web/recipes.md) (1.2k) web: recipes for usual changes
 - [settings-core.md](apps/web/settings-core.md) (2.7k) web: settings registry, part 1 (general, look, a11y, privacy, passwords, about)
 - [settings-features.md](apps/web/settings-features.md) (3.0k) web: settings registry, part 2 (performance, tabs, navigation, tools)
-- [tests.md](apps/web/tests.md) (2.7k) web: tests (unit, interface, real-window end to end, ports)
-- [traps.md](apps/web/traps.md) (1.9k) web: traps, invariants and decisions
-- [ui.md](apps/web/ui.md) (2.2k) web: interface (document, panels, menus, shortcuts, drag and drop, layout over pages)
+- [tests.md](apps/web/tests.md) (2.9k) web: tests (unit, interface, real-window end to end, ports)
+- [traps.md](apps/web/traps.md) (2.0k) web: traps, invariants and decisions
+- [ui.md](apps/web/ui.md) (2.3k) web: interface (document, panels, menus, shortcuts, drag and drop, layout over pages)
 
 ## crates/fex-core
 
 - [README.md](crates/fex-core/README.md) (899) fex-core: card
 - [MAP.md](crates/fex-core/MAP.md) (435) crates/fex-core: files
-- [SYMBOLS.md](crates/fex-core/SYMBOLS.md) (5.6k) crates/fex-core: items, with their line
+- [SYMBOLS.md](crates/fex-core/SYMBOLS.md) (5.7k) crates/fex-core: items, with their line
 - [data.md](crates/fex-core/data.md) (671) fex-core: index file format
 - [interfaces.md](crates/fex-core/interfaces.md) (916) fex-core: public API, users, build options
 - [internals-index.md](crates/fex-core/internals-index.md) (2.2k) fex-core: the index in memory (layout, build, rank, update)
 - [internals-listing-sort.md](crates/fex-core/internals-listing-sort.md) (1.1k) fex-core: folder listing, Windows sort order, long paths
-- [internals-query-engine.md](crates/fex-core/internals-query-engine.md) (1.5k) fex-core: how a search runs
+- [internals-query-engine.md](crates/fex-core/internals-query-engine.md) (1.6k) fex-core: how a search runs
 - [internals-query-syntax.md](crates/fex-core/internals-query-syntax.md) (2.7k) fex-core: search syntax (every operator)
 - [internals-usn.md](crates/fex-core/internals-usn.md) (984) fex-core: NTFS change journal without administrator rights
 - [recipes.md](crates/fex-core/recipes.md) (652) fex-core: recipes
@@ -491,6 +496,15 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 - [tests.md](crates/mail-core/tests.md) (1.4k) mail-core: tests
 - [traps.md](crates/mail-core/traps.md) (1.3k) mail-core: traps and invariants
 
+## crates/plume-account
+
+- [README.md](crates/plume-account/README.md) (536) plume-account: card
+- [MAP.md](crates/plume-account/MAP.md) (467) crates/plume-account: files
+- [SYMBOLS.md](crates/plume-account/SYMBOLS.md) (3.5k) crates/plume-account: items, with their line
+- [internals-merge.md](crates/plume-account/internals-merge.md) (766) plume-account: records, merging, one exchange
+- [tests.md](crates/plume-account/tests.md) (410) plume-account: tests
+- [traps.md](crates/plume-account/traps.md) (278) plume-account: traps
+
 ## crates/plume-defaults
 
 - [README.md](crates/plume-defaults/README.md) (640) crates/plume-defaults: card
@@ -506,48 +520,48 @@ In brackets, about how many tokens the file costs. Search this list, then open o
 
 - [README.md](crates/plume-ui/README.md) (1.1k) plume-ui: card
 - [MAP.md](crates/plume-ui/MAP.md) (1.2k) crates/plume-ui: files
-- [SYMBOLS.md](crates/plume-ui/SYMBOLS.md) (18.8k) crates/plume-ui: items, with their line
+- [SYMBOLS.md](crates/plume-ui/SYMBOLS.md) (19.1k) crates/plume-ui: items, with their line
 - [api-drawing.md](crates/plume-ui/api-drawing.md) (2.1k) plume-ui: drawing API (Canvas, text, fonts, icons, geometry)
 - [api-edit.md](crates/plume-ui/api-edit.md) (1.6k) plume-ui: the text field (EDIT control)
 - [api-look.md](crates/plume-ui/api-look.md) (2.2k) plume-ui: theme, look, interface size and language
-- [api-window.md](crates/plume-ui/api-window.md) (2.7k) plume-ui: window API (Handler, Cx, Window, Options)
-- [architecture.md](crates/plume-ui/architecture.md) (3.5k) plume-ui: window and event model
+- [api-window.md](crates/plume-ui/api-window.md) (2.8k) plume-ui: window API (Handler, Cx, Window, Options)
+- [architecture.md](crates/plume-ui/architecture.md) (3.6k) plume-ui: window and event model
 - [data.md](crates/plume-ui/data.md) (1.8k) plume-ui: files, registry, Today contract and system helpers
 - [interfaces.md](crates/plume-ui/interfaces.md) (963) plume-ui: features, environment variables, window messages
 - [internals-glass.md](crates/plume-ui/internals-glass.md) (2.1k) plume-ui: liquid glass and shared glass
 - [parts.md](crates/plume-ui/parts.md) (1.7k) plume-ui: the shared controls (`parts`), keyboard, tooltips, screen readers
 - [recipes.md](crates/plume-ui/recipes.md) (2.1k) plume-ui: recipes (a minimal app, usual changes)
-- [tests.md](crates/plume-ui/tests.md) (1.8k) plume-ui: tests
-- [traps.md](crates/plume-ui/traps.md) (2.0k) plume-ui: traps and common mistakes
+- [tests.md](crates/plume-ui/tests.md) (1.9k) plume-ui: tests
+- [traps.md](crates/plume-ui/traps.md) (2.1k) plume-ui: traps and common mistakes
 
 ## crates/plume-update
 
-- [README.md](crates/plume-update/README.md) (556) plume-update: card
+- [README.md](crates/plume-update/README.md) (567) plume-update: card
 - [MAP.md](crates/plume-update/MAP.md) (400) crates/plume-update: files
-- [SYMBOLS.md](crates/plume-update/SYMBOLS.md) (5.0k) crates/plume-update: items, with their line
+- [SYMBOLS.md](crates/plume-update/SYMBOLS.md) (5.5k) crates/plume-update: items, with their line
 - [interfaces.md](crates/plume-update/interfaces.md) (1.2k) plume-update: public API, addresses, environment variables
 - [internals-catalog.md](crates/plume-update/internals-catalog.md) (716) plume-update: `apps.json`, each app's version in a release
 - [internals-download-and-hash.md](crates/plume-update/internals-download-and-hash.md) (2.2k) plume-update: finding a release, downloading the installer, checking its SHA-256
 - [internals-own-version.md](crates/plume-update/internals-own-version.md) (937) plume-update: versions (suite, own program, any program file) and the start-up table
-- [internals-tools.md](crates/plume-update/internals-tools.md) (1.1k) plume-update: FFmpeg and yt-dlp, the shared lock and `--install-tools`
+- [internals-tools.md](crates/plume-update/internals-tools.md) (1.4k) plume-update: FFmpeg and yt-dlp, the shared lock and `--install-tools`
 - [internals-whatsnew-fetch.md](crates/plume-update/internals-whatsnew-fetch.md) (965) plume-update: fetching what is new (manifest, pictures, notes, video)
-- [tests.md](crates/plume-update/tests.md) (822) plume-update: tests
-- [traps.md](crates/plume-update/traps.md) (705) plume-update: traps and invariants
+- [tests.md](crates/plume-update/tests.md) (882) plume-update: tests
+- [traps.md](crates/plume-update/traps.md) (752) plume-update: traps and invariants
 
 ## global
 
-- [ENV.md](global/ENV.md) (8.4k) global: environment variables
-- [HOSTS.md](global/HOSTS.md) (1.4k) global: web addresses
+- [ENV.md](global/ENV.md) (9.3k) global: environment variables
+- [HOSTS.md](global/HOSTS.md) (1.6k) global: web addresses
 - [architecture.md](global/architecture.md) (1.5k) global: how the parts fit together
 - [assets.md](global/assets.md) (931) global: the assets/ folder (logos, icons, font)
 - [build.md](global/build.md) (2.4k) global: building (build.ps1, profiles, features, icons and version resources)
 - [conventions.md](global/conventions.md) (1.7k) global: code style and conventions actually used
-- [dependencies.md](global/dependencies.md) (2.0k) global: third-party dependencies, vendored crates, licences
+- [dependencies.md](global/dependencies.md) (2.1k) global: third-party dependencies, vendored crates, licences
 - [glossary.md](global/glossary.md) (1.6k) global: glossary (the project's own words)
 - [i18n.md](global/i18n.md) (1.9k) global: translations (11 languages)
 - [new-app.md](global/new-app.md) (2.1k) global: adding an app (every place to touch)
 - [release.md](global/release.md) (1.8k) global: releasing a version (release.ps1, what goes where)
-- [security.md](global/security.md) (1.7k) global: security and data-safety rules
+- [security.md](global/security.md) (1.8k) global: security and data-safety rules
 - [shared-state.md](global/shared-state.md) (1.2k) global: what the apps share (files, registry, messages)
 - [testing.md](global/testing.md) (1.9k) global: tests (kinds, the test hook, how to run each)
 - [versions.md](global/versions.md) (1.9k) global: versions (one per app, apps.json, the store of published programs)

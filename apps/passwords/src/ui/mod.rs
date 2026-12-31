@@ -20,6 +20,7 @@ use crate::{
 use plume_ui::{
     Area, Button, Canvas, Cursor, Cx, Event, Gfx, Handler, Hits, PaintCx, Pt, Rect, Theme, Window, dialogs,
     parts::{SIDEBAR_W, TITLE_H, key_of},
+    pt,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -34,6 +35,8 @@ use windows::Win32::Foundation::HWND;
 use zeroize::{Zeroize, Zeroizing};
 
 pub const TICK: usize = 1;
+/// The next image of the bar under a 2FA code: runs only while that bar is on the screen.
+const GLIDE: usize = 2;
 pub const LIST_W: f32 = 320.0;
 pub const ROW_H: f32 = 52.0;
 
@@ -161,6 +164,8 @@ pub enum Modal {
     NewFolder,
     DeleteFolder(String),
     ChangePassword,
+    /// The items in clear, for another program: asks for the master password first.
+    ExportCsv,
     Restore(PathBuf),
     /// Gone for good: an item of the bin, or all of them.
     Purge(String),
@@ -176,6 +181,8 @@ pub enum Pick {
     Import,
     Export,
     Restore,
+    /// Where the CSV file goes.
+    Csv,
 }
 
 /// Weak passwords (entry, score) and groups of entries sharing a password.
@@ -191,17 +198,20 @@ pub struct Form {
     pub touched: bool,
     /// The person was told, quitting, that it is not saved: the next time it quits.
     warned: bool,
+    /// Esc was pressed once and said so: the next one drops what was typed.
+    esc: bool,
 }
 
 impl Form {
     fn new(e: Entry, new: bool) -> Form {
         let tags = e.tags.join(", ");
-        Form { e, new, tags, error: String::new(), reveal: false, touched: false, warned: false }
+        Form { e, new, tags, error: String::new(), reveal: false, touched: false, warned: false, esc: false }
     }
 
     fn touch(&mut self) {
         self.touched = true;
         self.warned = false;
+        self.esc = false;
     }
 }
 
@@ -282,6 +292,10 @@ pub struct App {
     pub list_scroll: f32,
     pub page_scroll: f32,
     pub page_h: f32,
+    /// The bar under the 2FA code in the last image, and in how many milliseconds its next image is due.
+    pub code_bar: Option<(Rect, u32)>,
+    /// The timer GLIDE as it is set.
+    pub gliding: Option<u32>,
     pub generated: Zeroizing<String>,
     pub toast: Option<(String, Instant)>,
     /// What we copied (clipboard sequence number) and when to clear it.
@@ -388,6 +402,8 @@ impl App {
             list_scroll: 0.0,
             page_scroll: 0.0,
             page_h: 0.0,
+            code_bar: None,
+            gliding: None,
             generated,
             toast: None,
             clip: None,
@@ -508,7 +524,8 @@ impl App {
                 in_view && (q.is_empty() || q.split_whitespace().all(|w| e.haystack().contains(w)))
             })
             .collect();
-        v.sort_by(|&a, &b| es[b].favorite.cmp(&es[a].favorite).then_with(|| es[a].title.to_lowercase().cmp(&es[b].title.to_lowercase())));
+        // (each title is lowered once: this is done for every image)
+        v.sort_by_cached_key(|&i| (!es[i].favorite, es[i].title.to_lowercase()));
         v
     }
 
@@ -773,7 +790,7 @@ impl App {
     pub fn secret(&self, f: F) -> bool {
         match f {
             F::Master | F::Master2 | F::Pass | F::Totp | F::Notes | F::Number | F::Cvv => true,
-            F::ModalA | F::ModalB | F::ModalC => matches!(self.modal, Some(Modal::ChangePassword | Modal::Restore(_))),
+            F::ModalA | F::ModalB | F::ModalC => matches!(self.modal, Some(Modal::ChangePassword | Modal::ExportCsv | Modal::Restore(_))),
             _ => false,
         }
     }
@@ -897,13 +914,17 @@ impl App {
                 if self.vault.data.purge_old(vault::now()) > 0 {
                     let _ = self.changed(cx);
                 }
-                if let Some(s) = self.sealed.take()
+                // a form that was being filled comes back: since a lock, or since Windows closed the session
+                let form = settings::form_path();
+                let kept = std::fs::read(&form).ok().map(|bytes| Sealed { bytes, warned: false });
+                if let Some(s) = self.sealed.take().or(kept)
                     && let Some(a) = self.vault.read_aside(&s.bytes).and_then(|b| serde_json::from_slice::<Aside>(&b).ok())
                 {
                     self.page_scroll = 0.0;
                     self.form = Some(Form { tags: a.tags, touched: true, warned: s.warned, ..Form::new(a.e, a.new) });
                     self.note("form back");
                 }
+                let _ = std::fs::remove_file(form);
                 if self.pending_autotype {
                     self.pending_autotype = false;
                     self.autotype_match(cx);
@@ -944,6 +965,14 @@ impl App {
         cx.repaint();
     }
 
+    /// The form being filled (open, or behind the shortcut's list), sealed.
+    fn seal_form(&self) -> Option<Sealed> {
+        let f = self.form.iter().chain(&self.aside).find(|f| f.touched)?;
+        let aside = Aside { e: f.e.clone(), new: f.new, tags: f.tags.clone() };
+        let plain = Zeroizing::new(serde_json::to_vec(&aside).ok()?);
+        Some(Sealed { bytes: self.vault.set_aside(&plain)?, warned: f.warned })
+    }
+
     pub fn lock(&mut self, why: &str, cx: &mut Cx) {
         // counted even on the lock screen: an unlock under way is not used when it ends
         self.locks += 1;
@@ -956,12 +985,7 @@ impl App {
         // (what is not saved yet stays, sealed, and is written once it can be)
         self.save_again(cx);
         // so does a form being filled: its password may be in use somewhere already
-        let sealed = self.form.as_ref().filter(|f| f.touched).and_then(|f| {
-            let aside = Aside { e: f.e.clone(), new: f.new, tags: f.tags.clone() };
-            let plain = Zeroizing::new(serde_json::to_vec(&aside).ok()?);
-            Some(Sealed { bytes: self.vault.set_aside(&plain)?, warned: f.warned })
-        });
-        self.sealed = sealed;
+        self.sealed = self.seal_form();
         self.vault.lock();
         // a copied password does not stay on the clipboard of a locked vault until its timer runs out
         self.clear_clipboard();
@@ -1117,6 +1141,18 @@ impl App {
             self.say(tr("Click in the other window's field first, then press the shortcut."), cx);
             return;
         };
+        if autotype::out_of_reach(HWND(h as _)) {
+            self.end_pick();
+            self.note("autotype: more rights");
+            self.say(
+                tf(
+                    "Windows lets no program type into this window: it runs as administrator. Copy the password instead.",
+                    "Windows ne laisse aucun programme écrire dans cette fenêtre : elle est ouverte en administrateur. Copiez plutôt le mot de passe.",
+                ),
+                cx,
+            );
+            return;
+        }
         let Some(e) = self.entry(id) else { return };
         let mut steps = Vec::new();
         if !e.username.is_empty() {
@@ -1357,6 +1393,11 @@ impl App {
                 Pick::Qr => dialogs::pick_files(w.hwnd, tr("A picture of the QR code")).into_iter().next(),
                 Pick::Import => dialogs::pick_files(w.hwnd, tr("A CSV file of passwords")).into_iter().next(),
                 Pick::Restore => dialogs::pick_files(w.hwnd, tr("A Plume Passwords backup")).into_iter().next(),
+                Pick::Csv => {
+                    let name = format!("Plume Passwords {}.csv", paint::date(vault::now()));
+                    let kind = tr("A CSV file of passwords");
+                    dialogs::save_as(w.hwnd, kind, &name, "csv", &[(kind, "*.csv")])
+                }
                 Pick::Export => {
                     let name = format!("Plume Passwords backup {}.ppw", paint::date(vault::now()));
                     dialogs::save_as(w.hwnd, tr("Save the backup"), &name, "ppw", &[(tr("Plume Passwords backup"), "*.ppw")])
@@ -1381,6 +1422,7 @@ impl App {
             Pick::Qr => self.qr_into_form(&path, cx),
             Pick::Import => self.import_csv(&path, cx),
             Pick::Export => self.export_backup(&path, cx),
+            Pick::Csv => self.export_csv(&path, cx),
             Pick::Restore => self.open_modal(Modal::Restore(path), cx),
         }
     }
@@ -1476,6 +1518,65 @@ impl App {
             }
             Err(e) => self.say(fill(tr("Could not save the backup: {e}"), &[&e.to_string()]), cx),
         }
+    }
+
+    /// The items in clear, for another program: only after the master password (`Modal::ExportCsv`).
+    fn export_csv(&mut self, path: &std::path::Path, cx: &mut Cx) {
+        // (never over the vault nor one of its copies, whatever name is typed)
+        let own = settings::data_dir().canonicalize();
+        if own.is_ok_and(|own| path.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| p.starts_with(own))) {
+            return self.say(tf("Choose another folder: this one is the vault's own.", "Choisissez un autre dossier : celui-ci est celui du coffre."), cx);
+        }
+        let es = &self.vault.data.entries;
+        match vault::write_atomic(path, csv::write(es).as_bytes()) {
+            Ok(()) => {
+                let n = es.len().to_string();
+                self.note(format!("csv written, {n}"));
+                self.say(
+                    fill(
+                        tf(
+                            "Items written: {n}. Delete the file once the other program has read it: it holds your passwords in clear.",
+                            "Éléments écrits : {n}. Supprimez le fichier une fois lu par l'autre programme : il contient vos mots de passe en clair.",
+                        ),
+                        &[&n],
+                    ),
+                    cx,
+                );
+            }
+            Err(e) => self.say(fill(tf("Could not save the file: {e}", "Impossible d'enregistrer le fichier : {e}"), &[&e.to_string()]), cx),
+        }
+    }
+
+    /// The master password typed before an export in clear is checked, off the interface thread; then the file is asked.
+    fn prove(&mut self, cx: &mut Cx) {
+        if self.changing || self.modal_a.is_empty() {
+            return;
+        }
+        self.changing = true;
+        self.modal_error.clear();
+        let pw = self.modal_a.clone();
+        let twin = self.vault.twin();
+        let sender = self.win.sender();
+        let locks = self.locks;
+        std::thread::spawn(move || {
+            let ok = twin.check(&pw);
+            drop(pw);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.changing = false;
+                    if locks == app.locks && app.modal == Some(Modal::ExportCsv) {
+                        if ok {
+                            app.close_modal(cx);
+                            app.ask_file(Pick::Csv, cx);
+                        } else {
+                            app.modal_error = tr("The current master password is wrong.").into();
+                        }
+                    }
+                    cx.repaint();
+                }
+            });
+        });
+        cx.repaint();
     }
 
     /// Opens the backup off the interface thread (Argon2 takes a moment), as unlocking does.
@@ -1882,7 +1983,7 @@ impl App {
         self.modal_error.clear();
         self.reveal_modal = false;
         self.edit_for = match m {
-            Modal::NewFolder | Modal::ChangePassword | Modal::Restore(_) => Some(F::ModalA),
+            Modal::NewFolder | Modal::ChangePassword | Modal::ExportCsv | Modal::Restore(_) => Some(F::ModalA),
             _ => None,
         };
         self.edit_shown = None;
@@ -1941,6 +2042,7 @@ impl App {
             }
             Modal::Copies(i) => self.go_back(i, cx),
             Modal::ChangePassword => self.change_password(cx),
+            Modal::ExportCsv => self.prove(cx),
             Modal::Restore(path) => self.restore(path, cx),
         }
     }
@@ -1983,8 +2085,19 @@ impl App {
             self.menu_new = false;
         } else if self.modal.is_some() {
             self.close_modal(cx);
-        } else if self.form.is_some() {
-            self.act(Hit::Cancel, cx);
+        } else if let Some(fm) = &mut self.form {
+            // (a key pressed by reflex must not lose a password that is in use already)
+            if fm.touched && !std::mem::replace(&mut fm.esc, true) {
+                self.say(
+                    tf(
+                        "Not saved yet. Press Esc again to drop what you typed.",
+                        "Pas encore enregistré. Appuyez encore sur Échap pour abandonner votre saisie.",
+                    ),
+                    cx,
+                );
+            } else {
+                self.act(Hit::Cancel, cx);
+            }
         } else if self.pick.is_some() {
             self.act(Hit::CancelPick, cx);
         } else if self.edit_for == Some(F::Search) && !self.query.is_empty() {
@@ -2003,6 +2116,28 @@ impl App {
         if self.clip.as_ref().is_some_and(|(_, at)| Instant::now() >= *at) {
             self.clear_clipboard();
         }
+        // (after the message of what was just saved, which stays its second)
+        match self.vault.kept.take() {
+            Some(vault::Kept::Copy) => {
+                self.note("another state of the vault kept");
+                self.say(
+                    tf(
+                        "Another program had changed the vault's file. That version is kept: Settings, Automatic copies.",
+                        "Un autre programme avait changé le fichier du coffre. Cette version est gardée : Réglages, Copies automatiques.",
+                    ),
+                    cx,
+                );
+            }
+            Some(vault::Kept::Other(file)) => {
+                self.note("another vault kept");
+                let text = tf(
+                    "Another vault had taken the place of this one's file. It is kept as {file}, next to it.",
+                    "Un autre coffre avait pris la place du fichier de celui-ci. Il est gardé sous le nom {file}, à côté.",
+                );
+                self.say(fill(text, &[&file]), cx);
+            }
+            None => {}
+        }
         if self.vault.unsaved() {
             self.retries += 1;
             if self.retries >= 5 {
@@ -2020,6 +2155,31 @@ impl App {
             cx.timer(TICK, None);
         }
         cx.repaint();
+    }
+
+    /// At the end of an image: the timer that asks for the next one of the bar (`code_bar`), or none.
+    pub fn set_glide(&mut self) {
+        let next = self.code_bar.filter(|(bar, _)| self.in_sight(*bar)).map(|b| b.1);
+        if next != self.gliding {
+            self.gliding = next;
+            self.win.timer(GLIDE, next);
+        }
+    }
+
+    fn glide(&mut self, cx: &mut Cx) {
+        if self.code_bar.is_some_and(|(bar, _)| self.in_sight(bar)) {
+            cx.repaint();
+        } else if self.gliding.take().is_some() {
+            // (hidden, or behind another window: the image of every second, `tick`, starts it again)
+            cx.timer(GLIDE, None);
+            self.note("glide stopped");
+        }
+    }
+
+    /// Some of this part of the window is on the screen: not hidden, minimized, on another virtual desktop or behind
+    /// another window.
+    fn in_sight(&self, r: Rect) -> bool {
+        [0.02, 0.5, 0.98].iter().any(|k| sys::seen(self.win.hwnd, self.win.to_screen(pt(r.x + r.w * k, r.y + r.h / 2.0))))
     }
 
     /// Quitting for good: the clipboard is cleared if it still holds a secret, the shortcut and icon go away.
@@ -2278,6 +2438,7 @@ impl Handler for App {
                 cx.repaint();
             }
             Event::Timer(TICK) => self.tick(cx),
+            Event::Timer(GLIDE) => self.glide(cx),
             Event::Opened(text) if text == "quit" => {
                 // (the program is being removed: nothing to ask)
                 self.told_of_form();
@@ -2299,6 +2460,11 @@ impl Handler for App {
             Event::EndSession => {
                 self.note("windows is closing");
                 self.last_minute();
+                if let Some(s) = self.sealed.take().or_else(|| self.seal_form()) {
+                    let kept = vault::write_atomic(&settings::form_path(), &s.bytes).is_ok();
+                    self.note(if kept { "form kept" } else { "form not kept" });
+                    self.sealed = (!self.vault.unlocked()).then_some(s);
+                }
             }
             Event::TaskbarCreated => sys::tray_add(self.win.hwnd, "Plume Passwords"),
             Event::Active(on) => {

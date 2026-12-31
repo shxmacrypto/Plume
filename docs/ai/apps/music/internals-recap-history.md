@@ -9,7 +9,8 @@ Files: `src/history.rs` (`History`, file format), `src/recap.rs` (`compute`, cal
 - `App::recap_tick` runs at each tick. The current song is `self.cur` unless a song is loading. A new (id, key) pair first finishes the previous one (`recap_finish`), then starts a `Listening { id, key, title, artist, at = now(), heard = 0 }` when `history` is on.
 - Seconds count only while `playing && !buffering`; each tick adds at most 1 s (a PC that slept is not time heard).
 - `recap_finish`: nothing if history is off or heard < 1 s. Heard ≥ `LISTENED` (30 s) bumps `homemix.added` (mixes are rebuilt after many listens). Writes `History::add(at, round(heard), key, title, artist)`. Also called when the window closes.
-- Switching history off drops the song being counted. Nothing is ever sent anywhere (module comment).
+- Switching history off drops the song being counted. Nothing is sent anywhere, except to ListenBrainz when the person switched that on (`acc_heard`, [internals-accounts.md](internals-accounts.md)); listens are then counted even with the history off.
+- `History::bring`: a listening history read from a file takes its place in time, once.
 
 ## `history.tsv` (`History`)
 
@@ -33,6 +34,7 @@ Files: `src/history.rs` (`History`, file format), `src/recap.rs` (`compute`, cal
 - `day` (0 Monday…6 Sunday) and `hour` (0..23) with the most seconds, local time. `streak`: longest run of consecutive local days with a listen. `first`: oldest play of the whole history.
 - `Recap::enough()`: listens ≥ `ENOUGH` = 3 (otherwise the page shows an empty state and no picture can be saved).
 - Calendar helpers `days_from_civil`, `civil_from_days` (Howard Hinnant's public algorithms), `weekday` (1970-01-01 = Thursday → 3).
+- The listening calendar under the numbers (`year_days`, `day_songs`, `ui/calendar.rs`): [internals-visual.md](internals-visual.md).
 - `App::recap_now` caches the result per (period, history length, hour).
 
 ## Page and actions (`Hit` for the Recap; `App::recap_act`)

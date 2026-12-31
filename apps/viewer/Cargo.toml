@@ -1,6 +1,6 @@
 [package]
 name = "plume-viewer"
-version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.0.2"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Viewer: see and control this PC from a phone or any browser, with a QR code or an ID and a code."
@@ -16,7 +16,6 @@ test-hook = ["plume-ui/test-hook"]
 
 [dependencies]
 plume-ui = { path = "../../crates/plume-ui" }
-plume-update = { path = "../../crates/plume-update" }
 serde_json = "1"
 str0m = { version = "0.25.0", default-features = false, features = ["wincrypto"] }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
@@ -44,6 +43,7 @@ windows = { version = "0.61", features = [
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",

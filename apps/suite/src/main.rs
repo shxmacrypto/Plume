@@ -122,6 +122,7 @@ fn main() {
         }
     }
     let at_startup = start.found.is_some();
+    let behind = at_startup || has(apps::BEHIND);
     // déjà ouverte : elle reçoit la demande et passe au premier plan
     let line = args.join(" ");
     if std::env::var_os("PLUME_SUITE_TEST_PORT").is_none() && launch::start(MARK, (!at_startup).then_some(&line)) != Start::Open {
@@ -131,7 +132,7 @@ fn main() {
     }
     // the feather of the start, on its own thread, while the window is created (the one of `--startup` came earlier)
     if !at_startup {
-        splash::open(if start.updated || start.update_now { splash::Launch::AfterUpdate } else { splash::Launch::Open });
+        splash::open(if start.updated || start.update_now || behind { splash::Launch::AfterUpdate } else { splash::Launch::Open });
     }
     // les restes des mises à jour passées, avant que cette fenêtre ne puisse en télécharger une
     apps::tidy();
@@ -147,15 +148,16 @@ fn main() {
         min: (560.0, 560.0),
         dark: theme.dark,
         background: theme.bg,
-        activate: !at_startup && std::env::var_os("PLUME_SUITE_NOACTIVATE").is_none(),
+        activate: !behind && std::env::var_os("PLUME_SUITE_NOACTIVATE").is_none(),
         placement: at_startup.then(|| centered(NEWS_SIZE)).flatten(),
     };
     let g = gfx.clone();
     let win = window::create(&gfx, o, move |win| {
         // hidden while the feather is there
         splash::hold(win.hwnd);
-        // au démarrage, la fenêtre se range derrière ce que la personne est en train de faire
-        if start.found.is_some() {
+        // au démarrage, la fenêtre se range derrière ce que la personne est en train de faire (after an update too, when
+        // the window before it was not the one in front)
+        if behind {
             startup::behind_current(win.hwnd);
         }
         Box::new(ui::Hub::new(win, g, theme, s, start))
@@ -188,7 +190,7 @@ mod tests {
         let args = |l: &[&str]| l.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         assert!(super::not_for_the_hub(&args(&["--install-tools"])));
         assert!(super::not_for_the_hub(&args(&["--install-tools", "--check"])));
-        for own in [&[][..], &["--update-now"], &["--startup"], &["--updated"], &["--register", "--desktop"], &["--unregister"]] {
+        for own in [&[][..], &["--update-now"], &["--startup"], &["--updated", crate::apps::BEHIND], &["--register", "--desktop"], &["--unregister"]] {
             assert!(!super::not_for_the_hub(&args(own)), "{own:?}");
         }
     }

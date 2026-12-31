@@ -1,6 +1,6 @@
 [package]
 name = "plume-mail"
-version = "2.0.1"  # this app's own version (see the workspace Cargo.toml)
+version = "2.0.2"  # this app's own version (see the workspace Cargo.toml)
 edition = "2024"
 build = "build.rs"
 description = "Plume Mail: a fast, native mail app for Windows 10 and 11."

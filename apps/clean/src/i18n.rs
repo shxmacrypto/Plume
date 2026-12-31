@@ -198,6 +198,18 @@ pub fn tr(en: &'static str) -> &'static str {
             "Les programmes gardent ici leurs réglages et leurs données : l’un d’eux pourrait perdre les siens."
         }
         "OneDrive also removes it from your other devices." => "OneDrive le supprime aussi de vos autres appareils.",
+        "OneDrive also removes its files from your other devices." => "OneDrive supprime aussi les siens de vos autres appareils.",
+        "Files are removed for good: the Recycle Bin of this account is not yours." => {
+            "Les fichiers sont supprimés définitivement : la Corbeille de ce compte n’est pas la vôtre."
+        }
+        "This window has the rights of another account: it only cleans Windows' own files. To clean yours, close it and open Plume Clean again." => {
+            "Cette fenêtre a les droits d’un autre compte : elle ne nettoie que les fichiers de Windows. Pour nettoyer les vôtres, fermez-la et rouvrez Plume Clean."
+        }
+        "Never suggest it" => "Ne jamais le proposer",
+        "Never suggest its folder" => "Ne jamais proposer son dossier",
+        "Never suggested" => "Jamais proposés",
+        "Suggest again" => "Proposer à nouveau",
+        "“{name}” will not be suggested. The list is in Settings." => "« {name} » ne sera plus proposé. La liste est dans les Réglages.",
         "Send to the Recycle Bin?" => "Envoyer dans la Corbeille ?",
         "Send" => "Envoyer",
         "Show in Explorer" => "Afficher dans l’Explorateur",

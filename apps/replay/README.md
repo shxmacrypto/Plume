@@ -21,8 +21,9 @@ Then play it, cut it and copy it in one window, ready to be pasted where you lik
 
 - By day and by game, with favourites and a search. One folder per game, ordinary MP4 files: no database, move them as
   you like.
-- **Play**, one picture at a time if needed, full screen, and **cut**: a shorter clip is saved at once, without encoding
-  it again, so nothing is lost (the start moves about a second at a time). The original never changes.
+- **Play**, one picture at a time if needed, full screen, and **cut**: the part you keep takes the place of the clip, or is saved
+  as a new one. It is done at once, without encoding it again, so nothing is lost (the start moves about a second at a
+  time). A clip you trim goes whole to the Recycle Bin.
 - **Copy under 20 MB** (or 10, 50, 100): encoded again only if needed, with a lighter picture, and ready to be pasted. A
   very long clip has to be cut first.
 - **For phones**: choose what a vertical picture shows, and save it.
@@ -30,7 +31,7 @@ Then play it, cut it and copy it in one window, ready to be pasted where you lik
 - Deleting sends to the Recycle Bin. Plume Replay never deletes a clip by itself.
 
 **Keys** in a clip: Space plays, the arrows go one second back or further, `,` and `.` one picture, I and O set the start
-and the end, Enter saves the part, Ctrl+C copies it, F11 fills the screen, Esc goes back.
+and the end, Ctrl+S trims the clip, Enter saves the part as a new one, Ctrl+C copies it, Ctrl+Shift+C copies the frame you see as a picture, F11 fills the screen, Esc goes back.
 
 ## What it costs
 

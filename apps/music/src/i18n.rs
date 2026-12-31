@@ -65,6 +65,19 @@ pub fn tr(en: &'static str) -> &'static str {
     }
     match en {
         "Home" => "Accueil",
+        // the mini player (ui/mini.rs)
+        "Change the shape" => "Changer de forme",
+        "Back to Plume Music" => "Revenir à Plume Music",
+        "Strip" => "Bandeau",
+        "Card" => "Carte",
+        "Big cover" => "Grande pochette",
+        "Show the line being sung" => "Afficher la ligne chantée",
+        "Close the mini player" => "Fermer le mini-lecteur",
+        // the seek bar (ui/wave.rs)
+        "Shape of the song in the seek bar" => "Forme du titre dans la barre de lecture",
+        "The bar shows where the song is quiet and where it is loud. Worked out on this PC the first time a song plays." => {
+            "La barre montre où le titre est calme et où il est fort. Calculée sur ce PC à la première écoute d'un titre."
+        }
         // why a link gave nothing (import.rs)
         "This link is not from Spotify, Apple Music, Deezer, SoundCloud or YouTube." => {
             "Ce lien ne vient pas de Spotify, Apple Music, Deezer, SoundCloud ou YouTube."
@@ -245,7 +258,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Good evening" => "Bonsoir",
         "Recently played" => "Écoutés récemment",
         "Recently added" => "Ajoutés récemment",
-        "Your playlists" => "Vos playlists",
         "Made for you" => "Pour vous",
         "Start listening" => "Commencez à écouter",
         "Search for a song, an artist or an album, or import a playlist from Spotify, Apple Music, Deezer or SoundCloud." => {
@@ -347,11 +359,8 @@ pub fn tr(en: &'static str) -> &'static str {
         "Installing…" => "Installation…",
         "Only download music you have the right to keep." => "Ne téléchargez que la musique que vous avez le droit de garder.",
         "Could not play this song: {s}" => "Impossible de lire ce titre : {s}",
-        "Could not find this song." => "Titre introuvable.",
         "Added to {s}" => "Ajouté à {s}",
         "Added to the queue" => "Ajouté à la file",
-        "Saved to Downloads" => "Enregistré dans Téléchargements",
-        "Playlist created" => "Playlist créée",
         "Copied" => "Copié",
         "Scanning your music…" => "Analyse de votre musique…",
         // settings
@@ -383,7 +392,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "When the queue ends, keep playing similar songs." => "À la fin de la file, continuer avec des titres similaires.",
         "Allow explicit songs" => "Autoriser les titres explicites",
         "Equalizer" => "Égaliseur",
-        "Preset" => "Préréglage",
         "Preamp" => "Préampli",
         "Downloads and storage" => "Téléchargements et stockage",
         "Format" => "Format",
@@ -394,7 +402,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Music folders" => "Dossiers de musique",
         "Add a folder…" => "Ajouter un dossier…",
         "Rescan" => "Réanalyser",
-        "Cache for streamed songs" => "Cache des titres écoutés",
         "Clear" => "Vider",
         "Lyrics size" => "Taille des paroles",
         "Small" => "Petite",
@@ -404,6 +411,12 @@ pub fn tr(en: &'static str) -> &'static str {
         "Tools" => "Outils",
         "Installed" => "Installé",
         "The downloaded file is not the expected one, so nothing was installed" => "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé",
+        "YouTube refuses to give songs right now. Press Play to try again in a few minutes." => {
+            "YouTube refuse de donner les titres pour le moment. Appuyez sur Lecture pour réessayer dans quelques minutes."
+        }
+        "YouTube gives it only to signed-in adults" => "YouTube ne le donne qu'aux adultes connectés",
+        "YouTube does not give it in your country" => "YouTube ne le donne pas dans votre pays",
+        "YouTube does not give it any more" => "YouTube ne le donne plus",
         "yt-dlp could not be checked, so nothing was installed. Try again later." => {
             "yt-dlp n'a pas pu être vérifié : rien n'a été installé. Réessayez plus tard."
         }
@@ -420,13 +433,11 @@ pub fn tr(en: &'static str) -> &'static str {
         "About" => "À propos",
         "Update" => "Mettre à jour",
         "Explicit" => "Explicite",
-        "Matching…" => "Correspondance…",
-        "Not found on YouTube Music" => "Introuvable sur YouTube Music",
         "Volume" => "Volume",
         "Full screen" => "Plein écran",
         "Stage: the music video and the words alone" => "Scène : le clip et les paroles seuls",
         "Stage" => "Scène",
-        "Mini player" => "Mini lecteur",
+        "Mini player" => "Mini-lecteur",
         "Back" => "Retour",
         "Clear queue" => "Vider la file",
         "Radio" => "Radio",
@@ -526,6 +537,253 @@ pub fn tr(en: &'static str) -> &'static str {
         "Softness" => "Douceur",
         "Still while animations are reduced." => "Immobile tant que les animations sont réduites.",
         "Draws the sound that plays, in the colors of the cover." => "Dessine le son joué, dans les couleurs de la pochette.",
+        // the accounts of other services (ui/accounts.rs, accounts/oauth.rs)
+        "Accounts" => "Comptes",
+        "Accounts and imports" => "Comptes et importations",
+        "Show all" => "Tout afficher",
+        "Disconnect" => "Déconnecter",
+        "On Spotify's page, sign in, open “Account privacy” and go down to “Download your data”." => {
+            "Sur la page de Spotify, connectez-vous, ouvrez « Confidentialité du compte » et descendez à « Télécharger vos données »."
+        }
+        "Tick “Account data” and ask for it. Spotify sends you an e-mail when the file is ready, often after a few days." => {
+            "Cochez « Données du compte » et demandez-les. Spotify vous envoie un e-mail quand le fichier est prêt, souvent après quelques jours."
+        }
+        "Bring the .zip here as it is: liked songs, playlists, albums and followed artists are in it." => {
+            "Apportez le .zip ici tel quel : il contient les titres likés, les playlists, les albums et les artistes suivis."
+        }
+        "Spotify: account privacy" => "Spotify : confidentialité du compte",
+        "Apple only lets the members of its paid developer program connect to a library. Your library comes with a file, a shared playlist with its link." => {
+            "Apple ne laisse que les membres de son programme payant pour développeurs se connecter à une bibliothèque. Votre bibliothèque vient avec un fichier, une playlist partagée avec son lien."
+        }
+        "On a Mac, in the Music app: File > Library > Export Library. With iTunes on Windows: File > Library > Export Library." => {
+            "Sur un Mac, dans l'app Musique : Fichier > Bibliothèque > Exporter la bibliothèque. Avec iTunes sur Windows : Fichier > Bibliothèque > Exporter la bibliothèque."
+        }
+        "Without a Mac or iTunes: on privacy.apple.com, “Request a copy of your data”, then “Apple Media Services information”. Apple prepares it in a few days." => {
+            "Sans Mac ni iTunes : sur privacy.apple.com, « Demander une copie de vos données », puis « Informations sur les services multimédias Apple ». Apple la prépare en quelques jours."
+        }
+        "Bring the Library.xml file or the .zip here as it is." => "Apportez ici le fichier Library.xml ou le .zip tel quel.",
+        "Apple: your data" => "Apple : vos données",
+        "Google has no open connection for the library of YouTube Music. Google Takeout gives it as a file, and a public playlist comes with its link." => {
+            "Google n'ouvre pas de connexion à la bibliothèque de YouTube Music. Google Takeout la donne en fichier, et une playlist publique vient avec son lien."
+        }
+        "On Google Takeout, press “Deselect all”, then tick only “YouTube and YouTube Music”." => {
+            "Sur Google Takeout, appuyez sur « Tout désélectionner », puis cochez seulement « YouTube et YouTube Music »."
+        }
+        "In “All YouTube data included”, keep the playlists and the music library, then create the export. It is often ready the same day." => {
+            "Dans « Toutes les données YouTube sont incluses », gardez les playlists et la bibliothèque musicale, puis créez l'exportation. Elle est souvent prête le jour même."
+        }
+        "Bring the .zip here as it is." => "Apportez le .zip ici tel quel.",
+        "Deezer does not accept new apps any more. Your favorites come with the file of your data, a public playlist with its link." => {
+            "Deezer n'accepte plus de nouvelles apps. Vos favoris viennent avec le fichier de vos données, une playlist publique avec son lien."
+        }
+        "On deezer.com, open the settings of your account and ask for your personal data." => {
+            "Sur deezer.com, ouvrez les paramètres de votre compte et demandez vos données personnelles."
+        }
+        "Bring the Excel file (.xlsx) here as it is." => "Apportez le fichier Excel (.xlsx) ici tel quel.",
+        "Deezer: your account" => "Deezer : votre compte",
+        "SoundCloud keeps its connection for paid artist accounts. A public playlist comes with its link." => {
+            "SoundCloud réserve sa connexion aux comptes d'artiste payants. Une playlist publique vient avec son lien."
+        }
+        "TIDAL opens its accounts to the apps it has approved, and Plume Music is not one of them. A file made by a transfer service works." => {
+            "TIDAL ouvre ses comptes aux apps qu'il a approuvées, et Plume Music n'en fait pas partie. Un fichier fait par un service de transfert fonctionne."
+        }
+        "Amazon opens its accounts to its partners only. A file made by a transfer service works." => {
+            "Amazon n'ouvre ses comptes qu'à ses partenaires. Un fichier fait par un service de transfert fonctionne."
+        }
+        "Qobuz opens its accounts to its partners only. A file made by a transfer service works." => {
+            "Qobuz n'ouvre ses comptes qu'à ses partenaires. Un fichier fait par un service de transfert fonctionne."
+        }
+        "Use a transfer service that can export to a file, such as Soundiiz or TuneMyMusic. They are other companies, with their own terms and prices." => {
+            "Utilisez un service de transfert qui sait exporter en fichier, comme Soundiiz ou TuneMyMusic. Ce sont d'autres entreprises, avec leurs conditions et leurs prix."
+        }
+        "There, connect your account and export your songs or your playlists as CSV." => {
+            "Là, connectez votre compte et exportez vos titres ou vos playlists en CSV."
+        }
+        "Bring the .csv file here." => "Apportez le fichier .csv ici.",
+        "today at {time}" => "aujourd'hui à {time}",
+        "yesterday at {time}" => "hier à {time}",
+        "{n} days ago" => "il y a {n} jours",
+        "{n} h" => "{n} h",
+        "A Client ID is 32 letters and digits. Copy it from the settings of your app on Spotify's page." => {
+            "Un Client ID fait 32 lettres et chiffres. Copiez-le depuis les paramètres de votre app sur la page de Spotify."
+        }
+        "Connected to Spotify" => "Connecté à Spotify",
+        "This is not a ListenBrainz token. Copy it whole from the settings page of ListenBrainz." => {
+            "Ce n'est pas un jeton ListenBrainz. Copiez-le en entier depuis la page des paramètres de ListenBrainz."
+        }
+        "Type your ListenBrainz user name." => "Tapez votre nom d'utilisateur ListenBrainz.",
+        "One playlist belongs to {service} itself and cannot be read by an app. Import it with its link." => {
+            "Une playlist appartient à {service} et ne peut pas être lue par une app. Importez-la avec son lien."
+        }
+        "{n} playlists belong to {service} itself and cannot be read by an app. Import them with their links." => {
+            "{n} playlists appartiennent à {service} et ne peuvent pas être lues par une app. Importez-les avec leurs liens."
+        }
+        "ListenBrainz does not know this token any more. Copy a new one from its settings page." => {
+            "ListenBrainz ne connaît plus ce jeton. Copiez-en un nouveau depuis sa page des paramètres."
+        }
+        "Spotify ended the connection (it lasts 180 days at most). Connect again: your songs stay, and only what is new is added." => {
+            "Spotify a mis fin à la connexion (elle dure 180 jours au plus). Connectez-vous de nouveau : vos titres restent, et seul le nouveau est ajouté."
+        }
+        "{service} asks to wait {time}. The rest comes by itself after that." => "{service} demande d'attendre {time}. La suite vient toute seule après.",
+        "Nothing was connected: the access was not allowed on Spotify's page." => {
+            "Rien n'a été connecté : l'accès n'a pas été autorisé sur la page de Spotify."
+        }
+        "Spotify refused. The account that made the app needs Premium, and another account has to be added to the users of the app on Spotify's page." => {
+            "Spotify a refusé. Le compte qui a créé l'app doit avoir Premium, et un autre compte doit être ajouté aux utilisateurs de l'app sur la page de Spotify."
+        }
+        "Spotify does not know this Client ID, or the address in step 3 is not in the settings of your app. Check both, then connect again." => {
+            "Spotify ne connaît pas ce Client ID, ou l'adresse de l'étape 3 n'est pas dans les paramètres de votre app. Vérifiez les deux, puis connectez-vous de nouveau."
+        }
+        "{service} does not find this account." => "{service} ne trouve pas ce compte.",
+        "No answer came from the browser. Press Connect to try again." => "Aucune réponse n'est venue du navigateur. Appuyez sur Connecter pour réessayer.",
+        "{service} cannot be reached for now. What is already here stays, the rest is asked for again later." => {
+            "{service} est injoignable pour le moment. Ce qui est déjà là reste, la suite sera redemandée plus tard."
+        }
+        "{service} is disconnected" => "{service} est déconnecté",
+        "Not found on YouTube Music: {s}" => "Introuvable sur YouTube Music : {s}",
+        "This song is still being looked for. Try again in a moment." => "Ce titre est encore recherché. Réessayez dans un moment.",
+        "Followed" => "Suivi",
+        "Opening the album…" => "Ouverture de l'album…",
+        "This file cannot be opened. It may be in use by another program." => "Ce fichier ne peut pas être ouvert. Un autre programme l'utilise peut-être.",
+        "There are no songs to read in this file. The services below say which file to bring." => {
+            "Il n'y a pas de titres à lire dans ce fichier. Les services ci-dessous disent quel fichier apporter."
+        }
+        "1 song added" => "1 titre ajouté",
+        "{n} songs added" => "{n} titres ajoutés",
+        "1 playlist" => "1 playlist",
+        "{n} playlists" => "{n} playlists",
+        "1 play in the history" => "1 écoute dans l'historique",
+        "{n} plays in the history" => "{n} écoutes dans l'historique",
+        "This song plays from now on" => "Ce titre se lit désormais",
+        "Bring a file" => "Apporter un fichier",
+        "Bring your songs and playlists from another service. They join your library here and play in Plume Music." => {
+            "Apportez vos titres et vos playlists d'un autre service. Ils rejoignent votre bibliothèque ici et se lisent dans Plume Music."
+        }
+        "Connect an account" => "Connecter un compte",
+        "Other services" => "Autres services",
+        "Plume Music asks a service for your songs only when you connect it or refresh it. Sign-ins are sealed by Windows for your account on this PC. Files are read on this PC and sent nowhere. Each song is then looked for on YouTube Music by its title and artist." => {
+            "Plume Music ne demande vos titres à un service que lorsque vous le connectez ou l'actualisez. Les connexions sont scellées par Windows pour votre compte sur ce PC. Les fichiers sont lus sur ce PC et ne sont envoyés nulle part. Chaque titre est ensuite cherché sur YouTube Music par son nom et son artiste."
+        }
+        "Finding your songs: {n} of {total}" => "Recherche de vos titres : {n} sur {total}",
+        "You can already play them all: the one you start is found first. This goes on after Plume Music is closed and opened again." => {
+            "Vous pouvez déjà tous les écouter : celui que vous lancez est trouvé en premier. La recherche reprend quand Plume Music est fermé puis rouvert."
+        }
+        "1 song is still to be found." => "1 titre reste à trouver.",
+        "{n} songs are still to be found." => "{n} titres restent à trouver.",
+        "1 song was not found on YouTube Music." => "1 titre est introuvable sur YouTube Music.",
+        "They keep their place in your playlists and are looked for again from time to time." => {
+            "Ils gardent leur place dans vos playlists et sont recherchés de nouveau de temps en temps."
+        }
+        "Hide the list" => "Cacher la liste",
+        "Show the list" => "Afficher la liste",
+        "Look again now" => "Chercher de nouveau",
+        "Nothing near was found." => "Rien d'approchant n'a été trouvé.",
+        "Use this one" => "Prendre celui-ci",
+        "Reading the file…" => "Lecture du fichier…",
+        "Works for everybody, without a key: drop here the file a service gives you with your songs, as it is." => {
+            "Marche pour tout le monde, sans clé : déposez ici, tel quel, le fichier de vos titres donné par un service."
+        }
+        "Spotify, Apple Music and iTunes, YouTube Music (Google Takeout), Deezer, lists in CSV (Exportify, Soundiiz, TuneMyMusic) and M3U." => {
+            "Spotify, Apple Music et iTunes, YouTube Music (Google Takeout), Deezer, listes en CSV (Exportify, Soundiiz, TuneMyMusic) et M3U."
+        }
+        "Choose a file…" => "Choisir un fichier…",
+        "Paste a link…" => "Coller un lien…",
+        "Here is what the file holds. Untick what you do not want." => "Voici ce que contient le fichier. Décochez ce que vous ne voulez pas.",
+        "Here is what the file from {service} holds. Untick what you do not want." => {
+            "Voici ce que contient le fichier de {service}. Décochez ce que vous ne voulez pas."
+        }
+        "A part of this file is damaged or too big, and was left out." => "Une partie de ce fichier est abîmée ou trop grosse, et a été laissée de côté.",
+        "Other songs of the library" => "Autres titres de la bibliothèque",
+        "They come as one playlist." => "Ils viennent en une seule playlist.",
+        "Followed artists" => "Artistes suivis",
+        "For your Recap and For you, kept on this PC." => "Pour votre Récap et Pour vous, gardé sur ce PC.",
+        "Waiting for your answer on Spotify's page, in your browser…" => "En attente de votre réponse sur la page de Spotify, dans votre navigateur…",
+        "{n} of {total}" => "{n} sur {total}",
+        "and {n} more" => "et {n} de plus",
+        "Sign-in ended" => "Connexion terminée",
+        "Reading…" => "Lecture du compte…",
+        "Not finished" => "Pas terminé",
+        "Refreshed {when}" => "Actualisé {when}",
+        "Connected" => "Connecté",
+        "1 liked song" => "1 titre liké",
+        "{n} liked songs" => "{n} titres likés",
+        "1 album" => "1 album",
+        "{n} albums" => "{n} albums",
+        "1 artist" => "1 artiste",
+        "{service} is forgotten here at once. What about the songs it brought?" => "{service} est oublié ici tout de suite. Et les titres qu'il a apportés ?",
+        "Removing them leaves the songs you had before, those you have played and those you put in other playlists." => {
+            "Les retirer laisse les titres que vous aviez avant, ceux que vous avez écoutés et ceux que vous avez mis dans d'autres playlists."
+        }
+        "Keep the songs" => "Garder les titres",
+        "Remove them" => "Les retirer",
+        "Connect again" => "Se reconnecter",
+        "Refresh once a day" => "Actualiser une fois par jour",
+        "When Plume Music starts. Adds what is new, and never removes or reorders anything here." => {
+            "Au démarrage de Plume Music. Ajoute ce qui est nouveau, ne retire et ne déplace jamais rien ici."
+        }
+        "Your liked songs, playlists, albums and followed artists, read from your account and refreshed when you want." => {
+            "Vos titres likés, playlists, albums et artistes suivis, lus depuis votre compte et actualisés quand vous voulez."
+        }
+        "Before you start: this needs a Spotify Premium account, and Spotify asks you to connect again every 180 days. It takes about five minutes, once." => {
+            "Avant de commencer : Spotify demande un compte Premium pour cela, et une nouvelle connexion tous les 180 jours. Comptez environ cinq minutes, une seule fois."
+        }
+        "Open Spotify's page for apps and sign in there. If it asks, accept its terms." => {
+            "Ouvrez la page de Spotify pour les apps et connectez-vous-y. Si elle le demande, acceptez ses conditions."
+        }
+        "Open Spotify's page" => "Ouvrir la page de Spotify",
+        "Press “Create app”. Type any name and description, for example “My music”." => {
+            "Appuyez sur « Create app ». Tapez un nom et une description, par exemple « Ma musique »."
+        }
+        "In “Redirect URIs”, paste this address and press “Add”." => "Dans « Redirect URIs », collez cette adresse et appuyez sur « Add ».",
+        "Tick “Web API”, accept the terms, then press “Save”." => "Cochez « Web API », acceptez les conditions, puis appuyez sur « Save ».",
+        "In the settings of the app, copy the “Client ID” and paste it here." => "Dans les paramètres de l'app, copiez le « Client ID » et collez-le ici.",
+        "This looks right." => "Cela semble bon.",
+        "A Client ID is 32 letters and digits." => "Un Client ID fait 32 lettres et chiffres.",
+        "Press “Connect”: Spotify's page opens in your browser and asks for your agreement. Plume Music never sees your password." => {
+            "Appuyez sur « Connecter » : la page de Spotify s'ouvre dans votre navigateur et demande votre accord. Plume Music ne voit jamais votre mot de passe."
+        }
+        "Connect" => "Connecter",
+        "Connecting asks for a Premium account. Without Premium, bring the file of your data: it works for every account." => {
+            "Se connecter demande un compte Premium. Sans Premium, apportez le fichier de vos données : il marche pour tous les comptes."
+        }
+        "Connect Spotify" => "Connecter Spotify",
+        "How to get my file" => "Comment avoir mon fichier",
+        "Send what I listen to" => "Envoyer ce que j'écoute",
+        "The title, artist, album and time of each song you play go to your public ListenBrainz profile. Nothing is sent while this is off." => {
+            "Le titre, l'artiste, l'album et l'heure de chaque titre écouté vont sur votre profil ListenBrainz public. Rien n'est envoyé tant que c'est coupé."
+        }
+        "With your token, Plume Music can also read your private playlists and send what you listen to." => {
+            "Avec votre jeton, Plume Music peut aussi lire vos playlists privées et envoyer ce que vous écoutez."
+        }
+        "Change the account" => "Changer de compte",
+        "Add my token" => "Ajouter mon jeton",
+        "A free and open listening diary, made by the people behind MusicBrainz. Brings your loved songs and your playlists." => {
+            "Un journal d'écoute libre et gratuit, fait par l'équipe de MusicBrainz. Apporte vos titres aimés et vos playlists."
+        }
+        "Connect ListenBrainz" => "Connecter ListenBrainz",
+        "User name" => "Nom d'utilisateur",
+        "Optional: your token, from the settings page of ListenBrainz, for private playlists and to send what you listen to." => {
+            "Facultatif : votre jeton, sur la page des paramètres de ListenBrainz, pour les playlists privées et pour envoyer ce que vous écoutez."
+        }
+        "Token (optional)" => "Jeton (facultatif)",
+        "Open ListenBrainz's settings" => "Ouvrir les paramètres de ListenBrainz",
+        "Copy" => "Copier",
+        "Bring your songs and playlists from Spotify, Apple Music, YouTube Music, Deezer and others." => {
+            "Apportez vos titres et vos playlists de Spotify, Apple Music, YouTube Music, Deezer et d'autres."
+        }
+        "Connected: {services}" => "Connecté : {services}",
+        "Your music from other services" => "Votre musique d'autres services",
+        "Open" => "Ouvrir",
+        "Imported library" => "Bibliothèque importée",
+        "{service} library" => "Bibliothèque {service}",
+        "This page is not the one Plume Music waits for." => "Cette page n'est pas celle que Plume Music attend.",
+        "Start again from Plume Music." => "Recommencez depuis Plume Music.",
+        "Nothing was connected." => "Rien n'a été connecté.",
+        "You can go back to Plume Music." => "Vous pouvez revenir à Plume Music.",
+        "Connected." => "C'est connecté.",
+        "The songs you listen to, for your Recap and For you. It stays on this PC. ListenBrainz gets each song too: you switched that on in Accounts." => {
+            "Les titres que vous écoutez, pour votre Récap et Pour vous. Cela reste sur ce PC. ListenBrainz reçoit aussi chaque titre : vous l'avez activé dans Comptes."
+        }
         // the Jam
         "Listen together" => "Écouter ensemble",
         "Start a Jam and send the link to your friends: everyone hears the same songs at the same moment, each from their own Plume Music." => {
@@ -728,6 +986,20 @@ pub fn tr(en: &'static str) -> &'static str {
         "Popular" => "Populaires",
         "Singles and EPs" => "Singles et EP",
         "Music videos" => "Clips vidéo",
+        "Live performances" => "En concert",
+        "Unreleased songs" => "Titres inédits",
+        "Unreleased" => "Inédit",
+        "Snippet" => "Extrait",
+        "Demo" => "Démo",
+        "Official video" => "Clip officiel",
+        "Lyric video" => "Vidéo avec paroles",
+        "Visualizer" => "Visualizer",
+        "Live" => "Live",
+        "Audio" => "Audio",
+        "Video" => "Vidéo",
+        "Uploaded by" => "Mis en ligne par",
+        "Title on YouTube" => "Titre sur YouTube",
+        "Produced by" => "Produit par",
         "Appears on" => "Apparaît sur",
         "Fans also like" => "Les fans aiment aussi",
         "Remove from the queue" => "Retirer de la file d'attente",
@@ -801,6 +1073,88 @@ pub fn tr(en: &'static str) -> &'static str {
         }
         "The file could not be written there." => "Impossible d'écrire le fichier à cet endroit.",
         "Edit song info" => "Modifier les infos du titre",
+        "Listening calendar" => "Calendrier d'écoute",
+        "Less" => "Moins",
+        "More" => "Plus",
+        "Music on 1 day" => "De la musique 1 jour",
+        "Music on {n} days" => "De la musique {n} jours",
+        "Play this day" => "Écouter cette journée",
+        "The year before" => "L'année d'avant",
+        "The year after" => "L'année d'après",
+        "Smart playlist" => "Playlist intelligente",
+        "Smart playlist…" => "Playlist intelligente…",
+        "New smart playlist" => "Nouvelle playlist intelligente",
+        "Change the rules" => "Changer les règles",
+        "Remove this rule" => "Enlever cette règle",
+        "Add a rule" => "Ajouter une règle",
+        "Rule" => "Règle",
+        "Every rule" => "Toutes les règles",
+        "One rule at least" => "Au moins une règle",
+        "A rule of a later version of Plume Music" => "Une règle d'une version plus récente de Plume Music",
+        "It fills itself from your library, and follows it: a song comes in or goes out by itself." => {
+            "Elle se remplit depuis votre bibliothèque et la suit : un titre y entre ou en sort tout seul."
+        }
+        "No song follows these rules yet" => "Aucun titre ne suit ces règles pour l'instant",
+        "Songs come in by themselves as soon as they follow the rules." => "Les titres arrivent tout seuls dès qu'ils suivent les règles.",
+        "A smart playlist fills itself: change its rules, or keep it as an ordinary playlist." => {
+            "Une playlist intelligente se remplit toute seule : changez ses règles, ou gardez-la comme playlist normale."
+        }
+        "Keep as an ordinary playlist" => "Garder comme playlist normale",
+        "It is an ordinary playlist now: its songs stay as they are." => "C'est une playlist normale maintenant : ses titres restent tels quels.",
+        "Genre" => "Genre",
+        "Liked" => "Liké",
+        "On this PC" => "Sur ce PC",
+        "Times played" => "Nombre d'écoutes",
+        "Tempo" => "Tempo",
+        "Tempo and key" => "Tempo et tonalité",
+        "contains" => "contient",
+        "does not contain" => "ne contient pas",
+        "is" => "est",
+        "is not" => "n'est pas",
+        "Yes" => "Oui",
+        "in the last" => "il y a moins de",
+        "not in the last" => "il y a plus de",
+        "at least" => "au moins",
+        "at most" => "au plus",
+        "days" => "jours",
+        "minutes" => "minutes",
+        "or" => "ou",
+        "Most played" => "Les plus écoutés",
+        "Heard last" => "Écoutés en dernier",
+        "Not heard for the longest" => "Pas écoutés depuis longtemps",
+        "Tempo, slow to fast" => "Tempo, du lent au rapide",
+        "All of them" => "Tous",
+        "At most {n} songs" => "{n} titres au plus",
+        "Added lately" => "Ajoutés il y a peu",
+        "Fast songs" => "Titres rapides",
+        "Choose…" => "Choisir…",
+        "Song details" => "Détails du titre",
+        "The sound" => "Le son",
+        "The song and you" => "Le titre et vous",
+        "Source" => "Source",
+        "A file on this PC" => "Un fichier de ce PC",
+        "YouTube Music, kept on this PC" => "YouTube Music, gardé sur ce PC",
+        "Quality" => "Qualité",
+        "Bit rate" => "Débit",
+        "lossless" => "sans perte",
+        "{n} bits" => "{n} bits",
+        "{n} channels" => "{n} canaux",
+        "{n} MB" => "{n} Mo",
+        "Mono" => "Mono",
+        "Stereo" => "Stéréo",
+        "Volume correction" => "Correction du volume",
+        "As it is" => "Aucune",
+        "On" => "Activé",
+        "Key" => "Tonalité",
+        "About {n} BPM" => "Environ {n} BPM",
+        "Not clear" => "Pas nette",
+        "Known once the song has played" => "Connu une fois le titre écouté",
+        "Plays" => "Écoutes",
+        "Not played yet" => "Pas encore écouté",
+        "First heard" => "Première écoute",
+        "Last heard" => "Dernière écoute",
+        "Added on" => "Ajouté le",
+        "Tempo and key are estimated on this PC." => "Tempo et tonalité sont estimés sur ce PC.",
         "Waiting for the connection…" => "En attente de la connexion…",
         "The file is read-only or open in another program: it was left as it was." => {
             "Le fichier est en lecture seule ou ouvert dans un autre programme : il est resté tel quel."
@@ -824,6 +1178,109 @@ pub fn tr(en: &'static str) -> &'static str {
         "Several songs in a row could not be played: {s}" => "Plusieurs titres de suite n'ont pas pu être lus : {s}",
         "Songs added, renamed or deleted there show here by themselves." => "Les titres ajoutés, renommés ou supprimés là apparaissent ici tout seuls.",
         "This PC cannot read Opus songs: Windows' own decoder is missing." => "Ce PC ne peut pas lire les titres Opus : le décodeur de Windows est absent.",
+        // the Plume account (ui/account.rs)
+        "Plume account" => "Compte Plume",
+        "Your music, on all your devices" => "Votre musique, sur tous vos appareils",
+        "A Plume account keeps the same library on this PC, on your other PCs and on the Plume Music page of your phone. It is free, and Plume Music works just as well without one." => {
+            "Un compte Plume garde la même bibliothèque sur ce PC, sur vos autres PC et sur la page Plume Music de votre téléphone. Il est gratuit, et Plume Music marche tout aussi bien sans."
+        }
+        "Your library follows you" => "Votre bibliothèque vous suit",
+        "Liked songs, playlists and their order: the same on every device where you sign in." => {
+            "Titres likés, playlists et leur ordre : les mêmes sur chaque appareil où vous vous connectez."
+        }
+        "Your files stay on this PC" => "Vos fichiers restent sur ce PC",
+        "Of a file, only its title, artist and album are sent. Never its sound, never where it is." => {
+            "D'un fichier, seuls le titre, l'artiste et l'album sont envoyés. Jamais le son, jamais l'endroit où il est."
+        }
+        "What is kept, plainly" => "Ce qui est gardé, clairement",
+        "Your library, the names of your devices and what Google sends (e-mail address, name, link to your picture), on a server run for Plume by Supabase. It is not end-to-end encrypted: whoever runs the server could read it. You can delete everything at any time, and an account unused for 24 months is deleted." => {
+            "Votre bibliothèque, le nom de vos appareils et ce que Google envoie (adresse e-mail, nom, lien de votre photo), sur un serveur tenu pour Plume par Supabase. Ce n'est pas chiffré de bout en bout : ceux qui tiennent le serveur pourraient lire ces données. Vous pouvez tout supprimer à tout moment, et un compte inutilisé pendant 24 mois est supprimé."
+        }
+        "Continue with Google" => "Continuer avec Google",
+        "Go on without an account" => "Continuer sans compte",
+        "Google gives your e-mail address and your name. Plume never sees your password. You can change your mind at any time in Settings." => {
+            "Google donne votre adresse e-mail et votre nom. Plume ne voit jamais votre mot de passe. Vous pouvez changer d'avis à tout moment dans les réglages."
+        }
+        "Google gives your e-mail address and your name. Plume never sees your password." => {
+            "Google donne votre adresse e-mail et votre nom. Plume ne voit jamais votre mot de passe."
+        }
+        "Waiting for your answer in the browser…" => "En attente de votre réponse dans le navigateur…",
+        "One moment…" => "Un instant…",
+        "Nothing came back from the browser. Try again." => "Rien n'est revenu du navigateur. Réessayez.",
+        "The sign-in was cancelled in the browser." => "La connexion a été annulée dans le navigateur.",
+        "The sign-in did not work. Try again in a moment." => "La connexion n'a pas marché. Réessayez dans un instant.",
+        "The server did not answer. Nothing was changed. Try again in a moment." => {
+            "Le serveur n'a pas répondu. Rien n'a été changé. Réessayez dans un instant."
+        }
+        "This PC was signed out of your Plume account. Your music is still here." => {
+            "Ce PC a été déconnecté de votre compte Plume. Votre musique est toujours là."
+        }
+        "You are signed in" => "Vous êtes connecté",
+        "Signed in as {who}" => "Connecté : {who}",
+        "Every other device is signed out" => "Tous les autres appareils sont déconnectés",
+        "Your Plume account is deleted. Your music is still on this PC." => "Votre compte Plume est supprimé. Votre musique est toujours sur ce PC.",
+        "You are signed out. Your music is still on this PC." => "Vous êtes déconnecté. Votre musique est toujours sur ce PC.",
+        "You are signed out. Only your files are left on this PC." => "Vous êtes déconnecté. Seuls vos fichiers restent sur ce PC.",
+        "Not synced yet" => "Pas encore synchronisé",
+        "Synced {when}" => "Synchronisé {when}",
+        "Syncing…" => "Synchronisation…",
+        "Offline. Your changes wait here. {last}" => "Hors connexion. Vos changements attendent ici. {last}",
+        "The server does not answer for now. Your changes wait here. {last}" => {
+            "Le serveur ne répond pas pour l'instant. Vos changements attendent ici. {last}"
+        }
+        "The account is full: new changes stay on this PC." => "Le compte est plein : les nouveaux changements restent sur ce PC.",
+        "The account was changed by a later version of Plume. Update Plume Music to have everything." => {
+            "Le compte a été modifié par une version plus récente de Plume. Mettez Plume Music à jour pour tout avoir."
+        }
+        "The same library on your PCs and your phone. Plume Music works just as well without one." => {
+            "La même bibliothèque sur vos PC et votre téléphone. Plume Music marche tout aussi bien sans."
+        }
+        "There is no Plume account in this version." => "Il n'y a pas de compte Plume dans cette version.",
+        "The Plume server does not answer for now. Come back in a moment." => "Le serveur de Plume ne répond pas pour l'instant. Revenez dans un instant.",
+        "The music on this PC was with another Plume account" => "La musique de ce PC était avec un autre compte Plume",
+        "Add it to the account you just signed in with, or leave only your files here and take the music of that account. Nothing is sent before you choose." => {
+            "Ajoutez-la au compte que vous venez de connecter, ou ne laissez ici que vos fichiers et prenez la musique de ce compte. Rien n'est envoyé avant votre choix."
+        }
+        "Take only the account's music" => "Prendre seulement celle du compte",
+        "Add it to this account" => "L'ajouter à ce compte",
+        "Hello {name}" => "Bonjour {name}",
+        "Sync now" => "Synchroniser",
+        "Share what I listen to" => "Partager ce que j'écoute",
+        "The songs you play and when, so that your Recap is the same on every device. Off: nothing of it is sent, and what this PC had sent is removed." => {
+            "Les titres que vous écoutez et quand, pour que votre Récap soit le même sur chaque appareil. Désactivé : rien n'en est envoyé, et ce que ce PC avait envoyé est retiré."
+        }
+        "Devices" => "Appareils",
+        "PC" => "PC",
+        "Web page" => "Page web",
+        "Device" => "Appareil",
+        "last used {day}" => "dernière utilisation : {day}",
+        "This PC" => "Ce PC",
+        "Sign out" => "Déconnecter",
+        "The list comes from the server…" => "La liste vient du serveur…",
+        "Every other device" => "Tous les autres appareils",
+        "Their music stays on them; they do not follow your account any more." => "Leur musique reste dessus ; ils ne suivent plus votre compte.",
+        "Sign out everywhere else" => "Déconnecter partout ailleurs",
+        "Sign out on this PC" => "Se déconnecter sur ce PC",
+        "The account stays as it is, with your other devices." => "Le compte reste tel quel, avec vos autres appareils.",
+        "What about the music on this PC?" => "Et la musique de ce PC ?",
+        "Keep it here, or remove the playlists, the liked songs and the online songs once they are in your account. Your files are never deleted." => {
+            "Gardez-la ici, ou retirez les playlists, les titres likés et les titres en ligne une fois qu'ils sont dans votre compte. Vos fichiers ne sont jamais supprimés."
+        }
+        "Remove it from this PC" => "La retirer de ce PC",
+        "Keep it here" => "La garder ici",
+        "Delete the account for good?" => "Supprimer le compte pour de bon ?",
+        "Everything the server keeps of you is deleted now, and every device is signed out. The music on your devices stays there. This cannot be undone." => {
+            "Tout ce que le serveur garde de vous est supprimé maintenant, et chaque appareil est déconnecté. La musique de vos appareils y reste. C'est définitif."
+        }
+        "Delete the account" => "Supprimer le compte",
+        "Everything the server keeps of you, at once." => "Tout ce que le serveur garde de vous, d'un coup.",
+        "Delete…" => "Supprimer…",
+        "The songs you listen to, for your Recap and For you. Your Plume account and ListenBrainz have them too: you switched that on." => {
+            "Les titres que vous écoutez, pour votre Récap et Pour vous. Votre compte Plume et ListenBrainz les ont aussi : vous l'avez activé."
+        }
+        "The songs you listen to, for your Recap and For you. Your Plume account has them too: you switched that on there." => {
+            "Les titres que vous écoutez, pour votre Récap et Pour vous. Votre compte Plume les a aussi : vous l'y avez activé."
+        }
         _ => en,
     }
 }

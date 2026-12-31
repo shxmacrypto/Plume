@@ -33,12 +33,17 @@ const YTDLP_ZIP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/do
 const FFMPEG_URL: &str = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
 const FFMPEG_SHA256: &str = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
 /// Written in the tools folder when ffmpeg.exe and ffprobe.exe came from the pinned archive (an older FFmpeg found
-/// there without it is left in place and used).
+/// there without it is used until the pinned one has taken its place: `renew_ffmpeg`).
 const FFMPEG_MARK: &str = "ffmpeg.pinned";
 /// The FFmpeg archive is not the pinned one (translated in i18n.rs).
 const BAD_DOWNLOAD: &str = "The downloaded file is not the expected one, so nothing was installed";
 /// yt-dlp is kept only when its release's SHA2-256SUMS was had and matches; otherwise this (translated in i18n.rs).
 const YTDLP_UNCHECKED: &str = "yt-dlp could not be checked, so nothing was installed. Try again later.";
+/// Why YouTube gives no sound, in plain words (translated in i18n.rs): every way was refused; this song alone.
+pub const REFUSED: &str = "YouTube refuses to give songs right now. Press Play to try again in a few minutes.";
+const ADULTS: &str = "YouTube gives it only to signed-in adults";
+const ELSEWHERE: &str = "YouTube does not give it in your country";
+const GONE: &str = "YouTube does not give it any more";
 /// Filters "songs" and "videos" of YouTube Music's search.
 const SONGS: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
 const VIDEOS: &str = "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D";
@@ -63,6 +68,10 @@ pub fn ytdlp() -> PathBuf {
 pub fn ffmpeg() -> PathBuf {
     tools_dir().join("ffmpeg.exe")
 }
+/// The JavaScript runtime for yt-dlp's last way (`Way::Script`).
+fn quickjs() -> PathBuf {
+    tools_dir().join(tools::QUICKJS.names[0])
+}
 pub fn have_ytdlp() -> bool {
     ytdlp().is_file()
 }
@@ -86,7 +95,7 @@ fn ytdlp_url() -> String {
 /// Where the folder build comes from. None in a test that gave no .zip of its own (never GitHub from a test).
 fn ytdlp_zip_url() -> Option<String> {
     #[cfg(any(test, feature = "test-hook"))]
-    if ["PLUME_TOOLS_DIR", "PLUME_MUSIC_TEST_PORT", "PLUME_MUSIC_YTDLP_URL"].iter().any(|v| std::env::var_os(v).is_some()) {
+    if in_a_test() {
         return std::env::var("PLUME_MUSIC_YTDLP_URL").ok().filter(|u| u.ends_with(".zip"));
     }
     Some(YTDLP_ZIP_URL.to_string())
@@ -256,7 +265,55 @@ fn fetch_ytdlp(progress: &mut dyn FnMut(f32)) -> Result<(), Fail> {
     if !have_ytdlp() {
         install_exe_steps(&ytdlp_url(), &dir, progress)?;
     }
+    // (2 MB more; without it everything works as long as YouTube lets it)
+    renew_quickjs();
     Ok(())
+}
+
+/// yt-dlp's JavaScript runtime, when it is missing or an older one. Blocking.
+fn renew_quickjs() {
+    #[allow(unused_mut)]
+    let mut pin = tools::QUICKJS;
+    // (a test gives its own server and sum: never GitHub from a test)
+    #[cfg(any(test, feature = "test-hook"))]
+    let given = (std::env::var("PLUME_TEST_QUICKJS_URL").unwrap_or_default(), std::env::var("PLUME_TEST_QUICKJS_SHA256").unwrap_or_default());
+    #[cfg(any(test, feature = "test-hook"))]
+    if in_a_test() {
+        if given.0.is_empty() {
+            return;
+        }
+        (pin.url, pin.sha256) = (&given.0, &given.1);
+    }
+    let put = |b: &[u8], to: &Path| std::fs::write(to.join(pin.names[0]), b).map_err(|e| e.to_string());
+    if let Err(e) = tools::renew(&tools_dir(), &pin, &mut net::get_tool, &put) {
+        crate::clip::log(format!("quickjs not fetched: {}", e.message()));
+    }
+}
+
+/// The pinned FFmpeg in place of an older one. Blocking.
+fn renew_ffmpeg() {
+    // (missing: fetched when something needs it)
+    if !have_ffmpeg() {
+        return;
+    }
+    let (url, sha256) = ffmpeg_source();
+    #[cfg(any(test, feature = "test-hook"))]
+    if in_a_test() && url == FFMPEG_URL {
+        return;
+    }
+    let names = ["ffmpeg.exe", "ffprobe.exe"];
+    let pin = tools::Pinned { tool: "ffmpeg", names: &names, check: &["-version"], mark: FFMPEG_MARK, url: &url, sha256: &sha256, older: &[] };
+    match tools::renew(&tools_dir(), &pin, &mut net::get_tool, &|b, to| crate::zip::extract_only(b, to, &names)) {
+        Ok(false) => {}
+        Ok(true) => crate::clip::log("an older FFmpeg was replaced"),
+        Err(e) => crate::clip::log(format!("the older FFmpeg stays: {}", e.message())),
+    }
+}
+
+/// Another tools folder than the person's.
+#[cfg(any(test, feature = "test-hook"))]
+fn in_a_test() -> bool {
+    ["PLUME_TOOLS_DIR", "PLUME_MUSIC_TEST_PORT", "PLUME_MUSIC_YTDLP_URL"].iter().any(|v| std::env::var_os(v).is_some())
 }
 
 /// The pinned FFmpeg when it is missing. Blocking.
@@ -288,7 +345,17 @@ pub fn command(args: &[String]) -> Option<i32> {
 /// the latest release when its checksum changed: its own "-U" would put the one-file exe in its place. Someone who
 /// only has the one-file exe gets the folder build at this launch, in the background; songs keep using the exe
 /// until the swap.
+///
+/// Also there: yt-dlp's JavaScript runtime when it is missing, and the pinned FFmpeg in place of an older one.
 pub fn update_tools_weekly() {
+    if have_ytdlp() || have_ffmpeg() {
+        std::thread::spawn(|| {
+            if have_ytdlp() {
+                renew_quickjs();
+            }
+            renew_ffmpeg();
+        });
+    }
     if !have_ytdlp() {
         return;
     }
@@ -309,8 +376,7 @@ pub fn update_tools_weekly() {
     std::thread::spawn(move || {
         if let Some(url) = ytdlp_zip_url().filter(|_| !tried_today) {
             let sum = ytdlp_zip_sum(&url);
-            let current = std::fs::read_to_string(ytdlp_dir().join("plume.sha256")).ok();
-            let fresh = has_folder && sum.is_some() && sum == current;
+            let fresh = has_folder && sum.is_some() && sum == folder_sum();
             if fresh || install_folder(&url, sum.as_deref(), &mut |_| {}).is_ok() {
                 // (a dated content: rewriting an empty file with nothing leaves its time as it was)
                 let _ = std::fs::write(&folder_stamp, unix_now().to_string());
@@ -336,6 +402,37 @@ pub fn update_tools_weekly() {
     });
 }
 
+/// Which folder build is there: the SHA-256 of its archive.
+fn folder_sum() -> Option<String> {
+    std::fs::read_to_string(ytdlp_dir().join("plume.sha256")).ok()
+}
+
+/// YouTube refuses every way: is there a newer yt-dlp? Asked at once, not at the end of the week, but not more often
+/// than `RENEW`. `was`: the build that failed. True: another one is there now. Blocking (24 MB when there is one).
+fn renew_ytdlp(was: &Option<String>) -> bool {
+    /// yt-dlp follows a change of YouTube in a day or a few.
+    const RENEW: Duration = Duration::from_secs(6 * 3600);
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // (another song's failure brought it meanwhile)
+    if folder_sum() != *was {
+        return true;
+    }
+    let stamp = tools_dir().join("yt-dlp_win.asked");
+    if std::fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e < RENEW) {
+        return false;
+    }
+    let Some(url) = ytdlp_zip_url() else { return false };
+    let Some(sum) = ytdlp_zip_sum(&url) else { return false };
+    let _ = std::fs::write(&stamp, unix_now().to_string());
+    let r = if Some(&sum) == was.as_ref() { Ok(false) } else { install_folder(&url, Some(&sum), &mut |_| {}).map(|()| true) };
+    crate::clip::log(format!("a newer yt-dlp, as YouTube refuses: {r:?}"));
+    if r.is_ok() {
+        let _ = std::fs::write(tools_dir().join("yt-dlp_win.updated"), unix_now().to_string());
+    }
+    r.unwrap_or(false)
+}
+
 /// yt-dlp for a video of YouTube, as the visitor songs are served to when one is known (else it draws its own, and
 /// about one in three is refused: see direct.rs).
 fn cmd_youtube() -> Command {
@@ -350,8 +447,179 @@ fn cmd_youtube() -> Command {
 fn refusal(err: &str) -> bool {
     err.contains("403") || err.contains("not a bot")
 }
-/// Runs of yt-dlp for one file, when YouTube refuses.
-const RUNS: usize = 3;
+
+/// The ways yt-dlp asks YouTube for a file, the next one when a way is refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    /// As the visitor songs are served to.
+    Known,
+    /// As a new visitor, one it draws itself.
+    Own,
+    /// The same, by IPv4: some addresses of the newer kind are refused whatever is asked from them.
+    V4,
+    /// As a television, which needs YouTube's own script to be run (QuickJS): about 14 s, most of it that script. The
+    /// other ways all ask as one same player: this one still works the day YouTube refuses it. True: by IPv4.
+    Script(bool),
+}
+
+impl Way {
+    fn cmd(self) -> Command {
+        let mut c = if self == Way::Known { cmd_youtube() } else { cmd() };
+        if matches!(self, Way::V4 | Way::Script(true)) {
+            c.arg("--force-ipv4");
+        }
+        if let Way::Script(_) = self {
+            let mut run = std::ffi::OsString::from("quickjs:");
+            run.push(quickjs());
+            // (yt-dlp's own choice of players, without the one that was refused)
+            c.arg("--js-runtimes").arg(run).args(["--extractor-args", "youtube:player_client=default,-visionos"]);
+        }
+        c
+    }
+    /// How long the first bytes are waited for.
+    fn patience(self) -> Duration {
+        Duration::from_secs(if matches!(self, Way::Script(_)) { 100 } else { 40 })
+    }
+}
+
+/// The way that gave the last file (true: the script's), and when: tried first for a while.
+static WORKED: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+const WORKED_KEPT: Duration = Duration::from_secs(3600);
+
+/// A way gave a file, to a run started at `began`.
+fn worked(script: bool, began: Instant) {
+    let mut w = WORKED.lock().unwrap_or_else(|e| e.into_inner());
+    *w = Some(known_since(*w, script, began));
+}
+/// What was learnt after that run started stays: the first moments of a song are given even by a way that YouTube has
+/// just cut in the middle of another one.
+fn known_since(was: Option<(bool, Instant)>, script: bool, began: Instant) -> (bool, Instant) {
+    was.filter(|w| w.1 > began).unwrap_or_else(|| (script, Instant::now()))
+}
+fn worked_lately() -> Option<bool> {
+    WORKED.lock().unwrap_or_else(|e| e.into_inner()).filter(|w| w.1.elapsed() < WORKED_KEPT).map(|w| w.0)
+}
+
+/// yt-dlp says no because of the video, whichever way it is asked: the reason in plain words. `sure`: this way gives
+/// other songs. (A player YouTube withdraws is told that every video "is unavailable".)
+fn about_the_song(err: &str, sure: bool) -> Option<&'static str> {
+    let e = err.to_lowercase();
+    let says = |w: &[&str]| w.iter().any(|w| e.contains(w));
+    if says(&["confirm your age", "age-restricted"]) {
+        Some(ADULTS)
+    } else if says(&["in your country", "in your location"]) {
+        Some(ELSEWHERE)
+    } else if says(&["private video", "video is private", "members-only", "premium members", "been removed", "been terminated"])
+        || sure && says(&["video is unavailable", "video unavailable", "video is not available", "no longer available"])
+    {
+        Some(GONE)
+    } else {
+        None
+    }
+}
+
+/// Another way of asking changes nothing: the line is too slow, or this PC refuses (its disk is full…).
+fn about_this_pc(err: &str) -> bool {
+    let e = err.to_lowercase();
+    err == TOO_SLOW || ["os error", "no space left", "permission denied", "for writing"].iter().any(|w| e.contains(w))
+}
+
+/// What `through` needs to know, and can do.
+struct Means<'a> {
+    /// The script can be run; it is the first way to try.
+    script: bool,
+    first: bool,
+    /// The plain ways gave other songs lately.
+    sure: bool,
+    /// YouTube answers (whatever it says): the network is there.
+    online: &'a dyn Fn() -> bool,
+    /// A newer yt-dlp was put in place.
+    renew: &'a dyn Fn() -> bool,
+}
+
+/// Runs yt-dlp (`run`) one way after the other until one gives the file. Err: in plain words when it is the song, or
+/// when every way is refused (`REFUSED`); else yt-dlp's own (the network is away, the disk is full…).
+fn through<T>(m: &Means, run: &mut dyn FnMut(Way) -> Result<T, String>) -> Result<T, String> {
+    let said = |e: &str, sure: bool| about_the_song(e, sure).map(|w| crate::i18n::tr(w).to_string());
+    let began = Instant::now();
+    if m.script && m.first {
+        match run(Way::Script(false)) {
+            Ok(x) => {
+                worked(true, began);
+                return Ok(x);
+            }
+            Err(e) => {
+                if let Some(w) = said(&e, true) {
+                    return Err(w);
+                }
+            }
+        }
+    }
+    let (mut last, mut v4) = (String::new(), false);
+    for w in [Way::Known, Way::Own, Way::V4] {
+        match run(w) {
+            Ok(x) => {
+                worked(false, began);
+                return Ok(x);
+            }
+            Err(e) => last = e,
+        }
+        if !refusal(&last) {
+            break;
+        }
+        v4 = w == Way::V4;
+    }
+    if let Some(w) = said(&last, m.sure) {
+        return Err(w);
+    }
+    // (nothing is refused by a network that is away)
+    if about_this_pc(&last) || !(m.online)() {
+        return Err(last);
+    }
+    if m.script && !m.first {
+        match run(Way::Script(v4)) {
+            Ok(x) => {
+                worked(true, began);
+                return Ok(x);
+            }
+            Err(e) => {
+                if let Some(w) = said(&e, true) {
+                    return Err(w);
+                }
+            }
+        }
+    }
+    if (m.renew)() {
+        for w in [Some(Way::Own), m.script.then_some(Way::Script(v4))].into_iter().flatten() {
+            if let Ok(x) = run(w) {
+                worked(matches!(w, Way::Script(_)), began);
+                return Ok(x);
+            }
+        }
+    }
+    // (the song, after all, when that is what was said)
+    Err(said(&last, true).unwrap_or_else(|| crate::i18n::tr(REFUSED).into()))
+}
+
+/// `through`, with this PC's own means.
+fn by_ytdlp<T>(run: &mut dyn FnMut(Way) -> Result<T, String>) -> Result<T, String> {
+    let was = folder_sum();
+    let lately = worked_lately();
+    let m = Means {
+        script: quickjs().is_file(),
+        // (every new visitor was refused a moment ago: yt-dlp's plain ways ask as the same player)
+        first: lately == Some(true) || direct::refuses_all(),
+        sure: lately == Some(false) || direct::good_visitor().is_some(),
+        online: &youtube_answers,
+        renew: &|| renew_ytdlp(&was),
+    };
+    through(&m, run)
+}
+
+/// YouTube answers, whatever it says.
+pub fn youtube_answers() -> bool {
+    reachable(&Track { yt: Some(String::new()), ..Default::default() })
+}
 
 /// Videos of YouTube can be read: yt-dlp is there, or YouTube itself can be asked.
 pub fn can_ask() -> bool {
@@ -502,7 +770,7 @@ pub fn explicit_badge(r: &Value) -> bool {
 
 /// What kind of video YouTube Music says it is: "MUSIC_VIDEO_TYPE_OMV" (the official clip), "…_ATV" (the song with its
 /// cover), "…_UGC" (anybody's upload), "…_OFFICIAL_SOURCE_MUSIC"…
-fn video_type(v: &Value) -> String {
+pub fn video_type(v: &Value) -> String {
     const CONFIG: &str = "/watchEndpoint/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType";
     [
         format!("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint{CONFIG}"),
@@ -512,6 +780,35 @@ fn video_type(v: &Value) -> String {
     .find_map(|p| v.pointer(p).and_then(|t| t.as_str()))
     .unwrap_or("")
     .to_string()
+}
+
+/// The videos YouTube Music lists for `q`, as their uploaders named them, with how many times each was seen: where the
+/// songs that never came out are (uploads.rs says which ones).
+pub fn search_uploads(q: &str) -> Result<Vec<crate::uploads::Seen>, String> {
+    Ok(uploads_in(&innertube("search", json!({ "query": q, "params": VIDEOS }))?))
+}
+
+fn uploads_in(v: &Value) -> Vec<crate::uploads::Seen> {
+    let sections = v.pointer("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents").and_then(|s| s.as_array());
+    let rows = sections.into_iter().flatten().filter_map(|s| s.pointer("/musicShelfRenderer/contents")?.as_array()).flatten();
+    rows.filter_map(|it| {
+        let r = &it["musicResponsiveListItemRenderer"];
+        let id = r.pointer("/playlistItemData/videoId").and_then(|x| x.as_str()).filter(|i| crate::community::yt_id_ok(i))?;
+        let text = |i: usize| r.pointer(&format!("/flexColumns/{i}/musicResponsiveListItemFlexColumnRenderer/text"));
+        let runs: Vec<&Value> = text(1)?["runs"].as_array()?.iter().collect();
+        let says = |x: &Value| x["text"].as_str().unwrap_or("").to_string();
+        let linked = runs.iter().find(|x| x.pointer("/navigationEndpoint/browseEndpoint").is_some()).or(runs.first());
+        Some(crate::uploads::Seen {
+            id: id.to_string(),
+            title: runs_text(text(0)?),
+            channel: linked.map(|x| says(x)).unwrap_or_default(),
+            dur: runs.iter().map(|x| says(x)).filter(|t| t.contains(':')).find_map(|t| parse_clock(&t)).unwrap_or(0.0),
+            views: runs.iter().find_map(|x| crate::uploads::views(&says(x))).unwrap_or(0.0),
+            official: video_type(r) != UGC,
+            cover: r.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails").and_then(|t| t.as_array()?.last()?["url"].as_str()).map(String::from),
+        })
+    })
+    .collect()
 }
 
 /// Songs (or videos) and what kind of video each one is.
@@ -863,7 +1160,7 @@ pub fn pick_version(t: &Track, found: Vec<Track>, explicit: bool) -> Version {
 
 /// Words of a video title that say it is not the clip itself (YouTube Music also calls "official" the song's audio
 /// with its cover, its lyric video, its instrumental…; pages that repost songs add "paroles", "lyrics", "8D"…).
-const CLIP_JUNK: [&str; 55] = [
+const CLIP_JUNK: &[&str] = &[
     "lyric",
     "lyrics",
     "lyrical",
@@ -921,6 +1218,20 @@ const CLIP_JUNK: [&str; 55] = [
     "vlog",
     "bts",
     "episode",
+    // (another recording, or a dance to it: "Garage Session", "Dance Practice", "@ … Festival")
+    "session",
+    "sessions",
+    "unplugged",
+    "festival",
+    "practice",
+    "choreography",
+    "medley",
+    "mashup",
+    "megamix",
+    "tutorial",
+    // (the second half of a song in two is not its first)
+    "part",
+    "pt",
 ];
 
 /// Words of a real YouTube title that say it is the clip itself.
@@ -940,6 +1251,119 @@ pub fn fold_words(s: &str) -> Vec<String> {
         c => c,
     };
     s.to_lowercase().chars().map(fold).collect::<String>().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+}
+
+/// The title says it is the clip ("M/V" is written so by the labels of Korea).
+fn says_clip(words: &[String]) -> bool {
+    words.iter().any(|w| CLIP_SAYS_CLIP.contains(&w.as_str())) || words.windows(2).any(|p| p[0] == "m" && p[1] == "v")
+}
+
+/// Words of a bracket that make it another recording than the song without it: the clip has to say them too.
+const OTHER_TAKE: [&str; 38] = [
+    "remix",
+    "rmx",
+    "mix",
+    "edit",
+    "vip",
+    "bootleg",
+    "live",
+    "acoustic",
+    "acoustique",
+    "unplugged",
+    "session",
+    "part",
+    "pt",
+    "partie",
+    "interlude",
+    "intro",
+    "outro",
+    "reprise",
+    "demo",
+    "version",
+    "ver",
+    "instrumental",
+    "cover",
+    "sped",
+    "slowed",
+    "speed",
+    "freestyle",
+    "duet",
+    "solo",
+    "piano",
+    "orchestral",
+    "club",
+    "dub",
+    "extended",
+    "ii",
+    "iii",
+    "iv",
+    "skit",
+];
+
+/// The name of a song as its clip bears it: without who is on it, without its edition ("(Radio Edit)", "(2004
+/// Remaster)") and without a second name in brackets ("MALAMENTE (Cap.1: Augurio)"), unless that one says it is
+/// another recording ("(Remix)", "(Live)", "(Part 2)").
+fn clip_title(title: &str) -> String {
+    const EDITION: [&str; 15] = [
+        "remaster",
+        "remastered",
+        "single",
+        "mono",
+        "stereo",
+        "original",
+        "deluxe",
+        "bonus",
+        "track",
+        "anniversary",
+        "digital",
+        "mix",
+        "edition",
+        "the",
+        "from",
+    ];
+    let edition = |inner: &str| {
+        let w = fold_words(inner);
+        !w.is_empty()
+            && w.iter().all(|w| {
+                VERSION_WORDS.contains(&w.as_str())
+                    || EDITION.contains(&w.as_str())
+                    || w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit())
+                    || w.strip_suffix("th").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            })
+    };
+    let aside = |inner: &str| {
+        let w = fold_words(inner);
+        edition(inner)
+            || matches!(w.first().map(String::as_str), Some("feat" | "ft" | "featuring" | "with" | "prod"))
+            || !w.is_empty() && !w.iter().any(|x| OTHER_TAKE.contains(&x.as_str())) && !(w.len() == 1 && w[0].len() == 1)
+    };
+    let mut out = title.to_string();
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        let mut from = 0;
+        while let Some(i) = out[from..].find(open).map(|i| i + from) {
+            let Some(len) = out[i + 1..].find(close) else { break };
+            if aside(&out[i + 1..i + 1 + len]) {
+                out.replace_range(i..i + len + 2, " ");
+            } else {
+                from = i + 1;
+            }
+        }
+    }
+    if let Some(i) = out.rfind(" - ")
+        && edition(&out[i + 3..])
+    {
+        out.truncate(i);
+    }
+    let out = bare_title(&out);
+    if fold_words(&out).is_empty() { bare_title(&plain_title(title)) } else { out }
+}
+
+/// A name written in two alphabets ("神메뉴 God's Menu"): its words in Latin letters, and the others. YouTube Music
+/// lists its clip under one of the two.
+fn two_alphabets(name: &str) -> Option<(String, String)> {
+    let (latin, other): (Vec<&str>, Vec<&str>) =
+        name.split_whitespace().filter(|w| w.chars().any(char::is_alphabetic)).partition(|w| w.chars().all(|c| !c.is_alphabetic() || (c as u32) < 0x250));
+    (!latin.is_empty() && !other.is_empty()).then(|| (latin.join(" "), other.join(" ")))
 }
 
 /// A word of the title says it is something else than the clip (a word of the song's own title or artist does not).
@@ -966,24 +1390,66 @@ fn named_like_artist(channel: &str, song: &Track) -> bool {
     song.artist.split([',', '&']).map(|a| fold_words(a).concat()).any(|a| a.chars().count() >= 3 && (a == whole || a == bare))
 }
 
+/// The channel calls itself a VEVO one. A real one's videos are listed as official: a plain upload on "ArtistVEVO"
+/// is a copy, unless YouTube has verified the channel.
+fn says_vevo(channel: &str) -> bool {
+    fold_words(channel).concat().ends_with("vevo")
+}
+
+/// Is a plain upload (`verdict` on its real title and channel, `channel` as YouTube Music names it) the clip: on the
+/// artist's own channel, which bears exactly its name (one that merely holds it is a fan's), or, on someone else's, when
+/// its real title says it is the official video, names the artist, and YouTube has verified that channel.
+fn upload_taken(
+    song: &Track,
+    title: &str,
+    channel: &str,
+    verdict: Option<(bool, bool)>,
+    verified: impl FnOnce() -> Result<bool, String>,
+) -> Result<bool, String> {
+    let Some((holds, says)) = verdict else { return Ok(false) };
+    let own = holds && named_like_artist(channel, song);
+    if own && !says_vevo(channel) {
+        return Ok(true);
+    }
+    Ok((own || says && says_official_video(title) && names_an_artist(title, song)) && verified()?)
+}
+
 /// Can this video be the clip of the song, by what YouTube Music lists: official ("OMV"), or a plain upload ("UGC")
 /// on a channel that bears exactly the artist's name (artists without an official channel post their clips there:
 /// YouTube Music lists them like anybody's upload) or whose title says it is the official video (a label's or a
 /// director's channel: `judge_clips` then wants YouTube to have verified it); the same song, not a lyric video, close
-/// length (an official clip may be up to three minutes longer, for its scenes: its sound then has to say where the
-/// song is in it, see `clip_sync`; a plain upload gets less room). Its real title and channel are judged afterwards
-/// (`clip_verdict`).
+/// length (an official clip may be longer, for its scenes, or cut a little shorter: its sound then has to say where the
+/// song is in it, see `clip_sync`, and far from the song's length its title has to say it is the clip, see `far_off`;
+/// a plain upload gets less room). Its real title and channel are judged afterwards (`clip_verdict`).
 pub fn clip_ok(song: &Track, v: &Track, kind: &str) -> bool {
     let listed = kind == OMV || (kind == UGC && (named_like_artist(&v.artist, song) || says_official_video(&v.title)));
     if !listed || clip_junk(&v.title, song) {
         return false;
     }
-    let longer = if kind == OMV { 180.0 } else { 45.0 };
-    if song.dur > 0.0 && v.dur > 0.0 && (song.dur - v.dur > 20.0 || v.dur - song.dur > longer) {
+    let (shorter, longer) = if kind == OMV { ((song.dur * 0.2).clamp(20.0, 60.0), 480.0) } else { (20.0, 45.0) };
+    if song.dur > 0.0 && v.dur > 0.0 && (song.dur - v.dur > shorter || v.dur - song.dur > longer) {
         return false;
     }
-    let plain = Track { title: plain_title(&song.title), dur: 0.0, ..song.clone() };
-    score(&plain, &Track { dur: 0.0, ..v.clone() }) >= 0.6
+    let name = clip_title(&song.title);
+    // (under one of its two names: that one and nothing else, a word or two would say too little)
+    let half = || {
+        let theirs = fold_words(&clip_title(&v.title));
+        two_alphabets(&name).is_some_and(|(a, b)| [a, b].iter().any(|n| fold_words(n) == theirs))
+    };
+    let v = Track { dur: 0.0, ..v.clone() };
+    let like = |title: String| score(&Track { title, dur: 0.0, ..song.clone() }, &v) >= 0.6;
+    like(name.clone()) || half() && like(v.title.clone())
+}
+
+/// A clip much shorter than its song, or much longer: only one that says it is the clip, on the artist's own channel.
+fn far_off(song: &Track, v: &Track) -> bool {
+    song.dur > 0.0 && v.dur > 0.0 && (song.dur - v.dur > 20.0 || v.dur - song.dur > 180.0)
+}
+
+/// Nothing in this title but the song, its artists and the name of the channel ("米津玄師 Kenshi Yonezu - Lemon").
+fn only_names(song: &Track, title: &str, channel: &str) -> bool {
+    let known = fold_words(&format!("{} {} {channel}", song.title, song.artist));
+    fold_words(title).iter().all(|w| known.contains(w))
 }
 
 /// The clip chosen for a song. `own`: it is on the artist's own channel (only then may a clip of the song's very length
@@ -1081,7 +1547,7 @@ fn same_word(a: &str, b: &str) -> bool {
 fn says_official_video(title: &str) -> bool {
     let w = fold_words(title);
     let has = |x: &str| w.iter().any(|y| y == x);
-    (has("official") || has("officiel") || has("oficial")) && CLIP_SAYS_CLIP.iter().any(|c| has(c))
+    (has("official") || has("officiel") || has("oficial")) && says_clip(&w)
 }
 
 /// One of the song's artists is named in the title, whole.
@@ -1141,12 +1607,12 @@ fn clip_verdict(song: &Track, title: &str, channel: &str) -> Option<(bool, bool)
         return None;
     }
     let have = fold_words(title);
-    let want = fold_words(&bare_title(&plain_title(&song.title)));
+    let want = fold_words(&clip_title(&song.title));
     if want.is_empty() || (want.iter().filter(|w| have.iter().any(|h| same_word(w, h))).count() as f64) < want.len() as f64 * 0.75 {
         return None;
     }
     let own = own_channel(channel, song);
-    let says = have.iter().any(|w| CLIP_SAYS_CLIP.contains(&w.as_str())) || (have.contains(&"official".to_string()) && !have.contains(&"audio".to_string()));
+    let says = says_clip(&have) || (have.contains(&"official".to_string()) && !have.contains(&"audio".to_string()));
     let named = song.artist.split([',', '&']).any(|a| {
         let a = fold_words(a);
         !a.is_empty() && a.iter().all(|w| have.contains(w))
@@ -1194,7 +1660,9 @@ pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
             });
         }
     }
-    let q = format!("{} {}", t.artist.split(',').next().unwrap_or(""), bare_title(&plain_title(&t.title)));
+    let who = t.artist.split(',').next().unwrap_or("").trim();
+    let name = clip_title(&t.title);
+    let q = format!("{who} {name}");
     match clip_search(q.trim()) {
         Ok(f) => found.extend(f.into_iter().take(6)),
         Err(e) => {
@@ -1207,8 +1675,9 @@ pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
         return Ok(Some(pick));
     }
     // nothing: asked again in the words a clip's title uses (a failed second search is no reason to forget the first)
-    let again = format!("{} official video", q.trim());
-    let more: Vec<ClipCandidate> = match clip_search(&again) {
+    let again = format!("{who} {} official video", two_alphabets(&name).map_or(name, |(latin, _)| latin));
+    let again = again.trim();
+    let more: Vec<ClipCandidate> = match clip_search(again) {
         Ok(f) => f.into_iter().take(8).filter(|c| !seen.contains(&c.v.key)).collect(),
         Err(e) => {
             crate::clip::log(format!("clip: video search {again:?} failed: {e}"));
@@ -1219,12 +1688,13 @@ pub fn find_clip(t: &Track) -> Result<Option<ClipPick>, String> {
         return Ok(None);
     }
     crate::clip::log(format!("clip: asked again as {again:?}"));
-    // (this search brings more of what is around a song: only a title that says it is the clip is taken)
+    // (this search brings more of what is around a song: only a title that says it is the clip is taken, or an
+    // official video whose title is nothing but the artist and the song)
     judge_clips(t, &artists, &more, true)
 }
 
 /// The clip among these videos, if one of them is it. `artists`: the artist pages of the song itself, when known.
-/// `said`: only a video whose real title says it is the clip (not a bare "Artist - Title" on the artist's channel).
+/// `said`: only a video whose real title says it is the clip, or holds nothing but the artist and the song.
 fn judge_clips(t: &Track, artists: &[String], found: &[ClipCandidate], said: bool) -> Result<Option<ClipPick>, String> {
     // by the song's own artist: the same artist page when both are known (a page that reposts songs links to itself),
     // or the very same name (YouTube Music sometimes has two pages for one artist), or an artist the song's title
@@ -1279,21 +1749,22 @@ fn judge_clips(t: &Track, artists: &[String], found: &[ClipCandidate], said: boo
         let verdict = clip_verdict(t, &title, &channel);
         crate::clip::log(format!("clip: {} is {title:?} on {channel:?}: {verdict:?}", c.v.key));
         if c.kind == UGC {
-            // a plain upload is taken on the artist's own channel (by YouTube's own word), or, on someone else's, when
-            // its real title says it is the official video, names the artist, and YouTube has verified that channel
-            let own = matches!(verdict, Some((true, _)));
-            let trusted = !own && matches!(verdict, Some((false, true))) && says_official_video(&title) && names_an_artist(&title, t) && {
-                let verified = channel_verified(&c.v)?;
-                crate::clip::log(format!("clip: {} on a channel YouTube has verified: {verified}", c.v.key));
-                verified
+            let verified = || {
+                let yes = channel_verified(&c.v)?;
+                crate::clip::log(format!("clip: {} on a channel YouTube has verified: {yes}", c.v.key));
+                Ok(yes)
             };
-            if !(own || trusted) {
+            if !upload_taken(t, &title, &c.v.artist, verdict, verified)? {
                 continue;
             }
         }
+        if far_off(t, &c.v) && verdict != Some((true, true)) {
+            continue;
+        }
+        let exact = || c.kind == OMV && only_names(t, &title, &channel);
         match verdict {
             Some((own, true)) => return Ok(Some(ClipPick { v: c.v.clone(), own })),
-            Some((own, false)) if plain.is_none() && !said => plain = Some(ClipPick { v: c.v.clone(), own }),
+            Some((own, false)) if plain.is_none() && (!said || exact()) => plain = Some(ClipPick { v: c.v.clone(), own }),
             _ => {}
         }
     }
@@ -1311,14 +1782,15 @@ fn clip_memo(t: &Track) -> Option<PathBuf> {
 const CLIP_NONE_DAYS: u64 = 3;
 
 /// The mark of what the clip files say now: memos and offsets written before it (1.5.0 trusted any "official" video
-/// YouTube Music listed, lyric videos and reposts included) are not trusted, the song is looked at again.
-const CLIP_MARK: &str = "c2";
+/// YouTube Music listed, lyric videos and reposts included; until 2.3.1, one from a fan's channel could pass) are not
+/// trusted, the song is looked at again.
+const CLIP_MARK: &str = "c3";
 
 fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// What the memo says ("c2 <clip id> <seconds> <own channel 0|1>", or "c2 none <when>"): Some(Some(clip)), Some(None)
+/// What the memo says ("c3 <clip id> <seconds> <own channel 0|1>", or "c3 none <when>"): Some(Some(clip)), Some(None)
 /// for "no clip", None when there is nothing (usable) in it.
 fn read_clip_memo(s: &str) -> Option<Option<ClipPick>> {
     let mut p = s.split_whitespace();
@@ -1348,6 +1820,10 @@ fn forget_old_clips(t: &Track) {
 
 /// The official clip of a song: remembered from an earlier search (that search takes a second or so), else searched.
 pub fn clip_of(t: &Track) -> Result<Option<ClipPick>, String> {
+    // (a song that never came out: a clip of that name is another song's)
+    if t.upload.is_some() {
+        return Ok(None);
+    }
     let memo = clip_memo(t);
     let text = memo.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
     if let Some(known) = text.as_deref().and_then(read_clip_memo) {
@@ -1424,7 +1900,7 @@ pub fn clip_path(t: &Track, clip_id: &str, height: u32) -> PathBuf {
     cache_dir().join(format!("{}.clip.{height}.mp4", clip_name(t, clip_id)))
 }
 
-/// The offsets as kept in the cache: "c2 <clip id> none", or "c2 <clip id> <from>:<offset> …".
+/// The offsets as kept in the cache: "c3 <clip id> none", or "c3 <clip id> <from>:<offset> …".
 fn write_map(id: &str, map: Option<&ClipMap>) -> String {
     match map {
         None => format!("{CLIP_MARK} {id} none"),
@@ -1548,11 +2024,9 @@ pub fn to_file(id: &str, want: Want, file: &Path) -> Result<(), String> {
         Want::Sound => vec!["-f".into(), "140/bestaudio[ext=m4a]".into()],
         Want::Picture(h) => clip_format(h).into(),
     };
-    let mut last = String::new();
-    for run in 0..RUNS {
-        // (refused once as the visitor known: yt-dlp draws its own)
-        let mut c = if run == 0 { cmd_youtube() } else { cmd() };
-        let out = c
+    let r = by_ytdlp(&mut |way| {
+        let out = way
+            .cmd()
             .args(&format)
             .args(["--no-part", "--no-mtime", "--force-overwrites", "--fixup", "never", "-o"])
             .arg(file)
@@ -1565,14 +2039,17 @@ pub fn to_file(id: &str, want: Want, file: &Path) -> Result<(), String> {
         if out.status.success() && file.is_file() {
             return Ok(());
         }
-        let err = String::from_utf8_lossy(&out.stderr);
-        last = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp failed").chars().take(200).collect();
-        if !refusal(&err) {
-            break;
-        }
+        Err(error_line(&String::from_utf8_lossy(&out.stderr)))
+    });
+    if r.is_err() {
+        let _ = std::fs::remove_file(file);
     }
-    let _ = std::fs::remove_file(file);
-    Err(last)
+    r
+}
+
+/// What yt-dlp says went wrong.
+fn error_line(err: &str) -> String {
+    err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp failed").replace("ERROR: ", "").chars().take(200).collect()
 }
 
 /// Fetches the music video `pick` of the song `t` (picture only, H.264 when there is one, at most `height` lines) into
@@ -1921,7 +2398,8 @@ fn find_addr(id: &str) -> Option<Addr> {
         Ok(at) => return Some(Addr { until: lasts(&at.url, unix_now())?, at: broken(at) }),
         Err(e) => crate::clip::log(format!("direct address of {id}: {e:?}")),
     }
-    if !have_ytdlp() {
+    // (while only the script's way plays, an address found the plain way would be refused)
+    if !have_ytdlp() || worked_lately() == Some(true) || direct::refuses_all() {
         return None;
     }
     // (asked for a song that may never be played: below the normal priority, the song that plays comes first)
@@ -2002,8 +2480,13 @@ fn found_ahead(id: &str) -> Option<direct::Sound> {
 }
 
 /// A direct download failed for good: the addresses found with it are forgotten, and after a few of them in a row,
-/// yt-dlp alone for a while.
+/// yt-dlp alone for a while. Not when the network was away: it says nothing of the way, which is the quickest once it
+/// is back (and the only one when yt-dlp is not there).
 fn direct_failed(why: &str) {
+    if !why.starts_with("HTTP ") && !youtube_answers() {
+        crate::clip::log(format!("direct sound download failed ({why}): no network"));
+        return;
+    }
     let mut a = ahead();
     a.addrs.clear();
     a.failures += 1;
@@ -2221,11 +2704,15 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
     let stop = Arc::new(AtomicBool::new(false));
     let opened = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
+    let said = Arc::new(Mutex::new(String::new()));
     {
-        let (g, state, stop, opened, ended) = (g.clone(), state.clone(), stop.clone(), opened.clone(), ended.clone());
+        let (g, state, stop, opened, ended, said) = (g.clone(), state.clone(), stop.clone(), opened.clone(), ended.clone(), said.clone());
         let (file, marker, name, id) = (file.to_path_buf(), marker.to_path_buf(), name.to_string(), id.to_string());
         std::thread::spawn(move || {
             let r = download_direct(from, &file, &stop, &opened, &mut |cur, at| another(&id, Want::Sound, cur, at));
+            if let Err(e) = &r {
+                said.lock().unwrap_or_else(|e| e.into_inner()).clone_from(e);
+            }
             ended.store(true, Ordering::Release);
             let owner = match &r {
                 Ok(()) => state.compare_exchange(WAITING, HANDED, Ordering::AcqRel, Ordering::Acquire).unwrap_or_else(|s| s),
@@ -2246,10 +2733,12 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
                     g.done.store(true, Ordering::Release);
                 }
                 Err(e) => {
-                    direct_failed(&e);
                     g.failed.store(true, Ordering::Release);
                     let _ = std::fs::remove_file(&file);
                     let _ = std::fs::remove_file(&marker);
+                    unregister(&name, &g);
+                    // (may ask YouTube whether it is there)
+                    direct_failed(&e);
                 }
             }
             unregister(&name, &g);
@@ -2260,7 +2749,7 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
     let why = loop {
         let s = state.load(Ordering::Acquire);
         if s == FAILED_EARLY {
-            break "refused";
+            break said.lock().unwrap_or_else(|e| e.into_inner()).clone();
         }
         let enough = g.done.load(Ordering::Acquire) || std::fs::metadata(file).is_ok_and(|m| m.len() >= FIRST_BYTES);
         if enough && (s == HANDED || state.compare_exchange(WAITING, HANDED, Ordering::AcqRel, Ordering::Acquire).is_ok()) {
@@ -2271,7 +2760,7 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
         let patience = if std::fs::metadata(file).is_ok_and(|m| m.len() > 0) { 40 } else { 8 };
         if start.elapsed() > Duration::from_secs(patience) && state.compare_exchange(WAITING, ABANDONED, Ordering::AcqRel, Ordering::Acquire).is_ok() {
             stop.store(true, Ordering::Release);
-            break "too slow";
+            break "too slow".into();
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -2280,15 +2769,17 @@ fn fetch_direct(id: &str, name: &str, file: &Path, marker: &Path, g: &Arc<Growth
     while opened.load(Ordering::Acquire) && !ended.load(Ordering::Acquire) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
-    direct_failed(why);
+    direct_failed(&why);
     None
 }
 
 /// Nothing to fetch a song with yet (the window offers yt-dlp).
 pub const NO_YTDLP: &str = "yt-dlp missing";
 
+const TOO_SLOW: &str = "timed out";
+
 /// Starts yt-dlp on a song and waits for its first bytes (or its end, or its error).
-fn first_run(mut c: Command, format: &str, url: &str, file: &Path) -> Result<std::process::Child, String> {
+fn first_run(mut c: Command, format: &str, url: &str, file: &Path, patience: Duration) -> Result<std::process::Child, String> {
     let mut child = c
         // no "fixup": the player reads YouTube's stream format as it is, and keeps the file open while it plays
         .args(["-f", format, "--no-part", "--no-mtime", "--no-continue", "--force-overwrites", "--fixup", "never", "-o"])
@@ -2313,12 +2804,12 @@ fn first_run(mut c: Command, format: &str, url: &str, file: &Path) -> Result<std
                 use std::io::Read;
                 let _ = e.read_to_string(&mut err);
             }
-            let line = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("yt-dlp failed").replace("ERROR: ", "");
-            return Err(line.chars().take(200).collect());
+            return Err(error_line(&err));
         }
-        if start.elapsed() > Duration::from_secs(40) {
+        if start.elapsed() > patience {
             let _ = child.kill();
-            return Err("timed out".into());
+            let _ = child.wait();
+            return Err(TOO_SLOW.into());
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -2355,7 +2846,8 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
         }
         if let Some(g) = r.get(&name).cloned() {
             drop(r);
-            return first_bytes(&file, g, Duration::from_secs(40));
+            // (it always ends, well or not; a song on its way by the longest road is not a failure)
+            return first_bytes(&file, g, Duration::from_secs(240));
         }
         let g = Arc::new(Growth::default());
         r.insert(name.clone(), g.clone());
@@ -2378,37 +2870,46 @@ pub fn fetch(t: &Track) -> Result<(PathBuf, Arc<Growth>), String> {
         let _ = std::fs::remove_file(&marker);
         return give_up(NO_YTDLP.into());
     }
-    // yt-dlp, again when YouTube refuses the visitor it drew
-    let mut last = String::new();
-    let mut child = None;
-    for run in 0..RUNS {
+    let mut run = |way: Way| {
         let _ = std::fs::remove_file(&file);
         let _ = std::fs::write(&marker, b"");
-        let c = if run == 0 && t.yt.is_some() { cmd_youtube() } else { cmd() };
-        match first_run(c, format, &url, &file) {
-            Ok(c) => {
-                child = Some(c);
-                break;
-            }
-            Err(e) => {
-                crate::clip::log(format!("yt-dlp for {name}, run {run}: {e}"));
-                last = e;
-                if t.yt.is_none() || !refusal(&last) {
-                    break;
-                }
-            }
+        let asked = Instant::now();
+        let r = first_run(way.cmd(), format, &url, &file, way.patience());
+        crate::clip::log(format!(
+            "yt-dlp for {name}, {way:?}: {} in {:.1}s",
+            r.as_ref().map_or_else(String::as_str, |_| "first bytes"),
+            asked.elapsed().as_secs_f64()
+        ));
+        r.map(|c| (c, way))
+    };
+    let (mut child, way) = match if t.yt.is_some() { by_ytdlp(&mut run) } else { run(Way::Own) } {
+        Ok(x) => x,
+        Err(e) => {
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(&marker);
+            return give_up(e);
         }
-    }
-    let Some(mut child) = child else {
-        let _ = std::fs::remove_file(&file);
-        let _ = std::fs::remove_file(&marker);
-        return give_up(last);
     };
     // the rest arrives while the song plays
     let g2 = g.clone();
     let f2 = file.clone();
+    let youtube = t.yt.is_some();
     std::thread::spawn(move || {
+        // (its words are read to the end: a full pipe would stop it)
+        let mut err = Vec::new();
+        if let Some(mut e) = child.stderr.take() {
+            use std::io::Read;
+            let _ = e.read_to_end(&mut err);
+        }
         let ok = child.wait().is_ok_and(|s| s.success()) && f2.is_file();
+        if !ok {
+            let e = error_line(&String::from_utf8_lossy(&err));
+            crate::clip::log(format!("yt-dlp for {name}, {way:?}: stopped on the way: {e}"));
+            // YouTube serves the first megabyte, then refuses: the same way would stop there again
+            if youtube && refusal(&e) {
+                worked(!matches!(way, Way::Script(_)), Instant::now());
+            }
+        }
         if ok {
             let _ = std::fs::remove_file(&marker);
             g2.done.store(true, Ordering::Release);
@@ -2852,13 +3353,16 @@ mod tests {
         assert!(clip_ok(&song, &talk, "MUSIC_VIDEO_TYPE_OMV") && !clip_ok(&song, &talk, "MUSIC_VIDEO_TYPE_UGC"));
         let lyric = t("yt:v2", "Night Drive (Lyric Video)", "The Tin Boats", "", 200.0, false);
         assert!(!clip_ok(&song, &lyric, "MUSIC_VIDEO_TYPE_OMV"));
-        // longer for its scenes: up to three minutes (its sound will say where the song is in it)
+        // longer for its scenes (its sound will say where the song is in it)
         let scenes = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 290.0, false);
         assert!(clip_ok(&song, &scenes, "MUSIC_VIDEO_TYPE_OMV"));
         let long = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 390.0, false);
-        assert!(!clip_ok(&song, &long, "MUSIC_VIDEO_TYPE_OMV"));
+        assert!(clip_ok(&song, &long, "MUSIC_VIDEO_TYPE_OMV") && far_off(&song, &long) && !far_off(&song, &scenes));
+        assert!(!clip_ok(&song, &Track { dur: 690.0, ..long.clone() }, "MUSIC_VIDEO_TYPE_OMV"), "a film");
         let short = t("yt:v3", "Night Drive (Official Video)", "The Tin Boats", "", 170.0, false);
-        assert!(!clip_ok(&song, &short, "MUSIC_VIDEO_TYPE_OMV"));
+        assert!(clip_ok(&song, &short, "MUSIC_VIDEO_TYPE_OMV") && far_off(&song, &short));
+        assert!(!clip_ok(&song, &short, "MUSIC_VIDEO_TYPE_UGC"));
+        assert!(!clip_ok(&song, &Track { dur: 140.0, ..short.clone() }, "MUSIC_VIDEO_TYPE_OMV"), "half of it");
         let other = t("yt:v4", "Morning Walk (Official Video)", "The Tin Boats", "", 200.0, false);
         assert!(!clip_ok(&song, &other, "MUSIC_VIDEO_TYPE_OMV"));
         // what YouTube Music also calls official: the song with its cover, its instrumental
@@ -2869,6 +3373,61 @@ mod tests {
         // unless the song is that version itself
         let live = t("yt:a2", "Night Drive (Live)", "The Tin Boats", "", 200.0, false);
         assert!(clip_ok(&live, &t("yt:v7", "Night Drive (Live) [Official Video]", "The Tin Boats", "", 205.0, false), "MUSIC_VIDEO_TYPE_OMV"));
+    }
+
+    /// The names a song and its clip bear (measured on 60 real songs on 2026-12-29).
+    #[test]
+    fn the_name_a_clip_bears() {
+        for (title, name) in [
+            ("Alors on danse (Radio Edit)", "Alors on danse"),
+            ("Dreams (2004 Remaster)", "Dreams"),
+            ("Dreams - 2004 Remaster", "Dreams"),
+            ("L'aventurier (2020 Mix)", "L'aventurier"),
+            ("MALAMENTE (Cap.1: Augurio)", "MALAMENTE"),
+            ("Hips Don't Lie (feat. Wyclef Jean)", "Hips Don't Lie"),
+            ("Hey Jude (Remastered 2015)", "Hey Jude"),
+            ("Song (Radio Edit) (feat. Someone)", "Song"),
+            // another recording stays one
+            ("Night Drive (Live)", "Night Drive (Live)"),
+            ("Night Drive (Kettle Remix)", "Night Drive (Kettle Remix)"),
+            ("Night Drive (Part 2)", "Night Drive (Part 2)"),
+            ("Night Drive (2)", "Night Drive (2)"),
+            // nothing left: the title as it is
+            ("(Interlude)", "(Interlude)"),
+            ("(Harbour)", "(Harbour)"),
+            // "Artist - Title" is not a title and its edition
+            ("The Tin Boats - Night Drive", "The Tin Boats - Night Drive"),
+        ] {
+            assert_eq!(clip_title(title), name, "{title}");
+        }
+        assert_eq!(two_alphabets("神메뉴 God’s Menu"), Some(("God’s Menu".into(), "神메뉴".into())));
+        assert_eq!((two_alphabets("アイドル"), two_alphabets("Été 2023")), (None, None));
+        let omv = "MUSIC_VIDEO_TYPE_OMV";
+        // listed under one of its two names, and that one only
+        let menu = t("yt:a1", "神메뉴 God’s Menu", "Stray Kids", "", 168.0, false);
+        assert!(clip_ok(&menu, &t("yt:v1", "神메뉴", "Stray Kids", "", 187.0, false), omv));
+        assert!(!clip_ok(&menu, &t("yt:v1", "神 other", "Stray Kids", "", 187.0, false), omv));
+        assert_eq!(clip_verdict(&menu, "Stray Kids \"神메뉴(God's Menu)\" M/V", "JYP Entertainment JYPEntertainment"), Some((false, true)));
+        // an edition of the song, the clip of the song
+        let edit = t("yt:a1", "Alors on danse (Radio Edit)", "Stromae", "", 208.0, false);
+        assert!(clip_ok(&edit, &t("yt:v1", "Alors on danse", "Stromae", "", 235.0, false), omv));
+        assert_eq!(clip_verdict(&edit, "Stromae - Alors on danse (Official Video)", "StromaeVEVO StromaeVEVO"), Some((true, true)));
+        let remix = t("yt:a1", "Night Drive (Kettle Remix)", "The Tin Boats", "", 208.0, false);
+        assert_eq!(clip_verdict(&remix, "The Tin Boats - Night Drive (Official Video)", "The Tin Boats"), None);
+        // around a song: a dance practice, a festival, a session, its second part
+        let song = t("yt:a1", "Night Drive", "The Tin Boats", "", 200.0, false);
+        for bad in [
+            "[CHOREOGRAPHY] The Tin Boats 'Night Drive' Dance Practice",
+            "The Tin Boats 'Night Drive' @ Harbour Festival",
+            "The Tin Boats - Night Drive (Garage Session)",
+            "The Tin Boats - Night Drive Pt. 2 (Official Video)",
+        ] {
+            assert_eq!(clip_verdict(&song, bad, "The Tin Boats"), None, "{bad}");
+        }
+        // nothing but names
+        let lemon = t("yt:a1", "Lemon", "Kenshi Yonezu", "", 257.0, false);
+        assert!(only_names(&lemon, "米津玄師  Kenshi Yonezu  - Lemon", "Kenshi Yonezu  米津玄師 KenshiYonezu"));
+        assert!(!only_names(&lemon, "Kenshi Yonezu - Lemon at the Arena", "Kenshi Yonezu"));
     }
 
     /// The real thing, from yt-dlp's release (24 MB): `cargo test -p plume-music folder_build -- --ignored`.
@@ -2956,6 +3515,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_copy_of_an_artists_channel() {
+        assert!(says_vevo("Tin BoatsVEVO") && says_vevo("Tin Boats Vevo") && !says_vevo("Tin Boats"));
+        let song = t("yt:a1", "Night Drive", "The Lamps, Tin Boats", "", 166.0, false);
+        // (channel, its handle, title, YouTube has verified it: None when it must not even be asked) -> taken
+        for (channel, handle, title, verified, taken) in [
+            ("Tin Boats", "tinboats", "Tin Boats - Night Drive", None, true),
+            // a fan's channel: its handle holds the name, its title says "official"
+            ("Boats_TB", "Tin_boatsfans", "Tin Boats & The Lamps Night Drive Video Oficial", Some(false), false),
+            ("Tin Boats Fans", "tbfans", "Tin Boats - Night Drive", None, false),
+            // a false VEVO: a real one's videos are not plain uploads
+            ("Tin BoatsVEVO", "tinboatsvevo7320", "Tin Boats - Night Drive (Official Music Video)", Some(false), false),
+            ("Tin BoatsVEVO", "tinboatsvevo", "Tin Boats - Night Drive (Official Music Video)", Some(true), true),
+            // a label
+            ("Harbour Records", "harbour", "Tin Boats - Night Drive (Official Video)", Some(true), true),
+            ("Harbour Records", "harbour", "Tin Boats - Night Drive (Official Video)", Some(false), false),
+        ] {
+            let verdict = clip_verdict(&song, title, &format!("{channel} {handle}"));
+            let got = upload_taken(&song, title, channel, verdict, || Ok(verified.expect(channel)));
+            assert_eq!(got, Ok(taken), "{channel} / {title}");
+        }
+    }
+
     /// The real thing, on real songs (network): which clip each song of a library gets, and why not.
     /// `PLUME_CLIP_SURVEY=<library.json> [PLUME_CLIP_SURVEY_MAX=40] [PLUME_MUSIC_CLIP_LOG=<file>] cargo test -p
     /// plume-music clip_survey -- --ignored --nocapture`. Only reads the library; writes no memo.
@@ -2997,11 +3579,11 @@ mod tests {
 
     #[test]
     fn remembers_clip_searches() {
-        let c = read_clip_memo("c2 dQw4w9WgXcQ 213.0 1").expect("known").expect("a clip");
+        let c = read_clip_memo("c3 dQw4w9WgXcQ 213.0 1").expect("known").expect("a clip");
         assert_eq!((c.v.yt.as_deref(), c.v.dur, c.own), (Some("dQw4w9WgXcQ"), 213.0, true));
         // "no clip" is trusted for a while, then searched again
-        assert!(matches!(read_clip_memo(&format!("c2 none {}", unix_now() - 86400)), Some(None)));
-        assert!(read_clip_memo(&format!("c2 none {}", unix_now() - (CLIP_NONE_DAYS + 1) * 86400)).is_none());
+        assert!(matches!(read_clip_memo(&format!("c3 none {}", unix_now() - 86400)), Some(None)));
+        assert!(read_clip_memo(&format!("c3 none {}", unix_now() - (CLIP_NONE_DAYS + 1) * 86400)).is_none());
         assert!(read_clip_memo("").is_none() && read_clip_memo("abc").is_none());
         // what 1.5.0 wrote (it took lyric videos and reposts too) is not trusted
         assert!(read_clip_memo("dQw4w9WgXcQ 213.0").is_none());
@@ -3091,6 +3673,122 @@ mod tests {
             };
             println!("{q}\t{}\t{:?}\t{:?}\t{:.0}s\t=> {shown}", t.key, t.title, t.artist, t.dur);
         }
+    }
+}
+
+/// The ways of yt-dlp, one after the other.
+#[cfg(test)]
+mod way_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    const NO: &str = "unable to download video data: HTTP Error 403: Forbidden";
+    const BOT: &str = "[youtube] abc: Sign in to confirm you’re not a bot. Use --cookies";
+
+    /// What `through` tried, and what came of it: `says` answers for each way.
+    fn tried(
+        script: bool,
+        first: bool,
+        sure: bool,
+        online: bool,
+        newer: bool,
+        says: impl Fn(Way, bool) -> Result<u8, &'static str>,
+    ) -> (Vec<Way>, Result<u8, String>) {
+        let (renewed, ways) = (std::cell::Cell::new(false), RefCell::new(Vec::new()));
+        let renew = || {
+            renewed.set(newer);
+            newer
+        };
+        let m = Means { script, first, sure, online: &|| online, renew: &renew };
+        let r = through(&m, &mut |w| {
+            ways.borrow_mut().push(w);
+            says(w, renewed.get()).map_err(String::from)
+        });
+        (ways.into_inner(), r)
+    }
+
+    #[test]
+    fn a_refused_way_gives_place_to_the_next() {
+        use Way::*;
+        let refused = || Err(crate::i18n::tr(REFUSED).to_string());
+        // as usual: one run
+        assert_eq!(tried(true, false, false, true, false, |_, _| Ok(1)), (vec![Known], Ok(1)));
+        // a visitor refused, then an address of the newer kind
+        assert_eq!(tried(true, false, false, true, false, |w, _| if w == Own { Ok(1) } else { Err(NO) }), (vec![Known, Own], Ok(1)));
+        assert_eq!(tried(true, false, false, true, false, |w, _| if w == V4 { Ok(1) } else { Err(BOT) }), (vec![Known, Own, V4], Ok(1)));
+        // the player itself refused: the script's way, by IPv4 since that one was answered
+        assert_eq!(
+            tried(true, false, true, true, false, |w, _| if matches!(w, Script(_)) { Ok(1) } else { Err(NO) }),
+            (vec![Known, Own, V4, Script(true)], Ok(1))
+        );
+        // yt-dlp reads YouTube wrongly: no other visitor would help
+        let unreadable = "[youtube] abc: Requested format is not available. Use --list-formats";
+        assert_eq!(
+            tried(true, false, true, true, false, |w, _| if matches!(w, Script(_)) { Ok(1) } else { Err(unreadable) }),
+            (vec![Known, Script(false)], Ok(1))
+        );
+        // it worked last time: first; and the plain ways are still there behind it
+        assert_eq!(tried(true, true, false, true, false, |_, _| Ok(1)), (vec![Script(false)], Ok(1)));
+        assert_eq!(tried(true, true, false, true, false, |w, _| if w == Known { Ok(1) } else { Err(NO) }), (vec![Script(false), Known], Ok(1)));
+        // without the runtime: as before it existed
+        assert_eq!(tried(false, true, false, true, false, |_, _| Err(NO)), (vec![Known, Own, V4], refused()));
+        // everything refused: a newer yt-dlp, once more
+        assert_eq!(tried(true, false, false, true, false, |_, _| Err(NO)), (vec![Known, Own, V4, Script(true)], refused()));
+        assert_eq!(
+            tried(true, false, false, true, true, |w, new| if new && w == Own { Ok(1) } else { Err(NO) }),
+            (vec![Known, Own, V4, Script(true), Own], Ok(1))
+        );
+    }
+
+    #[test]
+    fn the_song_the_network_and_the_disk_are_not_refusals() {
+        use Way::*;
+        let words = |w: &'static str| Err(crate::i18n::tr(w).to_string());
+        let age = "[youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users.";
+        assert_eq!(tried(true, false, false, true, true, |_, _| Err(age)), (vec![Known], words(ADULTS)));
+        let there = "[youtube] abc: The uploader has not made this video available in your country";
+        assert_eq!(tried(true, false, false, true, true, |_, _| Err(there)), (vec![Known], words(ELSEWHERE)));
+        // "unavailable": the song when this way gives others, else asked otherwise first
+        let gone = "[youtube] abc: This video is unavailable";
+        assert_eq!(tried(true, false, true, true, true, |_, _| Err(gone)), (vec![Known], words(GONE)));
+        assert_eq!(tried(true, false, false, true, false, |_, _| Err(gone)), (vec![Known, Script(false)], words(GONE)));
+        assert_eq!(tried(false, false, false, true, false, |_, _| Err(gone)), (vec![Known], words(GONE)));
+        assert_eq!(tried(true, false, false, true, false, |w, _| if w == Known { Err(gone) } else { Ok(1) }), (vec![Known, Script(false)], Ok(1)));
+        // no network, no room, too slow: said as it is, nothing else tried
+        let away = "unable to download webpage: getaddrinfo failed";
+        assert_eq!(tried(true, false, false, false, true, |_, _| Err(away)), (vec![Known], Err(away.into())));
+        let full = "unable to write data: [Errno 28] No space left on device";
+        assert_eq!(tried(true, false, false, true, true, |_, _| Err(full)), (vec![Known], Err(full.into())));
+        assert_eq!(tried(true, false, false, true, true, |_, _| Err(TOO_SLOW)), (vec![Known], Err(TOO_SLOW.into())));
+    }
+
+    #[test]
+    fn a_way_cut_meanwhile_is_not_believed_again() {
+        let began = Instant::now();
+        std::thread::sleep(Duration::from_millis(5));
+        let cut = Some((true, Instant::now()));
+        // the next song, asked before the cut, had its first moments by the way that was cut
+        assert!(known_since(cut, false, began).0);
+        // asked after it: what it says counts
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(!known_since(cut, false, Instant::now()).0);
+        assert!(!known_since(None, false, began).0);
+    }
+
+    #[test]
+    fn what_yt_dlp_is_asked() {
+        let args = |w: Way| w.cmd().get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let has = |w: Way, a: &str| args(w).iter().any(|x| x == a);
+        assert!(
+            !has(Way::Own, "--force-ipv4")
+                && has(Way::V4, "--force-ipv4")
+                && has(Way::Script(true), "--force-ipv4")
+                && !has(Way::Script(false), "--force-ipv4")
+        );
+        let script = args(Way::Script(false));
+        let at = script.iter().position(|a| a == "--js-runtimes").unwrap();
+        assert!(script[at + 1].starts_with("quickjs:") && script[at + 1].ends_with(r"\qjs.exe"), "{script:?}");
+        assert!(!has(Way::V4, "--js-runtimes"));
     }
 }
 

@@ -156,5 +156,13 @@
  "153": "Os programas guardam aqui suas configurações e dados: um deles pode perder os seus.",
  "154": "O OneDrive também o remove dos seus outros dispositivos.",
  "155": "Enviar para a Lixeira?",
- "156": "Enviar"
+ "156": "Enviar",
+ "158": "O OneDrive também remove os arquivos dele dos seus outros dispositivos.",
+ "159": "Os arquivos são excluídos definitivamente: a Lixeira desta conta não é a sua.",
+ "160": "Esta janela tem os direitos de outra conta: ela só limpa os arquivos do próprio Windows. Para limpar os seus, feche-a e abra o Plume Clean de novo.",
+ "161": "Nunca sugerir",
+ "162": "Nunca sugerir a pasta",
+ "163": "Nunca sugeridos",
+ "164": "Voltar a sugerir",
+ "165": "“{name}” não será sugerido. A lista fica nas Configurações."
 }

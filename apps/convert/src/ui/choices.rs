@@ -142,6 +142,15 @@ impl App {
                         o.acodec = "opus".into();
                     }
                 }
+                // MOV takes neither these two pictures nor these two sounds
+                if o.container == "mov" {
+                    if matches!(o.vcodec.as_str(), "vp9" | "av1") {
+                        o.vcodec = "h264".into();
+                    }
+                    if matches!(o.acodec.as_str(), "opus" | "flac") {
+                        o.acodec = "aac".into();
+                    }
+                }
             }
             "vcodec" => o.vcodec = VCODEC[i.min(4)].into(),
             "acodec" => o.acodec = ACODEC[i.min(5)].into(),

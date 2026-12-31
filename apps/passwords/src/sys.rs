@@ -14,7 +14,7 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::{HSTRING, PCWSTR},
+    core::{BOOL, HSTRING, PCWSTR},
 };
 
 /// The message the icon sends to the window.
@@ -64,6 +64,28 @@ pub fn tray_add(hwnd: HWND, tip: &str) {
 pub fn tray_remove(hwnd: HWND) {
     unsafe {
         let _ = Shell_NotifyIconW(NIM_DELETE, &data(hwnd, ""));
+    }
+}
+
+/// Windows' "Animation effects" (Settings, Accessibility). In a test build, only PLUME_UI_MOTION=1 asks for them, as in
+/// plume-ui.
+pub fn motion() -> bool {
+    if let Some(v) = std::env::var_os("PLUME_UI_MOTION") {
+        return v != "0";
+    }
+    if cfg!(any(test, feature = "test-hook")) {
+        return false;
+    }
+    let mut on = BOOL(1);
+    let r = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&raw mut on as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    r.is_err() || on.as_bool()
+}
+
+/// This point of the screen shows our window: no other window is over it there.
+pub fn seen(hwnd: HWND, (x, y): (i32, i32)) -> bool {
+    unsafe {
+        let h = WindowFromPoint(POINT { x, y });
+        !h.is_invalid() && GetAncestor(h, GA_ROOT) == hwnd
     }
 }
 

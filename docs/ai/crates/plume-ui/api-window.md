@@ -86,6 +86,8 @@ pub trait Handler: 'static {
 | `timer(id, Option<ms>)` | same as `Cx::timer`, immediate |
 | `bring_to_front()` | restore if minimised, `SetForegroundWindow`. It does not show a hidden window |
 | `rest()` | for a window that was just hidden, maybe for hours: gives its drawing surface, its pictures and its glass back to Windows. Nothing is drawn until the window is shown; the first image makes them again. The graphics card's driver stays loaded. Call it after `ShowWindow(SW_HIDE)`, not from `paint` |
+| `forget_images(&keys)` | pictures the app does without from now on (`Canvas::image` keys), outside `paint`: released, and their memory given back even when the window is minimized or hidden and draws nothing (see `architecture.md`) |
+| `glass_rest()` | no pane of glass is shown any more: the glass's copies and effects, and what Direct2D keeps for them (a hundred megabytes and more), are given back. The next pane makes them again |
 | `ring() -> Option<u64>` | the control the keyboard is on (`parts::key_of` its id), while its ring shows |
 | `ring_off()` | takes that ring away: the app itself moved the keyboard elsewhere (Ctrl+F opened a search field) |
 | `edit_show`, `edit_place`, `edit_hide`, `edit_visible`, `edit_text`, `edit_mask`, `edit_focus`, `edit_set_text` | the text field: `api-edit.md` |

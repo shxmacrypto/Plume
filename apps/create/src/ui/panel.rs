@@ -141,15 +141,7 @@ impl App {
             Sl::Straighten => {
                 if let Some(c) = &mut self.crop {
                     c.angle = v;
-                    // the frame shrinks so no empty corner comes in
-                    let (w, h) = (self.doc.w as f32, self.doc.h as f32);
-                    let (s, co) = v.to_radians().sin_cos();
-                    let (bw, bh) = (w * co.abs() + h * s.abs(), w * s.abs() + h * co.abs());
-                    let k = (w / bw).min(h / bh);
-                    c.cx = w / 2.0;
-                    c.cy = h / 2.0;
-                    c.w = w * k;
-                    c.h = h * k;
+                    c.settle(self.doc.w as f32, self.doc.h as f32);
                 }
             }
             Sl::ExportQuality => {
@@ -308,6 +300,7 @@ impl App {
                 self.set.rulers = !self.set.rulers;
             }
             Tg::Snap => self.set.snap = !self.set.snap,
+            Tg::SeeMask => self.see_mask = !self.see_mask,
             _ => {
                 let ids = self.sel.clone();
                 let mut refit = vec![];
@@ -372,6 +365,7 @@ impl App {
             Sg::SelMode => self.sel_mode = [super::SelMode::Rect, super::SelMode::Ellipse, super::SelMode::Lasso][i.min(2)],
             Sg::CloneMode => self.heal = i == 1,
             Sg::CutMode => self.cut_restore = i == 1,
+            Sg::PaintOn => self.mask_paint = i == 1,
             Sg::NewShape => self.new_shape = [ShapeKind::Rect, ShapeKind::Ellipse, ShapeKind::Line, ShapeKind::Arrow][i.min(3)],
             Sg::Tab => {
                 self.tab = [Tab::Layer, Tab::Adjust, Tab::Looks][i.min(2)];
@@ -391,23 +385,9 @@ impl App {
                 }
             }
             Sg::CropRatio => {
-                let (dw, dh) = (self.doc.w as f32, self.doc.h as f32);
                 if let Some(c) = &mut self.crop {
                     c.ratio = i;
-                    let r = match i {
-                        1 => Some(dw / dh),
-                        2 => Some(1.0),
-                        3 => Some(4.0 / 5.0),
-                        4 => Some(9.0 / 16.0),
-                        5 => Some(16.0 / 9.0),
-                        _ => None,
-                    };
-                    if let Some(r) = r {
-                        // the largest frame of that shape in the current one
-                        let (w, h) = if c.w / c.h > r { (c.h * r, c.h) } else { (c.w, c.w / r) };
-                        c.w = w;
-                        c.h = h;
-                    }
+                    c.settle(self.doc.w as f32, self.doc.h as f32);
                 }
             }
             Sg::ShapeKind | Sg::Weight | Sg::Align => {
@@ -529,6 +509,22 @@ impl App {
             c.text(&size, rect(x, y - 4.0, w, 20.0), Font::Body, p.t2, Align::Left);
             y += 28.0;
             self.pill(c, rect(x, y, w, BTN_H), tr("Change the canvas size…"), false, Hit::Act(super::Act::CanvasSize));
+            y += BTN_H + 8.0;
+            // the two quarter turns side by side, or one under the other where their words are too long for that
+            let turns = [(&icons::TURN_LEFT, tr("Turn left"), false), (&icons::TURN_RIGHT, tr("Turn right"), true)];
+            let half = (w - 8.0) / 2.0;
+            let aside = turns.iter().all(|(icon, name, _)| c.btn_w(&Btn::new(name).icon(icon)) <= half);
+            for (icon, name, right) in turns {
+                let at = if !aside {
+                    rect(x, y, w, BTN_H)
+                } else if right {
+                    rect(x + half + 8.0, y, half, BTN_H)
+                } else {
+                    rect(x, y, half, BTN_H)
+                };
+                self.pill_icon(c, at, icon, name, false, Hit::Act(super::Act::Turn(right)));
+                y += if aside || right { 0.0 } else { BTN_H + 8.0 };
+            }
             y += BTN_H + 16.0;
             return y + self.words(c, x, y, w, tr("Click a layer on the canvas or in the list below to change it."));
         };
@@ -643,12 +639,19 @@ impl App {
                     y += BTN_H + 12.0;
                 }
                 Some(mk) => {
-                    y += self.switch(c, rect(x, y, w, 28.0), tr("Mask on"), mk.on, Tg::MaskOn);
+                    let on = mk.on;
+                    if self.on_mask() && matches!(self.tool, super::Tool::Brush | super::Tool::Eraser) {
+                        y += self.words(c, x, y, w, tr("The brush (B) shows the layer, the eraser (E) hides it."));
+                    } else {
+                        self.pill_icon(c, rect(x, y, w, BTN_H), &icons::BRUSH, tr("Paint the mask"), false, Hit::Act(super::Act::MaskPaint));
+                        y += BTN_H + 10.0;
+                    }
+                    y += self.switch(c, rect(x, y, w, 28.0), tr("See the mask"), self.see_mask, Tg::SeeMask);
+                    y += self.switch(c, rect(x, y, w, 28.0), tr("Mask on"), on, Tg::MaskOn);
                     let half = (w - 8.0) / 2.0;
                     self.pill_icon(c, rect(x, y, half, BTN_H), &icons::INVERT, tr("Invert"), false, Hit::Act(super::Act::MaskInvert));
                     self.pill_icon(c, rect(x + half + 8.0, y, half, BTN_H), &ui_icons::TRASH, tr("Delete"), false, Hit::Act(super::Act::MaskDelete));
                     y += BTN_H + 12.0;
-                    y += self.words(c, x, y, w, tr("Paint on the mask with the Remove background tool (K): Erase hides, Restore shows."));
                 }
             }
         }
@@ -933,9 +936,11 @@ impl App {
     pub fn geo_get(&self, which: u8) -> Option<f32> {
         let f = self.sel_frame()?;
         let text = self.sel.len() == 1 && matches!(self.primary()?.kind, Kind::Text(_));
+        // (the corner seen, of a turned layer too)
+        let b = f.bounds(0.0);
         match which {
-            0 => Some(f.cx - f.w / 2.0),
-            1 => Some(f.cy - f.h / 2.0),
+            0 => Some(b.0),
+            1 => Some(b.1),
             2 => Some(f.w),
             _ => (!text).then_some(f.h),
         }
@@ -946,7 +951,8 @@ impl App {
     pub fn geo_set(&mut self, which: u8, v: f32) {
         let Some(f) = self.sel_frame() else { return };
         let (left, top) = (f.cx - f.w / 2.0, f.cy - f.h / 2.0);
-        let ids: Vec<Id> = self.sel.iter().copied().filter(|id| self.doc.find(*id).is_some_and(|l| !l.locked)).collect();
+        let b = f.bounds(0.0);
+        let ids: Vec<Id> = self.moving_layers().iter().map(|(id, _)| *id).collect();
         if ids.is_empty() || self.geo_get(which).is_none_or(|now| (now - v).abs() < 0.01) {
             return;
         }
@@ -957,8 +963,8 @@ impl App {
             for id in &ids {
                 let Some(l) = d.find_mut(*id) else { continue };
                 match (which, &l.kind) {
-                    (0, _) => l.translate(v - left, 0.0),
-                    (1, _) => l.translate(0.0, v - top),
+                    (0, _) => l.translate(v - b.0, 0.0),
+                    (1, _) => l.translate(0.0, v - b.1),
                     (2, Kind::Text(_)) if one => {
                         l.xf.cx = left + v / 2.0;
                         l.xf.w = v;
@@ -974,7 +980,7 @@ impl App {
                     }
                     _ => {
                         let k = v / if which == 2 { f.w } else { f.h }.max(1e-3);
-                        l.scale_about(left, top, k, k);
+                        l.scale_about(b.0, b.1, k, k);
                     }
                 }
             }

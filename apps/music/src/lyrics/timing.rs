@@ -283,18 +283,18 @@ mod tests {
     }
 
     /// The music video the app already placed in time is the first upload listened to: its ".clip.sync" file, as
-    /// yt.rs writes it ("c2 <clip id> <song time>:<offset> …"), gives its id and offset.
+    /// yt.rs writes it ("c3 <clip id> <song time>:<offset> …"), gives its id and offset.
     #[test]
     fn the_music_video_placed_in_time_is_heard() {
-        assert_eq!(placed("c2 abcDEF12-_x 0.00:1.2500"), Some(("abcDEF12-_x".to_string(), 1.25)));
+        assert_eq!(placed("c3 abcDEF12-_x 0.00:1.2500"), Some(("abcDEF12-_x".to_string(), 1.25)));
         // the same offset all along, in pieces
-        assert_eq!(placed("c2 abcDEF12-_x 0.00:1.2500 80.00:1.2700"), Some(("abcDEF12-_x".to_string(), 1.25)));
+        assert_eq!(placed("c3 abcDEF12-_x 0.00:1.2500 80.00:1.2700"), Some(("abcDEF12-_x".to_string(), 1.25)));
         // a clip whose scenes cut the song (the offset changes): no one offset for all the words
-        assert_eq!(placed("c2 abcDEF12-_x 0.00:1.2500 60.00:9.0000"), None);
+        assert_eq!(placed("c3 abcDEF12-_x 0.00:1.2500 60.00:9.0000"), None);
         // a clip found not to follow the song, a file of an older version, rubbish: none
-        assert_eq!(placed("c2 abcDEF12-_x none"), None);
+        assert_eq!(placed("c3 abcDEF12-_x none"), None);
         assert_eq!(placed("abcDEF12-_x 1.25"), None);
-        assert_eq!(placed("c2 ../../x 0.00:1.0"), None);
+        assert_eq!(placed("c3 ../../x 0.00:1.0"), None);
         assert_eq!(placed(""), None);
     }
 }

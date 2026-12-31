@@ -4,8 +4,8 @@
 use super::{App, CropState, Drag, Field, Hit, SelMode, Tab, Tool, draw};
 use crate::{
     engine::{
-        doc::{Affine, Id, Kind, Layer, Paint, Rgba, ShapeKind, Xf},
-        img::IRect,
+        doc::{Affine, Id, ImageL, Kind, Layer, Paint, Rgba, ShapeKind, Xf},
+        img::{IRect, Img},
         ops,
         paint::{Brush, Stroke, Target},
         project::MAX_CANVAS,
@@ -27,17 +27,11 @@ fn crop_pulled(orig: CropState, h: u8, mx: f32, my: f32, own: f32) -> CropState 
     if h == 9 {
         c.cx = orig.cx + mx * co - my * s;
         c.cy = orig.cy + mx * s + my * co;
+        c.base = (c.cx, c.cy, c.w, c.h);
         return c;
     }
     let (left, right, top, bottom) = (matches!(h, 0 | 6 | 7), matches!(h, 2..=4), matches!(h, 0..=2), matches!(h, 4..=6));
-    let ratio = match orig.ratio {
-        1 => Some(own),
-        2 => Some(1.0),
-        3 => Some(0.8),
-        4 => Some(9.0 / 16.0),
-        5 => Some(16.0 / 9.0),
-        _ => None,
-    };
+    let ratio = CropState::shape(orig.ratio, own, 1.0);
     let most = MAX_CANVAS as f32;
     let pulled = |len: f32, less: bool, more: bool, by: f32| {
         if less {
@@ -77,6 +71,7 @@ fn crop_pulled(orig: CropState, h: u8, mx: f32, my: f32, own: f32) -> CropState 
     c.cy = orig.cy + fx * s + fy * co;
     c.w = w;
     c.h = hh;
+    c.base = (c.cx, c.cy, w, hh);
     c
 }
 
@@ -166,11 +161,19 @@ impl App {
             );
         }
         if !region.is_empty() {
-            let key = (self.ver, s.to_bits(), region, turn.is_some());
+            let veil = self.primary().filter(|l| self.see_mask && l.visible && l.mask.is_some());
+            let key = (self.ver, s.to_bits(), region, turn.is_some(), veil.map(|l| l.id));
             let fresh = self.frame.as_ref().is_some_and(|f| f.key == key && f.rt == self.rt_id);
             if !fresh {
                 let t = Instant::now();
-                let buf = self.renderer.render(&self.doc, s, region);
+                let buf = match veil {
+                    Some(l) => {
+                        let mut d = self.doc.clone();
+                        d.layers.push(mask_veil(l));
+                        self.renderer.render(&d, s, region)
+                    }
+                    None => self.renderer.render(&self.doc, s, region),
+                };
                 let rt = c.target();
                 if let Some(bmp) = draw::bitmap(&rt, region.w as u32, region.h as u32, &buf.to_bgra()) {
                     self.frame = Some(super::Frame { bmp, key, rt: self.rt_id });
@@ -471,7 +474,7 @@ impl App {
     }
 
     /// The layers a move or a transform takes, as they are now (children of a selected group are left to it).
-    fn moving_layers(&self) -> Vec<(Id, Layer)> {
+    pub fn moving_layers(&self) -> Vec<(Id, Layer)> {
         self.sel
             .iter()
             .filter(|id| {
@@ -504,8 +507,7 @@ impl App {
     }
 
     pub fn start_crop(&mut self) {
-        let (w, h) = (self.doc.w as f32, self.doc.h as f32);
-        self.crop = Some(CropState { cx: w / 2.0, cy: h / 2.0, w, h, angle: 0.0, ratio: 0 });
+        self.crop = Some(CropState::whole(self.doc.w as f32, self.doc.h as f32));
         self.selection = None;
     }
 
@@ -523,13 +525,13 @@ impl App {
             }
             return;
         }
-        let mask = self.tool == Tool::Cutout;
+        let mask = self.tool == Tool::Cutout || matches!(self.tool, Tool::Brush | Tool::Eraser) && self.on_mask();
         // the document as it was: a new painting layer or mask made now is part of the stroke (one undo step, and
         // Esc takes it all back)
         let before = self.doc.clone();
         let id = match self.tool {
-            Tool::Brush => self.paint_layer(false),
-            Tool::Cutout => match self.primary().filter(|l| !l.is_group() && !l.locked) {
+            Tool::Brush if !mask => self.paint_layer(false),
+            _ if mask => match self.primary().filter(|l| !l.is_group() && !l.locked) {
                 Some(l) => l.id,
                 None => {
                     self.say(tr("Select a layer first"), cx);
@@ -544,7 +546,11 @@ impl App {
                 }
             },
         };
-        // painting on a mask: give the layer one if it has none
+        // painting on a mask switched off: it is switched on, or nothing would be seen
+        if mask && let Some(m) = self.doc.find_mut(id).and_then(|l| l.mask.as_mut()) {
+            m.on = true;
+        }
+        // ... on a layer that has none: give it one
         if mask && self.doc.find(id).is_some_and(|l| l.mask.is_none()) {
             let (mw, mh) = self.doc.find(id).map(super::mask_size).unwrap_or((1, 1));
             if let Some(l) = self.doc.find_mut(id) {
@@ -564,6 +570,8 @@ impl App {
         };
         let to_px = Self::target_px(l, w, h);
         let brush = match self.tool {
+            Tool::Brush if mask => Brush::Show,
+            Tool::Eraser if mask => Brush::Hide,
             Tool::Brush => Brush::Paint(self.colour),
             Tool::Eraser => Brush::Erase,
             Tool::Cutout => {
@@ -580,7 +588,7 @@ impl App {
                 if self.heal { Brush::Heal(a.0 - b.0, a.1 - b.1) } else { Brush::Clone(a.0 - b.0, a.1 - b.1) }
             }
         };
-        let stroke = Stroke::new(brush, size, hard, if mask { 1.0 } else { op }, target, to_px, sel);
+        let stroke = Stroke::new(brush, size, hard, if self.tool == Tool::Cutout { 1.0 } else { op }, target, to_px, sel);
         self.drag = Some(Drag::Stroke { id, before, stroke: Box::new(stroke), mask });
         self.stroke_to(x, y);
     }
@@ -633,7 +641,9 @@ impl App {
     }
 
     fn bucket(&mut self, x: f32, y: f32, cx: &mut Cx) {
-        let Some(id) = self.doc.pick(x, y) else { return };
+        // (nothing free there: a locked shape, the background of a new design, still takes a colour, as in the panel)
+        let shape = |l: &Layer| matches!(l.kind, Kind::Shape(_));
+        let Some(id) = self.doc.pick(x, y).or_else(|| self.doc.top_at(x, y, &shape)) else { return };
         let Some(l) = self.doc.find(id).cloned() else { return };
         let colour = self.colour;
         match &l.kind {
@@ -721,6 +731,8 @@ impl App {
                         self.guides = s;
                     }
                 }
+                // (a photo at its own size stays on whole pixels, sharp)
+                (dx, dy) = ops::sharp(orig.iter().map(|(_, l)| l), dx, dy);
                 for (id, o) in orig.iter() {
                     let mut l = o.clone();
                     l.translate(dx, dy);
@@ -988,6 +1000,7 @@ impl App {
             Some(Drag::Slider { .. }) => {
                 if let Some(before) = self.field_before.take() {
                     self.doc = before;
+                    self.dirty = self.drag_dirty;
                     self.ver += 1;
                 }
             }
@@ -1003,12 +1016,80 @@ impl App {
     }
 }
 
+/// What a mask hides, as a red veil over the layer's box (small: it is drawn again at each move of the brush).
+fn mask_veil(l: &Layer) -> Layer {
+    const SIDE: u32 = 1024;
+    let mut img = Img::new(1, 1);
+    if let Some(m) = l.mask.as_ref().filter(|m| m.px.w > 0 && m.px.h > 0) {
+        let g = &m.px;
+        let (w, h) = (g.w.min(SIDE), g.h.min(SIDE));
+        img = Img::filled(w, h, [0xe0, 0x20, 0x30, 0]);
+        for (y, row) in img.data.chunks_exact_mut(w as usize * 4).enumerate() {
+            let gy = (y as u64 * g.h as u64 / h as u64) as u32;
+            for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let v = g.get((x as u64 * g.w as u64 / w as u64) as u32, gy);
+                p[3] = ((255 - v) as u32 * 150 / 255) as u8;
+            }
+        }
+    }
+    Layer::new(Id::MAX, "", l.xf, Kind::Image(ImageL { px: Arc::new(img), key: 0 }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn frame(w: f32, h: f32, ratio: usize) -> CropState {
-        CropState { cx: w / 2.0, cy: h / 2.0, w, h, angle: 0.0, ratio }
+        CropState { ratio, ..CropState::whole(w, h) }
+    }
+
+    /// Every ratio is taken in the same frame, however many are tried; turning keeps the one chosen.
+    #[test]
+    fn a_crop_frame_keeps_its_ratio_and_grows_back() {
+        let near = |c: &CropState, w: f32, h: f32| assert!((c.w - w).abs() < 0.1 && (c.h - h).abs() < 0.1, "{c:?}: {w} x {h}");
+        let mut c = CropState::whole(640.0, 480.0);
+        for (ratio, w, h) in [(4, 270.0, 480.0), (5, 640.0, 360.0), (4, 270.0, 480.0), (2, 480.0, 480.0), (1, 640.0, 480.0), (0, 640.0, 480.0)] {
+            c.ratio = ratio;
+            c.settle(640.0, 480.0);
+            near(&c, w, h);
+        }
+        for ratio in 0..6 {
+            c.ratio = ratio;
+            let shape = CropState::shape(ratio, 640.0, 480.0).unwrap_or(640.0 / 480.0);
+            for angle in [-45.0f32, -12.5, 0.3, 10.0, 45.0] {
+                c.angle = angle;
+                c.settle(640.0, 480.0);
+                assert!((c.w / c.h - shape).abs() < 1e-3, "{ratio} {angle}: {c:?}");
+                // its corners are in the picture, and one of them at its edge
+                let (s, co) = angle.to_radians().sin_cos();
+                let (rx, ry) = ((c.w * co.abs() + c.h * s.abs()) / 2.0, (c.w * s.abs() + c.h * co.abs()) / 2.0);
+                assert!(rx <= 320.01 && ry <= 240.01 && (rx > 319.9 || ry > 239.9), "{ratio} {angle}: {rx} {ry}");
+            }
+        }
+        // one made by hand near a side: it stays where it is, and comes back as it was
+        let mut c = crop_pulled(CropState::whole(640.0, 480.0), 7, 400.0, 0.0, 1.0);
+        c.angle = 20.0;
+        c.settle(640.0, 480.0);
+        assert!((c.cx, c.cy) == (520.0, 240.0) && c.w < 240.0, "{c:?}");
+        c.angle = 0.0;
+        c.settle(640.0, 480.0);
+        near(&c, 240.0, 480.0);
+        // one that goes past the picture on purpose is left so
+        let mut c = crop_pulled(CropState::whole(640.0, 480.0), 3, 100.0, 0.0, 1.0);
+        c.angle = 5.0;
+        c.settle(640.0, 480.0);
+        near(&c, 740.0, 480.0);
+        // turned with the picture: 9:16 becomes 16:9, four turns are none
+        let mut c = crop_pulled(CropState::whole(640.0, 480.0), 7, 400.0, 0.0, 1.0);
+        c.ratio = 4;
+        c.settle(640.0, 480.0);
+        let was = c;
+        c.quarter_turn(640.0, 480.0, true);
+        assert_eq!((c.ratio, c.cx, c.cy, c.w, c.h), (5, 240.0, 520.0, was.h, was.w));
+        for (w, h) in [(480.0, 640.0), (640.0, 480.0), (480.0, 640.0)] {
+            c.quarter_turn(w, h, true);
+        }
+        assert_eq!(c, was);
     }
 
     /// Dragged far out, a crop frame stops at the largest canvas; the side opposite the handle has not moved.
@@ -1039,5 +1120,21 @@ mod tests {
         assert_eq!(crop_pulled(frame(400.0, 300.0, 0), 3, -900.0, 0.0, 1.0).w, 8.0);
         let c = crop_pulled(frame(400.0, 300.0, 0), 9, 10.0, -20.0, 1.0);
         assert_eq!((c.cx, c.cy, c.w, c.h), (210.0, 130.0, 400.0, 300.0));
+    }
+
+    /// The veil covers what is hidden, over the layer's own box, and stays small for a large photo.
+    #[test]
+    fn the_veil_of_a_mask() {
+        use crate::engine::{doc::Mask, img::Gray};
+        let mut l = Layer::new(1, "", Xf::new(50.0, 40.0, 100.0, 80.0), Kind::Image(ImageL { px: Arc::new(Img::new(100, 80)), key: 0 }));
+        let mut g = Gray::new(3000, 500, 255);
+        g.data[..3000 * 250].fill(0);
+        l.mask = Some(Mask { px: Arc::new(g), key: 0, on: true });
+        let v = mask_veil(&l);
+        let px = v.image().unwrap();
+        assert_eq!((v.xf, px.w, px.h), (l.xf, 1024, 500));
+        assert_eq!((px.get(1023, 249)[3], px.get(1023, 250)[3]), (150, 0));
+        l.mask = None;
+        assert_eq!(mask_veil(&l).image().unwrap().get(0, 0)[3], 0);
     }
 }

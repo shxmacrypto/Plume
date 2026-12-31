@@ -127,8 +127,12 @@ impl Meter {
     }
 }
 
-/// Measures a whole file (under a second for a song, in a release build). Blocking: call it on a thread.
-pub fn measure(path: &Path) -> Result<Loud, String> {
+/// The answer of a reading stopped because nobody waits for it any more.
+pub const GIVEN_UP: &str = "given up";
+
+/// Reads a whole file: `each` is given every moment of it (the rate, left, right), as the player plays them. At most 30
+/// minutes of a mix. Blocking: call it on a thread. It stops with `GIVEN_UP` as soon as `going` says no.
+pub fn walk(path: &Path, going: impl Fn() -> bool, mut each: impl FnMut(u32, f32, f32)) -> Result<(), String> {
     let mss = MediaSourceStream::new(crate::header::source(File::open(path).map_err(|e| e.to_string())?)?, Default::default());
     let mut hint = Hint::new();
     if let Some(e) = path.extension().and_then(|e| e.to_str()) {
@@ -141,12 +145,14 @@ pub fn measure(path: &Path) -> Result<Loud, String> {
     let track = format.default_track().ok_or("no audio track")?.clone();
     let rate = track.codec_params.sample_rate.filter(|r| crate::header::good_rate(*r)).ok_or("no sample rate")?;
     let mut dec = crate::opus::codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| format!("codec: {e}"))?;
-    let mut meter = Meter::new(rate);
     let mut sbuf: Option<SampleBuffer<f32>> = None;
     // (at most 30 minutes of a mix)
     let most = 1800 * rate as u64;
     let mut done = 0u64;
     while done < most {
+        if !going() {
+            return Err(GIVEN_UP.into());
+        }
         let packet = match format.next_packet() {
             Ok(p) => p,
             Err(SymError::IoError(_)) | Err(SymError::ResetRequired) => break,
@@ -173,11 +179,11 @@ pub fn measure(path: &Path) -> Result<Loud, String> {
         sb.copy_interleaved_ref(decoded);
         // (as the player plays it: mono twice, of more channels the first two)
         for f in sb.samples().chunks_exact(ch).take(frames) {
-            meter.frame(f[0], if ch > 1 { f[1] } else { f[0] });
+            each(rate, f[0], if ch > 1 { f[1] } else { f[0] });
         }
         done += frames as u64;
     }
-    meter.end().ok_or_else(|| "nothing to hear".into())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -230,15 +236,5 @@ mod tests {
         assert_eq!((from_youtube(7.0), from_youtube(-0.2), from_youtube(-3.0)), (Some(-7.0), Some(0.0), None));
         // ReplayGain, 4 dB lower: a song at -10 LUFS has -8 dB, and is lowered by 4 like the others
         assert_eq!((from_replaygain(-8.0), from_replaygain(-2.0), from_replaygain(3.0), from_replaygain(20.0)), (-4.0, 0.0, 3.0, 6.0));
-    }
-
-    /// A real song against YouTube's own figure: PLUME_LOUD_FILES="file|file" (release build for the time).
-    #[test]
-    #[ignore]
-    fn measures_files() {
-        for f in std::env::var("PLUME_LOUD_FILES").unwrap_or_default().split('|').filter(|f| !f.is_empty()) {
-            let t = std::time::Instant::now();
-            println!("{f}: {:?} in {:?}", measure(Path::new(f)), t.elapsed());
-        }
     }
 }

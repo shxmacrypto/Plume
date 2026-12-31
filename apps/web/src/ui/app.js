@@ -90,6 +90,8 @@ document.addEventListener('error', (e) => { const x = e.target; if (x.tagName ==
 let KBD = false; // dernière action faite au clavier (sinon à la souris)
 addEventListener('keydown', (e) => { if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) KBD = true; }, true);
 addEventListener('pointerdown', () => { KBD = false; }, true);
+// a word being written with the keyboard help of Japanese, Chinese or Korean: its Enter, arrows and Escape are for that help only
+addEventListener('keydown', (e) => { if (e.isComposing) e.stopImmediatePropagation(); }, true);
 // ce qui reconnaît un élément après un nouveau rendu : ses données, sans la valeur qui vient de changer
 const focName = (a) => JSON.stringify([a.tagName, a.id, Object.entries(a.dataset).filter(([k]) => !['sv', 'on', 'r'].includes(k)),
   a.getAttribute('role') === 'radio' ? a.textContent || a.getAttribute('aria-label') : a.getAttribute('aria-labelledby') || '']);
@@ -616,7 +618,7 @@ function startHtml() {
 
 function suggest(raw) {
   const q = raw.trim().toLowerCase(), out = [];
-  const url = /^[^\s]+\.[^\s]{2,}$|^localhost|^[\w.-]+:\d+|:\/\//.test(q);
+  const url = isAddress(raw); // (search_pure.js: what Enter will do)
   const ci = window.calcItem && calcItem(raw);
   if (ci) out.push(ci); // résultat d'un calcul / d'une conversion : Entrée le copie
   out.push(url ? { k: 'globe', t: raw.trim(), u: raw.trim(), sub: t('q.go') } : { k: C().search === 'google' || !C().search ? 'g' : 'search', t: raw.trim(), u: raw.trim(), sub: t('q.search', { e: engine() }) });
@@ -906,19 +908,34 @@ function defBar() {
     + `<button class="pill" data-m="def-later">${t('def.later')}</button><button class="pill" data-m="def-never">${t('def.never')}</button>`;
 }
 
-function go(u) {
+// where a click opens an address, as in every browser: Ctrl or the middle button behind, with Shift in front, Shift alone in a window
+const howOf = (e) => (e.button === 1 || e.ctrlKey ? (e.shiftKey ? 'front' : 'behind') : e.shiftKey ? 'window' : '');
+// how: '' this tab, 'front', 'behind' or 'window'
+function go(u, how) {
   if (!u.trim()) return;
   const pg = /^plume:\/\/([\w-]+)/i.exec(u.trim());
   if (pg && window.openPage) { typed = ''; prevMode = null; $('sug').innerHTML = ''; $('q').blur(); mode = null; return openPage(pg[1].toLowerCase()); }
-  if (window.goHook && goHook(u)) return;
-  mode = null; prevMode = null; typed = ''; $('sug').innerHTML = ''; $('q').blur(); send('go', { u });
+  if (how) {
+    send('open', { u, how });
+    // (behind: the list or the menu stays, to open others)
+    if (how !== 'behind') { if (mode === 'omni') leaveOmni(false); else if (mode) setMode(null); q.blur(); }
+    return;
+  }
+  mode = null; prevMode = null; typed = ''; $('sug').innerHTML = ''; $('q').blur(); barIs(false); send('go', { u });
 }
 
 /* ---------- Barre d'adresse ---------- */
 const q = $('q');
 let barU = null; // what the field held when it got the focus
+// tells Plume whether the keyboard is in the address bar (its menu, menus.rs). Not by focus and blur alone: they do not come while
+// the window is not the active one.
+let inBar = false;
+const barIs = (v) => { if (v !== inBar) send('bar-in', { v: inBar = v }); };
+document.addEventListener('mousedown', (e) => { if (e.target.closest(FIELDS)) barIs(e.target === q); }, true);
+document.addEventListener('focusin', (e) => barIs(e.target === q));
 q.addEventListener('focus', () => {
   q.value = barU = act().u || ''; q.select(); typed = '';
+  barIs(true);
   if (['set', 'hist', 'dl'].includes(mode)) prevMode = mode;
   setMode('omni');
 });
@@ -931,6 +948,7 @@ function leaveOmni(focusPage) {
 }
 q.addEventListener('blur', () => setTimeout(() => {
   if (document.activeElement === q) return;
+  barIs(false);
   if (mode === 'omni') leaveOmni(false); else showUrl();
 }, 150));
 q.addEventListener('input', (e) => {
@@ -953,7 +971,8 @@ q.addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter') {
     e.preventDefault();
     if (items[sel] && items[sel].calc) { copyText(items[sel].calc.replace(/[  ]/g, ' '), ['calc-copied']); return; }
-    go(sel > 0 && items[sel] ? items[sel].u : q.value);
+    // Alt+Enter: in a new tab (an empty one is used as it is)
+    go(sel > 0 && items[sel] ? items[sel].u : q.value, e.altKey && !isBlank() ? 'front' : '');
   } else if (e.key === 'Escape') {
     e.preventDefault(); leaveOmni(true); q.blur();
   }
@@ -1009,8 +1028,8 @@ document.addEventListener('click', (e) => {
     return send('ext-open', { id: d.xo, page: d.page, how: 'popup', x: anchor.getBoundingClientRect().right });
   }
   if (d.gcol) { send('grp-set', { g: ctx.g, color: d.gcol }); return; }
-  if (d.i && mode === 'omni') { const it = items[+d.i]; if (it && it.calc) { copyText(it.calc.replace(/[  ]/g, ' '), ['calc-copied']); return; } return go(it.u); }
-  if (d.u) return go(d.u);
+  if (d.i && mode === 'omni') { const it = items[+d.i]; if (it && it.calc) { copyText(it.calc.replace(/[  ]/g, ' '), ['calc-copied']); return; } return it && go(it.u, howOf(e)); }
+  if (d.u) return go(d.u, howOf(e));
   if (d.z) return send('zoom', { d: +d.z });
   if (d.g && !d.m) { const g = grp(+d.g); if (g) send('grp-set', { g: g.id, col: !g.col }); return; }
   if (d.m) return menuAction(d.m, d);
@@ -1063,7 +1082,9 @@ function menuAction(m, d) {
   close();
 }
 // Clic droit : menu des onglets / groupes ; clic molette : fermer / ouvrir en arrière-plan
+const FIELDS = 'textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit])';
 document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest(FIELDS)) return; // (a field: cut, copy, paste… from WebView2, menus.rs)
   e.preventDefault();
   const tb = e.target.closest('.tab,.vtab,.vpin'), g = e.target.closest('.gchip,.vgrp');
   if (tb) { ctx = { id: +tb.dataset.id, x: e.clientX, y: e.clientY }; mode = null; setMode('ctx'); }
@@ -1076,7 +1097,9 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('auxclick', (e) => {
   if (e.button !== 1) return;
   const tb = e.target.closest('.tab,.vtab'); if (tb) return send('close', { id: +tb.dataset.id });
-  const u = e.target.closest('[data-u]'); if (u) send('open', { u: u.dataset.u });
+  const s = mode === 'omni' && e.target.closest('#sug .row[data-i]'), it = s && items[+s.dataset.i];
+  if (it) return it.u ? go(it.u, howOf(e)) : undefined;
+  const u = e.target.closest('[data-u]'); if (u) go(u.dataset.u, howOf(e));
 });
 // Clavier : Échap ferme, flèches dans les menus et les onglets
 const CARDS = ['menu', 'ctx', 'ext', 'pop', 'modal', 'media', 'unlock']; // panneaux qui gardent le focus

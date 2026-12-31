@@ -25,6 +25,8 @@ impl App {
     /// Why the songs of this page cannot be put in order (None: they can).
     pub fn order_block(&self) -> Option<&'static str> {
         match &self.view {
+            // (a smart playlist has the order of its rules)
+            View::Playlist(id) if self.smart_of(id).is_some() => Some(tr("This list is sorted by itself. Songs can be put in order in a playlist.")),
             View::Playlist(_) if self.arranged() => Some(tr("Songs are moved in the playlist's own order: clear the search and the sorting first.")),
             View::Playlist(_) => None,
             View::Search => Some(tr("Songs can be put in order in a playlist. Add these to one first.")),
@@ -123,6 +125,7 @@ impl App {
             (Sort::Artist, _) => tr("Artist"),
             (Sort::Album, _) => tr("Album"),
             (Sort::Length, _) => tr("Duration"),
+            (Sort::Tempo, _) => tr("Tempo"),
         }
     }
 
@@ -378,7 +381,9 @@ impl App {
         if songs.iter().any(|k| self.lib.tracks.get(k).is_some_and(|t| t.local())) {
             items.push((tr("Edit song info").into(), MenuAct::EditTags(songs.clone())));
         }
-        if let View::Playlist(id) = self.view.clone() {
+        if let View::Playlist(id) = self.view.clone()
+            && self.smart_of(&id).is_none()
+        {
             if !self.arranged() {
                 items.push((tr("Move to top").into(), MenuAct::MoveEnd(id.clone(), rows.clone(), true)));
                 items.push((tr("Move to bottom").into(), MenuAct::MoveEnd(id.clone(), rows.clone(), false)));
@@ -391,6 +396,9 @@ impl App {
 
     /// Takes songs out of a playlist (`places`: where they are in the playlist itself). It can be undone.
     pub fn remove_rows(&mut self, id: &str, places: &[usize], cx: &mut Cx) {
+        if self.smart_refuses(id, cx) {
+            return;
+        }
         let Some(pl) = self.lib.playlist_mut(id) else { return };
         let (before, name) = (pl.tracks.clone(), pl.name.clone());
         let mut i = 0;

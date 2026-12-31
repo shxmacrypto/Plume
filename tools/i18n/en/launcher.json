@@ -478,6 +478,66 @@
    "fr": "Désépingler"
   },
   {
+   "id": 165,
+   "en": "Add",
+   "fr": "Ajouter"
+  },
+  {
+   "id": 166,
+   "en": "Address, with {q} where the words go",
+   "fr": "Adresse, avec {q} à la place des mots"
+  },
+  {
+   "id": 167,
+   "en": "Change",
+   "fr": "Modifier"
+  },
+  {
+   "id": 168,
+   "en": "Choose another short name: one word, not used yet",
+   "fr": "Choisissez un autre nom court : un seul mot, pas encore utilisé"
+  },
+  {
+   "id": 169,
+   "en": "Give it a short name",
+   "fr": "Lui donner un nom court"
+  },
+  {
+   "id": 170,
+   "en": "Remove",
+   "fr": "Retirer"
+  },
+  {
+   "id": 171,
+   "en": "Remove its short name",
+   "fr": "Retirer son nom court"
+  },
+  {
+   "id": 172,
+   "en": "Save",
+   "fr": "Enregistrer"
+  },
+  {
+   "id": 173,
+   "en": "Short name",
+   "fr": "Nom court"
+  },
+  {
+   "id": 174,
+   "en": "Short name of {name}",
+   "fr": "Nom court de {name}"
+  },
+  {
+   "id": 175,
+   "en": "Web shortcuts",
+   "fr": "Raccourcis web"
+  },
+  {
+   "id": 176,
+   "en": "“yt cats” searches YouTube for cats",
+   "fr": "« yt chats » cherche « chats » sur YouTube"
+  },
+  {
    "id": 58,
    "en": "Display",
    "fr": "Écran"

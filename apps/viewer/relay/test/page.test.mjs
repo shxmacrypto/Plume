@@ -21,6 +21,7 @@ function element(id) {
     addEventListener: (t, f) => ((handlers[t] ||= []).push(f)),
     setAttribute(k, v) { this.attrs[k] = String(v); },
     getContext: () => ctx2d, focus: noop, click: noop, closest: () => null, querySelector: () => null,
+    kids: [], append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }), clientWidth: 100, clientHeight: 100,
   };
 }
@@ -66,7 +67,7 @@ async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file 
   }
   class FakePeer {
     constructor(config) { this.config = config; this.iceGatheringState = 'complete'; peers.push(this); }
-    createDataChannel(label) { const ch = { label, readyState: 'connecting', sent: [], send(m) { ch.sent.push(JSON.parse(m)); }, close() {} }; (this.channels ||= {})[label] = ch; return ch; }
+    createDataChannel(label) { const ch = { label, readyState: 'connecting', sent: [], bufferedAmount: 0, send(m) { ch.sent.push(typeof m === 'string' ? JSON.parse(m) : m); }, close() {} }; (this.channels ||= {})[label] = ch; return ch; }
     async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' }; }
     async setLocalDescription(d) { this.localDescription = d; }
     async setRemoteDescription(d) { this.remoteDescription = d; }
@@ -76,7 +77,7 @@ async function load({ languages = ['en-US'], hash = '#123456789.abcd2345', file 
     document: doc, navigator: { languages, language: languages[0], userAgent: 'Test' },
     location: { hash, protocol: 'https:', host: 'relay.test', pathname: '/' }, history: { replaceState() {} },
     WebSocket: FakeWebSocket, RTCPeerConnection: FakePeer, TextEncoder, crypto, performance, console,
-    setTimeout, clearTimeout, setInterval: () => 0, Blob, createImageBitmap: async () => ({ close() {} }),
+    setTimeout, clearTimeout, setInterval: () => 0, Blob, URL: { createObjectURL: (b) => b, revokeObjectURL() {} }, createImageBitmap: async () => ({ close() {} }),
     addEventListener: (t, f) => ((win[t] ||= []).push(f)),
     ...(clock ? { setTimeout: clock.set, clearTimeout: clock.clear, Date: { now: () => clock.now } } : {}),
   };
@@ -181,12 +182,12 @@ async function upTo(p, n, point) {
   return ws;
 }
 /// Link `n` on, with a picture of 100 × 100 (one pixel of the PC for one of the page).
-async function link(p, n = 0) {
+async function link(p, n = 0, can = {}) {
   await upTo(p, n, 'offer');
   const { screen, input } = p.peers.at(-1).channels;
   input.readyState = 'open';
   input.onopen();
-  input.onmessage({ data: JSON.stringify({ t: 'can', clip: true, back: '11'.repeat(32), secs: 180 }) });
+  input.onmessage({ data: JSON.stringify({ t: 'can', clip: true, ...can, back: '11'.repeat(32), secs: 180 }) });
   screen.onmessage({ data: bytes(2, 1, 0, 0, 0, 100, 0, 100, 0, 0, 0, 0, 0, 0) });
   await until(() => p.view().w === 100);
   input.sent.length = 0;
@@ -323,6 +324,100 @@ for (const [point, before, after] of [['hello', 11, 13], ['proof', 14, 16], ['of
   ok(p.sockets.length === 3 && p.view().coming, 'a silent try to come back is followed by another', [p.sockets.length, p.view()]);
   await link(p, 2);
   ok(p.view().linked, 'which links', p.view());
+}
+
+// ---- files ----
+{
+  // an app that does not know them: no channel, no button
+  const p = await load();
+  await link(p);
+  ok(!p.peers[0].channels.files && (p.els.filesbtn?.hidden ?? true), 'a PC that cannot exchange files: nothing of it shows', Object.keys(p.peers[0].channels));
+}
+const sheet = (p, f) => p.els.files.handlers.click[0]({ target: { closest: () => ({ dataset: { f } }) } });
+const pick = (p, files) => { p.els.filepick.files = files; p.els.filepick.handlers.change[0]({}); };
+const saidOn = (p) => p.els.filesay.textContent;
+async function withFiles(p, n = 0) {
+  await link(p, n, { files: true });
+  const c = p.peers.at(-1).channels.files;
+  c.readyState = 'open';
+  c.onopen();
+  c.say = (m) => c.onmessage({ data: JSON.stringify(m) });
+  c.texts = () => c.sent.filter((m) => m.t);
+  c.count = () => c.sent.filter((m) => !m.t).reduce((a, m) => a + m.byteLength, 0);
+  return c;
+}
+{
+  // to the PC: asked first, never far ahead of what the PC wrote, whole
+  const p = await load();
+  const c = await withFiles(p);
+  ok(p.els.filesbtn.hidden === false, 'the button shows once the channel is open');
+  const data = new Uint8Array(3_000_000).map((_, i) => i * 7);
+  pick(p, [new File([data], 'a.bin'), new File([], 'empty.txt'), new File(['end'], 'b.txt')]);
+  ok(same(c.sent, [{ t: 'put', id: 'p1', files: [{ n: 'a.bin', s: 3_000_000 }, { n: 'empty.txt', s: 0 }, { n: 'b.txt', s: 3 }] }]) && /accept/.test(saidOn(p)), 'files are announced, nothing leaves before the yes', c.sent);
+  c.say({ t: 'take', id: 'other' });
+  await tick();
+  ok(c.count() === 0, 'an answer about another transfer changes nothing');
+  c.say({ t: 'take', id: 'p1' });
+  await until(() => c.count() > 1 << 20);
+  await new Promise((r) => setTimeout(r, 40));
+  ok(c.count() <= (1 << 20) + 16384, 'at most 1 MB ahead of the PC', c.count());
+  for (let n = 0; n < 3_000_003 && c.count() < 3_000_003;) { n = c.count(); c.say({ t: 'got', id: 'p1', n }); await until(() => c.count() > n); }
+  const all = Buffer.concat(c.sent.filter((m) => !m.t).map((b) => Buffer.from(b)));
+  ok(all.length === 3_000_003 && all.subarray(0, 3_000_000).equals(Buffer.from(data)) && all.subarray(3_000_000).toString() === 'end', 'then every byte, in order', all.length);
+  ok(c.sent.filter((m) => !m.t).every((m) => m.byteLength <= 16384), 'in small pieces');
+  c.say({ t: 'done', id: 'p1' });
+  ok(/Downloads.*a\.bin, empty\.txt \+1 \(2\.9 MB\)/.test(saidOn(p)), 'and it says where they are', saidOn(p));
+  // a no, a stop on either side
+  pick(p, [new File(['x'], 'x')]);
+  c.say({ t: 'no', id: 'p2', why: 'denied' });
+  ok(/did not take/.test(saidOn(p)) && p.els.filesend.hidden === false, 'a no is said, and another try is possible', saidOn(p));
+  pick(p, [new File([data], 'x')]);
+  c.say({ t: 'take', id: 'p3' });
+  await until(() => c.count() > 3_100_000);
+  sheet(p, 'stop');
+  const n = c.count();
+  c.say({ t: 'got', id: 'p3', n: 500_000 });
+  await new Promise((r) => setTimeout(r, 40));
+  ok(c.texts().at(-1).t === 'stop' && c.count() === n, 'Stop stops at once', c.texts().at(-1));
+  pick(p, [new File(['x'], 'x'), ...Array(50).fill(new File(['x'], 'x'))]);
+  ok(/50/.test(saidOn(p)) && c.texts().at(-1).t === 'stop', 'too many are not even asked about', saidOn(p));
+}
+{
+  // from the PC: nothing without a yes here, then a name to tap for each file
+  const p = await load();
+  const c = await withFiles(p);
+  p.els.files.hidden = true;
+  c.say({ t: 'give', id: 'pc1', files: [{ n: 'photo.jpg', s: 5 }, { n: 'none', s: 0 }, { n: 'b', s: 20_000 }] });
+  ok(!p.els.files.hidden && /photo\.jpg, none \+1/.test(saidOn(p)) && c.sent.length === 0, 'what the PC offers is shown, and waits', saidOn(p));
+  c.onmessage({ data: new ArrayBuffer(9) });
+  sheet(p, 'take');
+  ok(same(c.sent, [{ t: 'ok', id: 'pc1' }]), 'a yes', c.sent);
+  const all = Buffer.concat([Buffer.from('hello'), Buffer.alloc(20_000, 7)]);
+  for (let i = 0; i < all.length; i += 3_000) c.onmessage({ data: new Uint8Array(all.subarray(i, i + 3_000)).buffer });
+  const links = p.els.filelist.kids.map((li) => li.kids[0]);
+  ok(same(c.sent.at(-1), { t: 'have', id: 'pc1' }) && same(links.map((a) => a.download), ['photo.jpg', 'none', 'b']), 'all came: said to the PC, one link per file', links.map((a) => a.download));
+  const got = await Promise.all(links.map((a) => a.href.arrayBuffer()));
+  ok(Buffer.from(got[0]).toString() === 'hello' && got[1].byteLength === 0 && Buffer.from(got[2]).equals(all.subarray(5)), 'each with its own bytes');
+  // the session ends: what is not saved yet stays in sight
+  p.peers[0].channels.screen.onmessage({ data: bytes(4) });
+  ok(!p.els.files.hidden && !p.els.connect.hidden, 'the end of the session does not lose them');
+}
+{
+  // a no; a link that is cut in the middle; files picked while it is away leave once it is back
+  const clock = handClock();
+  const p = await load({ clock });
+  let c = await withFiles(p);
+  c.say({ t: 'give', id: 'pc1', files: [{ n: 'a', s: 5 }] });
+  sheet(p, 'close');
+  ok(same(c.sent, [{ t: 'no', id: 'pc1' }]), 'closing what is offered is a no', c.sent);
+  c.say({ t: 'give', id: 'pc2', files: [{ n: 'a', s: 5 }] });
+  sheet(p, 'take');
+  p.context.__cut();
+  ok(/stopped/.test(saidOn(p)) && p.els.filesbtn.hidden, 'a cut link stops the transfer, and says so', saidOn(p));
+  pick(p, [new File(['late'], 'late.txt')]);
+  await clock.go(400);
+  c = await withFiles(p, 1);
+  ok(same(c.sent.map((m) => [m.t, m.files.length]), [['put', 1]]), 'files picked meanwhile are announced once back', c.sent);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

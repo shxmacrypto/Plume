@@ -61,7 +61,7 @@ Sent after nearly every change. Fields:
 | `privRep(rep)`, `pwGen(pw)`, `pwAuditRes(r)`, `pwBreach(list)` (`null`: nothing was checked) | | feat_priv.js | |
 | `siData(v)` (called as `window.siData&&siData(...)`) | | feat_site.js | site panel |
 | `wxRes`, `todoRes`, `ccRes` | | feat_look.js | |
-| `focusEnd(next)`, `dqColor(v, copied)`, `expDone({ok, path})`, `rlRes(list)` | | feat_tools.js | |
+| `focusEnd(next)`, `dqColor(v, copied)`, `expDone({ok, path, cut})`, `rlRes(list)` | | feat_tools.js | |
 | `siteSearchFound(found, url)` | | feat_search.js | |
 | `mode && setMode(null)` | | app.js | `remote_open` closes an open panel |
 

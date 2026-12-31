@@ -40,6 +40,9 @@ fn compute(input: &str, comma: bool) -> Option<Answer> {
     if let Some(a) = convert(s, comma) {
         return Some(a);
     }
+    if !forced && written_number(s) {
+        return None;
+    }
     let toks = lex(s, comma)?;
     // a lone number is not a calculation (unless "=" asks for one)
     if !forced && !toks.iter().any(|t| !matches!(t, Tok::Num(_))) {
@@ -55,6 +58,24 @@ fn compute(input: &str, comma: bool) -> Option<Answer> {
         return None;
     }
     Some(Answer { value: format_num(v), detail: format!("{s} =") })
+}
+
+/// A date ("2026-12-28", "28/12/2026") or a telephone number ("06-12-34-56-78", "800-555-1234"): typed to find a file, it
+/// is not a subtraction nor a division. ("=2026-12-28" still is.)
+fn written_number(s: &str) -> bool {
+    let Some(sign) = s.chars().find(|c| !c.is_ascii_digit()).filter(|c| matches!(c, '-' | '/')) else { return false };
+    let parts: Vec<&str> = s.split(sign).collect();
+    if parts.iter().any(|p| p.is_empty() || p.len() > 4 || !p.bytes().all(|b| b.is_ascii_digit())) {
+        return false;
+    }
+    let n = |i: usize| parts[i].parse::<u32>().unwrap_or(0);
+    let year = |i: usize| parts[i].len() == 4 && (1000..3000).contains(&n(i));
+    let day_month = |a: u32, b: u32| (1..=12).contains(&a.min(b)) && (1..=31).contains(&a.max(b));
+    let date = parts.len() == 3 && (year(0) && day_month(n(1), n(2)) || year(2) && day_month(n(0), n(1)));
+    // nobody writes 05 for 5 in a sum
+    let zero = parts.iter().any(|p| p.len() > 1 && p.starts_with('0'));
+    let lengths: Vec<usize> = parts.iter().map(|p| p.len()).collect();
+    date || zero || sign == '-' && (lengths.ends_with(&[3, 3, 4]) && (lengths.len() == 3 || lengths.len() == 4 && parts[0] == "1"))
 }
 
 // ───────────────────────── the words of every language ─────────────────────────
@@ -924,6 +945,20 @@ mod tests {
         assert_eq!(v("3 +"), "none");
         assert_eq!(v(""), "none");
         assert_eq!(v("photo.jpg"), "none");
+    }
+
+    /// Dates and telephone numbers are typed to find something; sums that look a little like them are still sums.
+    #[test]
+    fn dates_are_not_calculations() {
+        for q in ["2026-12-28", "28/12/2026", "12/28/2026", "2026/1/5", "06-12-34-56-78", "05/07", "1-800-555-1234", "800-555-1234"] {
+            assert_eq!(v(q), "none", "{q}");
+        }
+        assert_eq!((v("=2026-12-28").as_str(), v("2026 - 12 - 28").as_str()), ("1986", "1986"));
+        for (q, a) in
+            [("100-20-30", "50"), ("2026-40-1", "1985"), ("24/7", "3.42857142857"), ("1000-1", "999"), ("10/2/5", "1"), ("0-5", "-5"), ("3000-10-20", "2970")]
+        {
+            assert_eq!(v(q), a, "{q}");
+        }
     }
 
     #[test]

@@ -59,7 +59,7 @@ def centre(a, hit_id):
 
 photo = os.path.join(WORK, "garden.jpg")
 make_photo(photo)
-a = App(EXE, port=47821, data=DATA, env={"PLUME_SUITE_THEME": "dark", "PLUME_SUITE_LANG": "en", "PLUME_TEST_SAVE": os.path.join(OUT, "dialog-export.png")})
+a = App(EXE, port=48216, data=DATA, env={"PLUME_SUITE_THEME": "dark", "PLUME_SUITE_LANG": "en", "PLUME_TEST_SAVE": os.path.join(OUT, "dialog-export.png")})
 try:
     time.sleep(1.0)
     a.shot("01-home")
@@ -251,7 +251,7 @@ try:
     # light theme, French: a look at the editor
     a.close()
     time.sleep(0.5)
-    b = App(EXE, port=47822, data=DATA, env={"PLUME_SUITE_THEME": "light", "PLUME_SUITE_LANG": "fr"})
+    b = App(EXE, port=48217, data=DATA, env={"PLUME_SUITE_THEME": "light", "PLUME_SUITE_LANG": "fr"})
     try:
         time.sleep(1.0)
         b.shot("09-home-light-fr")

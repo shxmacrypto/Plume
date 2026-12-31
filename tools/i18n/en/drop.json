@@ -33,11 +33,6 @@
    "fr": "Nouveau code"
   },
   {
-   "id": 6,
-   "en": "The first time, Windows Firewall may ask whether Plume Drop can use the network: allow it on private networks.",
-   "fr": "La première fois, le Pare-feu Windows peut demander si Plume Drop peut utiliser le réseau : autorisez-le sur les réseaux privés."
-  },
-  {
    "id": 7,
    "en": "Not on a network",
    "fr": "Pas de réseau"
@@ -98,11 +93,6 @@
    "fr": "Appareils"
   },
   {
-   "id": 19,
-   "en": "No device yet. Scan the code to connect one.",
-   "fr": "Aucun appareil. Scannez le code pour en connecter un."
-  },
-  {
    "id": 20,
    "en": "Connected",
    "fr": "Connecté"
@@ -138,19 +128,9 @@
    "fr": "Effacer"
   },
   {
-   "id": 27,
-   "en": "Nothing sent or received yet.",
-   "fr": "Rien d'envoyé ni de reçu pour l'instant."
-  },
-  {
    "id": 28,
    "en": "from {}",
    "fr": "de {}"
-  },
-  {
-   "id": 29,
-   "en": "to phones",
-   "fr": "vers les téléphones"
   },
   {
    "id": 30,
@@ -368,16 +348,6 @@
    "fr": "Aujourd'hui"
   },
   {
-   "id": 71,
-   "en": "No device yet",
-   "fr": "Aucun appareil"
-  },
-  {
-   "id": 72,
-   "en": "Scan the code with your phone's camera to connect it.",
-   "fr": "Scannez le code avec l'appareil photo du téléphone pour le connecter."
-  },
-  {
    "id": 73,
    "en": "Nothing yet",
    "fr": "Rien pour l'instant"
@@ -386,11 +356,6 @@
    "id": 74,
    "en": "Files, text and links you send or receive show up here.",
    "fr": "Les fichiers, textes et liens envoyés ou reçus apparaissent ici."
-  },
-  {
-   "id": 75,
-   "en": "Where files go, what happens to text and links, and the language.",
-   "fr": "Où vont les fichiers, ce que deviennent les textes et les liens, et la langue."
   },
   {
    "id": 77,

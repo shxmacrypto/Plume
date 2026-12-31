@@ -160,6 +160,11 @@ impl Player {
         secs(self.desk.lock().at())
     }
 
+    /// The time of the picture that is drawn, as the file counts it: for [`still`]. None: nothing is seen yet.
+    pub fn shown(&self) -> Option<i64> {
+        self.desk.lock().shown.map(|p| p.at)
+    }
+
     /// How long it is (0: not known yet).
     pub fn secs(&self) -> f64 {
         self.desk.lock().film.map_or(0.0, |f| secs(f.secs))
@@ -1247,6 +1252,30 @@ impl Film {
             }
         }
     }
+}
+
+/// The very picture that is seen at `at` ([`Player::shown`]), as large as it is in the clip. It opens the file again, and may
+/// read a few seconds of it: for a worker thread.
+pub fn still(path: &Path, at: i64) -> Option<Pix> {
+    pix::init_thread();
+    let _session = mf::Session::start().ok()?;
+    let file = Hold::new(path);
+    let with = |gpu: Option<&Rc<Gpu>>| -> Result<Pix> {
+        let mut f = Film::begun(&file, gpu)?.0;
+        f.go(at)?;
+        let mut shot = f.next()?.ok_or(E_FAIL)?;
+        while shot.at < at - NEAR
+            && let Some(s) = f.next()?
+        {
+            shot = s;
+        }
+        let mut p = Pix::default();
+        f.read(&shot, shot.shape.w, shot.shape.h, &mut p)?;
+        Ok(p)
+    };
+    // (without the card when it cannot, as the player does)
+    let gpu = if without_card() { None } else { Gpu::new().ok().map(Rc::new) };
+    gpu.and_then(|g| with(Some(&g)).ok()).or_else(|| with(None).ok())
 }
 
 /// The bytes of a picture the processor decoded, where its first row starts, and how far the next one is.
@@ -2436,6 +2465,22 @@ mod tests {
             flashes.push(flash);
         }
         assert_eq!(flashes[0], flashes[1], "the card and the processor see the same");
+        // each picture alone, wherever it is from the whole one before it, is the very one, as large as the clip
+        for g in [Some(&gpu), None] {
+            let mut f = Film::open(&hold, g).unwrap();
+            f.go(3 * S).unwrap();
+            for n in 0..70 {
+                let s = f.next().unwrap().unwrap();
+                if n % 23 == 0 {
+                    let (mut p, t) = (Pix::default(), Instant::now());
+                    f.read(&s, f.w, f.h, &mut p).unwrap();
+                    let alone = still(&clip, s.at).unwrap();
+                    eprintln!("card {}: the picture at {:.3} s alone, {} x {}, in {:?}", g.is_some(), secs(s.at), alone.w, alone.h, t.elapsed());
+                    let far = p.px.iter().zip(&alone.px).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>() as f64 / p.px.len() as f64;
+                    assert!((alone.w, alone.h) == (p.w, p.h) && far < if g.is_some() { 0.001 } else { 2.0 }, "{far}");
+                }
+            }
+        }
         // one picture further or back, from a place between two pictures that nothing was read around yet
         let mut f = Film::open(&hold, None).unwrap();
         f.go(5 * S).unwrap();
@@ -2467,6 +2512,13 @@ mod tests {
     fn a_clip_is_let_go_at_once() {
         use windows::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess};
         let Some(clip) = std::env::var_os("PLUME_REPLAY_TEST_CLIP").map(PathBuf::from) else { return };
+        // (in a program of its own: the memory of the tests that run beside it would be counted too)
+        if std::env::var_os("PLUME_REPLAY_ALONE").is_none() {
+            let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+            again.args(["--exact", "video::tests::a_clip_is_let_go_at_once", "--nocapture"]).env("PLUME_REPLAY_ALONE", "1");
+            assert!(again.status().unwrap().success());
+            return;
+        }
         let d = std::env::temp_dir().join(format!("plume-replay-test-free-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (a, b) = (d.join("a.mp4"), d.join("b.mp4"));

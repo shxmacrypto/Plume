@@ -27,7 +27,7 @@ sub-folders), `include`, `exclude`, `locked` (protected by Windows for this user
 | fex | FEx | all | `index.bin` | |
 | mail | Mail | `accounts.json`, `settings.json`, `unsent`, `unsent/**`, `unsent-*/**` (messages waiting to be sent); `aside_all` | always note: passwords stay in Windows' Credential Manager | `messages`: `*/**` |
 | viewer | Viewer | all | locked `viewer.json` (PC id, token, DPAPI key) | |
-| music | Music | all | `cache/**`, `covers/**`, `motion/**`, `captions/**` | `offline`: `cache/**` |
+| music | Music | all | `cache/**`, `covers/**`, `motion/**`, `captions/**`; `cache`: `link.json` (linked phones), `jam.json`, `visitor.json`, `page-reader-*/**`, `account/**` (sign-in to the Plume account): this PC's own, neither saved nor replaced; `account/music.bin` is locked and tied: put aside with the library it was compared with, so the next exchange joins both and removes nothing; `waves/**`: made again. `accounts.json` goes with the library it speaks of; its sign-ins (DPAPI) open on this PC only | `offline`: `cache/**` |
 | launcher | Launcher | all | `files.bin` | |
 | passwords | Passwords | all (vault stays locked by its master password) | locked+tied `hello.bin` | |
 | media | Media | all | `library.tsv`, cache `thumbs*/**` | |
@@ -72,7 +72,7 @@ passes, 1 lane) = Plume Passwords' vault setting (tests: 1024, 1, 1), `KDF_MAX` 
 
 ## A copy of the settings only (`part`)
 
-`weekly.rs` writes ordinary Plume files whose manifest says `"part":true` and `"format":2` (an older Plume Suite answers "made by a newer version" instead of replacing whole apps). Restoring one replaces the files it brings and nothing else (`plan_moves`), keeps the ones before like any restore, and can be undone. The page shows "Its settings only" for each app.
+`weekly.rs` writes ordinary Plume files whose manifest says `"part":true` and `"format":2` (an older Plume Suite answers "made by a newer version" instead of replacing whole apps). Restoring one replaces the files it brings and nothing else (`plan_moves`), keeps the ones before like any restore, and can be undone. The page shows "Its settings only" for each app. None is made while the last restore is `unfinished`: its settings are half of one PC, half of another.
 
 Before its files are moved in, `keep_here` (`moving_core`, then `weekly`) completes each unpacked `settings.json` from the one of this PC: the secrets the copy was made without (Plume Drop's code: the phones stay linked), and what describes this PC rather than a choice (`weekly::of_this_pc`: a graphics profile blocked after a crash and the kept undo lists already told about in Boost, Print Screen in Snap, what opened folders before FEx).
 

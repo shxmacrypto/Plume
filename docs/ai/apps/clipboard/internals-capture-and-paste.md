@@ -8,32 +8,38 @@ Read this when you change how copies are read (`src/clip.rs`, `App::on_clipboard
 - The main window hook turns `WM_CLIPBOARDUPDATE` (0x031D) into `App::on_clipboard` through the sender.
 - `RemoveClipboardFormatListener` on `Event::Close`.
 
-## Decision order (`App::on_clipboard`)
+## Decision order (`App::on_clipboard`, `App::read_clipboard`)
 
-1. `clip::sequence()` equals `Model.own_seq`: this is Plume's own write; ignored.
-2. `clip::owner_app()`: `GetClipboardOwner` → `exe_of` (`GetWindowThreadProcessId`, `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`, `QueryFullProcessImageNameW`, file name lowercased). Empty if unknown.
-3. `Model::refuse(app)`: `"paused"` if `set.paused`; `"ignored app"` if `Settings::ignores(app)` (case-insensitive exe name). Logged as `skipped: …`.
-4. `clip::read(hwnd, set.images, set.files)`:
-   - `Read::Busy` (`OpenClipboard` failed): retry with timer `RETRY` (80 ms), at most 6 times for one copy (counted again for the next).
-   - `Read::Skip(why)`: logged.
-   - `Read::Got(Captured)`: `App::ingest` (re-checks `refuse`).
+A copy made through OLE (`clip::in_two_steps`: the format `DataObject`; Office, .NET, Firefox) is read `SETTLE` (120 ms) after its last change, by the timer `RETRY`: such a program first says what it has, then opens the clipboard again to write it for good. Read in between, it is waited for while it cannot open the clipboard, and its copy fails after a second. Every other copy is read at once. `clip::owner_now` notes who made each change, for a program that is gone when it is read (`Ask.first`, used only if the clipboard's number is still the same).
 
-## `clip::read_open`, in order
+Everything is decided by `clip::read(hwnd, &Ask)` with the clipboard open, so that no other program can take its place between two questions. `Ask` holds a copy of what the settings say (`images`, `files`, `refuse`: `Settings::refuse`) and `seen` (`Model.seen`, the clipboard's number when it was last read). It answers the number and:
 
-1. Private check (`is_private`): refused as `"private"` if `ExcludeClipboardContentFromMonitorProcessing` is present, `Clipboard Viewer Ignore` is present, `CanIncludeInClipboardHistory` is present with DWORD 0, or `CanUploadToCloudClipboard` is present with DWORD 0. A present but unreadable DWORD counts as 0. The content itself is never read.
+- `Read::Known`: the owner of the clipboard is Plume's own window (its own write), or the number was already read (Windows can tell of two changes when the second is already there).
+- `Read::Busy` (`OpenClipboard` failed) or `Read::Late` (a format is announced, but its program does not give it): tried again by the timer `RETRY`, 80 ms then 80 ms longer each time, `RETRIES` (8) times.
+- `Read::Skip(why)`: logged. In order: `"private"`, then `Settings::refuse` (`paused`, `ignored app`, `ignored site`), then the content.
+- `Read::Got(Copy { what, from })`: `App::ingest`.
+
+`From { app, path, site }`: `clip::owner` (`GetClipboardOwner`, its process, `QueryFullProcessImageNameW`; for `msedgewebview2.exe` the program that started it; empty if the owner is gone) and `clip::site` (the first of `Chromium internal source URL`, Firefox's `text/x-moz-url-priv`, `SourceURL` of `HTML Format`, reduced by `page::site_of`).
+
+## `clip::read_open` and `clip::content`, in order
+
+1. Private check (`is_private`): refused as `"private"` if `ExcludeClipboardContentFromMonitorProcessing` is present, `Clipboard Viewer Ignore` is present, `CanIncludeInClipboardHistory` is present with DWORD 0, or `CanUploadToCloudClipboard` is present with DWORD 0 (private windows of Chrome and Edge set both). A present but unreadable DWORD counts as 0. Neither the content nor the site is read.
 2. `CF_HDROP` (15): if files are off, skip; else read up to 16 MiB and `parse_dropfiles` (DROPFILES header: offset at byte 0, `fWide` at byte 16; UTF-16 or ANSI list, double-NUL end). Empty list skipped.
-3. `CF_UNICODETEXT` (13): read up to `MAX_TEXT * 2 + 2` bytes (`MAX_TEXT` = 4 MiB of UTF-16 units → "text too large"); whitespace-only skipped. Also `HTML Format` and `Rich Text Format` up to `MAX_FORMAT` (1 MiB), kept only if valid UTF-8 up to the first NUL.
-4. Pictures, first present of: registered `PNG`, `CF_DIBV5` (17), `CF_DIB` (8) (bound `MAX_RAW_IMAGE`: 64 Mi pixels whatever the setting; the size of the PNG made from it decides). If pictures are off: skip.
-5. Otherwise `"nothing kept"`.
+3. `CF_UNICODETEXT` (13): read up to `MAX_TEXT * 2 + 2` bytes (`MAX_TEXT` = 4 MiB of UTF-16 units → "text too large"); an empty text goes on to the next. Also `HTML Format` and `Rich Text Format` up to `MAX_FORMAT` (1 MiB), kept only if valid UTF-8 up to the first NUL; `page::without_address` leaves only the site in the HTML's header.
+4. Pictures, first present of: registered `PNG`, `CF_DIBV5` (17), `CF_DIB` (8) (bound `MAX_RAW_IMAGE`: 64 Mi pixels whatever the setting; the size of the PNG made from it decides). If pictures are off: next.
+5. `HTML Format` alone: its text (`page::text_of`). `image/svg+xml` alone: its source.
+6. Otherwise `"nothing kept"`.
 
-Registered names are cached once in `clip::formats()` (`Formats`: exclude, include, upload, viewer_ignore, html, rtf, png, drop_effect = `Preferred DropEffect`).
+What a browser really puts there (Chrome and Edge 159, Electron 33, measured): `writeText`, `write`, `execCommand`, a `copy` event and a late promise all give `CF_UNICODETEXT` and the address of the page; `write` with HTML or SVG only gives no text at all. A page that writes twice within a millisecond: only the last can be read. Programs that go through OLE (.NET, Office, Firefox) make two changes for one copy: `Store::add` counts a copy that comes again on top within a second once.
+
+Registered names are cached once in `clip::formats()` (`Formats`).
 
 ## Keeping what was read (`App::ingest`, `Model`)
 
 - Text: `Model::add_text` → sensitive detection ([sensitive](internals-sensitive.md)); `never_keep_secrets` drops it; kind `Link` if `clip::is_link` (one token up to 4096 bytes starting with `http://`, `https://`, `ftp://`, `mailto:`, `file://` with something after, or `www.x.y`), else `Text`; a sensitive text loses its HTML/RTF.
 - Files: `Model::add_files`; the item text is the paths joined by `\n`; hash over the lowercased text.
 - Picture: a new thread (`image::init_thread`, COM MTA) decodes (`image::decode` for PNG, `image::decode_dib` for DIB), hashes `w`,`h` and the BGRA pixels with `store::hash(Kind::Image, …)`, encodes a PNG (`encode_png`) and a thumbnail (`thumb_png`, longest side `THUMB` = 320, Fant scaling), then posts `Model::add_image`. `add_image` refuses a PNG larger than `max_image_mb`; a fresh item writes `images\{id}.png|dat` and `images\{id}-t.png|dat`.
-- Every add goes through `Store::add` (dedupe by `hash` + `kind`: moved to the top, `count + 1`, newest app and formatting kept), then `Model::prune_now`, then `Model::changed` (redraw, save in 1.2 s).
+- Every add goes through `Store::add` (dedupe by `hash` + `kind`: moved to the top, `count + 1`, newest app, site and formatting kept), then `Model::prune_now`, then `Model::changed` (redraw, save in 1.2 s).
 
 ## Pictures (`src/image.rs`)
 
@@ -54,7 +60,7 @@ Registered names are cached once in `clip::formats()` (`Formats`: exclude, inclu
 
 - Texts Plume makes itself (a snippet, tidy JSON, the text of a picture) go through `clip::crlf`: classic text fields show a lone LF on one line. A text copied elsewhere is given back as it came, and a snippet is kept as it was written.
 - `write_ex` opens the clipboard with up to 10 retries 15 ms apart, empties it, writes, and when `private` adds the three `clip::private_marks` with value 0: `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`. A sensitive item is always written private. Memory refused by `SetClipboardData` is freed.
-- The new sequence number goes to `Model.own_seq`, so the listener ignores this change. `put` also moves the item to the top (`Store::touch`).
+- The clipboard then belongs to Plume's main window: that is how the listener knows its own writes (`Read::Known`). `put` also moves the item to the top (`Store::touch`).
 - Test builds with `PLUME_CLIPBOARD_FAKE_INPUT`: no clipboard write; a line `clipboard <- #{id} {kind}[ plain] {preview}[ fnv …]` is logged (sensitive text shows as the mask plus a hash fingerprint).
 
 ## The text of a picture (`src/ocr.rs`)

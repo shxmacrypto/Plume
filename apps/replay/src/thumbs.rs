@@ -355,18 +355,6 @@ impl Thumbs {
             let _ = std::fs::remove_file(f);
         }
     }
-
-    /// The bytes of the pictures in memory, for the tests.
-    #[cfg(feature = "test-hook")]
-    pub fn bytes(&self) -> u64 {
-        let of = |b: &ID2D1Bitmap| unsafe { b.GetPixelSize() }.width as u64 * unsafe { b.GetPixelSize() }.height as u64 * 4;
-        let cards = self.cards.values().map(|c| match &c.have {
-            Have::Card(b) => of(b),
-            Have::New(p) => p.px.len() as u64,
-            _ => 0,
-        });
-        cards.sum::<u64>() + self.line.as_ref().and_then(|l| l.all.as_ref()).map_or(0, of)
-    }
 }
 
 impl Line {

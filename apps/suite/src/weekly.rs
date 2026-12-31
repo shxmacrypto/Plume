@@ -154,6 +154,10 @@ pub fn run() -> Option<PathBuf> {
 }
 
 fn make(root: &Path, folder: &Path, day: &str, info: &Info) -> Result<Option<PathBuf>, core::Error> {
+    // (a restore was cut: what is in place is neither what was there nor what was to come)
+    if core::Record::load(root).is_some_and(|r| r.unfinished) {
+        return Ok(None);
+    }
     // cleaned copies in a folder of their own, laid out like Plume's: what the file is made from
     let work = folder.join(format!(".work-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
@@ -277,6 +281,27 @@ mod tests {
         let days: Vec<String> = list(&folder).into_iter().map(|x| x.0).collect();
         assert_eq!(days, ["2027-01-19", "2027-01-12", "2027-01-05", "2026-12-29"]);
         assert_eq!(fs::read_dir(&folder).unwrap().count(), KEPT);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A restore that was cut left settings of two PCs side by side: no copy is made of them, it waits for the undo.
+    #[test]
+    fn no_copy_is_made_of_a_restore_that_was_cut() {
+        let base = std::env::temp_dir().join(format!("plume-weekly-cut-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (root, folder) = (base.join("Plume"), base.join("backups"));
+        put(&root, r"Music\settings.json", r#"{"volume":0.5}"#);
+        fs::create_dir_all(&folder).unwrap();
+        let info = Info { pc: "TEST-PC".into(), date: "2026-12-22 10:00".into(), created: 1, part: true };
+        let record = |unfinished: bool| {
+            let text = format!(r#"{{"stamp":"s","apps":[],"older":[]{}}}"#, if unfinished { r#","unfinished":true"# } else { "" });
+            put(&root, r"Suite\moving\last-restore.json", &text);
+        };
+        record(true);
+        assert_eq!(make(&root, &folder, "2026-12-22", &info).unwrap(), None);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        record(false);
+        assert!(make(&root, &folder, "2026-12-22", &info).unwrap().is_some());
         let _ = fs::remove_dir_all(&base);
     }
 

@@ -2,8 +2,8 @@
 
   python apps/replay/tests/e2e.py <plume-replay.exe> [part ...] [--shots DIR]
 
-The parts: clip, shape, page, library, tray, settings, first, away, quit, held, card, lacks (all of them when none is named; each has a
-folder and a port of its own, so several can run at the same time).
+The parts: clip, chain, watch, shape, page, frame, library, tray, settings, first, away, quit, held, card, lacks (all of them when none
+is named; each has a folder and a port of its own, so several can run at the same time).
 
 Everything happens on a Windows desktop that nobody sees: the script starts itself again there. No window on the screen,
 no key, no pointer, no sound, and nothing of the real screen: the game is made up (pictures drawn by the graphics card,
@@ -14,8 +14,11 @@ started is ended. The files are read by this script itself, and decoded whole by
 import ctypes, hashlib, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 from ctypes import wintypes as w
 
-PARTS = ["clip", "shape", "page", "library", "tray", "settings", "first", "away", "quit", "held", "card", "lacks"]
+PARTS = ["clip", "chain", "watch", "shape", "page", "frame", "library", "tray", "settings", "first", "away", "quit", "held", "card", "lacks"]
 SAFE = 0x08000000 | 0x00004000  # no console window, below normal priority
+# (for the app and the games: below it, on a PC whose processor is full, a thread waits for half a minute, as it never does for a
+# person: a clip was "not ready" after 15 s, and is in 2 at the usual one)
+USUAL = 0x08000000
 
 ok = fail = 0
 
@@ -119,7 +122,7 @@ class App:
             "PLUME_SUITE_ACCENT": "default", "PLUME_SUITE_GLASS": "0",
         })
         e.update(env or {})
-        self.p = subprocess.Popen([EXE, *args], env=e, stdout=sys.stdout, stderr=sys.stderr, creationflags=SAFE)
+        self.p = subprocess.Popen([EXE, *args], env=e, stdout=sys.stdout, stderr=sys.stderr, creationflags=USUAL)
         end = time.time() + 20
         while True:
             try:
@@ -169,7 +172,15 @@ class App:
         return {h["id"]: h["rect"] for h in self.cmd("hits")}
 
     def click(self, id, **kw):
-        return self.cmd("click", id=id, **kw)
+        # (what has just opened has places to click once it is drawn: a full processor may take its time)
+        end = time.time() + 5
+        while True:
+            try:
+                return self.cmd("click", id=id, **kw)
+            except AssertionError:
+                if time.time() > end or any(h["id"] == id for h in self.cmd("hits")):
+                    raise
+                time.sleep(0.05)
 
     def key(self, vk, **kw):
         return self.cmd("key", vk=vk, **kw)
@@ -345,6 +356,70 @@ def part_clip():
         check((s["toast"] or {}).get("title") == "Is Some Program a game?" and s["set"]["met"] == ["some.exe"], "once there is one, it is asked over the screen", s["set"]["met"], s["toast"])
 
 
+def hidden_window(pid, mark="PlumeReplayWindow"):
+    """The app's window, seen or not, by the mark a second launch looks for."""
+    u = ctypes.WinDLL("user32")
+    u.GetPropW.restype = w.HANDLE
+    found = []
+
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def each(h, _):
+        p = w.DWORD()
+        u.GetWindowThreadProcessId(w.HWND(h), ctypes.byref(p))
+        if p.value == pid and u.GetPropW(w.HWND(h), mark):
+            found.append(h)
+        return True
+
+    u.EnumWindows(each, 0)
+    return found[0]
+
+
+def part_chain():
+    """Every way to save, from outside to the file: the key as Windows gives it, another launch, the icon, the button."""
+    with App("chain", args=["--background"]) as a:
+        a.game(secs=19)
+        u, win = ctypes.WinDLL("user32"), hidden_window(a.p.pid)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PLUME_REPLAY")}
+        env.update(PLUME_REPLAY_DIR=a.dir, PLUME_REPLAY_NOACTIVATE="1")
+
+        def launch(*args):
+            """The program started again, as a shortcut does: it hands what it is asked to the one that runs, and ends."""
+            return subprocess.run([EXE, *args], env=env, creationflags=USUAL, timeout=20).returncode
+
+        def saves(what, do):
+            n = {c["id"] for c in a.state()["clips"]}
+            do()
+            s = a.wait(lambda s: {c["id"] for c in s["clips"]} - n and not s["live"]["saving"], 15)
+            new = [c for c in s["clips"] if c["id"] not in n]
+            v = facts(new[0]["path"])["tracks"]["vide"]
+            check(len(new) == 1 and 15 <= v["secs"] < 16.1 and v["count"] > 0.9 * 60 * v["secs"] and decodes(new[0]["path"]), what + ": the last 15 seconds are a clip", v)
+            time.sleep(1.1)
+
+        saves("the key, as Windows gives it", lambda: u.PostMessageW(w.HWND(win), 0x312, 1, 0))
+        saves("the key while Shift is held", lambda: u.PostMessageW(w.HWND(win), 0x312, 2, 0))
+        saves("another launch with --save", lambda: check(launch("--save") == 0, "it ends once it has handed what it was asked"))
+        saves("the icon near the clock", lambda: a.cmd("tray", n=1))
+        check(a.state()["chimes"] == [4, 0] and not a.state()["seen"], "each was heard, and no window came", a.state()["chimes"])
+        launch("--background")
+        check(not a.state()["seen"], "started with Windows a second time: nothing comes")
+        launch()
+        a.wait(lambda s: s["seen"], 5)
+        saves("the button of the window", lambda: a.click("Save"))
+        launch("--settings")
+        check(a.state()["page"] == "Settings", "a launch with --settings", a.state()["page"])
+        launch("--pause")
+        s = a.wait(lambda s: s["live"]["state"] == "Off", 5)
+        check(not s["set"]["on"] and not s["live"]["engine"], "--pause: nothing is kept")
+        launch("--resume")
+        a.wait(lambda s: s["live"]["state"] == "Waiting", 5)
+        launch("--quit")
+        a.p.wait(15)
+        check(a.p.returncode == 0, "--quit ends it", a.p.returncode)
+    left = [f for _, _, fs in os.walk(os.path.join(a.dir, "Videos")) for f in fs]
+    check(len(left) == 5 and all(f.endswith(".mp4") for f in left), "five clips, and nothing else in their folder", left)
+    check(launch("--save") == 0, "--save when nothing runs: it ends, and starts nothing")
+
+
 def part_shape():
     """A desktop in 4:3 on a wide screen: the card widens everything on its way out, after what can be captured."""
     wide = {"PLUME_REPLAY_WIDER": "1.3333"}
@@ -460,6 +535,217 @@ def part_page():
         a.click("Menu:Copy under 10 MB")
         s = a.state()
         check(s["words"] == "This clip is no longer there." and s["making"] is None, "one that is gone is not copied, and that is said", s["words"], s["making"])
+        # trimmed: the part takes the place of the clip, that goes to the Recycle Bin (here: the folder "bin")
+        a.cmd("go", id=c["id"])
+        a.wait(lambda s: s["this"]["ready"] and s["this"]["learnt"], 15)
+        a.key(0x46)
+        a.key(0x20)
+        a.key(0x24)
+        a.key(0x27)
+        a.key(0x27)
+        time.sleep(0.3)
+        a.key(0x49)
+        for _ in range(3):
+            a.key(0x27)
+        time.sleep(0.3)
+        a.key(0x4F)
+        p = a.this()["part"]
+        a.shot("page-trim")
+        n = len(a.state()["clips"])
+        a.click("Btn(Trim)")
+        s = a.wait(lambda s: s["making"] is None and any(k["id"] == c["id"] and abs(k["secs"] - (p[1] - p[0])) < 0.05 for k in s["clips"]), 20)
+        k = next(k for k in s["clips"] if k["id"] == c["id"])
+        whole = os.path.join(os.path.dirname(c["path"]), "bin", os.path.basename(c["path"]))
+        check(k["path"] == c["path"] and len(s["clips"]) == n and k["star"], "trimmed: the same clip, with its name and its star, and no other", k, len(s["clips"]), n)
+        check(decodes(k["path"]) and abs(facts(k["path"])["tracks"]["vide"]["secs"] - (p[1] - p[0])) < 0.05, "its file is the part")
+        check(os.path.exists(whole) and digest(whole) == was, "the whole clip is in the Recycle Bin, as it was")
+        check(s["words"] == "Trimmed. The whole clip is in the Recycle Bin.", "and that is said", s["words"])
+        s = a.wait(lambda s: s["this"]["ready"] and s["this"]["learnt"], 10)
+        check(s["this"]["id"] == c["id"] and s["this"]["part"] is None and abs(s["this"]["secs"] - (p[1] - p[0])) < 0.1 and not s["this"]["playing"], "the page shows it whole, stopped as it was", s["this"])
+        a.shot("page-trimmed")
+        # once more, with the keys, while it plays
+        a.key(0x24)
+        a.key(0x27)
+        time.sleep(0.3)
+        a.key(0x49)
+        a.key(0x20)
+        p = a.this()["part"]
+        if p:
+            a.key(0x53, ctrl=True)
+            s = a.wait(lambda s: s["making"] is None and any(k["id"] == c["id"] and abs(k["secs"] - (p[1] - p[0])) < 0.05 for k in s["clips"]), 20)
+            s = a.wait(lambda s: s["this"]["playing"] and s["this"]["part"] is None, 10)
+            check(s["this"]["id"] == c["id"], "Ctrl+S trims too, and it goes on playing")
+        else:
+            check(False, "a second part is chosen")
+
+
+def part_watch():
+    """Programs that really run: a game is found by itself, followed, and its clips saved. (Only the pictures are made up.)"""
+    u = ctypes.WinDLL("user32")
+    there = tempfile.mkdtemp(prefix="plume-replay-e2e-games-")
+    env = {"PLUME_REPLAY_WATCH": "on", "PLUME_REPLAY_FRONT": "top", "PLUME_REPLAY_MADE_UP": "1"}
+    begun = []
+
+    def begin(name, secs=90):
+        """A program of this name, with a window: its handle, and the program."""
+        exe = os.path.join(there, name)
+        if not os.path.exists(exe):
+            shutil.copy(EXE, exe)
+        p = subprocess.Popen([exe, "--game", str(secs), "1280", "720"], env=dict(os.environ, PLUME_GAME_SEEN="1"), stdout=subprocess.PIPE, text=True, creationflags=USUAL)
+        begun.append(p)
+        return int(p.stdout.readline().split()[1]), p
+
+    def above(h):
+        """Puts this window above all the others: Windows may not do it at the first asking, while the window comes back."""
+        end, top = time.time() + 10, 0
+        while top != h:
+            assert time.time() < end, "the window does not come above the others"
+            for after in (-1, -2):  # (above all, then as the others)
+                u.SetWindowPos(w.HWND(h), w.HWND(after), 0, 0, 0, 0, 0x13)
+            time.sleep(0.1)
+            top = u.GetTopWindow(None) or 0
+            while top and not u.IsWindowVisible(w.HWND(top)):
+                top = u.GetWindow(w.HWND(top), 2) or 0
+
+    def is_(state, name=None):
+        return lambda s: s["live"]["state"] == state and (name is None or name in (s["live"]["words"] or ""))
+
+    try:
+        with App("watch", env=env) as a:
+            time.sleep(1)
+            check(a.live()["state"] == "Waiting", "no game yet", a.live())
+            b = begin("chrome.exe")[1]
+            time.sleep(3)
+            check(a.live()["state"] == "Waiting" and not a.live()["engine"], "a browser is not a game", a.live())
+            # (it would stay above the games that come back)
+            b.kill()
+            h, p = begin("cs2.exe")
+            t = time.time()
+            a.wait(is_("Ready", "Counter-Strike 2"), 15)
+            check(time.time() - t < 6, "a game that starts is found by itself, and kept", time.time() - t)
+            time.sleep(4)
+            c = a.clip()
+            f = facts(c["path"])
+            check("Counter-Strike 2" in c["path"] and f["whole"] and f["tracks"]["vide"]["secs"] > 3 and decodes(c["path"]), "its clip is whole, in the folder of its name", c["path"], f)
+            u.ShowWindow(w.HWND(h), 7)
+            s = a.wait(lambda s: s["live"]["state"] != "Ready", 10)
+            check(s["live"]["engine"], "in the taskbar, what is kept stays", s["live"])
+            time.sleep(1.5)
+            held = a.live()["held"]
+            time.sleep(1.5)
+            check(abs(a.live()["held"] - held) < 0.2, "and nothing more is kept", held, a.live()["held"])
+            u.ShowWindow(w.HWND(h), 4)
+            above(h)
+            a.wait(is_("Ready", "Counter-Strike 2"), 10)
+            check(True, "back, it goes on")
+            h2, q = begin("RocketLeague.exe")
+            a.wait(is_("Ready", "Rocket League"), 15)
+            time.sleep(3)
+            c = a.clip()
+            check("Rocket League" in c["path"], "another game over it: the clip is the one in front's", c["path"])
+            q.kill()
+            s = a.wait(lambda s: "Rocket League" not in (s["live"]["words"] or "") or s["live"]["state"] == "Over", 15)
+            check(True, "it crashes: that is seen", s["live"])
+            a.wait(is_("Ready", "Counter-Strike 2"), 15)
+            check(True, "and the one behind is kept again")
+            time.sleep(3)
+            # (its window closes, its program goes on)
+            u.PostMessageW(w.HWND(h), 0x10, 0, 0)
+            s = a.wait(is_("Over"), 15)
+            n = len(s["clips"])
+            c = a.clip()
+            check("Counter-Strike 2" in c["path"] and decodes(c["path"]), "closed: its end can still be saved", c["path"])
+            check(len(a.state()["clips"]) == n + 1 == 3, "three clips in all", len(a.state()["clips"]))
+    finally:
+        for p in begun:
+            if p.poll() is None:
+                p.kill()
+        time.sleep(0.5)
+        shutil.rmtree(there, ignore_errors=True)
+
+
+def small_picture(file, at=None):
+    """A picture file, or the picture of a clip that is seen at `at` seconds: made small, in plain numbers."""
+    seek = [] if at is None else ["-ss", "%.6f" % max(at, 0)]
+    r = subprocess.run([ffmpeg(), "-v", "error", *seek, "-i", file, "-frames:v", "1", "-vf", "scale=480:270:flags=area+accurate_rnd+full_chroma_int", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, creationflags=SAFE)
+    return r.stdout
+
+
+def far(a, b):
+    """How different two pictures are, from 0 to 255."""
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a) if a and len(a) == len(b) else 255
+
+
+def part_frame():
+    """One picture of a clip is copied: the very one that is seen, as large as the clip."""
+    with App("frame", {"player": 0, "sharp": "best"}, env={"PLUME_REPLAY_BUSY": "1"}) as a:
+        a.game(secs=5)
+        c = a.clip()
+        a.cmd("seen", what="gone")
+        was, png = digest(c["path"]), os.path.join(a.dir, "data", "copied.png")
+
+        def settled():
+            """The time of the picture that is seen, once it is the one that was asked for."""
+            if not times:
+                time.sleep(1)
+                return a.this()["at"]
+            seen = lambda s: max(t for t in times if t < s["this"]["at"] + 0.0002)
+            return a.wait(lambda s: s["this"]["shown"] is not None and abs(s["this"]["shown"] - seen(s)) < 0.002, 15)["this"]["shown"]
+
+        def copied(do):
+            if os.path.exists(png):
+                os.remove(png)
+            n = len(a.state()["asked"])
+            do()
+            s = a.wait(lambda s: len(s["asked"]) > n, 10)
+            check(s["words"] == "Copied: paste it where you want." and not s["copied"], "it is said", s["words"])
+            return struct.unpack(">II", open(png, "rb").read()[16:24])
+
+        r = ffmpeg() and subprocess.run([ffmpeg(), "-i", c["path"], "-vf", "showinfo", "-an", "-f", "null", "-"], capture_output=True, text=True, creationflags=SAFE)
+        times = [float(l.split("pts_time:")[1].split()[0]) for l in r.stderr.splitlines() if "pts_time:" in l] if r else []
+
+        def right(at, what):
+            if not ffmpeg():
+                return
+            # (the one that is seen is the last that has begun; FFmpeg gives the first from the time asked: asked a little early, it is it)
+            p, n = small_picture(png), max(i for i, t in enumerate(times) if t < at + 0.0002)
+            d = [far(p, small_picture(c["path"], t - 0.005)) for t in times[max(n - 1, 0) : n + 2]]
+            check(d[1] < 4 and d[1] < min(d[:1] + d[2:]) / 4, what + ": the very picture that is seen, not the one before nor the next", at, d)
+
+        a.cmd("go", id=c["id"])
+        a.wait(lambda s: s["this"]["ready"] and s["this"]["learnt"] and s["this"]["playing"] and s["this"]["at"] > 0.3, 15)
+        a.key(0x20)
+        a.key(0x27)
+        for _ in range(7):
+            a.key(0xBE)
+            time.sleep(0.15)
+        at = settled()
+        size = copied(lambda: a.key(0x43, ctrl=True, shift=True))
+        check(size == (1920, 1080), "as large as the clip", size)
+        right(at, "with the keys")
+        a.key(0x23)
+        at = settled()
+        a.click("Stage", right=True)
+        a.shot("frame-menu")
+        copied(lambda: a.click("Menu:Copy this frame"))
+        right(at, "from the menu, at the end of the clip")
+        # while it plays, in full screen
+        a.key(0x24)
+        a.key(0x7A)
+        a.key(0x20)
+        time.sleep(0.6)
+        copied(lambda: a.key(0x43, ctrl=True, shift=True))
+        check(a.this()["playing"], "it goes on playing")
+        a.key(0x1B)
+        check(digest(c["path"]) == was, "the clip is as it was")
+        # the clip goes just before
+        a.key(0x20)
+        time.sleep(0.3)
+        n = len(a.state()["asked"])
+        os.remove(c["path"])
+        a.key(0x43, ctrl=True, shift=True)
+        s = a.wait(lambda s: s["words"] == "This clip is no longer there.", 10)
+        check(len(s["asked"]) == n, "a clip that is gone: it is said, and nothing is copied", s["asked"])
 
 
 class held:
@@ -563,7 +849,8 @@ def part_library():
         check(not os.path.exists(to), "in the Recycle Bin (here, a folder)")
         kept = get(c["id"])["path"]
     with App("library", keep=True) as a:
-        s = a.wait(lambda s: s["library"]["ready"] and s["clips"], 10)
+        # (the list as it was known is shown at once, then the folder is read: the clip of the bin goes at that moment)
+        s = a.wait(lambda s: s["library"]["ready"] and len(s["clips"]) == 1, 15)
         check(len(s["clips"]) == 1 and s["clips"][0]["path"] == kept and s["clips"][0]["star"] and s["clips"][0]["title"] == "An ace", "all is there at the next start", s["clips"])
 
 
@@ -703,6 +990,16 @@ def main_window(pid):
     return max(found)[1]
 
 
+def zoom():
+    """What Windows enlarges everything by on the main screen (1.25: 125 %): places on the screen are kept in its real points."""
+    g, u = ctypes.WinDLL("gdi32"), ctypes.WinDLL("user32")
+    u.GetDC.restype = w.HANDLE
+    dc = w.HANDLE(u.GetDC(None))
+    k = g.GetDeviceCaps(dc, 118) / g.GetDeviceCaps(dc, 8)
+    u.ReleaseDC(None, dc)
+    return k
+
+
 def part_quit():
     """It is quit while a clip is being written, then while a name is typed: nothing is lost."""
     a = App("quit", {"length": 30, "sharp": "best"})
@@ -726,7 +1023,7 @@ def part_quit():
     a.cmd("ask", args=["--quit"])
     a.p.wait(20)
     win = json.load(open(os.path.join(a.dir, "data", "settings.json"), encoding="utf-8"))["win"]
-    check(win and win[2:4] == [930, 670], "the window's place is kept", win)
+    check(win and all(abs(a - b * zoom()) < 2 for a, b in zip(win[2:4], (930, 670))), "the window's place is kept", win, zoom())
     files = [f for _, _, fs in os.walk(os.path.join(a.dir, "Videos")) for f in fs]
     check(len(files) == 1 and "Typed and left" in files[0], "a name being typed is kept", files)
 

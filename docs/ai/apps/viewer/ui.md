@@ -17,6 +17,9 @@ One column that scrolls, width `clamp(w - 56, 300, 860)`, from top to bottom. Co
 9. Accept prompt (`paint_ask`): "{name} wants to control this PC", "It will see your screen and use your mouse and keyboard. Only allow someone you know.", the time left as a bar, "Refuse ({seconds left})" and "Allow". Enter alone does nothing; Tab reaches Refuse first.
 10. Clipboard sheet (`ClipAsk`): the device asks for the text copied here, or gives one; "Allow" (`Id::ClipAllow`) and "Refuse" (`Id::ClipRefuse`) count for the session. No answer in time = no.
 
+11. Files (`paint_files`), under the session card, only when the device's page can: "Files" with "Send files" (`Id::SendFiles`), or the transfer with its bar and "Cancel" (`Id::StopFiles`); a second line says how the last one ended, with "Show in folder" (`Id::ShowFiles`) for files that came; that line stays after the session, until the next one.
+12. Files sheet (in `paint_ask`, `Way::Asked`): names and size, "Refuse", "Allow", "Allow every file until this session ends" (`Id::FilesAlways`). No answer in 60 s = no; three refusals = not asked again in this session.
+
 ## Input
 
 - Clicks fire on release over the same hit (`Id`), with mouse capture during the press.

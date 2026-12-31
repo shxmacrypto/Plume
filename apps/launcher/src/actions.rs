@@ -29,6 +29,9 @@ pub enum Act {
     /// Always first in the empty box, or no longer.
     Pin,
     Unpin,
+    /// A short name of the person's own to find it by, or no longer.
+    Name,
+    Unname,
     /// No longer among the recent picks.
     Forget,
     /// Asks a window to close.
@@ -57,9 +60,9 @@ fn runs(item: &Item) -> bool {
     }
 }
 
-/// The actions of a result. `kept`: it is among the picks remembered; `pinned`: at the top of the empty box; `engine`: the
-/// search engine chosen.
-pub fn of(item: &Item, kept: bool, pinned: bool, engine: &str) -> Vec<Entry> {
+/// The actions of a result. `kept`: it is among the picks remembered; `pinned`: at the top of the empty box; `named`: it has
+/// a short name; `engine`: the search engine chosen.
+pub fn of(item: &Item, kept: bool, pinned: bool, named: bool, engine: &str) -> Vec<Entry> {
     let mut out = vec![];
     let mut add = |act, label: String, keys, icon| out.push(Entry { act, label, keys, icon });
     match item.kind {
@@ -98,6 +101,11 @@ pub fn of(item: &Item, kept: bool, pinned: bool, engine: &str) -> Vec<Entry> {
             } else {
                 add(Act::Pin, tr("Pin to the top").into(), "", &icons::PIN);
             }
+            if named {
+                add(Act::Unname, tr("Remove its short name").into(), "", &icons::PENCIL);
+            } else {
+                add(Act::Name, tr("Give it a short name").into(), "", &icons::PENCIL);
+            }
             if kept && !pinned {
                 add(Act::Forget, tr("Remove from recent items").into(), "", &icons::CLOSE);
             }
@@ -119,19 +127,19 @@ mod tests {
 
     fn acts(kind: Kind, target: &str, kept: bool) -> Vec<Act> {
         let it = Item { kind, title: "x".into(), sub: String::new(), target: target.into(), icon: String::new() };
-        of(&it, kept, false, "google").into_iter().map(|e| e.act).collect()
+        of(&it, kept, false, false, "google").into_iter().map(|e| e.act).collect()
     }
 
     /// Only what does something is offered: a Store app has no folder to show nor file to run as administrator.
     #[test]
     fn what_each_result_offers() {
         use Act::*;
-        assert_eq!(acts(Kind::App, r"C:\menu\Paint.lnk", false), [Open, Folder, Admin, CopyPath, Pin]);
-        assert_eq!(acts(Kind::App, r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", false), [Open, Pin]);
-        assert_eq!(acts(Kind::File, r"C:\a\notes.txt", true), [Open, Folder, With, CopyPath, Pin, Forget]);
-        assert_eq!(acts(Kind::File, r"C:\a\setup.EXE", false), [Open, Folder, Admin, CopyPath, Pin]);
-        assert_eq!(acts(Kind::Folder, r"C:\a", false), [Open, Folder, CopyPath, Pin]);
-        assert_eq!(acts(Kind::Setting, "ms-settings:display", true), [Open, Pin, Forget]);
+        assert_eq!(acts(Kind::App, r"C:\menu\Paint.lnk", false), [Open, Folder, Admin, CopyPath, Pin, Name]);
+        assert_eq!(acts(Kind::App, r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", false), [Open, Pin, Name]);
+        assert_eq!(acts(Kind::File, r"C:\a\notes.txt", true), [Open, Folder, With, CopyPath, Pin, Name, Forget]);
+        assert_eq!(acts(Kind::File, r"C:\a\setup.EXE", false), [Open, Folder, Admin, CopyPath, Pin, Name]);
+        assert_eq!(acts(Kind::Folder, r"C:\a", false), [Open, Folder, CopyPath, Pin, Name]);
+        assert_eq!(acts(Kind::Setting, "ms-settings:display", true), [Open, Pin, Name, Forget]);
         assert_eq!(acts(Kind::Calc, "4", false), [Open, CopyLine]);
         assert_eq!(acts(Kind::Window, "12", false), [Open, CloseWindow]);
         assert_eq!(acts(Kind::Command, "lock", false), [Open]);

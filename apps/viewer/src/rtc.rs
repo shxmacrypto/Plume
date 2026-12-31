@@ -4,6 +4,7 @@
 
 use crate::{
     capture::{self, Frame, Geom},
+    files::{self, FileEvent, Files, Out},
     input::Injector,
     net,
 };
@@ -12,6 +13,7 @@ use std::{
     collections::VecDeque,
     io::ErrorKind,
     net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -31,6 +33,8 @@ const IN_FLIGHT: u32 = 2;
 /// The longest text the clipboard carries, in characters; it travels in pieces that every WebRTC stack accepts.
 pub const CLIP_MAX: usize = 200_000;
 const CLIP_PIECE: usize = 8_000;
+/// What the files may have on its way: the rest of the link's room is for the screen.
+const FILES_ON_THE_WAY: usize = 64 * 1024;
 /// Why a session ends when nobody ended it: its device may come back (`gate::Ticket`).
 pub const LOST: &str = "link lost";
 
@@ -42,6 +46,8 @@ pub enum SessionEvent {
     ClipAsked,
     /// The viewer gives a text for this PC's clipboard, to paste at once or not.
     ClipGiven { text: String, paste: bool },
+    /// About the files the two devices exchange.
+    Files(FileEvent),
     /// The session is over (the text says why, for the logs).
     Ended(String),
 }
@@ -142,6 +148,11 @@ fn public_addr_via(sock: &UdpSocket, server: &str) -> Option<SocketAddr> {
 enum ToViewer {
     Say(String),
     Paste,
+    /// The person's answer to the files the viewer wants to send.
+    TakeFiles(bool),
+    /// Files of this PC for the viewer, with their sizes.
+    OfferFiles(Vec<(PathBuf, u64)>),
+    StopFiles,
 }
 
 pub struct Session {
@@ -177,6 +188,18 @@ impl Session {
     /// Presses Ctrl+V here (the text the viewer gave is on the clipboard).
     pub fn paste(&self) {
         let _ = self.say.send(ToViewer::Paste);
+    }
+
+    pub fn take_files(&self, yes: bool) {
+        let _ = self.say.send(ToViewer::TakeFiles(yes));
+    }
+
+    pub fn offer_files(&self, list: Vec<(PathBuf, u64)>) {
+        let _ = self.say.send(ToViewer::OfferFiles(list));
+    }
+
+    pub fn stop_files(&self) {
+        let _ = self.say.send(ToViewer::StopFiles);
     }
 
     pub fn end(&self) {
@@ -323,6 +346,9 @@ struct Link<'a> {
     to_say: VecDeque<String>,
     /// The text the viewer is giving, piece by piece (None: too long, the rest is dropped).
     clip: Option<String>,
+    /// The files, and their channel (the page opens it).
+    files: Files,
+    files_on: Option<ChannelId>,
 }
 
 impl Link<'_> {
@@ -353,8 +379,19 @@ impl Link<'_> {
             Event::ChannelOpen(id, label) => match label.as_str() {
                 "screen" => self.screen = Some(id),
                 "input" => self.input = Some(id),
+                "files" if self.files_on.is_none() => {
+                    self.files_on = Some(id);
+                    (self.events)(SessionEvent::Files(FileEvent::Ready));
+                }
                 _ => {}
             },
+            Event::ChannelData(d) if Some(d.id) == self.files_on => {
+                if d.binary {
+                    self.files.bytes(d.data);
+                } else {
+                    self.files.text(&d.data);
+                }
+            }
             Event::ChannelData(d) if Some(d.id) == self.input => {
                 let Ok(m) = serde_json::from_slice::<Value>(&d.data) else { return };
                 match m["t"].as_str() {
@@ -377,6 +414,10 @@ impl Link<'_> {
                         self.injector.handle(&g, &m);
                     }
                 }
+            }
+            Event::ChannelClose(id) if Some(id) == self.files_on => {
+                self.files_on = None;
+                self.files.close();
             }
             // closed without a goodbye: the viewer noticed a cut first, and is about to come back
             Event::ChannelClose(id) if (Some(id) == self.screen || Some(id) == self.input) && !self.stop.load(Ordering::SeqCst) => {
@@ -417,6 +458,32 @@ impl Link<'_> {
             }
             self.to_say.pop_front();
             self.drain();
+        }
+    }
+
+    /// Moves the files on: what the window should know, and what goes to the viewer. The screen goes first.
+    fn move_files(&mut self, screen_waits: bool) {
+        loop {
+            self.files.tick();
+            while let Some(e) = self.files.events.pop_front() {
+                (self.events)(SessionEvent::Files(e));
+            }
+            let Some(id) = self.files_on else { return self.files.out.clear() };
+            let Some(out) = self.files.out.front() else { return };
+            let Some(mut ch) = self.rtc.channel(id) else { return };
+            let taken = match out {
+                Out::Text(t) => ch.write(false, t.as_bytes()),
+                Out::Bytes(_) if screen_waits || ch.buffered_amount() >= FILES_ON_THE_WAY => return,
+                Out::Bytes(b) => ch.write(true, b),
+            };
+            if !taken.unwrap_or(true) {
+                return;
+            }
+            self.files.out.pop_front();
+            self.drain();
+            if self.stop.load(Ordering::SeqCst) {
+                return;
+            }
         }
     }
 
@@ -543,6 +610,8 @@ fn run(
         failed: None,
         to_say: VecDeque::new(),
         clip: Some(String::new()),
+        files: Files::new(files::downloads()),
+        files_on: None,
     };
     let mut queue: VecDeque<Vec<u8>> = VecDeque::new();
     let started = Instant::now();
@@ -576,12 +645,18 @@ fn run(
             match m {
                 ToViewer::Say(m) => l.to_say.push_back(m),
                 ToViewer::Paste => l.injector.paste(),
+                ToViewer::TakeFiles(yes) => l.files.answer(yes),
+                ToViewer::OfferFiles(list) => l.files.offer(list),
+                ToViewer::StopFiles => l.files.stop(),
             }
         }
         if linked {
             l.talk();
         }
         l.pump(&mut queue);
+        if linked {
+            l.move_files(!queue.is_empty());
+        }
         // wait for the network (briefly while frames are coming)
         let cap = Duration::from_millis(if linked { 4 } else { 50 });
         let wait = timeout.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), cap);
@@ -672,7 +747,7 @@ mod sockets {
             .try_iter()
             .map(|m| match m {
                 ToViewer::Say(m) => serde_json::from_str(&m).unwrap(),
-                ToViewer::Paste => panic!(),
+                _ => panic!(),
             })
             .collect();
         assert_eq!(said.iter().map(|m| m["more"].as_bool().unwrap()).collect::<Vec<_>>(), [true, false, false]);

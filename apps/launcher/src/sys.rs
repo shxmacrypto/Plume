@@ -12,7 +12,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{ERROR_CANCELLED, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_CLOAK, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute},
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
@@ -25,7 +25,7 @@ use windows::{
             },
             Shell::{
                 DefSubclassProc, ILCreateFromPathW, ILFree, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-                SHOpenFolderAndSelectItems, SetWindowSubclass, Shell_NotifyIconW, ShellExecuteW,
+                SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHOpenFolderAndSelectItems, SetWindowSubclass, Shell_NotifyIconW, ShellExecuteExW,
             },
             WindowsAndMessaging::*,
         },
@@ -67,15 +67,39 @@ pub fn test_note(s: &str) {
 
 // ───────────────────────── opening ─────────────────────────
 
+/// Runs `f` on a thread of its own, ready for the shell: what Windows does to open something can take long (a disk asleep,
+/// a server that does not answer, its own question to the person), and the box must answer to its shortcut meanwhile.
+pub fn apart(f: impl FnOnce() + Send + 'static) {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    std::thread::spawn(move || unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        f();
+        if com {
+            CoUninitialize();
+        }
+    });
+}
+
+/// False: Windows could not. (Its own words for it are not shown: the box says it.) To call through `apart`.
 fn shell(verb: PCWSTR, target: &str) -> bool {
     if test_mode() {
         note(format!("{} {target}", unsafe { verb.to_string() }.unwrap_or_default()));
-        return true;
+        return !target.contains("plume-test-refused");
     }
     let wide = HSTRING::from(target);
     let folder = start_folder(target).map(|p| HSTRING::from(p.as_os_str()));
-    let folder = folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr()));
-    unsafe { ShellExecuteW(None, verb, &wide, None, folder, SW_SHOWNORMAL).0 as usize > 32 }
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // (the thread ends right after)
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: verb,
+        lpFile: PCWSTR(wide.as_ptr()),
+        lpDirectory: folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr())),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // (the person who says "No" to Windows' question was refused nothing)
+    unsafe { ShellExecuteExW(&mut info) }.map_or_else(|e| e.code() == ERROR_CANCELLED.to_hresult(), |_| true)
 }
 
 /// The folder a program works in when it starts: a file's own folder, as when it is opened from a folder's window; the
@@ -269,6 +293,13 @@ pub fn register_hotkey(hwnd: HWND, h: &Hotkey) -> bool {
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_ID);
         RegisterHotKey(Some(hwnd), HOTKEY_ID, h.mods(), h.vk).is_ok()
     }
+}
+
+/// Takes the shortcut written in the settings (tests: only PLUME_LAUNCHER_HOTKEY, never the real one; none: it counts as
+/// taken).
+pub fn take_hotkey(hwnd: HWND, set: &str) -> bool {
+    let wanted = if test_mode() { std::env::var("PLUME_LAUNCHER_HOTKEY").ok() } else { Some(set.to_string()) };
+    wanted.as_deref().and_then(Hotkey::parse).is_none_or(|h| register_hotkey(hwnd, &h))
 }
 
 pub fn unregister_hotkey(hwnd: HWND) {
@@ -544,6 +575,17 @@ mod tests {
         assert_eq!(start_folder(r"C:\menu\Paint.lnk"), home);
         assert_eq!(start_folder(r"shell:AppsFolder\x!App"), home);
         assert_eq!((start_folder("ms-settings:display"), start_folder("https://example.com")), (None, None));
+    }
+
+    /// For real, by hand only (on a desktop of its own): `cargo test -p plume-launcher opened_by_windows -- --ignored`.
+    /// A program that shows nothing; a file that is not there, which is refused without a window of Windows.
+    #[test]
+    #[ignore = "Windows really opens something"]
+    fn opened_by_windows() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let program = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\rundll32.exe");
+        apart(move || tx.send((open(&program.display().to_string()), open(r"C:\nothing here\x.txt"))).unwrap());
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(30)), Ok((true, false)));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // A stand-in for PlumeSetup.exe, for test_apps_page.py only (built there with rustc): it notes its arguments in
 // fake-calls.txt, then, a second and a half later, writes (--install) or deletes (--uninstall) an empty "program" next to
-// itself. With a file fake-fails.txt that names the app, it fails (code 2). The programs it writes cannot run.
+// itself. With a file fake-fails.txt that names the app, it fails (code 2). While there is a file fake-asks.txt, a removal
+// waits, as the real one does for an answer to its question. The programs it writes cannot run.
 use std::{fs, io::Write, time::Duration};
 
 fn main() {
@@ -11,6 +12,9 @@ fn main() {
     }
     let [what, key] = &args[..] else { std::process::exit(1) };
     std::thread::sleep(Duration::from_millis(1500));
+    while what == "--uninstall" && dir.join("fake-asks.txt").is_file() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     if fs::read_to_string(dir.join("fake-fails.txt")).is_ok_and(|t| t.trim() == key) {
         std::process::exit(2);
     }

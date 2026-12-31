@@ -3,7 +3,7 @@
 
 use super::{App, Bar, Hit, MenuAct, Modal, View};
 use crate::{
-    clean::human,
+    clean::{human, size_in},
     i18n::{fill, filled, tf, tr},
 };
 use plume_ui::{
@@ -270,6 +270,8 @@ impl App {
                     MenuAct::Copy(_) => Some(&icons::COPY),
                     MenuAct::Fex(_) => Some(&icons::VIEW_LIST),
                     MenuAct::Bin(_) => Some(&icons::TRASH),
+                    MenuAct::Never(_) => Some(&ic::SHIELD),
+                    MenuAct::Again(_) => Some(&ic::SPARKLE),
                     MenuAct::Lang(_) => None,
                 };
                 MenuItem { icon, ticked: menu.checked == Some(i), ..MenuItem::new(label) }
@@ -289,7 +291,7 @@ impl App {
         let veil = c.veil(w, h, &"modal");
         let (title, lines, ok) = match modal {
             Modal::Confirm => {
-                let lines = crate::clean::confirm_lines(&self.sugg, self.set.recycle, self.places.sandbox.is_some());
+                let lines = crate::clean::confirm_lines(&self.sugg, self.goes());
                 (tr("Clean now?").to_string(), lines, tr("Clean"))
             }
             Modal::Elevate => (
@@ -302,8 +304,7 @@ impl App {
             ),
             Modal::Bin(what) => {
                 let name = what.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                let weight =
-                    if what.path.is_dir() { filled("{size} in {n} files", &[&human(what.size), &crate::i18n::count(what.files)]) } else { human(what.size) };
+                let weight = if what.path.is_dir() { size_in(what.size, what.files) } else { human(what.size) };
                 let mut lines = vec![name, weight, String::new()];
                 if self.places.sandbox.is_some() {
                     lines.push(tr("Test mode: files in the test folder are removed for good.").to_string());

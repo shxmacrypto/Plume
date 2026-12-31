@@ -26,7 +26,7 @@ Read this when you make a usual change: a setting, a sound, a file made from a c
 3. A button in `src/ui/clip.rs`, a line in the menu of `src/ui/home.rs` if it is for a whole clip.
 4. A unit test with a clip of `mp4read::sample`, and a try with `--make`.
 
-Never change the original. Check `Link::check` often: stopping must be quick.
+Never write in the original: a new file is made, and only `Library::replace` may give it the name of the clip. Check `Link::check` often: stopping must be quick.
 
 ## Add a store
 

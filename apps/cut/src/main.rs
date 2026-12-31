@@ -18,6 +18,7 @@ mod i18n_more;
 mod model;
 mod preview;
 mod project;
+mod quiet;
 mod render;
 mod settings;
 mod source;

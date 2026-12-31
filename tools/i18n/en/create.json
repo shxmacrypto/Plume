@@ -13,6 +13,11 @@
    "fr": "Exportation…"
   },
   {
+   "id": 324,
+   "en": "Saving…",
+   "fr": "Enregistrement…"
+  },
+  {
    "id": 318,
    "en": "Nothing stands out from the background: the photo is unchanged. Try a lower tolerance.",
    "fr": "Rien ne se détache du fond : la photo est inchangée. Essayez une tolérance plus basse."
@@ -56,11 +61,6 @@
    "id": 2,
    "en": "Edit a photo",
    "fr": "Retoucher une photo"
-  },
-  {
-   "id": 3,
-   "en": "Crop, straighten, adjust the light and colours, add a look, text or shapes, remove the background.",
-   "fr": "Recadrez, redressez, réglez la lumière et les couleurs, ajoutez un style, du texte ou des formes, détourez."
   },
   {
    "id": 4,
@@ -358,11 +358,6 @@
    "fr": "Cliquez un calque pour le choisir, Maj+clic pour en ajouter. Glissez pour déplacer ; les poignées agrandissent et tournent."
   },
   {
-   "id": 63,
-   "en": "{a} selected · arrows nudge, Shift+arrows by 10",
-   "fr": "{a} choisi(s) · flèches pour décaler, Maj+flèches de 10"
-  },
-  {
    "id": 64,
    "en": "Drag to move around. Space does the same with any tool.",
    "fr": "Glissez pour vous déplacer. Espace fait de même avec tout outil."
@@ -576,6 +571,21 @@
    "id": 106,
    "en": "Mask on",
    "fr": "Masque actif"
+  },
+  {
+   "id": 328,
+   "en": "See the mask",
+   "fr": "Voir le masque"
+  },
+  {
+   "id": 329,
+   "en": "Paint the mask",
+   "fr": "Peindre le masque"
+  },
+  {
+   "id": 330,
+   "en": "The brush (B) shows the layer, the eraser (E) hides it.",
+   "fr": "Le pinceau (B) montre le calque, la gomme (E) le cache."
   },
   {
    "id": 107,
@@ -903,6 +913,21 @@
    "fr": "Taille du canevas…"
   },
   {
+   "id": 325,
+   "en": "Turn left",
+   "fr": "Tourner à gauche"
+  },
+  {
+   "id": 326,
+   "en": "Turn right",
+   "fr": "Tourner à droite"
+  },
+  {
+   "id": 327,
+   "en": "Turn right (Shift: left)",
+   "fr": "Tourner à droite (Maj : à gauche)"
+  },
+  {
    "id": 172,
    "en": "Canvas size",
    "fr": "Taille du canevas"
@@ -951,11 +976,6 @@
    "id": 181,
    "en": "Export",
    "fr": "Exporter"
-  },
-  {
-   "id": 182,
-   "en": "Size in pixels",
-   "fr": "Taille en pixels"
   },
   {
    "id": 183,

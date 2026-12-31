@@ -593,6 +593,22 @@ fn a_file_named_like_a_transfer_is_saved_under_another_name() {
     assert_eq!(std::fs::read(&saved).unwrap(), b"mine");
 }
 
+/// A phone that sends nothing more (its screen went dark) is stopped by Disconnect all the same, not a minute later when
+/// its connection gives up.
+#[test]
+fn disconnect_stops_a_file_that_has_stalled() {
+    let r = rig("stall");
+    let (id, key) = approved_phone(&r);
+    let mut up = connect(r.port);
+    write!(up, "POST /api/upload?name=up.bin&up={}&at=0&size=5000000 HTTP/1.1\r\nHost: x\r\nContent-Length: 5000000\r\nX-Drop-Token: {TOKEN}\r\nX-Drop-Device: {id}\r\nX-Drop-Key: {key}\r\n\r\n", "a".repeat(32)).unwrap();
+    up.write_all(&vec![1u8; 1 << 20]).unwrap();
+    wait_incoming(&r);
+    let inbox = r.dir.join("in");
+    wait_for("the beginning of the file", || std::fs::read_dir(&inbox).is_ok_and(|d| d.count() == 1));
+    r.hub.revoke(&id);
+    wait_for("nothing of it stays", || std::fs::read_dir(&inbox).is_ok_and(|d| d.count() == 0));
+}
+
 /// Disconnect: the key stops working at once, uploads and downloads in progress with it stop, its Save links die;
 /// the same phone can ask again and, let in, gets a new key.
 #[test]

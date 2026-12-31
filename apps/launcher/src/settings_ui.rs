@@ -3,12 +3,12 @@
 
 use crate::{
     i18n::{self, fill, tr},
-    settings::ENGINES,
+    settings::{ENGINES, MOST_SEARCHES, Search, Wrong},
     sys::{self, Hotkey},
     ui::{Shared, theme_for},
 };
 use plume_ui::{
-    Align, Area, Btn, Button, Canvas, Cursor, Cx, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, St, Theme, Tone, Window,
+    Align, Area, Btn, Button, Canvas, Cursor, Cx, EditStyle, Event, Font, Gfx, Handler, Hits, PaintCx, Pt, Rect, St, Theme, Tone, Window, icons,
     parts::{self, MenuItem, PAGE_PAD, TITLE_H},
     pt, rect, window,
 };
@@ -26,6 +26,8 @@ use windows::{
 
 /// The height of a row of a card.
 const ROW: f32 = 60.0;
+/// What the two fields of a web shortcut show while they are empty.
+const EXAMPLE: [&str; 2] = ["yt", "https://example.com/search?q={q}"];
 const TIMER: usize = 1;
 const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-launcher-256.png");
 
@@ -57,6 +59,24 @@ pub enum Hit {
     Rebuild,
     ClearHistory,
     Scrollbar,
+    /// The web shortcuts: a new one, one of them changed or removed; in the sheet, a field, its buttons, what is around.
+    AddSearch,
+    EditSearch(usize),
+    RemoveSearch(usize),
+    Field(usize),
+    Save,
+    Cancel,
+    Veil,
+}
+
+/// The web shortcut being written: its short name, then its address.
+pub struct Draft {
+    /// Its place in the list (None: a new one).
+    at: Option<usize>,
+    pub text: [String; 2],
+    /// The field that has the keyboard.
+    pub field: usize,
+    pub wrong: Option<Wrong>,
 }
 
 pub struct SettingsApp {
@@ -77,6 +97,10 @@ pub struct SettingsApp {
     pub lang_open: bool,
     /// The line of that list the arrow keys are on.
     lang_sel: usize,
+    pub draft: Option<Draft>,
+    /// The field Windows' own is over, and where the two are.
+    typed: Option<usize>,
+    fields: [Rect; 2],
     /// The scroll bar is dragged: where in its thumb.
     drag: Option<f32>,
     /// The size of the interface it is drawn at.
@@ -96,7 +120,10 @@ pub fn lang_index(setting: &str) -> usize {
 
 /// Opens the settings window (or brings it forward).
 pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
+    sh.found_again();
     sh.follow_suite();
+    // (how many files are known, since when)
+    sh.files.shown();
     if let Some(w) = sh.settings_win.get() {
         w.bring_to_front();
         return;
@@ -128,6 +155,9 @@ pub fn open(gfx: &Rc<Gfx>, sh: &Rc<Shared>, activate: bool) {
             view_h: 0.0,
             lang_open: false,
             lang_sel: 0,
+            draft: None,
+            typed: None,
+            fields: [rect(0.0, 0.0, 0.0, 0.0); 2],
             drag: None,
             zoom: window::zoom(),
         })
@@ -207,6 +237,116 @@ impl SettingsApp {
         }
     }
 
+    /// The sites searched by a short name, and how to add one.
+    fn paint_searches(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
+        let t = self.theme.clone();
+        let list = self.sh.set.borrow().searches.clone();
+        let y = c.group_title(x, y, w, tr("Web shortcuts"));
+        let card = c.rows_card(x, y, w, list.len() + 1, ROW);
+        for (i, s) in list.iter().enumerate() {
+            let kw = (c.text_width(&s.key, Font::SmallBold).ceil() + 16.0).min(170.0);
+            let r = c.setting(card, i, ROW, &s.name, &s.url, kw + 88.0);
+            let key = rect(r.x, r.y + r.h / 2.0 - 11.0, kw, 22.0);
+            c.fill_round(key, 6.0, t.fill);
+            c.stroke_round(key, 6.0, t.ring, 1.0);
+            c.text(&s.key, key, Font::SmallBold, t.t2, Align::Center);
+            for (k, icon, name, hit) in [(1.0, &icons::PENCIL, tr("Change"), Hit::EditSearch(i)), (0.0, &icons::CLOSE, tr("Remove"), Hit::RemoveSearch(i))] {
+                let b = rect(r.right() - 32.0 - k * 38.0, r.y + r.h / 2.0 - 16.0, 32.0, 32.0);
+                c.btn(b, &Btn::round(icon, name), self.st(hit), &hit);
+                self.hits.add(b, hit);
+            }
+        }
+        let b = Btn::new(tr("Add")).named(tr("Web shortcuts"));
+        self.button(c, card, list.len(), (tr("“yt cats” searches YouTube for cats"), ""), &b, false, Hit::AddSearch);
+        card.bottom() + 24.0
+    }
+
+    /// The sheet where a web shortcut is written.
+    fn paint_draft(&mut self, c: &mut Canvas, w: f32, h: f32) {
+        let Some(d) = &self.draft else { return };
+        let (text, field, wrong) = (d.text.clone(), d.field, d.wrong);
+        let t = self.theme.clone();
+        self.hits.add(rect(0.0, TITLE_H, w, h - TITLE_H), Hit::Veil);
+        let s = c.sheet(w, h, 460.0, 264.0, &Hit::Veil);
+        let words = [
+            if wrong == Some(Wrong::Key) { tr("Choose another short name: one word, not used yet") } else { tr("Short name") },
+            tr("Address, with {q} where the words go"),
+        ];
+        let paper = if t.dark { plume_ui::Color::hex(0x2a2a2d) } else { plume_ui::Color::hex(0xfbfbfd) };
+        for (i, words) in words.into_iter().enumerate() {
+            let y = s.y + 22.0 + i as f32 * 80.0;
+            let bad = wrong == Some([Wrong::Key, Wrong::Address][i]);
+            let ink = if bad { parts::readable(t.orange, paper) } else { t.t2 };
+            c.text(words, rect(s.x + 24.0, y, s.w - 48.0, 20.0), if bad { Font::SmallBold } else { Font::Small }, ink, Align::Left);
+            let r = rect(s.x + 24.0, y + 24.0, if i == 0 { 160.0 } else { s.w - 48.0 }, 34.0);
+            let hit = Hit::Field(i);
+            c.field(r, words, field == i, self.st(hit), &hit);
+            if field != i {
+                let (words, ink) = if text[i].is_empty() { (EXAMPLE[i], t.t3) } else { (text[i].as_str(), t.t1) };
+                c.text(words, rect(r.x + 13.0, r.y, r.w - 26.0, r.h), Font::Body, ink, Align::Left);
+            }
+            self.hits.add(r, hit);
+            self.fields[i] = r;
+        }
+        let mut x = s.right() - 24.0;
+        for (b, hit) in [(Btn::new(tr("Save")).primary(), Hit::Save), (Btn::new(tr("Cancel")), Hit::Cancel)] {
+            let bw = c.btn_w(&b);
+            let r = rect(x - bw, s.bottom() - 24.0 - parts::BTN_H, bw, parts::BTN_H);
+            c.btn(r, &b, self.st(hit), &hit);
+            self.hits.add(r, hit);
+            x -= bw + 10.0;
+        }
+    }
+
+    /// Windows' text field, over the field that has the keyboard.
+    fn place_edit(&mut self) {
+        let Some(d) = &self.draft else {
+            if self.typed.take().is_some() {
+                self.win.edit_hide();
+            }
+            return;
+        };
+        let r = self.fields[d.field];
+        let inner = rect(r.x + 12.0, r.y + 7.0, r.w - 24.0, r.h - 14.0);
+        if self.typed == Some(d.field) {
+            return self.win.edit_place(inner);
+        }
+        let t = &self.theme;
+        let paper = if t.dark { plume_ui::Color::hex(0x2a2a2d) } else { plume_ui::Color::hex(0xfbfbfd) };
+        let style =
+            EditStyle { fg: t.t1, bg: t.fill.over(paper), size: 13.0, select: None, placeholder: EXAMPLE[d.field].into(), password: false, multiline: false };
+        self.win.edit_show(inner, &d.text[d.field], &style);
+        self.typed = Some(d.field);
+    }
+
+    /// Keeps the web shortcut written, or says what is wrong in it.
+    fn save_draft(&mut self) {
+        let Some(d) = &mut self.draft else { return };
+        let mut set = self.sh.set.borrow_mut();
+        let same = |s: &Search| crate::rank::fold(&s.key) == crate::rank::fold(d.text[0].trim());
+        let used = set.searches.iter().enumerate().any(|(i, s)| Some(i) != d.at && same(s));
+        let new = if used { Err(Wrong::Key) } else { Search::new(&d.text[0], &d.text[1]) };
+        match new {
+            Ok(mut s) => {
+                match d.at.and_then(|i| set.searches.get_mut(i)) {
+                    Some(old) => {
+                        if old.url == s.url {
+                            s.name = std::mem::take(&mut old.name);
+                        }
+                        *old = s;
+                    }
+                    None => set.searches.push(s),
+                }
+                set.save();
+                self.draft = None;
+            }
+            Err(wrong) => {
+                d.wrong = Some(wrong);
+                d.field = wrong as usize;
+            }
+        }
+    }
+
     fn index_line(&self) -> String {
         let f = &self.sh.files;
         if !self.sh.set.borrow().files {
@@ -278,6 +418,9 @@ impl SettingsApp {
             c.setting(card, 8, ROW, words.0, words.1, 0.0);
         }
         y = card.bottom() + 24.0;
+        if set.web {
+            y = self.paint_searches(c, x, y, w);
+        }
 
         y = c.group_title(x, y, w, tr("General"));
         let card = c.rows_card(x, y, w, 4, ROW);
@@ -399,6 +542,32 @@ impl SettingsApp {
                 }
             }
             Hit::Scrollbar => {}
+            Hit::Veil => cx.after(|w| w.edit_focus()),
+            Hit::AddSearch => {
+                if self.sh.set.borrow().searches.len() < MOST_SEARCHES {
+                    self.draft = Some(Draft { at: None, text: Default::default(), field: 0, wrong: None });
+                }
+            }
+            Hit::EditSearch(i) => {
+                if let Some(s) = self.sh.set.borrow().searches.get(i) {
+                    self.draft = Some(Draft { at: Some(i), text: [s.key.clone(), s.url.clone()], field: 0, wrong: None });
+                }
+            }
+            Hit::RemoveSearch(i) => {
+                let mut s = self.sh.set.borrow_mut();
+                if i < s.searches.len() {
+                    s.searches.remove(i);
+                    s.save();
+                }
+            }
+            Hit::Field(i) => {
+                if let Some(d) = &mut self.draft {
+                    d.field = i.min(1);
+                }
+                cx.after(|w| w.edit_focus());
+            }
+            Hit::Save => self.save_draft(),
+            Hit::Cancel => self.draft = None,
             Hit::LangOpen => {
                 self.lang_open = !self.lang_open;
                 self.lang_sel = lang_index(&self.sh.set.borrow().lang);
@@ -460,6 +629,8 @@ impl Handler for SettingsApp {
         if self.lang_open {
             self.paint_lang_list(c, cx.w, cx.h);
         }
+        self.paint_draft(c, cx.w, cx.h);
+        self.place_edit();
         #[cfg(feature = "test-hook")]
         crate::test_hook::shoot(c, true);
     }
@@ -481,6 +652,28 @@ impl Handler for SettingsApp {
                 }
                 cx.handled();
                 cx.repaint();
+            }
+            Event::EditChanged(text) => {
+                if let Some(d) = &mut self.draft {
+                    d.text[d.field] = text;
+                    d.wrong = None;
+                }
+                cx.repaint();
+            }
+            Event::EditKey { vk: vk @ (0x0D | 0x09), .. } if self.draft.as_ref().is_some_and(|d| vk == 0x09 || d.field == 0 && d.text[1].is_empty()) => {
+                if let Some(d) = &mut self.draft {
+                    d.field = 1 - d.field;
+                }
+                cx.handled();
+                cx.repaint();
+            }
+            Event::EditKey { vk: 0x0D, .. } => {
+                self.click(Hit::Save, cx);
+                cx.handled();
+            }
+            Event::EditKey { vk: 0x1B, .. } | Event::Key { vk: 0x1B, .. } if self.draft.is_some() => {
+                self.click(Hit::Cancel, cx);
+                cx.handled();
             }
             Event::Key { vk: 0x1B, .. } => self.win.close(),
             Event::MouseMove { p, .. } if self.drag.is_some() => {
@@ -530,6 +723,7 @@ impl Handler for SettingsApp {
                 }
                 cx.repaint();
             }
+            Event::Wheel { .. } if self.draft.is_some() => {}
             Event::Wheel { dy, .. } => {
                 self.lang_open = false;
                 self.scroll -= dy * 60.0;

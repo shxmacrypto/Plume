@@ -37,7 +37,11 @@ impl App {
             Hit::SidebarToggle if self.set.sidebar_small => tr("Show the names"),
             Hit::SidebarToggle => tr("Hide the names"),
             Hit::NewPlaylist => tr("New playlist"),
-            Hit::ImportOpen => tr("Import a playlist"),
+            Hit::Recap("before") => tr("The year before"),
+            Hit::Recap("after") => tr("The year after"),
+            Hit::Smart(super::smart::On::Edit) => tr("Change the rules"),
+            Hit::Smart(super::smart::On::Out(_)) => tr("Remove this rule"),
+            Hit::ImportOpen => tr("Accounts and imports"),
             Hit::RowLike(_) | Hit::LikeNow => tr("Like"),
             Hit::RowMore(_) | Hit::HeaderMore | Hit::LyricsMore => word(Word::More),
             Hit::RowDownload(_) => tr("Download"),
@@ -58,6 +62,7 @@ impl App {
             Hit::QueueBtn => tr("Queue"),
             Hit::JamBtn => tr("Listen together"),
             Hit::NowOpen => tr("Now playing"),
+            Hit::Mini => tr("Mini player"),
             Hit::NowBackground => tr("Background"),
             Hit::Stage => word(Word::Back),
             Hit::StageStyle => tr("One word at a time"),
@@ -77,8 +82,7 @@ impl App {
         let p = self.pal.clone();
         if let Some(s) = src {
             if let Some(path) = art::cached(s) {
-                let key = art::key(s) ^ (px as u64) << 48;
-                self.drawn.push(key);
+                let key = self.covers.show(art::key(s), px);
                 let wic = self.wic.clone();
                 draw::image_fill(c, key, r, radius, 1.0, || art::decode_file(&wic, &path, px));
                 return;
@@ -90,12 +94,20 @@ impl App {
         c.icon(&ic::NOTE, rect(r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0, s, s), p.t3);
     }
 
+    /// The picture of a video, in its own shape.
+    pub fn cover_wide(&mut self, c: &mut Canvas, src: Option<&str>, r: Rect, radius: f32, px: u32) {
+        let Some(s) = src else { return self.cover(c, None, r, radius, px) };
+        let Some(path) = art::cached(s) else { return self.cover(c, src, r, radius, px) };
+        let key = self.covers.show(art::key(s) ^ super::covers::WIDE, px);
+        let wic = self.wic.clone();
+        draw::image_fill(c, key, r, radius, 1.0, || art::decode_wide(&wic, &path, px));
+    }
+
     /// A cover without round corners, already in the cache (nothing is asked).
     pub fn cover_plain(&mut self, c: &mut Canvas, src: &str, r: Rect, px: u32, opacity: f32) {
         match art::cached(src) {
             Some(path) => {
-                let key = art::key(src) ^ (px as u64) << 48;
-                self.drawn.push(key);
+                let key = self.covers.show(art::key(src), px);
                 let wic = self.wic.clone();
                 c.image(key, r, opacity, || art::decode_file(&wic, &path, px));
             }
@@ -197,6 +209,16 @@ impl App {
         self.now_p.step();
         self.side_p.step();
         self.upload_art(c);
+        // the page of the first start, alone
+        self.me_open();
+        if self.me.first {
+            self.paint_first(c, w, h);
+            self.paint_caption(c, w, cx);
+            self.paint_toast(c, w, h);
+            self.place_edit(None);
+            self.after_paint();
+            return;
+        }
         // a crossfade of the songs: how far the sound is, for everything drawn in this image
         self.cross_frame();
         #[cfg(feature = "test-hook")]
@@ -258,8 +280,20 @@ impl App {
         if self.set.glass && (self.menu.is_some() || self.modal.is_some() || self.toast.is_some()) {
             self.glass_copy(c, Pane::Menu);
         }
-        self.paint_menu(c, w, h);
+        self.paint_seek_tip(c, w);
+        self.paint_calendar_tip(c, w);
+        // (a list of a dialog opens over it)
+        let over = self.modal.is_some();
+        if !over {
+            self.paint_menu(c, w, h);
+        }
         let field = self.paint_modal(c, w, h);
+        if over && self.menu.is_some() {
+            if self.set.glass {
+                self.glass_copy(c, Pane::Menu);
+            }
+            self.paint_menu(c, w, h);
+        }
         self.paint_drag_chip(c, w, h);
         self.paint_queue_chip(c, w, h);
         self.paint_toast(c, w, h);
@@ -314,6 +348,11 @@ impl App {
             Some("modal") => modal_field.map(|r| (r, self.modal_text.clone(), p.fill.over(p.solid))),
             Some(f @ ("share_desc" | "share_by")) => modal_field.map(|r| (r, self.share_text(f), p.fill.over(p.solid))),
             Some(f) if super::tags::FIELDS.contains(&f) => modal_field.map(|r| (r, self.tags_text(f), p.fill.over(p.solid))),
+            Some(f) if super::smart::FIELDS.contains(&f) => modal_field.map(|r| (r, self.smart_text(f), p.fill.over(p.solid))),
+            Some(f) if super::accounts::FIELDS.contains(&f) => {
+                let r = self.accounts.fields.iter().find(|(n, _)| *n == f).map(|(_, r)| *r).filter(|r| !self.acc_field_hidden(*r));
+                r.map(|r| (r, self.acc_text(f), p.fill.over(p.solid)))
+            }
             // (the very colour the focused search pill is filled with in `paint_top`: any other shows as a rectangle in it)
             Some("find") if !self.now_open && self.modal.is_none() => self.find_rect.map(|r| (r, self.find.clone(), p.fill.over(p.bg))),
             Some("search") if !self.now_open && self.modal.is_none() => self.search_rect.map(|r| (r, self.query.clone(), Self::search_fill(&p, true))),
@@ -324,7 +363,14 @@ impl App {
                 // (the cross of the find field stays free)
                 let end = if self.edit_for == Some("find") { 72.0 } else { 52.0 };
                 // (no sign at the start of the fields of a song's information)
-                let (start, end) = if self.edit_for.is_some_and(|f| super::tags::FIELDS.contains(&f)) { (13.0, 26.0) } else { (40.0, end) };
+                let (start, end) = if self
+                    .edit_for
+                    .is_some_and(|f| super::tags::FIELDS.contains(&f) || super::smart::FIELDS.contains(&f) || super::accounts::FIELDS.contains(&f))
+                {
+                    (13.0, 26.0)
+                } else {
+                    (40.0, end)
+                };
                 let inner = rect(r.x + start, r.y + 6.0, r.w - end, r.h - 12.0);
                 if self.edit_shown != self.edit_for {
                     let style = EditStyle {
@@ -333,7 +379,7 @@ impl App {
                         size: 14.0,
                         select: Some((0, text.encode_utf16().count())),
                         placeholder: String::new(),
-                        password: false,
+                        password: self.edit_for == Some("acc_token"),
                         multiline: false,
                     };
                     self.win.edit_show(inner, &text, &style);
@@ -470,16 +516,16 @@ impl App {
             }
             y += 36.0;
         }
-        let lists: Vec<(String, String, usize, Option<String>)> = self
+        let lists: Vec<(String, String, usize, Option<String>, bool)> = self
             .lib
             .playlists
             .iter()
             .map(|pl| {
                 let cover = pl.cover.clone().or_else(|| pl.tracks.first().and_then(|k| self.lib.tracks.get(k)).and_then(art::source));
-                (pl.id.clone(), pl.name.clone(), pl.tracks.len(), cover)
+                (pl.id.clone(), pl.name.clone(), pl.tracks.len(), cover, pl.smart.is_some())
             })
             .collect();
-        for (id, name, n, cover) in lists {
+        for (id, name, n, cover, smart) in lists {
             let row = rect(r.x + 10.0, y, r.w - 20.0, LIST - 2.0);
             y += LIST;
             let hit = Hit::NavPlaylist(id.clone());
@@ -487,7 +533,8 @@ impl App {
             let st = self.st(&hit).on(on);
             // (said even out of sight: Tab goes there and the list scrolls)
             c.note(row, Role::Tab, &name, st, &hit);
-            if row.bottom() < top || row.y > bottom {
+            // (nor for its first pixels, in a small window: a line of colour that says nothing)
+            if row.bottom() < top + 10.0 || row.y > bottom - 10.0 {
                 continue;
             }
             let hot = c.ease_from(&hit, 1, 0.0, st.hot as u8 as f32, 0.13);
@@ -503,7 +550,11 @@ impl App {
                     c.tip(row, &name, &("long name", &hit));
                 }
                 let sub = if n == 1 { tr("1 song").to_string() } else { fill(tr("{n} songs"), &[&n.to_string()]) };
-                c.text(&sub, rect(t.x, row.y + 24.0, t.w, 18.0), Font::Small, p.t3, Align::Left);
+                let sx = if smart { 18.0 } else { 0.0 };
+                if smart {
+                    c.icon(&ic::SMART, rect(t.x, row.y + 26.5, 13.0, 13.0), p.t3);
+                }
+                c.text(&sub, rect(t.x + sx, row.y + 24.0, t.w - sx, 18.0), Font::Small, p.t3, Align::Left);
             }
             if let Some(shown) = part(row) {
                 self.hits.add(shown, hit);
@@ -514,6 +565,7 @@ impl App {
         let row = rect(r.x + 10.0, r.bottom() - NAV_H - 14.0, r.w - 20.0, NAV_H);
         self.nav_row(c, row, &icons::GEAR, tr("Settings"), View::Settings);
         self.hits.add(row, Hit::Nav(View::Settings));
+        self.me_sign_of(c, row);
     }
 
     /// The search pill's fill, opaque. One place for it: the field of Windows shown in the focused pill takes exactly
@@ -651,7 +703,10 @@ impl App {
         let (pos, dur) = self.shown_position();
         let label = c.text_width(&clock(dur), Font::Small) + 12.0;
         let x_full = r.right() - 20.0 - 32.0;
-        let x_vol = x_full - gap - vw;
+        // (the mini player's button, when the seek bar keeps enough room; Ctrl+M and "Now playing" have it anyway)
+        let mini = r.w >= 1180.0;
+        let x_mini = if mini { x_full - step } else { x_full };
+        let x_vol = x_mini - gap - vw;
         let x_mute = x_vol - step + 2.0;
         let x_out = x_mute - step;
         let x_timer = x_out - step;
@@ -668,7 +723,7 @@ impl App {
         let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
         let accent = p.accent;
         let said = format!("{} / {}", clock(pos), clock(dur));
-        self.slider(c, rect(mid - bw / 2.0, by, bw, 20.0), v, Hit::Seek, accent, &said);
+        self.seek_bar(c, rect(mid - bw / 2.0, by, bw, 20.0), v, accent, parts::readable(accent, p.bar), &said);
         let at = |x: f32| rect(x, r.y + 30.0, 32.0, 32.0);
         // (not on the time at the right of the seek bar, nor on Repeat)
         let free = (mid + bw / 2.0 + label - 0.5).max(mid + 116.0);
@@ -691,6 +746,9 @@ impl App {
         let vol = self.set.volume;
         self.icon_btn(c, if vol <= 0.001 { &ic::MUTE } else { &ic::VOLUME }, at(x_mute), Hit::Mute, false);
         self.slider(c, rect(x_vol, r.y + 36.0, vw, 20.0), vol, Hit::Volume, accent, &format!("{:.0} %", vol * 100.0));
+        if mini {
+            self.mini_btn(c, at(x_mini));
+        }
         self.icon_btn(c, &ic::EXPAND, at(x_full), Hit::NowOpen, false);
     }
 
@@ -864,6 +922,13 @@ impl App {
         if matches!(modal, Modal::Tags(_)) {
             return self.paint_tags(c, w, h);
         }
+        if matches!(modal, Modal::Song(_)) {
+            self.paint_song(c, w, h);
+            return None;
+        }
+        if matches!(modal, Modal::Smart(_)) {
+            return self.paint_smart(c, w, h);
+        }
         let p = self.pal.clone();
         let veil = c.veil(w, h, &"dialog");
         // (a dialog swallows the clicks around it)
@@ -936,7 +1001,7 @@ impl App {
                 tr("Cancel").to_string(),
                 false,
             ),
-            Modal::Lyrics | Modal::Share(_) | Modal::Tags(_) => return None,
+            Modal::Lyrics | Modal::Share(_) | Modal::Tags(_) | Modal::Smart(_) | Modal::Song(_) => return None,
             Modal::Jam(a) => {
                 use super::jam::Ask;
                 let cancel = tr("Cancel").to_string();
@@ -1042,6 +1107,12 @@ impl App {
             let pw = c.btn_w(&Btn::new(label));
             self.pill(c, rect(b.x + 28.0, by, pw, BTN_H), label, false, Hit::Action("paste_songs"));
             self.said(label);
+        }
+        // (not when a song waits for it: a smart playlist takes none by hand)
+        if let Modal::NewPlaylist { with: None } = &modal {
+            let btn = Btn::new(tr("Smart playlist…")).icon(&ic::SMART);
+            let w = c.btn_w(&btn);
+            self.button(c, rect(b.x + 28.0, by, w, BTN_H), &btn, Hit::Smart(super::smart::On::New));
         }
         field_rect
     }
@@ -1196,6 +1267,8 @@ impl Line {
             A::RemoveFrom(..) | A::RemoveMany(..) | A::QueueRemove(..) | A::JamKick(_) => Some(&icons::CLOSE),
             A::NewPlaylistWith(_) => Some(&icons::PLUS),
             A::Rename(_) | A::EditTags(_) => Some(&icons::PENCIL),
+            A::SmartEdit(_) => Some(&ic::SMART),
+            A::Details(_) => Some(&ic::INFO),
             A::Export(_) => Some(&icons::FILE),
             A::DeletePlaylist(_) => Some(&icons::TRASH),
             A::Share(_) => Some(&icons::SEND),

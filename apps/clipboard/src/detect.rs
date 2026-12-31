@@ -168,6 +168,40 @@ fn email_like(s: &str) -> bool {
     }
 }
 
+/// What the "copy" button of a web page often gives, and which mixes letters, digits and signs without being a secret: a
+/// colour, someone's name on a network, a project or a package with its version, an address without its "https://", the
+/// public address of a wallet. Kept strict: a password taken for one of these would be shown.
+fn public_name(s: &str) -> bool {
+    let word = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    let low = |p: &str| word(p) && !p.chars().any(|c| c.is_ascii_uppercase());
+    // "#1e90ffcc", "#rust2026"
+    if let Some(rest) = s.strip_prefix('#') {
+        return matches!(rest.len(), 6 | 8) && rest.chars().all(|c| c.is_ascii_hexdigit()) || low(rest) && wordy(rest);
+    }
+    // "0x" and the 40 digits of a public address (a private key has 64)
+    if let Some(rest) = s.strip_prefix("0x") {
+        return rest.len() == 40 && rest.chars().all(|c| c.is_ascii_hexdigit());
+    }
+    // "17.0.1", "^7.24", "latest", "Q4_K_M"
+    let version = |v: &str| word(v.trim_start_matches(['^', '~', 'v', '='])) && (v.contains('.') || identifier_like(v));
+    // "@john_doe99", "@angular/core", "@angular/core@17.0.1"
+    if let Some(rest) = s.strip_prefix('@') {
+        let (name, v) = rest.split_once('@').map_or((rest, None), |(n, v)| (n, Some(v)));
+        let mut parts = name.split('/');
+        return parts.clone().count() <= 2 && parts.all(low) && v.is_none_or(|v| name.contains('/') && version(v));
+    }
+    let Some((first, rest)) = s.split_once('/') else { return false };
+    // "example.com/Page?id=1"
+    if low(first) && first.rsplit_once('.').is_some_and(|(_, end)| end.len() >= 2 && end.chars().all(|c| c.is_ascii_alphabetic())) {
+        return true;
+    }
+    // "meta-llama/Llama-3.1-8B", "Owner/Repo2", "library/nginx:1.27"
+    let (rest, tag) = rest.split_once([':', '@']).map_or((rest, None), |(r, t)| (r, Some(t)));
+    let piece = |p: &str| wordy(p) || p.trim_start_matches(|c: char| c.is_ascii_digit()).len() <= 2 && p.chars().all(|c| c.is_ascii_alphanumeric());
+    let named = |p: &str| word(p) && p.split(['.', '_', '-']).all(piece);
+    std::iter::once(first).chain(rest.split('/')).all(named) && tag.is_none_or(version)
+}
+
 /// A password: one token of 8 to 64 characters mixing at least three of lowercase, capitals, digits and
 /// symbols, that is not a link, a path, an e-mail address, a name from code or a file name.
 pub fn is_password(text: &str) -> bool {
@@ -176,7 +210,7 @@ pub fn is_password(text: &str) -> bool {
     if !(8..=64).contains(&n) || t.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
     }
-    if crate::clip::is_link(t) || t.contains("://") || path_like(t) || email_like(t) || code_like(t) || is_ip(t) {
+    if crate::clip::is_link(t) || t.contains("://") || path_like(t) || email_like(t) || code_like(t) || is_ip(t) || public_name(t) {
         return false;
     }
     let lower = t.chars().any(|c| c.is_lowercase());
@@ -266,6 +300,35 @@ mod tests {
             "1,234,567.89",
         ] {
             assert_eq!(kind(s), None, "{s}");
+        }
+    }
+
+    /// What pages offer to copy: taken for passwords, they were hidden and gone within the hour.
+    #[test]
+    fn what_copy_buttons_give() {
+        for s in [
+            "#1E90FFCC",
+            "#ff57330a",
+            "#rust2026",
+            "@john_doe99",
+            "@angular/core@17.0.1",
+            "@types/node@22",
+            "@babel/preset-env@^7.24.0",
+            "react@18.3.1",
+            "meta-llama/Llama-3.1-8B",
+            "Owner/My-Repo2",
+            "library/Nginx:1.27",
+            "github.com/Owner/Repo2",
+            "example.com/Page?id=1&x=A",
+            "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+        ] {
+            assert_eq!(kind(s), None, "{s}");
+        }
+        // still hidden: they only look like one of those
+        for s in
+            ["@Passw0rd", "#Summer2024!", "aB3/xK9pQ2z", "@aB3xK9p", "P@ss/w0rd", "0x71C7656EC7ab88b0", "aB3.xK/9pQ!", "x7$Kp/2qLm", "Qw3rty@/99", "a1b2c3D4/z"]
+        {
+            assert_eq!(kind(s), Some(Secret::Password), "{s}");
         }
     }
 

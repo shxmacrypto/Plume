@@ -454,6 +454,17 @@ mod tests {
         }
     }
 
+    /// The messages of the thread until this is so (a full processor may be long), and a little more: nothing may follow.
+    fn pump_until(f: impl Fn() -> bool) {
+        for _ in 0..200 {
+            if f() {
+                break;
+            }
+            pump(50);
+        }
+        pump(300);
+    }
+
     #[test]
     fn only_what_changed_is_put() {
         pix::init_thread();
@@ -486,15 +497,16 @@ mod tests {
         assert!(!explorer(|e| e.there));
         t.set(Look::Ready, "two");
         assert!(!explorer(|e| e.there));
-        pump(400);
+        pump_until(|| explorer(|e| e.there));
         assert_eq!(explorer(|e| (e.there, e.tip.clone())), (true, "two".into()), "the last thing said");
         assert!(LATER.with(|l| l.borrow().is_none()), "nothing is tried any more");
         t.remove();
         // it is not tried for ever, nor once it is no longer wanted
         explorer(|e| (e.refuses, e.asked) = (1000, 0));
         t.set(Look::Ready, "three");
-        pump(1300);
-        assert_eq!(explorer(|e| e.asked), 3 * (1 + WAITS.len() as u32));
+        let all = 3 * (1 + WAITS.len() as u32);
+        pump_until(|| explorer(|e| e.asked) >= all);
+        assert_eq!(explorer(|e| e.asked), all);
         t.set(Look::Ready, "four");
         t.remove();
         explorer(|e| (e.refuses, e.asked) = (0, 0));

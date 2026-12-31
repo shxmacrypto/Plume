@@ -2,10 +2,14 @@
 //! middle, the player bar at the bottom, a side panel (lyrics or queue) and the full-window "Now playing" with its
 //! animated background. Network, decoding and covers run on other threads and report here.
 
+pub mod account;
+pub mod accounts;
 pub mod anim;
 mod artist;
+pub mod calendar;
 mod clips;
 pub mod community;
+mod covers;
 mod cross;
 mod devices;
 pub mod draw;
@@ -17,6 +21,7 @@ pub mod jam;
 mod keep;
 mod liquid;
 mod lyrics;
+pub mod mini;
 mod now;
 mod order;
 pub mod overlay;
@@ -28,11 +33,14 @@ mod queue;
 pub mod recap;
 mod recap_card;
 mod settings_view;
+pub mod smart;
+pub mod song;
 pub mod stage;
 pub mod tags;
 mod views;
 mod viz;
 mod wait;
+pub mod wave;
 
 use crate::{
     art,
@@ -93,6 +101,10 @@ pub enum View {
     Made(String),
     /// What the person listened to (ui/recap.rs).
     Recap,
+    /// Other services, files brought, songs being found (ui/accounts.rs).
+    Accounts,
+    /// The Plume account (ui/account.rs).
+    Account,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +127,8 @@ pub enum CardKind {
     Track(String),
     /// A mix of "For you" (its id).
     Made(String),
+    /// An album saved in another service (its title, its artist): its page is looked for when it is opened.
+    Saved(String, String),
 }
 
 #[derive(Clone, Debug)]
@@ -169,6 +183,8 @@ pub enum Hit {
     LyricsBtn,
     QueueBtn,
     NowOpen,
+    /// The mini player, opened or closed.
+    Mini,
     NowClose,
     NowTab(Panel),
     NowTitle,
@@ -217,8 +233,12 @@ pub enum Hit {
     Share(&'static str),
     /// The song info dialog: a field, "pick" or "remove" (its picture).
     Tags(&'static str),
+    /// Smart playlists: their dialog, and the way to it (ui/smart.rs).
+    Smart(smart::On),
     /// The Recap: a period ("month", "year", "all"), "save", "show", "on"; its setting: "history", "erase".
     Recap(&'static str),
+    /// A day of the listening calendar (days since 1970).
+    Day(i64),
     FolderRemove(usize),
     Scrollbar,
     /// An artist's name (a link): the name, and the song it is on (or its page id).
@@ -226,6 +246,10 @@ pub enum Hit {
     /// "Show all" of a long list of an artist's page.
     More(&'static str),
     ArtistRetry,
+    /// The page of the accounts (ui/accounts.rs).
+    Acc(accounts::On),
+    /// The Plume account.
+    Me(account::On),
     /// Behind a dialog: clicks stop there.
     Nothing,
 }
@@ -266,12 +290,18 @@ pub enum MenuAct {
     QueueRemove(usize, String),
     RemoveFrom(String, usize),
     ShowFile(String),
+    /// "Song details" (its key).
+    Details(String),
     /// "Edit song info", of one or several songs.
     EditTags(Vec<String>),
     /// "Save as a playlist file…" (a playlist's id).
     Export(String),
     CopyLink(String),
     Rename(String),
+    /// A smart playlist: its rules; an ordinary playlist from now on; a choice of a list of its dialog.
+    SmartEdit(String),
+    SmartKeep(String),
+    Smart(smart::Pick),
     DeletePlaylist(String),
     DownloadPlaylist(String),
     Sleep(u32),
@@ -327,6 +357,10 @@ pub enum Modal {
     Share(community::ShareAsk),
     /// "Edit song info".
     Tags(tags::TagAsk),
+    /// "Song details".
+    Song(Box<song::Card>),
+    /// The rules of a smart playlist.
+    Smart(smart::Ask),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -565,6 +599,8 @@ pub struct App {
     pub find: String,
     pub find_rect: Option<Rect>,
     pub rows_for: Option<View>,
+    /// The day the smart playlists were last filled for (days since 1970: "in the last 30 days" moves with it).
+    pub smart_day: u64,
     /// The library's `lib_stamp` when the rows were made: they are made again when it changes (before, at every image
     /// while a change was not saved yet, up to 5 s after each song started: a look at the disk for each song).
     rows_stamp: LibStamp,
@@ -597,6 +633,9 @@ pub struct App {
     pub query: String,
     pub results: Vec<String>,
     pub local_results: Vec<String>,
+    /// The songs that never came out among the videos found, and whether they come before the songs (asked for).
+    pub loose: Vec<String>,
+    pub loose_first: bool,
     pub suggestions: Vec<String>,
     pub searching: bool,
     pub search_gen: u64,
@@ -649,6 +688,13 @@ pub struct App {
     // the visualizer
     pub viz: Viz,
     pub viz_res: Option<viz::Res>,
+    /// The shape of the song in the seek bar.
+    pub waves: wave::Waves,
+    /// The shape drawn in "Song details", and the listening calendar.
+    pub song_masks: wave::Masks,
+    pub calendar: calendar::Calendar,
+    /// The mini player's window, while it is open.
+    pub mini: Option<Window>,
     pub motion_viz: viz::Motion,
     /// The lyrics over games (its window is made at the first tick).
     pub overlay: Option<overlay::Overlay>,
@@ -682,7 +728,11 @@ pub struct App {
     pub palettes: HashMap<u64, Vec<Color>>,
     /// How much of each cover is near black (`art::palette`), by `art::key`.
     pub darks: HashMap<u64, f32>,
-    pub drawn: Vec<u64>,
+    /// The covers the graphics card holds.
+    pub covers: covers::Covers,
+    /// Since when nobody sees the window, and whether its pictures were given back since.
+    away: Option<Instant>,
+    put_away: bool,
     pub motion: Option<(String, art::Motion)>,
     pub motion_loading: Option<String>,
     pub motion_last: Option<u64>,
@@ -755,6 +805,11 @@ pub struct App {
     pub community: community::Community,
     /// The listening history and the Recap made from it.
     pub recap: recap::RecapState,
+    /// The accounts of other services, and the search of the songs they bring.
+    pub accounts: accounts::Accounts,
+    /// The Plume account, and the covers its first page shows.
+    pub me: account::Me,
+    me_covers: Option<Vec<Option<String>>>,
     // the Jam
     pub jam: Option<jam::Live>,
     pub jam_trouble: Option<jam::Trouble>,
@@ -783,6 +838,9 @@ pub struct App {
     #[cfg(feature = "test-hook")]
     pub laid: Vec<(&'static str, String, Rect, f32)>,
     pub presence: Option<crate::jam::discord::Presence>,
+    /// Tests: where the next image is to be written, and the size of what was.
+    #[cfg(feature = "test-hook")]
+    pub shoot: Option<(std::path::PathBuf, Option<(u32, u32)>)>,
     pub win_w: f32,
     pub win_h: f32,
     pub log: Vec<String>,
@@ -897,6 +955,7 @@ impl App {
             find: String::new(),
             find_rect: None,
             rows_for: None,
+            smart_day: 0,
             rows_stamp: LibStamp::default(),
             rows_sum: None,
             shelf: Default::default(),
@@ -918,6 +977,8 @@ impl App {
             query: String::new(),
             results: Vec::new(),
             local_results: Vec::new(),
+            loose: Vec::new(),
+            loose_first: false,
             suggestions: Vec::new(),
             searching: false,
             search_gen: 0,
@@ -957,6 +1018,10 @@ impl App {
             others: None,
             viz,
             viz_res: None,
+            waves: Default::default(),
+            song_masks: Default::default(),
+            calendar: Default::default(),
+            mini: None,
             motion_viz: viz::Motion::new(accent),
             overlay: None,
             overlay_tried: false,
@@ -977,7 +1042,9 @@ impl App {
             covers_missing: Default::default(),
             palettes: HashMap::new(),
             darks: HashMap::new(),
-            drawn: Vec::new(),
+            covers: Default::default(),
+            away: None,
+            put_away: false,
             motion: None,
             motion_loading: None,
             motion_last: None,
@@ -1026,6 +1093,9 @@ impl App {
             homemix: homemix::HomeMixes::new(),
             community: community::Community::new(),
             recap: recap::RecapState::new(),
+            accounts: Default::default(),
+            me: Default::default(),
+            me_covers: None,
             jam: None,
             jam_trouble: None,
             jam_said: None,
@@ -1045,6 +1115,8 @@ impl App {
             #[cfg(feature = "test-hook")]
             laid: Vec::new(),
             presence: None,
+            #[cfg(feature = "test-hook")]
+            shoot: None,
             win_w: 1240.0,
             win_h: 760.0,
             log: Vec::new(),
@@ -1082,6 +1154,7 @@ impl App {
         match button {
             crate::taskbar::PREV => self.skip(-1, cx),
             crate::taskbar::NEXT => self.skip(1, cx),
+            crate::taskbar::MINI => self.mini_toggle(cx),
             _ => self.toggle_play(cx),
         }
         let any = !self.queue.is_empty();
@@ -1212,18 +1285,27 @@ impl App {
 
     /// Gives the prepared covers to the graphics card before they are needed (one per image), and drops the old ones.
     fn upload_art(&mut self, c: &mut Canvas) {
-        while self.arts_order.len() > 4 {
-            let old = self.arts_order.remove(0);
-            if let Some(a) = self.arts.remove(&old) {
-                c.forget_image(a.big_key);
-                c.forget_image(a.blur_key);
-            }
+        self.arts_keep(3);
+        for k in self.stale_images.drain(..) {
+            c.forget_image(k);
         }
         let wic = self.wic.clone();
         for a in self.arts.values() {
             let nowhere = rect(-10.0, -10.0, 1.0, 1.0);
-            c.image(a.big_key, nowhere, 0.0, || art::from_pixels(&wic, &a.big));
+            c.image(a.big_key, nowhere, 0.0, || a.big(&wic));
             c.image(a.blur_key, nowhere, 0.0, || art::from_pixels(&wic, &a.blur));
+        }
+    }
+
+    /// Drops the oldest prepared covers past `most`, never those on screen.
+    fn arts_keep(&mut self, most: usize) {
+        while self.arts_order.len() > most {
+            let seen = [&self.now_art.shown, &self.now_art.before];
+            let Some(i) = self.arts_order.iter().position(|s| !seen.iter().any(|x| x.as_ref() == Some(s))) else { return };
+            let old = self.arts_order.remove(i);
+            if let Some(a) = self.arts.remove(&old) {
+                self.stale_images.extend([a.big_key, a.blur_key]);
+            }
         }
     }
 
@@ -1287,11 +1369,14 @@ impl App {
         self.pick_none();
         self.rows_for = None;
         self.find.clear();
-        if self.edit_for == Some("find") {
+        if self.edit_for.is_some_and(|f| f == "find" || accounts::FIELDS.contains(&f)) {
             self.edit_for = None;
         }
         self.menu = None;
         self.show_now(false);
+        if self.view == View::Account {
+            self.me_page();
+        }
         if self.view == View::Search {
             self.focus_search();
         }
@@ -1343,6 +1428,11 @@ impl App {
             self.arrange_rows();
             return;
         }
+        if let View::Playlist(id) = &self.view
+            && self.smart_of(id).is_some()
+        {
+            self.smart_fill();
+        }
         self.rows_stamp = stamp;
         self.rows_all = match &self.view {
             View::Songs => self.lib.songs().into_iter().map(|t| t.key.clone()).collect(),
@@ -1362,10 +1452,7 @@ impl App {
                 .find(|(ar, al, _)| format!("{}\u{1}{}", ar.split([',', '&']).next().unwrap_or("").trim().to_lowercase(), al.to_lowercase()) == *k)
                 .map(|a| a.2)
                 .unwrap_or_default(),
-            View::Artist(v) => {
-                let (a, b, c) = self.artist_rows(&v.clone());
-                a.into_iter().chain(b).chain(c).collect()
-            }
+            View::Artist(v) => self.artist_rows(&v.clone()).all(),
             View::Release(id) => self.release_keys(&id.clone()),
             View::Made(id) => self.made_keys(id),
             View::Recap => self.recap_keys(),
@@ -1398,6 +1485,7 @@ impl App {
         let q = self.query.trim().to_string();
         if q.is_empty() {
             self.results.clear();
+            self.loose.clear();
             self.suggestions.clear();
             cx.repaint();
             return;
@@ -1425,13 +1513,27 @@ impl App {
                 }
             });
         });
+        let later = self.win.sender();
         std::thread::spawn(move || {
+            // the songs that never came out are among the videos only: asked for at the same time when the words say
+            // so, else once no song found holds the words typed
+            let asked = crate::uploads::asked(&q);
+            let videos = asked.then(|| {
+                let q = q.clone();
+                std::thread::spawn(move || yt::search_uploads(&q))
+            });
             let res = yt::search(&q);
+            let songs = res.clone().unwrap_or_default();
+            let holds = |t: &Track| crate::uploads::holds(&q, &format!("{} {}", t.title, t.album), &t.artist);
+            let look = asked || !songs.is_empty() && !songs.iter().any(holds);
             sender.send(move |h, cx| {
                 if let Some(app) = with_app(h)
                     && app.search_gen == g
                 {
                     app.searching = false;
+                    if !look {
+                        app.loose.clear();
+                    }
                     match res {
                         Ok(list) => {
                             app.results = app
@@ -1449,6 +1551,30 @@ impl App {
                         }
                         Err(e) => app.search_error = Some(e),
                     }
+                    cx.repaint();
+                }
+            });
+            if !look {
+                return;
+            }
+            let found = match videos {
+                Some(j) => j.join().unwrap_or_else(|_| Err("stopped".into())),
+                None => yt::search_uploads(&q),
+            };
+            // ("juice wrld snippet" finds songs by nobody of that name: who is meant is asked for without that word)
+            let mut songs = songs;
+            let plain = crate::uploads::plain(&q);
+            if asked && !plain.is_empty() && !crate::artist::named_in(&q, &songs) {
+                songs.splice(0..0, yt::search(&plain).unwrap_or_default());
+            }
+            let list = crate::artist::loose_in(&q, &found.unwrap_or_default(), &songs);
+            later.send(move |h, cx| {
+                if let Some(app) = with_app(h)
+                    && app.search_gen == g
+                {
+                    // (nothing is pushed down under the pointer)
+                    app.loose_first = asked && !matches!(app.hover, Some(Hit::Row(_) | Hit::RowPlay(_)));
+                    app.loose = list.into_iter().map(|t| app.lib.settle(t)).collect();
                     cx.repaint();
                 }
             });
@@ -1737,6 +1863,7 @@ impl App {
                         p.cover = cover;
                     }
                     app.rows_for = None;
+                    app.lib.recognise();
                     app.lib.save();
                     app.note(format!("imported {} {} missing {:?} again {:?} stopped {stopped}", name, keys.len(), missing, again));
                     if stopped {
@@ -1878,7 +2005,7 @@ impl App {
     }
 
     pub fn add_to_playlist(&mut self, key: &str, id: &str, cx: &mut Cx) {
-        if self.jam_only(key, cx) {
+        if self.jam_only(key, cx) || self.smart_refuses(id, cx) {
             return;
         }
         if let Some(t) = self.lib.tracks.get_mut(key)
@@ -1906,6 +2033,10 @@ impl App {
         }
         let Some(t) = self.lib.tracks.get(key).cloned() else { return };
         if t.local() || matches!(self.downloads.get(key), Some(Dl::Queued | Dl::Running)) {
+            return;
+        }
+        if !t.playable() {
+            self.say(tr("This song is still being looked for. Try again in a moment."), cx);
             return;
         }
         if !yt::can_fetch(&t) {
@@ -1986,22 +2117,38 @@ impl App {
         for k in self.stale_images.drain(..) {
             c.forget_image(k);
         }
-        const KEEP: usize = 260;
-        if self.drawn.len() > KEEP * 2 {
-            let mut seen = HashSet::new();
-            let mut keep = Vec::new();
-            for k in self.drawn.iter().rev() {
-                if seen.insert(*k) {
-                    keep.push(*k);
-                }
-            }
-            for k in keep.iter().skip(KEEP) {
-                c.forget_image(*k);
-            }
-            keep.truncate(KEEP);
-            keep.reverse();
-            self.drawn = keep;
+        for k in self.covers.done(covers::KEPT) {
+            c.forget_image(k);
         }
+    }
+
+    /// Nobody has seen the window for a while: what it kept to go faster is given back to Windows. What its last image
+    /// showed stays, so that it comes back as it was, at once. (Its drawing surface too, even in the tray: 3 MB, against
+    /// 0.2 s more to come back.)
+    fn away_tick(&mut self) {
+        if !self.hidden {
+            (self.away, self.put_away) = (None, false);
+            // (seen, but still for a few seconds: the pages scrolled past)
+            let gone = self.covers.still();
+            if !gone.is_empty() {
+                self.win.forget_images(&gone);
+            }
+            return;
+        }
+        let since = self.away.get_or_insert_with(Instant::now).elapsed();
+        // (only behind another window: it may be back any moment)
+        let wait = if self.win.is_minimized() || phone_tray::IN_TRAY.load(Ordering::SeqCst) { 10 } else { 60 };
+        if self.put_away || since < Duration::from_secs(wait) {
+            return;
+        }
+        self.put_away = true;
+        self.viz_res = None;
+        self.arts_keep(1);
+        let mut gone = self.covers.rest();
+        gone.append(&mut self.stale_images);
+        self.win.forget_images(&gone);
+        #[cfg(feature = "test-hook")]
+        self.note(format!("put away {} pictures", gone.len()));
     }
 
     /// Something moves by itself.
@@ -2062,15 +2209,17 @@ impl App {
 
     /// After an image: the next one at once while something travels (Direct2D waits for the screen by itself).
     fn after_paint(&mut self) {
-        if self.now_moving() && !self.hidden {
+        // (asked again by each image that draws the bars: the seek bar may leave the screen while they rise)
+        let rising = std::mem::take(&mut self.waves.rising);
+        if (self.now_moving() || rising) && !self.hidden {
             self.win.repaint();
         }
         self.paints += 1;
     }
 
-    /// Minimised, on another desktop, or wholly behind another window (a game, a film): nothing to animate for.
+    /// Minimised, in the tray, on another desktop, or wholly behind another window (a game, a film): nothing to animate for.
     fn check_hidden(&mut self) {
-        self.hidden = if self.win.is_minimized() { true } else { self.cover_check && covered(self.win.hwnd) };
+        self.hidden = if self.win.is_minimized() || phone_tray::IN_TRAY.load(Ordering::SeqCst) { true } else { self.cover_check && covered(self.win.hwnd) };
     }
 }
 
@@ -2124,6 +2273,11 @@ fn covered(hwnd: windows::Win32::Foundation::HWND) -> bool {
 
 impl Handler for App {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
+        // (minimised, Windows still asks for an image, of the size of a title: no page can be laid out in it)
+        if self.win.is_minimized() {
+            c.clear(self.pal.bg);
+            return;
+        }
         let start = Instant::now();
         let moving = self.now_moving();
         let since = (start - self.paint_at).as_secs_f32();
@@ -2131,6 +2285,13 @@ impl Handler for App {
         #[cfg(feature = "test-hook")]
         let scrolling = (self.scroll - self.scroll_to).abs() > 0.5;
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        if let Some((path, size @ None)) = &mut self.shoot
+            && let Some((w, h, px)) = c.picture()
+            && std::fs::write(path, &px).is_ok()
+        {
+            *size = Some((w, h));
+        }
         self.forget_old_bitmaps(c);
         #[cfg(feature = "test-hook")]
         if let Some(mut f) = self.xf_frame.take()
@@ -2186,6 +2347,7 @@ impl Handler for App {
 
 impl App {
     fn handle(&mut self, ev: Event, cx: &mut Cx) {
+        self.me_event(&ev);
         match ev {
             Event::MouseMove { p, .. } => {
                 self.artists.mouse = Some(p);
@@ -2208,7 +2370,8 @@ impl App {
                     return;
                 }
                 let h = self.hits.at(p).cloned();
-                if h != self.hover {
+                // (the seek bar tells the time under the pointer)
+                if h != self.hover || h == Some(Hit::Seek) {
                     self.hover = h;
                     cx.repaint();
                 }
@@ -2231,6 +2394,9 @@ impl App {
                 }
                 // (a press elsewhere closes the field of the list; what it found stays)
                 if self.edit_for == Some("find") && !matches!(h, Some(Hit::Find | Hit::FindClear)) {
+                    self.edit_for = None;
+                }
+                if self.edit_for.is_some_and(|f| accounts::FIELDS.contains(&f) && h != Some(Hit::Acc(accounts::On::Field(f)))) {
                     self.edit_for = None;
                 }
                 self.pressed = h.clone();
@@ -2296,6 +2462,8 @@ impl App {
                 }
                 Some("share_desc" | "share_by") => self.share_typed(text, cx),
                 Some(f) if tags::FIELDS.contains(&f) => self.tags_typed(&text, cx),
+                Some(f) if smart::FIELDS.contains(&f) => self.smart_typed(&text, cx),
+                Some(f) if accounts::FIELDS.contains(&f) => self.acc_typed(text, cx),
                 _ => {}
             },
             Event::EditKey { vk: 0x0D, .. } => match self.edit_for {
@@ -2305,7 +2473,8 @@ impl App {
                     self.run_search(cx);
                 }
                 Some("modal") => self.act(Hit::ModalOk, Pt { x: 0.0, y: 0.0 }, cx),
-                Some(f) if tags::FIELDS.contains(&f) => self.act(Hit::ModalOk, Pt { x: 0.0, y: 0.0 }, cx),
+                Some(f) if tags::FIELDS.contains(&f) || smart::FIELDS.contains(&f) => self.act(Hit::ModalOk, Pt { x: 0.0, y: 0.0 }, cx),
+                Some(f) if accounts::FIELDS.contains(&f) => self.acc_enter(cx),
                 // (the first song found)
                 Some("find") if !self.rows.is_empty() => self.play_rows(0, cx),
                 _ => {}
@@ -2315,8 +2484,12 @@ impl App {
                 self.tags_tab(mods.shift, cx);
                 cx.handled();
             }
-            // (Tab, from a field of the page: it goes to the next control, and this field closes)
-            Event::EditKey { vk: 0x09, .. } if matches!(self.edit_for, Some("find" | "search")) => {
+            Event::EditKey { vk: 0x09, .. } if self.edit_for.is_some_and(|f| accounts::FIELDS.contains(&f)) => {
+                self.acc_tab(cx);
+                cx.handled();
+            }
+            // (Tab, from a field of the page or of a smart playlist's rules: it goes to the next control, and this field closes)
+            Event::EditKey { vk: 0x09, .. } if self.edit_for.is_some_and(|f| matches!(f, "find" | "search") || smart::FIELDS.contains(&f)) => {
                 self.edit_for = None;
                 cx.repaint();
             }
@@ -2348,18 +2521,22 @@ impl App {
                 cx.timer(TYPED, None);
                 self.run_search(cx);
             }
+            Event::TaskbarCreated => phone_tray::again(self.win.hwnd),
             Event::Opened(text) => {
                 self.win.bring_to_front();
                 self.open_args(&text, cx);
             }
             Event::Close => {
+                self.mini_close(cx);
                 crate::today::closing(self.current());
                 self.recap_finish();
+                self.acc_close();
                 self.save_queue();
                 if let Some(j) = &mut self.jam {
                     j.s.leave();
                 }
                 self.lib.save();
+                self.acc_saved();
                 self.set.save();
             }
             Event::SystemTheme => {
@@ -2387,6 +2564,9 @@ impl App {
     pub fn open_args(&mut self, text: &str, cx: &mut Cx) {
         // an invite link (a page, Discord): nothing else of the line counts
         let parts = split_args(text);
+        if parts.iter().any(|p| !p.starts_with(STARTED)) {
+            self.me_skip();
+        }
         if let Some(link) = parts.iter().find(|p| p.starts_with("plume-music:")) {
             self.jam_opened(link, cx);
             return;
@@ -2426,7 +2606,11 @@ impl App {
 
     fn tick(&mut self, cx: &mut Cx) {
         self.check_hidden();
+        self.away_tick();
+        self.stage_tick();
+        self.waves_wanted();
         self.phone_tick();
+        phone_tray::tick(self.win.hwnd);
         if !self.overlay_tried {
             self.overlay_tried = true;
             self.overlay_init();
@@ -2451,6 +2635,9 @@ impl App {
         self.homemix_tick();
         self.community_tick(cx);
         self.recap_tick();
+        self.acc_tick(cx);
+        self.me_tick(cx);
+        self.mini_tick();
         if changed {
             // (the animations repaint by themselves)
             if !self.hidden {
@@ -2482,8 +2669,16 @@ impl App {
             if l.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
                 *l = Some(Instant::now());
                 self.rows_for = None;
+                self.smart_fill();
                 self.lib.save();
+                self.acc_saved();
+                self.me_changed();
             }
+        }
+        let day = crate::library::now() / 86_400;
+        if self.smart_day != day {
+            self.smart_day = day;
+            self.smart_fill();
         }
         self.kick(cx);
     }
@@ -2497,7 +2692,7 @@ impl App {
         }
         self.modal = None;
         self.others = None;
-        if self.edit_for.is_some_and(|f| matches!(f, "modal" | "share_desc" | "share_by") || tags::FIELDS.contains(&f)) {
+        if self.edit_for.is_some_and(|f| matches!(f, "modal" | "share_desc" | "share_by") || tags::FIELDS.contains(&f) || smart::FIELDS.contains(&f)) {
             self.edit_for = None;
             cx.after(|w| w.edit_hide());
         }
@@ -2505,6 +2700,10 @@ impl App {
     }
 
     fn key(&mut self, vk: u16, mods: plume_ui::Mods, cx: &mut Cx) {
+        // (the page of the first start: Tab and Enter are the window's own)
+        if self.me.first {
+            return;
+        }
         self.ring_list();
         // (the window has the keyboard: the field of the list has not any more)
         if self.edit_for == Some("find") {
@@ -2543,6 +2742,13 @@ impl App {
                 self.menu_for_selection(cx);
                 cx.handled();
             }
+            // Alt + Enter: what is known of the song picked, else of the one playing
+            (0x0D, false, false) if mods.alt => {
+                if self.modal.is_none() {
+                    self.song_open_picked(cx);
+                }
+                cx.handled();
+            }
             (0x20, false, _) => self.toggle_play(cx),
             (0x27, true, _) | (0xB0, _, _) => self.skip(1, cx),
             (0x25, true, _) | (0xB1, _, _) => self.skip(-1, cx),
@@ -2568,6 +2774,7 @@ impl App {
             (0x4C, true, _) => self.toggle_panel(Panel::Lyrics, cx),
             // Ctrl+Shift+F: the field of the list on screen
             (0x46, true, true) if self.list_name().is_some() && !self.now_open && self.modal.is_none() => self.act(Hit::Find, Pt { x: 0.0, y: 0.0 }, cx),
+            (0x4D, true, _) => self.mini_toggle(cx), // Ctrl+M
             (0x46, true, _) | (0x4B, true, _) => {
                 // Ctrl+F, Ctrl+K: search
                 self.go(View::Search, cx);
@@ -2633,7 +2840,7 @@ impl App {
     }
 
     fn wheel(&mut self, p: Pt, dy: f32, ctrl: bool, cx: &mut Cx) {
-        if ctrl {
+        if ctrl || self.me.first {
             return;
         }
         // over the volume: the volume

@@ -8,12 +8,12 @@ Read this when you need a file, key or setting of Plume Launcher: path, format, 
 | File | Format | Written | Read |
 |---|---|---|---|
 | `settings.json` | pretty JSON of `Settings` | first start; every change in the settings window; test `set` | start (`Settings::load`) |
-| `history.json` | compact JSON of `rank::History` ([internals-ranking.md](internals-ranking.md)) | each opened result, Clear, a forgotten file | start (`ui::load_history`) |
+| `history.json` | compact JSON of `rank::History`, short names included ([internals-ranking.md](internals-ranking.md)) | each opened result, a pin, a short name, Clear, a forgotten file | start (`ui::load_history`) |
 | `files.bin` | Plume FEx index format (`fex_core::index::Index::save`), with the root paths as "volumes" | each rebuild; deleted when "Files and folders" is turned off | service start, only if roots unchanged |
 
 `settings.json` and `history.json` are written by `settings::write_atomic`: `<name>.tmp`, flushed to the disk (`sync_all`), then renamed (after a crash or power cut: the old file or the whole new one). A missing `settings.json` gives defaults and means "first start" (start with Windows turned on).
 
-Both are read by `settings::read_saved`. A file that another program holds is tried again (5 times, 120 ms apart). One that is damaged is moved aside (`settings.json.bad`, `.bad2`…), the launcher starts with defaults or an empty history, and the default settings are saved at once: it is not a first start. When it is still held (nothing is wrong with it), or cannot be moved, `Settings::hold` or `Shared::history_hold` is set and nothing is written over it until the next start.
+Both are read by `settings::read_saved`. A file that another program holds is tried again (5 times, 120 ms apart). One that is damaged is moved aside (`settings.json.bad`, `.bad2`…), the launcher starts with defaults or an empty history, and the default settings are saved at once: it is not a first start. When it is still held (nothing is wrong with it), or cannot be moved, `Settings::hold` or `Shared::history_hold` is set and nothing is written over it until it can be read: `Shared::found_again` tries each time the box or the settings open; the settings of the file then replace those in use, and what was picked meanwhile joins the history of the file (`History::join`).
 
 ## Settings (`settings.rs`, `Settings`, `#[serde(default)]`)
 
@@ -28,12 +28,13 @@ Both are read by `settings::read_saved`. A file that another program holds is tr
 | `calc` | bool | true | | calculator |
 | `web` | bool | true | | web search row |
 | `engine` | string | `"google"` | `google`, `bing`, `duckduckgo`, `ecosia` (unknown → Google) | `ENGINES` |
+| `searches` | list of `{key, name, url}` | yt, w, maps, gh | `url`: `http(s)://` with `{q}` after the host, and `{lang}` for the language in use; anything else in a file written by hand is not opened (`Search::new`) | sites searched by a short name |
 | `theme` | string | `"system"` | `system`, `dark`, `light` | `plume_ui::look::theme` |
 | `lang` | string | `"system"` | `system` or a code of `plume_ui::lang::ALL` | `i18n::set` |
 
 Missing keys in an older file take their default (test `old_files_keep_working`).
 
-Engines (`ENGINES`): `https://www.google.com/search?q=`, `https://www.bing.com/search?q=`, `https://duckduckgo.com/?q=`, `https://www.ecosia.org/search?q=`. The query is trimmed and percent-encoded, space → `+` (`settings::encode`).
+Engines (`ENGINES`): `https://www.google.com/search?q=`, `https://www.bing.com/search?q=`, `https://duckduckgo.com/?q=`, `https://www.ecosia.org/search?q=`. The query is trimmed and percent-encoded, space → `+` (`settings::encode`); in a web shortcut, space → `%20` (right in a path too).
 
 ## Registry
 

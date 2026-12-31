@@ -257,14 +257,19 @@ pub const TABLE: &[AppData] = &[
         scope: Scope::Folder,
         include: ALL_FILES,
         exclude: &["cache/**", "covers/**", "motion/**", "captions/**"],
-        locked: NONE,
-        tied: NONE,
+        // what the last exchange with the Plume account left: this PC's number there, and the library it compared with
+        locked: &["account/music.bin"],
+        tied: &["account/music.bin"],
         aside_all: false,
-        cache: NONE,
+        // the phones linked to this PC and its page for a Jam (sealed by DPAPI), what YouTube knows this PC by, and the
+        // profiles of the pages it reads, its sign-in to the Plume account: this PC's own, never replaced by
+        // another's; the shapes of the songs are made again (accounts.json goes with the library it speaks of; its
+        // sign-ins, sealed too, open on this PC only)
+        cache: &["link.json", "jam.json", "visitor.json", "page-reader-*/**", "waves/**", "account/**"],
         stays: Stays::Nothing,
         what: "Your playlists, likes, play history, kept lyrics and settings",
-        not: "Not the songs kept for offline listening, nor the covers (fetched again)",
-        locked_note: "",
+        not: "Not the songs kept for offline listening, the covers (fetched again), the phones linked to this PC, nor the sign-ins to your other music accounts",
+        locked_note: "The sign-in to your Plume account stays with this PC: sign in again on the new one.",
         always_note: "",
         extras: &[Extra { id: "offline", label: "Also the songs kept for offline listening", patterns: &["cache/**"] }],
     },
@@ -2985,6 +2990,57 @@ mod tests {
         // its names are checked like the others
         for bad in ["thumbs2/../../evil.jpg", "thumbs2/con", "thumbs2/a:b"] {
             assert_eq!(write_old(bad).err(), Some(Error::Damaged), "{bad}");
+        }
+    }
+
+    /// The phones linked to Plume Music know this PC, and Windows seals their keys for it: they are not saved, and a file
+    /// that holds some (made before 2.4.0) opens without them, so restoring one does not unlink this PC's phones.
+    #[test]
+    fn the_phones_linked_to_plume_music_stay_with_their_pc() {
+        let t = tmp("phones");
+        let src = t.0.join("src");
+        put(&src.join(r"Music\library.json"), b"playlists");
+        for f in ["link.json", "jam.json", "visitor.json", r"page-reader-12-3\EBWebView\Cookies", r"waves\1.shape"] {
+            put(&src.join("Music").join(f), b"of the old PC");
+        }
+        let pack = pack_of(&src, &[plan("music")], &t.0.join("m.plumepack"));
+        assert_eq!(names(&pack, "music"), ["library.json"]);
+        // a file made by 2.3.1 or before, with one of them
+        let old = Pack::open(&forge(&t.0, "2.3.1", "music", "link.json"), None).expect("it still opens");
+        assert!(names(&old, "music").is_empty());
+        for (pack, stamp) in [(&pack, "s1"), (&old, "s2")] {
+            let dst = t.0.join(stamp);
+            put(&dst.join(r"Music\link.json"), b"this PC's phones");
+            restore(pack, &[0], &dst, stamp, &no(), &mut |_, _| {}).unwrap();
+            assert_eq!(fs::read(dst.join(r"Music\link.json")).unwrap(), b"this PC's phones");
+        }
+    }
+
+    /// What the last exchange with the Plume account left belongs to this PC (its number there), and to the library it was
+    /// made with: it is not saved, and a restore puts it aside with that library. Left beside another one, the songs that
+    /// one lacks would be taken for songs the person removed, and removed from the account.
+    #[test]
+    fn what_plume_music_last_exchanged_goes_aside_with_the_library() {
+        let t = tmp("exchanged");
+        let src = t.0.join("src");
+        put(&src.join(r"Music\library.json"), b"an old library");
+        for f in ["music.bin", "account.json", "library before 1.json"] {
+            put(&src.join(r"Music\account").join(f), b"of the old PC");
+        }
+        let pack = pack_of(&src, &[plan("music")], &t.0.join("m.plumepack"));
+        assert_eq!(names(&pack, "music"), ["library.json"]);
+        let dst = t.0.join("dst");
+        for f in ["library.json", r"account\music.bin", r"account\account.json", r"account\library before 2.json"] {
+            put(&dst.join("Music").join(f), b"this PC's");
+        }
+        restore(&pack, &[0], &dst, "s1", &no(), &mut |_, _| {}).unwrap();
+        assert!(!dst.join(r"Music\account\music.bin").exists());
+        for f in ["account.json", "library before 2.json"] {
+            assert_eq!(fs::read(dst.join(r"Music\account").join(f)).unwrap(), b"this PC's");
+        }
+        undo(&dst).unwrap();
+        for f in ["library.json", r"account\music.bin"] {
+            assert_eq!(fs::read(dst.join("Music").join(f)).unwrap(), b"this PC's");
         }
     }
 

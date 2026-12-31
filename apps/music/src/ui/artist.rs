@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 /// The rows shown of a list before "Show all".
 const TOP_SHOWN: usize = 5;
 const VIDEOS_SHOWN: usize = 4;
+const LOOSE_SHOWN: usize = 5;
 
 /// What an artist's NAME led to.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +37,10 @@ pub struct Artists {
     /// What is on its way ("UC…", "MPREb_…", "name:<name>").
     pub loading: HashSet<String>,
     pub failed: HashMap<String, String>,
-    /// The long lists opened in full on the page shown ("top", "albums", "singles", "videos", "appears", "similar").
+    /// What kind of video the rows being drawn are (their keys: "Official video", "Live"…): drawn as videos.
+    pub films: HashMap<String, &'static str>,
+    /// The long lists opened in full on the page shown ("top", "albums", "singles", "videos", "lives", "loose",
+    /// "appears", "similar").
     pub open: HashSet<&'static str>,
     /// Where the pointer is (only the name under it is underlined, not the same name elsewhere).
     pub mouse: Option<plume_ui::Pt>,
@@ -47,7 +51,41 @@ pub struct Artists {
     rows: Option<(String, u64, usize, Rows)>,
 }
 
-type Rows = (Vec<String>, Vec<String>, Vec<String>);
+/// The songs drawn on an artist's page, section by section, in the order of the page.
+#[derive(Clone, Debug, Default)]
+pub struct Rows {
+    top: Vec<String>,
+    vids: Vec<String>,
+    lives: Vec<String>,
+    /// Those that never came out.
+    loose: Vec<String>,
+    mine: Vec<String>,
+}
+
+impl Rows {
+    pub fn all(self) -> Vec<String> {
+        [self.top, self.vids, self.lives, self.loose, self.mine].concat()
+    }
+}
+
+/// What a video is, by what its title says and what YouTube Music says of it.
+fn film(title: &str, official: bool, live: bool) -> &'static str {
+    let w = crate::yt::fold_words(title);
+    let says = |list: &[&str]| w.iter().any(|x| list.contains(&x.as_str()));
+    if says(&["visualizer", "visualiser"]) {
+        "Visualizer"
+    } else if says(&["lyric", "lyrics", "paroles", "letra"]) {
+        "Lyric video"
+    } else if live || says(&["live", "concert", "session", "sessions", "unplugged", "festival"]) {
+        "Live"
+    } else if says(&["audio"]) {
+        "Audio"
+    } else if official && !says(&["teaser", "trailer", "interview", "making", "behind", "recap", "episode", "documentary"]) {
+        "Official video"
+    } else {
+        "Video"
+    }
+}
 
 /// An artist view's name and page id ("name" or "name \u{1} UC…").
 pub fn target(s: &str) -> (String, Option<String>) {
@@ -230,17 +268,52 @@ impl App {
         self.artists.pages.get(id).cloned()
     }
 
+    /// The songs of an artist that never came out, looked for once its page is there (nobody waits for them; they are
+    /// kept with the page for days).
+    fn loose_start(&mut self, p: &ArtistPage) {
+        if !p.loose_old() || !self.artists.loading.insert(format!("loose:{}", p.id)) {
+            return;
+        }
+        let (sender, p) = (self.win.sender(), p.clone());
+        std::thread::spawn(move || {
+            let r = artist::find_loose(&p);
+            sender.send(move |h, cx| {
+                if let Some(app) = with_app(h) {
+                    match r {
+                        // (asked again the next time the app runs)
+                        Err(e) => app.note(format!("unreleased of {}: {e}", p.id)),
+                        Ok(p) => {
+                            app.note(format!("unreleased of {}: {}", p.id, p.loose.len()));
+                            app.page_arrived(p);
+                            cx.repaint();
+                        }
+                    }
+                }
+            });
+        });
+    }
+
     /// An artist's page is here: its songs become known (to be drawn and played), the page is redrawn.
     fn page_arrived(&mut self, p: ArtistPage) {
-        for t in p.top.iter().chain(&p.videos) {
+        for t in &p.loose {
+            self.lib.settle(t.clone());
+        }
+        for t in p.top.iter().chain(&p.videos).chain(&p.lives) {
             if !self.lib.tracks.contains_key(&t.key) {
                 self.lib.tracks.insert(t.key.clone(), Track { added: 0, ..t.clone() });
             }
         }
         // (a full page shown is not replaced by the first part of its refresh)
-        if !p.complete && self.artists.pages.get(&p.id).is_some_and(|old| old.complete) {
+        if !p.complete
+            && let Some(old) = self.artists.pages.get_mut(&p.id).filter(|old| old.complete)
+        {
+            // (but for its name, when it was kept without one)
+            if old.name.is_empty() {
+                old.name = p.name;
+            }
             return;
         }
+        self.loose_start(&p);
         self.artists.pages.insert(p.id.clone(), p);
         self.artists.stamp += 1;
         self.rows_for = None;
@@ -332,17 +405,22 @@ impl App {
         let id = self.artist_id(&name, id);
         let page = id.as_deref().and_then(|i| self.artist_page(i));
         let mine = self.artist_library(&name);
-        let Some(p) = page else { return (Vec::new(), Vec::new(), mine) };
-        let n_top = if self.artists.open.contains("top") { p.top.len() } else { TOP_SHOWN };
-        let n_vid = if self.artists.open.contains("videos") { p.videos.len() } else { VIDEOS_SHOWN };
+        let Some(p) = page else { return Rows { mine, ..Default::default() } };
+        let shown = |what: &str, n: usize| if self.artists.open.contains(what) { usize::MAX } else { n };
+        let n_top = shown("top", TOP_SHOWN);
         let prefer = self.set.want_explicit();
         let top: Vec<Track> = crate::yt::prefer(p.top.clone(), prefer).into_iter().filter(|t| self.set.explicit || !t.explicit).collect();
         let top: Vec<String> = top.into_iter().take(n_top).map(|t| t.key).collect();
-        let vids: Vec<String> =
-            p.videos.iter().filter(|t| self.set.explicit || !t.explicit).take(n_vid).map(|t| t.key.clone()).filter(|k| !top.contains(k)).collect();
-        // (the person's songs that are already among the most played are there once)
-        let mine = mine.into_iter().filter(|k| !top.contains(k) && !vids.contains(k)).collect();
-        (top, vids, mine)
+        let some = |list: &[Track], n: usize, before: &[&Vec<String>]| -> Vec<String> {
+            let list = list.iter().filter(|t| self.set.explicit || !t.explicit).take(n).map(|t| t.key.clone());
+            list.filter(|k| !before.iter().any(|b| b.contains(k))).collect()
+        };
+        let vids = some(&p.videos, shown("videos", VIDEOS_SHOWN), &[&top]);
+        let lives = some(&p.lives, shown("lives", VIDEOS_SHOWN), &[&top, &vids]);
+        let loose = some(&p.loose, shown("loose", LOOSE_SHOWN), &[&top, &vids, &lives]);
+        // (the person's songs that are already in a list above are there once)
+        let mine = mine.into_iter().filter(|k| ![&top, &vids, &lives, &loose].iter().any(|l| l.contains(k))).collect();
+        Rows { top, vids, lives, loose, mine }
     }
 
     /// What Play plays on an artist's page: all its most played songs, then the person's own.
@@ -364,17 +442,20 @@ impl App {
 
     /// The songs of the section a row of an artist's page belongs to (what plays from it).
     pub fn artist_section_of(&mut self, view: &str, i: usize) -> (Vec<String>, usize) {
-        let (top, vids, mine) = self.artist_rows(view);
-        if i < top.len() {
+        let r = self.artist_rows(view);
+        if i < r.top.len() {
             let all = self.artist_play_keys(view);
-            let start = all.iter().position(|k| *k == top[i]).unwrap_or(0);
+            let start = all.iter().position(|k| *k == r.top[i]).unwrap_or(0);
             return (all, start);
         }
-        let i = i - top.len();
-        if i < vids.len() {
-            return (vids, i);
+        let mut i = i - r.top.len();
+        for list in [r.vids, r.lives, r.loose] {
+            if i < list.len() {
+                return (list, i);
+            }
+            i -= list.len();
         }
-        (mine, i - vids.len())
+        (r.mine, i)
     }
 
     /// The title of an album page of YouTube Music.
@@ -399,7 +480,7 @@ impl App {
         let (name, given) = target(&view);
         let id = self.artist_id(&name, given);
         let art = id.as_deref().and_then(|i| self.artist_page(i));
-        let (top, vids, mine) = self.artist_rows(&view);
+        let Rows { top, vids, lives, loose, mine } = self.artist_rows(&view);
         let look = self.artists.names.get(&name.to_lowercase()).cloned();
         let mut y = y;
         // the header: the picture, the name, what the library holds
@@ -422,7 +503,7 @@ impl App {
         };
         c.text(&sub, rect(hx, y + 58.0 + size + 14.0, hw, 20.0), Font::Body, pal.t2, Align::Left);
         y += big + 18.0;
-        let any = !top.is_empty() || !mine.is_empty() || !vids.is_empty();
+        let any = [&top, &mine, &vids, &lives, &loose].iter().any(|l| !l.is_empty());
         if any {
             self.play_btn(c, rect(x, y, 48.0, 48.0));
             self.icon_btn(c, &super::draw::ic::SHUFFLE, rect(x + 60.0, y + 6.0, 36.0, 36.0), Hit::ShuffleAll, self.set.shuffle);
@@ -498,15 +579,26 @@ impl App {
                 let open = self.artists.open.contains(what);
                 y = self.cards_grid(c, x, y, w, page, cards, open, false);
             }
-            if !vids.is_empty() {
-                y = self.section(c, x, y, w, tr("Music videos"));
-                if p.videos.len() > VIDEOS_SHOWN {
-                    self.more_pill(c, x, y - 44.0, w, "videos", p.videos.len());
+            for (what, title, list, rows, few) in [
+                ("videos", tr("Music videos"), &p.videos, &vids, VIDEOS_SHOWN),
+                ("lives", tr("Live performances"), &p.lives, &lives, VIDEOS_SHOWN),
+                ("loose", tr("Unreleased songs"), &p.loose, &loose, LOOSE_SHOWN),
+            ] {
+                if rows.is_empty() {
+                    continue;
                 }
-                y = self.track_rows(c, x, y, w, page, &vids, base, false) + 12.0;
+                y = self.section(c, x, y, w, title);
+                if list.len() > few {
+                    self.more_pill(c, x, y - 44.0, w, what, list.len());
+                }
+                if what != "loose" {
+                    self.artists.films = list.iter().map(|t| (t.key.clone(), film(&t.title, p.official.contains(&t.key), what == "lives"))).collect();
+                }
+                y = self.track_rows(c, x, y, w, page, rows, base, false) + 12.0;
+                self.artists.films.clear();
+                base += rows.len();
             }
         }
-        base += vids.len();
         if !mine.is_empty() {
             y = self.section(c, x, y, w, tr("In your library"));
             y = self.track_rows(c, x, y, w, page, &mine, base, false) + 12.0;
@@ -628,14 +720,14 @@ impl App {
             .values()
             .map(|p| {
                 serde_json::json!({ "id": p.id, "name": p.name, "top": p.top.len(), "albums": p.albums.len(), "singles": p.singles.len(),
-                    "videos": p.videos.len(), "appears": p.appears.len(), "similar": p.similar.len(), "complete": p.complete })
+                    "videos": p.videos.len(), "lives": p.lives.len(), "loose": p.loose.len(), "loose_at": p.loose_at, "official": p.official.len(), "appears": p.appears.len(), "similar": p.similar.len(), "complete": p.complete })
             })
             .collect();
         let names: Vec<serde_json::Value> = self.artists.names.iter().map(|(n, l)| serde_json::json!({ "name": n, "look": format!("{l:?}") })).collect();
         let rows = match self.view.clone() {
             View::Artist(v) => {
-                let (a, b, c) = self.artist_rows(&v);
-                serde_json::json!({ "top": a, "videos": b, "mine": c })
+                let r = self.artist_rows(&v);
+                serde_json::json!({ "top": r.top, "videos": r.vids, "lives": r.lives, "loose": r.loose, "mine": r.mine })
             }
             _ => serde_json::Value::Null,
         };
@@ -665,5 +757,27 @@ impl App {
             "cur": self.cur.as_ref().map(|c| c.1.clone()),
             "prepared": self.prepared.as_ref().map(|c| c.1.clone()),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::film;
+
+    #[test]
+    fn what_a_video_is() {
+        for (title, official, live, what) in [
+            ("Alors on danse", true, false, "Official video"),
+            ("Lemon", false, false, "Video"),
+            ("Hey Jude(Live)", true, false, "Live"),
+            ("Dreams", true, true, "Live"),
+            ("Show Me How (Garage Session)", true, false, "Live"),
+            ("Stairway To Heaven - Remaster (Visualizer)", true, false, "Visualizer"),
+            ("Blinding Lights (Official Lyric Video)", true, false, "Lyric video"),
+            ("The Chain (Official Audio)", true, false, "Audio"),
+            ("Album Trailer", true, false, "Video"),
+        ] {
+            assert_eq!(film(title, official, live), what, "{title}");
+        }
     }
 }

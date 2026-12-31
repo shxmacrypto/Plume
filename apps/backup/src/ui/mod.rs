@@ -2,6 +2,7 @@
 //! their own thread, one at a time, and report here through the window's sender; the schedules are checked every
 //! half minute and whenever a drive is plugged in.
 
+mod locked;
 mod paint;
 mod restore_view;
 mod status;
@@ -12,6 +13,7 @@ use status::{Info, State};
 use crate::{
     engine::{self, Entry, Fail, Mode, Phase, Plan, Progress, Report, Schedule, Snapshot, Target},
     i18n::{self, fill, tr},
+    lock::Key,
     settings::{PlanState, Settings, Store, fail_code, past},
     sys,
 };
@@ -28,6 +30,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use zeroize::Zeroizing;
 
 /// Emerald, the colour of the icon.
 pub const ACCENT: u32 = 0x059669;
@@ -39,6 +42,16 @@ const TICK: usize = 1;
 const SCHED: usize = 2;
 /// After a failed attempt, a schedule waits this long before trying again.
 const RETRY: u64 = 15 * 60;
+
+/// Nothing is said of a destination that is away before the app has run this long: after a start of the PC, a drive or
+/// a share takes its time.
+fn settled() -> Duration {
+    #[cfg(feature = "test-hook")]
+    if std::env::var_os("PLUME_TEST_SETTLED").is_some() {
+        return Duration::ZERO;
+    }
+    Duration::from_secs(10 * 60)
+}
 
 /// Choices offered by the steppers of the editor (0: no limit / forever).
 pub const KEEP: [u32; 10] = [3, 5, 7, 10, 14, 20, 30, 50, 100, 0];
@@ -71,6 +84,16 @@ pub enum Field {
     Excludes,
     /// The search of the restore page.
     Find,
+    /// The password of a plan to encrypt, twice; the one of the backups shown.
+    Pass,
+    Again,
+    Unlock,
+}
+
+impl Field {
+    pub fn secret(self) -> bool {
+        matches!(self, Field::Pass | Field::Again | Field::Unlock)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +134,18 @@ pub enum Id {
     DeletedUp,
     SkipTemp,
     Verify,
+    /// "Back up files that are only in the cloud", in the editor; and the two answers to the question of a plan.
+    Cloud,
+    CloudYes(usize),
+    CloudNo(usize),
     MakeRoom,
+    /// "Encrypt this backup"; the recovery text of the plan of the editor, on the screen.
+    Encrypt,
+    Recovery,
+    RecoverySave,
+    RecoveryClose,
+    /// The password of the backups shown was typed.
+    Unlock,
     Paused,
     Save,
     Cancel,
@@ -119,6 +153,9 @@ pub enum Id {
     DeleteYes,
     DeleteNo,
     RPlan(usize),
+    /// Backups that are no plan's (`App::others`): opens a folder, one of them.
+    ROpen,
+    ROther(usize),
     /// The drop-down of the plans (when they are many).
     RPlans,
     FindClear,
@@ -158,6 +195,10 @@ pub struct Draft {
     pub index: Option<usize>,
     pub plan: Plan,
     pub excludes: String,
+    /// A new plan to encrypt, and its password typed twice.
+    pub encrypt: bool,
+    pub pass: Zeroizing<String>,
+    pub again: Zeroizing<String>,
 }
 
 impl Draft {
@@ -178,7 +219,9 @@ impl Draft {
                 }
             }
             Field::Excludes => self.excludes = text,
-            Field::Find => {}
+            Field::Pass => self.pass = text.into(),
+            Field::Again => self.again = text.into(),
+            Field::Find | Field::Unlock => {}
         }
     }
 }
@@ -255,6 +298,14 @@ pub struct App {
     /// The plan being saved, while its destination is read on another thread: the number of that save, and the plan
     /// as it is kept if the app is closed before the answer.
     saving: Option<(u64, Plan)>,
+    /// The password that plan is to be encrypted with.
+    saving_pass: Option<Zeroizing<String>>,
+    /// The keys of encrypted backups known now (by their id); what is typed to open others.
+    pub keys: HashMap<String, Key>,
+    pub typed: Zeroizing<String>,
+    pub unlocking: bool,
+    /// The recovery text shown.
+    pub recovery: Option<locked::Recovery>,
     saves: u64,
     pub field: Option<Field>,
     edit_pending: bool,
@@ -264,6 +315,9 @@ pub struct App {
     // backups
     pub running: Option<Running>,
     pub queue: Vec<u64>,
+    /// The runs a schedule started (the others were asked for).
+    scheduled: Vec<u64>,
+    born: Instant,
     /// Is each plan's destination reachable (last check)?
     pub present: HashMap<u64, bool>,
     /// What each destination holds and its free space (last check).
@@ -276,8 +330,15 @@ pub struct App {
     pub active: bool,
     /// The plan whose left out files are shown.
     pub errors_of: Option<u64>,
+    /// What the last restore could not put back (path, reason), shown until it is closed.
+    pub not_back: Vec<(String, String)>,
     // restore
     pub rplan: usize,
+    /// The backups opened that are no plan's (another PC's, a deleted plan's): name and folder. They leave with the
+    /// window.
+    pub others: Vec<(String, PathBuf)>,
+    /// The one shown, instead of the plan `rplan`.
+    pub other: Option<usize>,
     pub browse: Browse,
     pub snaps: Vec<Snapshot>,
     pub snap: usize,
@@ -362,6 +423,11 @@ impl App {
             pressed: None,
             draft: None,
             saving: None,
+            saving_pass: None,
+            keys: HashMap::new(),
+            typed: Zeroizing::default(),
+            unlocking: false,
+            recovery: None,
             saves: 0,
             field: None,
             edit_pending: false,
@@ -369,13 +435,18 @@ impl App {
             confirm_room: None,
             running: None,
             queue: Vec::new(),
+            scheduled: Vec::new(),
+            born: Instant::now(),
             present: HashMap::new(),
             info: HashMap::new(),
             checking: false,
             look_again: false,
             active: false,
             errors_of: None,
+            not_back: Vec::new(),
             rplan: 0,
+            others: Vec::new(),
+            other: None,
             browse: Browse::Idle,
             snaps: Vec::new(),
             snap: 0,
@@ -482,6 +553,7 @@ impl App {
                 &[&p.display().to_string()],
             ),
             Fail::OtherPc => fill(tr("Error: {}"), &["other_pc"]),
+            Fail::Locked => tr("This Windows account cannot read the key of this encrypted backup. Open Restore and type the password.").into(),
             Fail::Io(e) => fill(tr("Error: {}"), &[e]),
         }
     }
@@ -576,10 +648,25 @@ impl App {
             let Some(plan) = self.store.plan(id).cloned() else { continue };
             if self.due(&plan, here, was, now) {
                 self.note(format!("due {}", plan.name));
+                self.scheduled.push(id);
                 self.enqueue(id, cx);
+            } else if !here && self.born.elapsed() >= settled() {
+                self.tell_away(&plan, now);
             }
         }
         cx.repaint();
+    }
+
+    /// A plan that waits for its destination says it after a week without a backup: near the clock, nobody would know.
+    fn tell_away(&mut self, plan: &Plan, now: u64) {
+        let Some(days) = status::days_to_tell(plan, &self.store.state(plan.id), now) else { return };
+        if !self.set.notify_fail || self.busy(plan.id) {
+            return;
+        }
+        self.store.states.entry(plan.id).or_default().told = now;
+        self.store.save();
+        let text = fill(tr("{}: {}"), &[&plan.name, &Self::fail_text(&Fail::DestMissing)]);
+        self.balloon(&fill(tr("No backup for {} days"), &[&days.to_string()]), &text, true);
     }
 
     pub fn enqueue(&mut self, id: u64, cx: &mut Cx) {
@@ -683,8 +770,24 @@ impl App {
             self.running = None;
             crate::today::running(&self.store, None);
         }
-        let name = self.store.plan(id).map(|p| p.name.clone()).unwrap_or_default();
-        self.store.states.entry(id).or_default().record(start, engine::now(), &result);
+        // (deleted meanwhile: nothing is kept of it, nor said)
+        let plan = self.store.plan(id).cloned();
+        let name = plan.as_ref().map(|p| p.name.clone()).unwrap_or_default();
+        let before = self.store.state(id);
+        let was = before.last.as_ref().map_or(0, |l| l.report.cloud);
+        let by_schedule = self.scheduled.iter().position(|s| *s == id).map(|i| self.scheduled.swap_remove(i)).is_some();
+        let mut again = false;
+        if plan.is_some() {
+            let st = self.store.states.entry(id).or_default();
+            st.record(start, engine::now(), &result);
+            let last = st.last.as_ref().filter(|l| if l.ok { !l.report.errors.is_empty() } else { result != Err(Fail::Stopped) });
+            if let Some(last) = last {
+                again = by_schedule && !status::to_tell(&before, last);
+                if !again {
+                    st.told = start;
+                }
+            }
+        }
         match &result {
             Ok(r) => {
                 self.note(format!(
@@ -711,11 +814,13 @@ impl App {
             crate::cli::write_answer(&nonce, &answer);
         }
         // another app asked for it: a success needs no balloon (a failure still shows one)
-        if !quiet {
-            self.notify(&name, &result);
+        if let Some(plan) = plan.filter(|_| !quiet && !again) {
+            // (asked in the window at each look, but said once: a plan of every hour would repeat it all day)
+            let ask = plan.cloud.is_none() && was == 0;
+            self.notify(&name, &result, ask);
         }
         // the restore view shows the new backup
-        if self.view == View::Restore && self.store.plans.get(self.rplan).is_some_and(|p| p.id == id) {
+        if self.view == View::Restore && self.shown_plan().is_some_and(|p| p.id == id) {
             self.load_snaps();
         }
         self.start_next(cx);
@@ -784,8 +889,15 @@ impl App {
         cx.repaint();
     }
 
-    fn notify(&mut self, name: &str, result: &Result<Report, Fail>) {
+    /// `ask`: files left in the cloud are told (the person has not chosen yet).
+    fn notify(&mut self, name: &str, result: &Result<Report, Fail>, ask: bool) {
         let (title, text, error) = match result {
+            Ok(r) if r.errors.is_empty() && r.cloud > 0 && ask => {
+                if !self.set.notify_fail {
+                    return;
+                }
+                (tr("Backup done"), fill(tr("{}: {}"), &[name, &status::cloud_text(r.cloud)]), false)
+            }
             Ok(r) if r.errors.is_empty() => {
                 if !self.set.notify_ok {
                     return;
@@ -810,9 +922,13 @@ impl App {
                 (tr("Backup failed"), fill(tr("{}: {}"), &[name, &Self::fail_text(f)]), true)
             }
         };
+        self.balloon(title, &text, error);
+    }
+
+    fn balloon(&mut self, title: &str, text: &str, error: bool) {
         self.note(format!("notify {title}: {text}"));
         if !sys::testing() {
-            sys::balloon(self.win.hwnd, title, &text, error);
+            sys::balloon(self.win.hwnd, title, text, error);
         }
     }
 
@@ -824,7 +940,7 @@ impl App {
             None => Plan { id: new_id(), name: fill(tr("Backup {}"), &[&(self.store.plans.len() + 1).to_string()]), ..Default::default() },
         };
         let excludes = plan.excludes.join(", ");
-        self.draft = Some(Draft { index, plan, excludes });
+        self.draft = Some(Draft { index, plan, excludes, encrypt: false, pass: Zeroizing::default(), again: Zeroizing::default() });
         self.confirm_delete = false;
         self.scroll[Zone::Form as usize] = 0.0;
         self.view = View::Edit;
@@ -834,18 +950,27 @@ impl App {
         if f == Field::Find {
             return self.query.clone();
         }
+        if f == Field::Unlock {
+            return self.typed.to_string();
+        }
         let Some(d) = &self.draft else { return String::new() };
         match f {
             Field::Name => d.plan.name.clone(),
             Field::Dest => d.plan.dest.display().to_string(),
             Field::Excludes => d.excludes.clone(),
-            Field::Find => String::new(),
+            Field::Pass => d.pass.to_string(),
+            Field::Again => d.again.to_string(),
+            Field::Find | Field::Unlock => String::new(),
         }
     }
 
     fn set_field(&mut self, f: Field, text: String) {
         if f == Field::Find {
             return self.search(text);
+        }
+        if f == Field::Unlock {
+            self.typed = text.into();
+            return;
         }
         if let Some(d) = &mut self.draft {
             d.set(f, text);
@@ -860,6 +985,7 @@ impl App {
     fn cancel_draft(&mut self, cx: &mut Cx) {
         if self.saving_draft() {
             self.saving = None;
+            self.saving_pass = None;
         }
         self.goto(View::Plans, cx);
     }
@@ -904,11 +1030,17 @@ impl App {
         if plan.dest.as_os_str().is_empty() {
             return self.say(tr("Choose where to save the backup.").into(), cx);
         }
+        let pass = (d.encrypt && d.index.is_none()).then(|| d.pass.clone());
+        if pass.is_some()
+            && let Some(trouble) = d.password_trouble()
+        {
+            return self.say(trouble, cx);
+        }
         // the checks that don't need the drive to be there
         if let Err(f @ Fail::Overlap) = engine::check_paths(&plan, &plan.dest) {
             return self.say(Self::fail_text(&f), cx);
         }
-        if !plan.folder.is_empty() && plan.dest_serial.is_some() {
+        if !plan.folder.is_empty() && plan.dest_serial.is_some() && pass.is_none() {
             return self.store_plan(plan, cx);
         }
         // what only the destination can tell, asked on another thread: a share that is off takes Windows many seconds
@@ -923,28 +1055,45 @@ impl App {
         self.saves += 1;
         let save = self.saves;
         self.saving = Some((save, known));
+        self.saving_pass = pass.clone();
         self.bg(
             move || {
                 #[cfg(feature = "test-hook")]
                 crate::test_hook::slow_drive();
+                if let Some(p) = &pass {
+                    locked::encrypt(&mut plan, p)?;
+                }
                 if plan.folder.is_empty() {
                     // two plans saving to the same place get their own folders
                     // and a folder another PC or a deleted plan used there is left to it
                     let base = engine::safe_name(&plan.name);
-                    plan.folder =
-                        engine::free_folder(&plan.dest, &base, &plan.sources, &engine::machine(), |f| taken.iter().any(|t| t.eq_ignore_ascii_case(f)));
+                    plan.folder = engine::free_folder(&plan.dest, &base, plan.lock.as_ref(), &plan.sources, &engine::machine(), |f| {
+                        taken.iter().any(|t| t.eq_ignore_ascii_case(f))
+                    });
                 }
                 if plan.dest_serial.is_none() {
                     // (the same place, the drive away: it is still the one that is looked for)
                     plan.dest_serial = sys::serial_of(&plan.dest).or(kept);
                 }
-                plan
+                Ok(plan)
             },
-            move |app, plan, cx| {
+            move |app, plan: Result<Plan, Fail>, cx| {
                 // (cancelled meanwhile, perhaps saved again since: this one is not wanted any more)
                 if app.saving.as_ref().is_some_and(|s| s.0 == save) {
                     app.saving = None;
-                    app.store_plan(plan, cx);
+                    let new_key = app.saving_pass.take().is_some();
+                    match plan {
+                        Ok(plan) => {
+                            let id = plan.id;
+                            app.store_plan(plan, cx);
+                            // (the plan is kept: its backups need this text the day the password is forgotten)
+                            if new_key {
+                                app.show_recovery(id, cx);
+                            }
+                        }
+                        // the key could not be made or kept: the editor stays open, nothing is backed up in clear
+                        Err(f) => app.say(Self::fail_text(&f), cx),
+                    }
                 }
             },
         );
@@ -977,6 +1126,7 @@ impl App {
                 if !p.folder.is_empty() {
                     plan.folder = std::mem::take(&mut p.folder);
                 }
+                self.store.states.entry(plan.id).or_default().edited(p, &plan);
                 *p = plan;
             }
             None => self.store.plans.push(plan),
@@ -1008,22 +1158,91 @@ impl App {
 
     // ───────────────────────── restore ─────────────────────────
 
+    /// The plan whose backups the restore page shows (None: backups that are no plan's, or none at all).
+    pub fn shown_plan(&self) -> Option<&Plan> {
+        if self.other.is_some() { None } else { self.store.plans.get(self.rplan) }
+    }
+
+    /// The folders of this PC those backups may go back to by themselves: the plan's own (`engine::origins`).
+    fn shown_sources(&self) -> Vec<PathBuf> {
+        self.shown_plan().map(|p| p.sources.clone()).unwrap_or_default()
+    }
+
+    /// Opens the backups found at a place the person chose, a plan's or not.
+    fn open_others(&mut self, at: PathBuf) {
+        let plans = self.store.plans.clone();
+        self.bg(
+            move || {
+                let found = engine::plan_folders(&at);
+                // (those of a plan of this PC are shown as its own)
+                let own = found.iter().find_map(|(_, root)| {
+                    plans.iter().position(|p| sys::resolve(&p.dest, p.dest_serial).is_some_and(|dest| engine::same_folder(&p.root(&dest), root)))
+                });
+                let of_plan = |root: &PathBuf| plans.iter().any(|p| engine::same_folder(&p.root(&p.dest), root));
+                (found.into_iter().filter(|(_, root)| !of_plan(root)).collect::<Vec<_>>(), own)
+            },
+            |app, (found, own), cx| {
+                app.note(format!("others {}", found.len()));
+                let first = found.first().map(|f| f.1.clone());
+                for f in found {
+                    if !app.others.iter().any(|o| o.1 == f.1) {
+                        app.others.push(f);
+                    }
+                }
+                let id = match first {
+                    Some(root) => app.others.iter().position(|o| o.1 == root).map(Id::ROther),
+                    None => own.map(Id::RPlan),
+                };
+                match id {
+                    Some(id) if app.view == View::Restore => app.act(id, cx),
+                    Some(_) => {}
+                    None => app.say(tr("There are no backups made by Plume Backup there.").into(), cx),
+                }
+            },
+        );
+    }
+
+    /// The restore page shows other backups: a plan's, or one of `others`.
+    fn show_backups(&mut self, plan: usize, other: Option<usize>) {
+        self.menu = None;
+        if (plan, other) == (self.rplan, self.other) {
+            return;
+        }
+        self.typed = Zeroizing::default();
+        self.list = None;
+        self.query.clear();
+        self.history.clear();
+        (self.rplan, self.other) = (plan, other);
+        self.snaps.clear();
+        self.rows.clear();
+        self.path.clear();
+        self.load_snaps();
+    }
+
     pub fn load_snaps(&mut self) {
-        let Some(plan) = self.store.plans.get(self.rplan).cloned() else {
+        let plan = self.shown_plan().cloned();
+        let other = self.other.and_then(|i| self.others.get(i)).map(|o| o.1.clone());
+        if plan.is_none() && other.is_none() {
             self.browse = Browse::Idle;
             return;
-        };
+        }
         self.browse = Browse::Loading;
         self.asked += 1;
         let asked = self.asked;
         let keep = self.want_snap.take().or_else(|| self.snaps.get(self.snap).map(|s| s.path.clone()));
         let wanted = self.want_path.take();
         let asked_for = wanted.is_some();
+        let own = self.shown_plan().cloned();
         self.bg(
             move || {
-                let snaps = engine::snapshots(&plan.root(&sys::resolve(&plan.dest, plan.dest_serial)?));
-                let found = wanted.and_then(|p| engine::locate(&snaps, &plan.sources, &p));
-                Some((snaps, found))
+                let root = match (&plan, other) {
+                    (_, Some(root)) => root.is_dir().then_some(root)?,
+                    (Some(plan), None) => plan.root(&sys::resolve(&plan.dest, plan.dest_serial)?),
+                    _ => return None,
+                };
+                let snaps = engine::snapshots(&root);
+                let found = wanted.zip(plan).and_then(|(p, plan)| engine::locate(&snaps, &plan.sources, &p));
+                Some((snaps, found, own.and_then(|p| p.key().ok()?)))
             },
             move |app, res, cx| match res {
                 // (another plan was chosen since, or the same one asked again: that answer is the one shown)
@@ -1035,8 +1254,9 @@ impl App {
                     app.list = None;
                     app.history.clear();
                 }
-                Some((snaps, found)) => {
+                Some((snaps, found, key)) => {
                     app.browse = Browse::Ready;
+                    app.keys.extend(key.map(|k| (k.id.clone(), k)));
                     if asked_for {
                         app.snaps = snaps;
                         app.show_found(found, cx);
@@ -1068,7 +1288,7 @@ impl App {
             return self.say(tr("No plan backs up this folder.").into(), cx);
         };
         self.note(format!("versions {}", path.display()));
-        self.rplan = i;
+        (self.rplan, self.other) = (i, None);
         self.snaps.clear();
         self.rows.clear();
         self.path.clear();
@@ -1117,9 +1337,10 @@ impl App {
             return;
         };
         let snap = self.snaps.get(self.snap).map(|s| s.path.clone()).unwrap_or_default();
-        let sources = self.store.plans.get(self.rplan).map(|p| p.sources.clone()).unwrap_or_default();
+        let sources = self.shown_sources();
+        let locked = self.snaps.get(self.snap).is_some_and(|s| s.lock.is_some());
         self.bg(
-            move || (engine::list(&dir), (snap.clone(), engine::origins(&snap, &sources)), dir),
+            move || (engine::list(&dir, locked), (snap.clone(), engine::origins(&snap, &sources)), dir),
             move |app, (rows, origins, dir), _| {
                 // (another folder or another plan was opened since: its own answer is on its way)
                 if app.list.is_some() || app.dir_now().as_ref() != Some(&dir) {
@@ -1189,12 +1410,13 @@ impl App {
         self.restoring = Some(Restoring { stop: stop.clone(), prog: Progress::default() });
         self.note(format!("restore {} -> {}", rel.display(), dest.display()));
         let label = sys::stamp(snap.time);
+        let key = self.key_shown();
         let sender = self.win.sender();
         self.bg(
             move || {
                 let _awake = plume_ui::awake::pc("Plume Backup");
                 let mut last = Instant::now() - Duration::from_secs(1);
-                engine::restore(&snap.path, &rel, &to, &label, &stop, &mut |p| {
+                engine::restore(&snap.path, &rel, &to, &label, key.as_ref(), &stop, &mut |p| {
                     if last.elapsed() < Duration::from_millis(120) {
                         return;
                     }
@@ -1234,6 +1456,8 @@ impl App {
                             t.push_str(". ");
                             t.push_str(&fill(tr("{} could not be restored."), &[&i18n::count(r.errors.len() as u64)]));
                         }
+                        // (which ones: this message goes in five seconds, perhaps with nobody in front of the PC)
+                        app.not_back = r.errors;
                         t
                     }
                     Err(f) => {
@@ -1255,6 +1479,7 @@ impl App {
             self.confirm_delete = false;
         }
         self.view = v;
+        self.typed = Zeroizing::default();
         self.menu = None;
         self.list = None;
         self.query.clear();
@@ -1312,6 +1537,7 @@ impl App {
                 if let Some(p) = self.store.plans.get(i) {
                     let id = p.id;
                     self.queue.retain(|&q| q != id);
+                    self.scheduled.retain(|&q| q != id);
                     if let Some(r) = &self.running
                         && r.id == id
                     {
@@ -1332,7 +1558,19 @@ impl App {
                 }
             }
             Id::Errors(i) => self.errors_of = self.store.plans.get(i).map(|p| p.id),
-            Id::ErrorsClose => self.errors_of = None,
+            Id::ErrorsClose => {
+                self.errors_of = None;
+                self.not_back.clear();
+            }
+            Id::CloudYes(i) | Id::CloudNo(i) => {
+                let yes = matches!(id, Id::CloudYes(_));
+                let Some(p) = self.store.plans.get_mut(i) else { return };
+                p.cloud = Some(yes);
+                self.store.save();
+                if yes {
+                    return self.act(Id::Run(i), cx);
+                }
+            }
             Id::Recent(k) => {
                 let path = self.store.plans.first().and_then(|p| self.info.get(&p.id)?.recent.get(k)).map(|s| s.path.clone());
                 self.want_snap = path;
@@ -1343,7 +1581,7 @@ impl App {
                 self.edit_plan(Some(i));
             }
             Id::Open(i) => {
-                self.rplan = i;
+                (self.rplan, self.other) = (i, None);
                 self.snaps.clear();
                 self.path.clear();
                 self.goto(View::Restore, cx);
@@ -1403,11 +1641,31 @@ impl App {
                     p.verify = !p.verify;
                 }
             }
+            Id::Cloud => {
+                if let Some(p) = self.draft_mut() {
+                    p.cloud = Some(p.cloud != Some(true));
+                }
+            }
             Id::MakeRoom => {
                 if let Some(p) = self.draft_mut() {
                     p.make_room = !p.make_room;
                 }
             }
+            Id::Encrypt => {
+                self.close_field(cx);
+                if let Some(d) = &mut self.draft {
+                    d.encrypt = !d.encrypt;
+                }
+            }
+            Id::Recovery => {
+                self.close_field(cx);
+                if let Some(id) = self.draft.as_ref().map(|d| d.plan.id) {
+                    self.show_recovery(id, cx);
+                }
+            }
+            Id::RecoverySave => self.pick_recovery_file(cx),
+            Id::RecoveryClose => self.recovery = None,
+            Id::Unlock => self.unlock(cx),
             Id::Paused => {
                 if let Some(p) = self.draft_mut() {
                     p.paused = !p.paused;
@@ -1421,19 +1679,9 @@ impl App {
             }
             Id::DeleteYes => self.delete_plan(cx),
             Id::DeleteNo => self.confirm_delete = false,
-            Id::RPlan(i) => {
-                self.menu = None;
-                if i != self.rplan {
-                    self.list = None;
-                    self.query.clear();
-                    self.history.clear();
-                    self.rplan = i;
-                    self.snaps.clear();
-                    self.rows.clear();
-                    self.path.clear();
-                    self.load_snaps();
-                }
-            }
+            Id::RPlan(i) => self.show_backups(i, None),
+            Id::ROther(k) => self.show_backups(self.rplan, Some(k)),
+            Id::ROpen => self.pick_folder(tr("Folder or drive that holds the backups"), |app, p| app.open_others(p), cx),
             Id::Snap(i) => {
                 if i != self.snap || self.list.is_some() {
                     self.list = None;
@@ -1537,8 +1785,12 @@ impl App {
     /// The window goes away for good: a backup in progress stops (it carries on next time), the icon goes.
     pub fn shutdown(&mut self) {
         // "Save" was pressed and its destination has not answered yet: the plan is kept all the same
-        if let Some((_, plan)) = self.saving.take() {
-            self.keep_plan(plan);
+        if let Some((_, mut plan)) = self.saving.take() {
+            // (to be encrypted: with its key, or not at all)
+            let ready = self.saving_pass.take().is_none_or(|p| locked::encrypt(&mut plan, &p).is_ok());
+            if ready {
+                self.keep_plan(plan);
+            }
         }
         if let Some(r) = &self.running {
             r.stop.store(true, Ordering::Relaxed);
@@ -1547,6 +1799,11 @@ impl App {
             r.stop.store(true, Ordering::Relaxed);
         }
         sys::tray_remove(self.win.hwnd);
+    }
+
+    /// The plan, or the other backups, at place `k` of the restore page's choice (the plans first).
+    pub fn shown_id(&self, k: usize) -> Id {
+        k.checked_sub(self.store.plans.len()).map_or(Id::RPlan(k), Id::ROther)
     }
 
     /// Opens a list under the control `id`.
@@ -1560,7 +1817,7 @@ impl App {
         let Some(m) = self.menu else { return };
         let (n, cur) = match m.kind {
             MenuKind::Lang => (lang_choices().len(), lang_index(&self.set.lang)),
-            MenuKind::Plans => (self.store.plans.len(), self.rplan),
+            MenuKind::Plans => (self.store.plans.len() + self.others.len(), self.other.map_or(self.rplan, |k| self.store.plans.len() + k)),
             MenuKind::History => (self.history.len(), 0),
         };
         let Some(last) = n.checked_sub(1) else { return };
@@ -1573,7 +1830,7 @@ impl App {
                 let k = m.hot.unwrap_or(cur);
                 let id = match m.kind {
                     MenuKind::Lang => Id::Lang(k as u8),
-                    MenuKind::Plans => Id::RPlan(k),
+                    MenuKind::Plans => self.shown_id(k),
                     MenuKind::History => Id::Hist(k),
                 };
                 return self.act(id, cx);
@@ -1622,11 +1879,15 @@ impl App {
         self.scroll[k] = ((y - area.y - h / 2.0) / (area.h - h).max(1.0)).clamp(0.0, 1.0) * max;
     }
 
+    pub fn errors_open(&self) -> bool {
+        self.errors_of.is_some() || !self.not_back.is_empty()
+    }
+
     fn zone_at(&self, p: Pt) -> Option<Zone> {
-        if self.confirm_delete || self.confirm_room.is_some() {
+        if self.confirm_delete || self.confirm_room.is_some() || self.recovery.is_some() {
             return None;
         }
-        if self.errors_of.is_some() {
+        if self.errors_open() {
             return Some(Zone::Errors);
         }
         [Zone::Plans, Zone::Form, Zone::Snaps, Zone::Rows, Zone::Settings].into_iter().find(|z| self.areas[*z as usize].contains(p))
@@ -1663,7 +1924,9 @@ pub fn is_due(plan: &Plan, st: &PlanState, busy: bool, here: bool, was: Option<b
     if !here || plan.paused || busy {
         return false;
     }
-    let (ok, tried) = (past(st.last_ok, now), past(st.last_try, now));
+    // its last backup does not cover what it is now: as if there was none
+    let ok = if st.changed { 0 } else { past(st.last_ok, now) };
+    let tried = past(st.last_try, now);
     // after a failed (or stopped) attempt, wait a little before trying again
     if tried > ok && now.saturating_sub(tried) < RETRY {
         return false;
@@ -1704,6 +1967,8 @@ fn forward(p: &Progress, since_last: Duration, end_shown: &mut Option<Phase>) ->
 impl Handler for App {
     fn paint(&mut self, c: &mut plume_ui::Canvas, cx: &mut plume_ui::PaintCx) {
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {
@@ -1780,6 +2045,8 @@ impl Handler for App {
                 self.close_field(cx);
                 self.close_list();
             }
+            // the password typed: Enter opens the backups
+            Event::EditKey { vk: 0x0D, .. } if self.field == Some(Field::Unlock) => self.unlock(cx),
             // (Tab: the kit goes to the next control, the field closes as it loses the keyboard)
             Event::EditKey { vk: 0x0D | 0x1B, .. } => self.close_field(cx),
             // (another field is about to open in its place)
@@ -1790,9 +2057,10 @@ impl Handler for App {
                 cx.handled();
             }
             Event::Key { vk: 0x1B, .. } => {
-                if self.confirm_delete {
+                if self.recovery.take().is_some() {
+                } else if self.confirm_delete {
                     self.confirm_delete = false;
-                } else if self.confirm_room.take().is_some() || self.errors_of.take().is_some() {
+                } else if self.confirm_room.take().is_some() || self.errors_of.take().is_some() || !std::mem::take(&mut self.not_back).is_empty() {
                 } else if self.view == View::Restore {
                     self.rows_key(0x1B);
                 } else if self.view == View::Edit {
@@ -1904,7 +2172,7 @@ mod tests {
     #[test]
     fn a_destination_chosen_again_is_the_drive_there_now() {
         let plan = Plan { id: 1, dest: PathBuf::from(r"E:\Backups"), dest_serial: Some(7), ..Default::default() };
-        let mut d = Draft { index: Some(0), plan, excludes: String::new() };
+        let mut d = Draft { index: Some(0), plan, excludes: String::new(), encrypt: false, pass: Zeroizing::default(), again: Zeroizing::default() };
         d.set(Field::Name, "Photos".into());
         d.set(Field::Excludes, "*.iso".into());
         d.set(Field::Dest, r"E:\Backups ".into());
@@ -2033,7 +2301,7 @@ mod tests {
     fn a_date_in_the_future_stops_no_schedule() {
         let now = sys::clock_at(engine::now(), 0, 15);
         let ahead = now + 90 * 86_400;
-        let st = PlanState { last_ok: ahead, last_try: ahead, last: Some(Last { time: ahead, ok: true, ..Default::default() }) };
+        let st = PlanState { last_ok: ahead, last_try: ahead, last: Some(Last { time: ahead, ok: true, ..Default::default() }), ..Default::default() };
         let mut failed = st.clone();
         failed.last_try = ahead + 60;
         for schedule in [Schedule::Hourly, Schedule::Daily, Schedule::Plug] {
@@ -2059,6 +2327,7 @@ mod tests {
             last_ok: now - 3600,
             last_try: now - ago,
             last: Some(Last { time: now - ago, ok: false, fail: fail.into(), ..Default::default() }),
+            ..Default::default()
         };
         assert!(!is_due(&plan, &of(300, "io:gone"), false, true, Some(false), now), "five minutes ago: it waits");
         assert!(is_due(&plan, &of(960, "io:gone"), false, true, Some(true), now));

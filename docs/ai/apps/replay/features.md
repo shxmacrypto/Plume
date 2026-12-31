@@ -36,7 +36,9 @@ Read this when you need to know what Plume Replay can do, its limits and its def
 | Feature | Item | Limits |
 |---|---|---|
 | Plays, one picture at a time, full screen, loops the part kept | `src/video.rs`, `src/ui/clip.rs` | the first sound track only |
-| Cuts | `src/ui/clip/cut.rs` | start on a whole picture, end anywhere, one second at least. The original never changes |
+| Cuts | `src/ui/clip/cut.rs` | start on a whole picture, end anywhere, one second at least |
+| Trim this clip | `Do::Trim`, `Then::Place`, `ops::trim`, `Library::replace` | the part is written beside, then the whole clip goes to the Recycle Bin and the part takes its name; the number and the star stay. A clip that cannot leave its place (open elsewhere, no bin on that disk) stays, and the part is one more clip |
+| Copy this frame | `ops::picture`, `video::still` | the picture the player shows, read again from the file as large as it is, by a worker; PNG and `CF_DIB`. The image alone, not a file beside it: some chats would paste both |
 | Copy under a size | `Make::Under` | 10, 20, 50, 100 MB; 20. At most three encodings, then "Too long for that size" |
 | For phones | `Make::Tall` | 9:16, the frame slides left and right |
 

@@ -38,8 +38,12 @@ Single instance: if a window marked `PlumeMusicWindow` (`MARK`) exists, the quot
 | `https://lrclib.net/api/{get,search}` | lyrics | `lyrics/lrclib.rs` |
 | `https://api.mymemory.translated.net/get`, `https://api-free.deepl.com` / `https://api.deepl.com` `/v2/translate` | only on "Translate" | `translate.rs` |
 | `https://open.spotify.com/embed/…`, `https://open.spotify.com/<kind>/<id>`, Apple Music pages, `https://api.deezer.com/…`, Deezer pages, SoundCloud/YouTube through yt-dlp | imports | `import.rs`, `webpage.rs` |
+| `https://accounts.spotify.com/authorize` (in the browser), `…/api/token`; `https://api.spotify.com/v1/me/{tracks, playlists, albums, following}`, `…/v1/playlists/<id>/items` | the person's own Spotify account: only after "Connect Spotify", then on "Refresh" or once a day when switched on | `accounts/spotify.rs`, `accounts/oauth.rs` |
+| `https://api.listenbrainz.org/1/…` | loved songs and playlists of the name given; `submit-listens` only when "Send what I listen to" is on | `accounts/listenbrainz.rs` |
+| `developer.spotify.com/dashboard`, `www.spotify.com/account/privacy`, `listenbrainz.org/settings`, `privacy.apple.com`, `takeout.google.com`, `www.deezer.com/account` | opened in the person's browser by a button of the page "Accounts" | `ui/accounts.rs` |
 | `https://github.com/yt-dlp/yt-dlp/releases/latest/download/{yt-dlp_win.zip, yt-dlp.exe, SHA2-256SUMS}` | tools at first launch / weekly | `yt.rs` |
-| `https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip` | FFmpeg when needed | `yt.rs` |
+| `https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip` | FFmpeg when needed, or in place of an older one | `yt.rs` |
+| `https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-windows-x86_64.exe` | QuickJS-NG for yt-dlp, once | `plume_update::tools` |
 | Jam server `jam::SERVER` (`/new`, `/ws`, `/j/<code>`) | Jams | `jam/link.rs` |
 | same server `/link/pc` | phone link (Settings > Phone on) | `link/relay.rs` |
 | `stun.cloudflare.com:3478` (UDP) | phone link direct path | `link/rtc.rs` |
@@ -62,13 +66,17 @@ Test-hook builds only unless said otherwise.
 | `PLUME_MUSIC_YOUTUBE` | YouTube base URL of `direct.rs` (without it a test window never asks YouTube directly) |
 | `PLUME_MUSIC_YTM` | YouTube Music base URL (also thumbnails, clip checks trust it) |
 | `PLUME_MUSIC_LRCLIB`, `PLUME_MUSIC_ITUNES`, `PLUME_MUSIC_SPOTIFY`, `PLUME_MUSIC_DEEZER`, `PLUME_MUSIC_APPLE`, `PLUME_MUSIC_MYMEMORY`, `PLUME_MUSIC_DEEPL`, `PLUME_MUSIC_COMMUNITY` (loopback only) | fake servers |
+| `PLUME_MUSIC_SPOTIFY_ACCOUNTS`, `PLUME_MUSIC_SPOTIFY_API`, `PLUME_MUSIC_LISTENBRAINZ` | the account services of the page "Accounts" (without them a test window asks a closed port) |
+| `PLUME_ACCOUNT_URL`, `PLUME_ACCOUNT_KEY` | **read when the program is built**: the Plume account's server and its publishable key; without both there is no account ([internals-account.md](internals-account.md)) |
+| `PLUME_ACCOUNT_TEST_URL`, `PLUME_ACCOUNT_TEST_KEY` | the false account server of a test build (127.0.0.1 only) |
+| `PLUME_MUSIC_SIGN_LIMIT` | seconds the browser may take to answer a sign-in |
 | `PLUME_MUSIC_JAM_SERVER` | Jam/relay server (also a build-time variable for the default) |
 | `PLUME_MUSIC_DISCORD_APP_ID` | build-time Discord application id |
 | `PLUME_MUSIC_DISCORD_PIPE` | a fake Discord pipe (name must not contain `discord-ipc`) |
 | `PLUME_MUSIC_PHONE_APP` | phone web app address |
 | `PLUME_MUSIC_LINK_LOOPBACK` | phone link stays on 127.0.0.1, no STUN |
 | `PLUME_MUSIC_SLEEP_MIN` | pretended Windows sleep minutes |
-| `PLUME_MUSIC_YTDLP_URL`, `PLUME_TEST_FFMPEG_URL` + `PLUME_TEST_FFMPEG_SHA256` | tool download servers |
+| `PLUME_MUSIC_YTDLP_URL`, `PLUME_TEST_FFMPEG_URL` + `PLUME_TEST_FFMPEG_SHA256`, `PLUME_TEST_QUICKJS_URL` + `PLUME_TEST_QUICKJS_SHA256` | tool download servers |
 | `PLUME_MUSIC_NO_AHEAD`, `PLUME_MUSIC_DIRECT_BROKEN` | direct-address shortcut off / broken |
 | `PLUME_MUSIC_FAKE_OUTPUTS`, `PLUME_MUSIC_FAKE_BT` | pretended "Play on" outputs and Bluetooth answers |
 | `PLUME_MUSIC_TASTE_MS` | gap between genre questions |
@@ -82,4 +90,4 @@ Test-hook builds only unless said otherwise.
 
 ## Test socket (`src/test_hook.rs`)
 
-JSON per line on `127.0.0.1:<PLUME_MUSIC_TEST_PORT>`, one answer per line. Commands (from the module comment and the dispatcher): `state`, `hits`, `laid`, `click {id}`, `rclick {id}`, `type {text}`, `key {vk}`, `set {key, value}`, `import {link}`, `search {q}`, `play_result {i}`, `mouse {do, x, y, ctrl, shift}`, `pick {rows}`, `order {id}`, `spectrum`, `now_at {p}`, `frames`, `jam`, `phone {do}` (on, off, pair, close, yes, no, remove), `open {text}`, `track {key}`, `others`, `wheel {x, y, dy}`, `scroll_frames`, `latin`, `homemix {shift}`, `community {refresh}`, `xf {log, clear}`, `outputs {set, default, bt}`, `ma`, `media {button}`, `recap {period, reload, card}`, `foryou`, `go {view}` (home, search, songs, albums, artists, liked, downloads, settings, recap, `artist:…`, `release:…`, `made:…`, `playlist:…`), `now {open}`, `playlist`, `seek`, `menu`, `queue_change`, `scroll`, `stage`, `overlay {on, edit, rect, save, look, fail}` (`look`: without drawing; `images`: how many were drawn), `thumb`, `tools`, `translation`, `cover_check`, `win_reduce`, `repaint`. (`media {button}` takes play, pause, next, previous.) Hit ids are the `Debug` names of `Hit` (for example `Nav(Songs)`, `Row(0)`).
+JSON per line on `127.0.0.1:<PLUME_MUSIC_TEST_PORT>`, one answer per line. Commands (from the module comment and the dispatcher): `state`, `hits`, `laid`, `click {id}`, `rclick {id}`, `type {text}`, `key {vk}`, `set {key, value}`, `import {link}`, `search {q}`, `play_result {i}`, `mouse {do, x, y, ctrl, shift}`, `pick {rows}`, `order {id}`, `spectrum`, `now_at {p}`, `frames`, `jam`, `phone {do}` (on, off, pair, close, yes, no, remove), `open {text}`, `track {key}`, `accounts {drop: [paths], open_page, forget_opened}` (answers with the state of the page "Accounts"; `opened`: the addresses a click would have opened), `others`, `wheel {x, y, dy}`, `scroll_frames`, `latin`, `homemix {shift}`, `community {refresh}`, `xf {log, clear}`, `outputs {set, default, bt}`, `ma`, `media {button}`, `recap {period, reload, card}`, `foryou`, `go {view}` (home, accounts, search, songs, albums, artists, liked, downloads, settings, recap, `artist:…`, `release:…`, `made:…`, `playlist:…`), `now {open}`, `playlist`, `seek`, `menu`, `queue_change`, `scroll`, `stage`, `overlay {on, edit, rect, save, look, fail}` (`look`: without drawing; `images`: how many were drawn), `thumb`, `tools`, `translation`, `cover_check`, `win_reduce`, `repaint`, `picture {save}` (the next image as the graphics card drew it, raw BGRX; then its size), `wave`, `mini {on, click, key, size, save}`. `recap {calendar: {day}}` answers with the listening calendar; `state` holds the open dialogs `smart` and `song`. (`media {button}` takes play, pause, next, previous.) Hit ids are the `Debug` names of `Hit` (for example `Nav(Songs)`, `Row(0)`).

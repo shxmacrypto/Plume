@@ -25,7 +25,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, RwLock,
+        Arc, Condvar, Mutex, RwLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::JoinHandle,
@@ -64,10 +64,18 @@ pub struct SearchIndex {
     /// L'index a quitté la mémoire faute d'usage ; `wanted` demande son retour.
     asleep: AtomicBool,
     wanted: AtomicBool,
+    /// Wakes the service while the index is asleep: nothing runs until somebody searches or the window closes.
+    bell: (Mutex<()>, Condvar),
+    /// The drives without a journal: only a look at their folders tells what changed there.
+    bare: Mutex<Vec<PathBuf>>,
+    /// Folders of these drives where something has just changed.
+    look: Mutex<HashSet<PathBuf>>,
 }
 
 impl SearchIndex {
     fn new() -> SearchIndex {
+        // Word, PDF and the like: how to read what is written in them
+        let _ = fex_core::query::DOCUMENTS.set(crate::shell::documents::READER);
         SearchIndex {
             index: RwLock::new(Index::default()),
             ready: AtomicBool::new(false),
@@ -78,6 +86,9 @@ impl SearchIndex {
             used: Mutex::new(Instant::now()),
             asleep: AtomicBool::new(false),
             wanted: AtomicBool::new(false),
+            bell: (Mutex::new(()), Condvar::new()),
+            bare: Mutex::default(),
+            look: Mutex::default(),
         }
     }
 
@@ -95,12 +106,37 @@ impl SearchIndex {
         *self.used.lock().unwrap() = Instant::now();
         if self.sleeping() {
             self.wanted.store(true, Ordering::Relaxed);
+            self.ring();
         }
+    }
+
+    /// Is `path` on a drive that nothing follows between two full reads?
+    pub fn is_bare(&self, path: &Path) -> bool {
+        self.bare.lock().unwrap().iter().any(|root| path.starts_with(root))
+    }
+
+    /// Something changed in these folders: the index looks at them now, when no journal will tell it.
+    pub fn look_again(&self, dirs: impl IntoIterator<Item = PathBuf>) {
+        let dirs: Vec<PathBuf> = dirs.into_iter().filter(|d| self.is_bare(d)).collect();
+        self.look.lock().unwrap().extend(dirs);
+    }
+
+    fn ring(&self) {
+        // (the lock: never between the last look of the service and its wait)
+        drop(self.bell.0.lock().unwrap());
+        self.bell.1.notify_all();
+    }
+
+    /// While the index is asleep: waits until it is wanted, or no longer needed at all.
+    fn wait_bell(&self) {
+        let quiet = self.bell.0.lock().unwrap();
+        drop(self.bell.1.wait_while(quiet, |()| !self.stopping() && !self.wanted.load(Ordering::Relaxed)));
     }
 
     /// Arrête le fil de service et attend qu'il ait enregistré l'index (fermeture de l'application).
     pub fn shutdown(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+        self.ring();
         if let Some(h) = self.service.lock().unwrap().take() {
             let _ = h.join();
         }
@@ -179,6 +215,7 @@ fn adopt_extras(s: &SearchIndex, plan: &Plan, read_at: impl Fn(&str) -> Option<I
 /// Met l'index d'accord avec les disques sans journal présents (`roots`). Vrai si quelque chose a changé.
 fn follow_extras(s: &SearchIndex, extras: &mut Extras, roots: Vec<PathBuf>, every: Duration) -> bool {
     let present: HashMap<String, PathBuf> = roots.into_iter().map(|p| (root_key(&p), p)).collect();
+    *s.bare.lock().unwrap() = present.values().cloned().collect();
     let mut changed = false;
     let gone: Vec<String> = extras.keys().filter(|k| !present.contains_key(*k)).cloned().collect();
     for k in gone {
@@ -274,6 +311,26 @@ fn catch_up(s: &SearchIndex, volume: &Path, from: usn::Position) -> std::io::Res
         let roots: Vec<u32> = ix.roots_with_ids().into_iter().filter(|(_, name)| here(name)).map(|(root, _)| root).collect();
         touched.iter().flat_map(|&f| roots.iter().filter_map(|&root| ix.dir_by_id(root, f)).collect::<Vec<_>>()).map(|d| (d, false)).collect()
     };
+    Ok(Some((to, sync(s, &mut todo))))
+}
+
+/// Folders of a drive without a journal that are to be looked at again. One that is gone: the nearest folder that is there.
+fn look(s: &SearchIndex) -> bool {
+    let dirs = std::mem::take(&mut *s.look.lock().unwrap());
+    if dirs.is_empty() {
+        return false;
+    }
+    let there: HashSet<&Path> = dirs.iter().filter_map(|d| d.ancestors().find(|p| p.is_dir())).filter(|p| s.is_bare(p)).collect();
+    let mut todo: Vec<(u32, bool)> = {
+        let ix = s.index.read().unwrap();
+        there.into_iter().filter_map(|p| ix.find(p)).map(|d| (d, false)).collect()
+    };
+    sync(s, &mut todo)
+}
+
+/// Makes these folders of the index match the disk (`true`: one the index has just met), and those found inside them. Did
+/// anything change?
+fn sync(s: &SearchIndex, todo: &mut Vec<(u32, bool)>) -> bool {
     let mut changed = false;
     while !todo.is_empty() && !s.stopping() {
         let take = todo.len().min(SYNC_BATCH);
@@ -307,7 +364,7 @@ fn catch_up(s: &SearchIndex, volume: &Path, from: usn::Position) -> std::io::Res
     if changed {
         s.version.fetch_add(1, Ordering::Relaxed);
     }
-    Ok(Some((to, changed)))
+    changed
 }
 
 /// The drives the service looks after, and how often (the tests give folders and short times).
@@ -446,9 +503,9 @@ fn service(s: &SearchIndex, ready: &dyn Fn(), dir: &Path, disks: &Disks) {
     dirty |= extras_unsaved;
     let mut last_extra = Instant::now();
     while !s.stopping() {
-        std::thread::sleep(Duration::from_millis(100));
         // en sommeil : l'index n'est plus en mémoire ; il y revient (en une demi-seconde) dès qu'on veut chercher
         if s.sleeping() {
+            s.wait_bell();
             if s.wanted.swap(false, Ordering::Relaxed) {
                 // (a disk may have lost its journal, or received one)
                 plan = Plan::new(dir, disks);
@@ -464,10 +521,15 @@ fn service(s: &SearchIndex, ready: &dyn Fn(), dir: &Path, disks: &Disks) {
             }
             continue;
         }
+        std::thread::sleep(Duration::from_millis(100));
         if last_extra.elapsed() >= disks.extra_check {
             last_extra = Instant::now();
             extras_unsaved |= follow_extras(s, &mut extras, disks.unfollowed(&plan), disks.extra_every);
             dirty |= extras_unsaved;
+        }
+        if look(s) {
+            // (no journal will tell it again: saved like a full read)
+            (dirty, extras_unsaved) = (true, true);
         }
         // veille : le journal dit quels dossiers ont changé
         if last_watch.elapsed() >= WATCH_EVERY {
@@ -512,6 +574,10 @@ fn service(s: &SearchIndex, ready: &dyn Fn(), dir: &Path, disks: &Disks) {
             s.ready.store(false, Ordering::Relaxed);
             s.asleep.store(true, Ordering::Relaxed);
             *s.index.write().unwrap() = Index::default();
+            // (somebody came between the last look and the sleep, too early to ring)
+            if !unused() {
+                s.wanted.store(true, Ordering::Relaxed);
+            }
         }
     }
     if dirty && !s.sleeping() && last_save.elapsed() > Duration::from_secs(120) {
@@ -770,7 +836,7 @@ mod tests {
                     service(&s, &|| {}, &d.0.join("data"), &disks)
                 });
                 let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&s)));
-                s.cancel.store(true, Ordering::Relaxed);
+                s.shutdown();
                 out.unwrap();
             });
         };

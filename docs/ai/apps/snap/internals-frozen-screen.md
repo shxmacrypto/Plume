@@ -8,13 +8,14 @@ Everything (`Px`, notes, windows, pointer) is in pixels of the desktop, negative
 
 ## Freezing (`stage::over::open`)
 
-One `Tile` per monitor (`screen::grab`, GDI with `CAPTUREBLT`), one topmost popup per monitor, each painted before being shown. The list of windows (`screen::windows`) is taken at the same moment, so what is chosen matches what is seen. Windows of Plume Snap are excluded from captures (`keep_out_of_captures`). A window that refuses captures gives black pixels: nothing is tried to avoid it.
+One `Tile` per monitor (`screen::grab`, GDI with `CAPTUREBLT`), one topmost popup per monitor, each painted before being shown. The list of windows (`screen::windows`) is taken at the same moment, so what is chosen matches what is seen. On a screen in HDR (`light::white`), what GDI gives is replaced by Desktop Duplication's picture brought to ordinary colours (`light::still`); when Windows does not give it (a turned screen, a remote session), GDI's stays. Windows of Plume Snap are excluded from captures (`keep_out_of_captures`). A window that refuses captures gives black pixels: nothing is tried to avoid it.
 
 ## Choosing (`Stage`)
 
 - `press`: what the button holds (a new area, a handle, the area itself, a note).
 - Under the pointer without a press: the window there is lit; a click takes it. What is taken is what the frozen screen shows there, also where another window covers it.
 - `ready()`: an area exists and nothing is being pulled: the bars show. `Goal::Text` acts as soon as the area exists; `Goal::Color` never has an area.
+- While a text is typed, the arrows are its own: by letters, by words with Ctrl, by lines.
 - Right click goes back one step: typing, note, tool, area, close.
 
 ## The board (`src/board/`)

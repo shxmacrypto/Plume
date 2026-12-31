@@ -25,7 +25,7 @@ Test builds only: `--bench`, `--many`, `--load`, `--game`, `--make`, `--memory`,
 | Plume Suite | installs and updates it; shows its key (reads `key_save`) and its start with Windows |
 | Plume Cut | `plume-cut.exe <clip>`, only if it is in the same folder |
 | Plume FEx | "Show in folder" uses it when it is the one that opens folders, else Explorer |
-| Windows | `CF_HDROP` in the clipboard, drag as a copy, Recycle Bin |
+| Windows | `CF_HDROP` in the clipboard (a frame of a clip: "PNG" and `CF_DIB`), drag as a copy, Recycle Bin |
 | Network | none |
 
 ## Messages to the window (`src/msg.rs`)
@@ -95,7 +95,7 @@ In test builds (`test-hook`), what keeps the PC out of it:
 | `PLUME_REPLAY_SCREEN` | lets it capture the **real** screen. Without it, made-up pictures |
 | `PLUME_REPLAY_WATCH=off` | does not look at the windows of the PC |
 | `PLUME_REPLAY_KEYS=none` | asks Windows for no key |
-| `PLUME_REPLAY_CLIPBOARD=off` | copies, drags, programs and folders to open are only remembered (the folder of the clips is still made) |
+| `PLUME_REPLAY_CLIPBOARD=off` | copies, drags, programs and folders to open are only remembered (the folder of the clips is still made); a copied frame is written in `copied.png` of the data folder |
 | `PLUME_REPLAY_TRAY=off` | no icon |
 | `PLUME_REPLAY_SILENT` | nothing is played; `device`: silence is given to the real device |
 | `PLUME_REPLAY_RUN_KEY` | another registry key for the start with Windows |
@@ -109,6 +109,7 @@ To try one situation (test builds):
 | Variable | Effect |
 |---|---|
 | `PLUME_REPLAY_FRONT` | whatever its value: begins with the screen way, and the watch takes the highest window (a hidden desktop has none in front); `top`: it also looks ten times a second |
+| `PLUME_REPLAY_MADE_UP` | the watch finds real programs, and their pictures are made up. **Always with `PLUME_REPLAY_FRONT` when the watch is on**: a real window would be taken from its screen, the real one |
 | `PLUME_REPLAY_WIDER` | the made-up game is on a screen that shows it so many times wider |
 | `PLUME_REPLAY_HDR` | as on an HDR screen |
 | `PLUME_REPLAY_FALLS` | as if the card had stopped answering so many times because of this program |
@@ -126,6 +127,6 @@ To try one situation (test builds):
 | `PLUME_REPLAY_TRACE`, `PLUME_REPLAY_TIMES` | print what happens and when; times and cost |
 | `PLUME_REPLAY_POOL`, `PLUME_REPLAY_GAP`, `PLUME_REPLAY_LOW`, `PLUME_REPLAY_FAST_CORES`, `PLUME_REPLAY_TIMER` | measures: number of pictures, shortest time between two, low latency, fast cores, fine clock |
 | `PLUME_REPLAY_DEAF`, `PLUME_REPLAY_LISTEN` | no sound; the real sound of one program (its number): the only way a test build listens to anything |
-| `PLUME_LOAD_N`, `PLUME_GAME_FPS`, `PLUME_GAME_BEEP` | the made-up games of `--load` and `--game` |
+| `PLUME_LOAD_N`, `PLUME_GAME_FPS`, `PLUME_GAME_BEEP`, `PLUME_GAME_SEEN` | the made-up games of `--load` and `--game`; `PLUME_GAME_SEEN`: its window is an ordinary one, that the watch finds (hidden desktop only) |
 
 Read by unit tests run by hand: `PLUME_REPLAY_PICTURES`, `PLUME_REPLAY_SCALE`, `PLUME_REPLAY_SCENES`, `PLUME_REPLAY_GAMES`, `PLUME_REPLAY_WIDE`, `PLUME_REPLAY_SEED`. By four tests of the player, which pass without doing anything when it is not there: `PLUME_REPLAY_TEST_CLIP` ([tests](tests.md)).

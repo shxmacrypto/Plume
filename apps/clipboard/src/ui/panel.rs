@@ -5,7 +5,7 @@
 //! Ctrl+E pastes a text changed (upper case, on one line, a link without its trackers): a small menu asks which.
 //! A snippet's trigger (";sig") finds it. On the right, the chosen item whole: the picture, the text, the files.
 
-use super::{Reveal, draw, draw::ic, paint, thumb_key};
+use super::{Reveal, draw, draw::ic, paint};
 use crate::{
     i18n::{fill, tr},
     input,
@@ -96,6 +96,8 @@ pub struct Panel {
     /// What the last pick did (for the test socket).
     pub last: Option<String>,
     drawn: HashSet<u64>,
+    drawn_from: u64,
+    on_screen: Vec<u64>,
     /// The scroll bar is dragged: where in its thumb.
     drag: Option<f32>,
     /// Where the mouse was when the panel opened, until it moves.
@@ -164,6 +166,8 @@ impl Panel {
             turn: 0,
             last: None,
             drawn: HashSet::new(),
+            drawn_from: 0,
+            on_screen: Vec::new(),
             drag: None,
             rest: None,
             noactivate: std::env::var_os("PLUME_CLIPBOARD_NOACTIVATE").is_some(),
@@ -627,6 +631,7 @@ impl Panel {
         c.skin(&t);
         let (w, h) = (cx.w, cx.h);
         self.hits.clear();
+        self.on_screen.clear();
         c.clear(t.bg);
         c.stroke_round(rect(0.5, 0.5, w - 1.0, h - 1.0), 8.0, t.ring, 1.0);
         // the search
@@ -711,6 +716,7 @@ impl Panel {
                     let Some(it) = m.store.get(*id) else { continue };
                     paint::tile(c, &t, it, tile, &m.dir);
                     self.drawn.insert(*id);
+                    self.on_screen.push(*id);
                     if it.pin.is_some() {
                         c.icon(&icons::PIN, rect(right - 14.0, r.y + (r.h - 14.0) / 2.0, 14.0, 14.0), draw::accent_ink(&t));
                         right -= 22.0;
@@ -720,7 +726,9 @@ impl Panel {
                     c.text(&title, rect(tx, r.y + 4.0, right - tx, 20.0), Font::BodyBold, ink, Align::Left);
                     // a text that is only one line: where it comes from says more than its length
                     let o = m.origin(&it.app);
-                    let from = if o.name.is_empty() { paint::when(it, now) } else { format!("{}  ·  {}", o.name, paint::when(it, now)) };
+                    // (the site alone: the whole is on the right)
+                    let place = if it.site.is_empty() { &o.name } else { &it.site };
+                    let from = if place.is_empty() { paint::when(it, now) } else { format!("{place}  ·  {}", paint::when(it, now)) };
                     let sub = if it.secret.is_some() || it.kind == Kind::Image { sub } else { from };
                     c.text(&sub, rect(tx, r.y + 23.0, right - tx, 18.0), Font::Small, t.t3, Align::Left);
                 }
@@ -748,13 +756,7 @@ impl Panel {
         drop(m);
         // thumbnails of removed items
         let m = model.borrow();
-        self.drawn.retain(|id| {
-            let keep = m.store.get(*id).is_some();
-            if !keep {
-                c.forget_image(thumb_key(*id));
-            }
-            keep
-        });
+        super::forget_thumbs(c, &m, &mut self.drawn, &mut self.drawn_from, &self.on_screen);
     }
 
     /// The chosen item, whole, and what is known of it.
@@ -816,12 +818,20 @@ impl Panel {
         self.hits.add(b, hit);
         right -= 40.0;
         let o = m.origin(&it.app);
+        let (when, facts) = (paint::when(it, now), paint::facts(it, now, m.set.secret_secs()));
         let mut x = q.x;
-        if !o.name.is_empty() {
-            x += draw::origin(c, &o, rect(x, y, right - x, 20.0), t.t1) + 8.0;
+        let from = draw::origin_words(&o, &it.site);
+        if !from.is_empty() {
+            x += draw::origin(c, &o, &from, rect(x, y, right - x, 20.0), t.t1) + 8.0;
         }
-        c.text(&paint::when(it, now), rect(x, y, (right - x).max(0.0), 20.0), Font::Small, t.t3, Align::Left);
-        c.text(&paint::facts(it, now, m.set.secret_secs()), rect(q.x, y + 20.0, right - q.x, 20.0), Font::Small, t.t2, Align::Left);
+        // (a program and its site take the whole line)
+        let under = if it.site.is_empty() {
+            c.text(&when, rect(x, y, (right - x).max(0.0), 20.0), Font::Small, t.t3, Align::Left);
+            facts
+        } else {
+            format!("{when}  ·  {facts}")
+        };
+        c.text(&under, rect(q.x, y + 20.0, right - q.x, 20.0), Font::Small, t.t2, Align::Left);
     }
 
     /// What the keys do, or a short message.
@@ -907,6 +917,8 @@ impl Panel {
 impl Handler for Panel {
     fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx) {
         self.paint_all(c, cx);
+        #[cfg(feature = "test-hook")]
+        crate::test_hook::shoot(c);
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

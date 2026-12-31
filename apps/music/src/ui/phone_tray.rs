@@ -6,7 +6,7 @@
 use super::{App, with_app};
 use crate::i18n::tr;
 use plume_ui::{Cx, Sender};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
@@ -24,6 +24,7 @@ pub const WM_TRAY: u32 = WM_APP + 0x3a1;
 pub const MENU_OPEN: u32 = 1;
 pub const MENU_STOP: u32 = 2;
 pub const MENU_QUIT: u32 = 3;
+pub const MENU_MINI: u32 = 4;
 
 /// The option is on and the phone link runs: the close button hides instead of quitting.
 pub static KEEP: AtomicBool = AtomicBool::new(false);
@@ -31,6 +32,9 @@ pub static KEEP: AtomicBool = AtomicBool::new(false);
 pub static QUITTING: AtomicBool = AtomicBool::new(false);
 /// The window is hidden, the icon is near the clock.
 pub static IN_TRAY: AtomicBool = AtomicBool::new(false);
+/// Tries left to put the icon near the clock (0: it is there, or Explorer will say when it can be).
+static MISSING: AtomicU32 = AtomicU32::new(0);
+const TRIES: u32 = 30;
 
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     let mut d = NOTIFYICONDATAW {
@@ -53,13 +57,31 @@ fn data(hwnd: HWND) -> NOTIFYICONDATAW {
 }
 
 fn tray_add(hwnd: HWND) {
-    unsafe {
-        let d = data(hwnd);
-        if !Shell_NotifyIconW(NIM_ADD, &d).as_bool() {
-            let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
-        }
-    }
+    put(hwnd, TRIES);
     IN_TRAY.store(true, Ordering::SeqCst);
+}
+
+/// The icon put near the clock; when Explorer is busy or away, `tries` more, one at each `tick`.
+fn put(hwnd: HWND, tries: u32) {
+    let d = data(hwnd);
+    let there = unsafe { Shell_NotifyIconW(NIM_ADD, &d).as_bool() || Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() };
+    MISSING.store(if there { 0 } else { tries }, Ordering::SeqCst);
+}
+
+/// Explorer started again (it crashed, Windows was updated) and forgot every icon: without this one, a hidden Plume
+/// Music could not be reached any more.
+pub fn again(hwnd: HWND) {
+    if IN_TRAY.load(Ordering::SeqCst) {
+        put(hwnd, TRIES);
+    }
+}
+
+/// Every tick of the window (every 2 s while it is hidden).
+pub fn tick(hwnd: HWND) {
+    let left = MISSING.load(Ordering::SeqCst);
+    if left > 0 && IN_TRAY.load(Ordering::SeqCst) {
+        put(hwnd, left - 1);
+    }
 }
 
 fn tray_remove(hwnd: HWND) {
@@ -73,6 +95,7 @@ fn menu(hwnd: HWND) -> u32 {
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return 0 };
         let _ = AppendMenuW(m, MF_STRING, MENU_OPEN as usize, &HSTRING::from(tr("Open Plume Music")));
+        let _ = AppendMenuW(m, MF_STRING, MENU_MINI as usize, &HSTRING::from(tr("Mini player")));
         let _ = AppendMenuW(m, MF_STRING, MENU_STOP as usize, &HSTRING::from(tr("Stop serving my phone")));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(m, MF_STRING, MENU_QUIT as usize, &HSTRING::from(tr("Quit")));
@@ -126,6 +149,15 @@ pub fn act(hwnd: HWND, cmd: u32, sender: &Sender) {
             quit(hwnd);
         }
         MENU_QUIT => quit(hwnd),
+        // (the icon stays: Plume Music is still near the clock, the mini player alone is on the screen)
+        MENU_MINI => {
+            sender.send(|h, cx| {
+                if let Some(app) = with_app(h) {
+                    app.win.timer(super::TICK, Some(250));
+                    app.mini_open(cx);
+                }
+            });
+        }
         _ => {}
     }
 }
@@ -216,6 +248,7 @@ impl App {
         if self.jam.is_some() {
             self.jam_leave(cx);
         }
+        self.mini_close(cx);
         self.lib.save();
         self.set.save();
         // next to nothing while hidden: no animation, the window's clock slowed from 4 times a second to once in 2 s

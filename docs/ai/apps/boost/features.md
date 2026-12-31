@@ -18,7 +18,7 @@ Every change: logged first (undoable), and (except single Undo) preceded by a sn
 
 - Looked at when the page is first opened (or is the page Boost starts on), then with "Check again". Read only.
 - "Found on this PC": a card per brake (`brake_card`): what happens, what it costs with its source (a link), what to do, and a button when there is a place to go (Processor page, Task Manager, Windows settings).
-- "Worth knowing" (maker's performance mode, one antivirus, encryption, memory integrity), "Looked at, and fine", "Could not be read on this PC", "What Plume Boost cannot see" (XMP/EXPO, heat during a game).
+- "Worth knowing" (maker's performance mode, many programs that start with Windows, with a button to Windows' own list, one antivirus, encryption, memory integrity), "Looked at, and fine", "Could not be read on this PC", "What Plume Boost cannot see" (XMP/EXPO, heat during a game).
 - The sidebar shows the number found. Details: [internals-checkup.md](internals-checkup.md).
 
 ## Tweaks (`src/ui/tweaks_view.rs`, `src/ui/switches.rs`)
@@ -44,7 +44,8 @@ Every change: logged first (undoable), and (except single Undo) preceded by a sn
 | Energy performance preference | EPP | 0 ("0 speed"), 25, 50, 80, 100 ("100 saving") (`EPP_CHOICES`) |
 | Core parking: minimum cores | PARK_MIN | 10, 50, 100 ("100 % (none parked)") (`PARK_CHOICES`) |
 
-  A row shows no choices when Windows does not report the value ("unknown"). A value not in the list shows no selected segment. A choice is written for every kind of core (`guids::for_classes`); when they differ the row says "10 % / 0 % (efficient cores / fast cores)" and nothing is selected.
+- First row of each: Windows 11's power mode (`MODE_ROWS`): Best power efficiency, Balanced, Best performance, applied at once without administrator rights, logged as `cpu`. The words are those of Windows' Settings. On a plan that is not Balanced or made from it (`plan_has_modes`) the row says so and has no choices; on Windows 10 there is no row.
+- A row of the plan shows no choices when Windows does not report the value ("unknown"). A value not in the list shows no selected segment. A choice is written for every kind of core (`guids::for_classes`); when they differ the row says "10 % / 0 % (efficient cores / fast cores)" and nothing is selected.
 - "Show them" / "Hide them again": makes boost mode, EPP and core parking visible (0) or hidden (1) in Windows' advanced power options; admin; the three together.
 - Text (folded paragraphs) on why Boost does not undervolt or change multipliers (would need a kernel driver).
 

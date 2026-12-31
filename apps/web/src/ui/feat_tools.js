@@ -7,12 +7,12 @@ Object.assign(TXT.en, {
   'toast.fo-break': 'Break time. Blocked sites are open for {n} min.', 'toast.fo-focus': 'Back to focus for {n} min.',
   'dq.color': 'Pick a color', 'dq.ruler': 'Measure (ruler)', 'toast.dq-copied': 'Copied {c}', 'toast.dq-shown': 'Color: {c}', 'toast.dq-none': 'The color picker works on web pages',
   'qr.title': 'QR code of this page', 'qr.copy': 'Copy image', 'qr.long': 'This address is too long for a QR code.', 'toast.qr-copied': 'QR code copied', 'qr.btn': 'QR code',
-  'ex.pdf': 'Save as PDF…', 'ex.md': 'Save as Markdown…', 'toast.exp-busy': 'Saving…', 'toast.exp-ok': 'Saved: {p}', 'toast.exp-err': 'Could not save the file',
+  'ex.pdf': 'Save as PDF…', 'ex.md': 'Save as Markdown…', 'ex.png': 'Save the whole page as a picture…', 'toast.exp-cut': 'The page is very long, the picture stops before its end: {p}', 'toast.exp-busy': 'Saving…', 'toast.exp-ok': 'Saved: {p}', 'toast.exp-err': 'Could not save the file',
   'rl.save': 'Save for later', 'rl.title': 'Reading list', 'rl.lead': 'Articles saved with their text and pictures, readable without a connection.', 'rl.empty': 'Nothing saved yet. Page menu › Save for later.',
   'rl.unread': 'To read', 'rl.read': 'Read', 'rl.markRead': 'Mark as read', 'rl.markUnread': 'Mark as unread', 'rl.del': 'Delete', 'rl.open': 'Open', 'rl.words': '{n} min read',
   'toast.rl-saving': 'Saving for later…', 'toast.rl-saved': 'Saved to your reading list', 'toast.rl-already': 'Already in your reading list', 'toast.rl-fail': 'This page could not be saved',
   'a.focus': 'Start a focus session', 'a.focusStop': 'Stop the focus session', 'a.dqColor': 'Pick a color', 'a.dqRuler': 'Ruler', 'a.qr': 'QR code of this page',
-  'a.pdf': 'Save as PDF', 'a.md': 'Save as Markdown', 'a.rlSave': 'Save for later', 'a.rl': 'Reading list',
+  'a.pdf': 'Save as PDF', 'a.md': 'Save as Markdown', 'a.png': 'Save the whole page as a picture', 'a.rlSave': 'Save for later', 'a.rl': 'Reading list',
 });
 Object.assign(TXT.fr, {
   'md2.title': 'En lecture', 'md2.play': 'Lecture / pause', 'md2.next': 'Suivant', 'md2.prev': 'Précédent', 'md2.mute': 'Couper le son', 'md2.unmute': 'Rétablir le son', 'md2.go': "Aller à l'onglet",
@@ -21,12 +21,12 @@ Object.assign(TXT.fr, {
   'toast.fo-break': 'Pause ! Les sites bloqués sont ouverts pendant {n} min.', 'toast.fo-focus': 'On se reconcentre pour {n} min.',
   'dq.color': 'Pipette de couleur', 'dq.ruler': 'Mesurer (règle)', 'toast.dq-copied': '{c} copié', 'toast.dq-shown': 'Couleur : {c}', 'toast.dq-none': 'La pipette fonctionne sur les pages web',
   'qr.title': 'QR code de cette page', 'qr.copy': "Copier l'image", 'qr.long': 'Cette adresse est trop longue pour un QR code.', 'toast.qr-copied': 'QR code copié', 'qr.btn': 'QR code',
-  'ex.pdf': 'Enregistrer en PDF…', 'ex.md': 'Enregistrer en Markdown…', 'toast.exp-busy': 'Enregistrement…', 'toast.exp-ok': 'Enregistré : {p}', 'toast.exp-err': "Impossible d'enregistrer le fichier",
+  'ex.pdf': 'Enregistrer en PDF…', 'ex.md': 'Enregistrer en Markdown…', 'ex.png': 'Enregistrer toute la page en image…', 'toast.exp-cut': "La page est très longue, l'image s'arrête avant sa fin : {p}", 'toast.exp-busy': 'Enregistrement…', 'toast.exp-ok': 'Enregistré : {p}', 'toast.exp-err': "Impossible d'enregistrer le fichier",
   'rl.save': 'Lire plus tard', 'rl.title': 'Liste de lecture', 'rl.lead': 'Articles enregistrés avec leur texte et leurs images, lisibles sans connexion.', 'rl.empty': 'Rien pour le moment. Menu de la page › Lire plus tard.',
   'rl.unread': 'À lire', 'rl.read': 'Lus', 'rl.markRead': 'Marquer comme lu', 'rl.markUnread': 'Marquer comme non lu', 'rl.del': 'Supprimer', 'rl.open': 'Ouvrir', 'rl.words': '{n} min de lecture',
   'toast.rl-saving': 'Enregistrement pour plus tard…', 'toast.rl-saved': 'Ajouté à votre liste de lecture', 'toast.rl-already': 'Déjà dans votre liste de lecture', 'toast.rl-fail': "Cette page n'a pas pu être enregistrée",
   'a.focus': 'Démarrer une session de focus', 'a.focusStop': 'Arrêter la session de focus', 'a.dqColor': 'Pipette de couleur', 'a.dqRuler': 'Règle', 'a.qr': 'QR code de cette page',
-  'a.pdf': 'Enregistrer en PDF', 'a.md': 'Enregistrer en Markdown', 'a.rlSave': 'Lire plus tard', 'a.rl': 'Liste de lecture',
+  'a.pdf': 'Enregistrer en PDF', 'a.md': 'Enregistrer en Markdown', 'a.png': 'Enregistrer toute la page en image', 'a.rlSave': 'Lire plus tard', 'a.rl': 'Liste de lecture',
 });
 const TL_I = {
   spk: '<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/>',
@@ -178,12 +178,13 @@ FX.pal.push(['qr', '', () => FX.click['qr-pop'](), () => on('qr') && web()]);
 FX.menu.push((x, w) => {
   if (!on('export') || !w) return '';
   const rows = { pdf: row('exp-pdf', t('ex.pdf')), md: row('exp-md', t('ex.md')) };
-  return C().expFmt === 'md' ? rows.md + rows.pdf : rows.pdf + rows.md;
+  return (C().expFmt === 'md' ? rows.md + rows.pdf : rows.pdf + rows.md) + row('exp-png', t('ex.png'));
 });
 FX.act['exp-pdf'] = () => send('export', { fmt: 'pdf' });
+FX.act['exp-png'] = () => send('export', { fmt: 'png' });
 FX.act['exp-md'] = () => send('export', { fmt: 'md' });
-window.expDone = (r) => toast(r.ok ? 'exp-ok' : 'exp-err', { p: r.path });
-FX.pal.push(['pdf', '', () => send('export', { fmt: 'pdf' }), () => on('export') && web()], ['md', '', () => send('export', { fmt: 'md' }), () => on('export') && web()]);
+window.expDone = (r) => toast(r.ok ? (r.cut ? 'exp-cut' : 'exp-ok') : 'exp-err', { p: r.path });
+FX.pal.push(['pdf', '', () => send('export', { fmt: 'pdf' }), () => on('export') && web()], ['md', '', () => send('export', { fmt: 'md' }), () => on('export') && web()], ['png', '', () => send('export', { fmt: 'png' }), () => on('export') && web()]);
 
 /* ---------- #38 Lire plus tard (plume://reading-list) ---------- */
 FX.menuTop.push((x, w) => (on('readLater') && w ? row('rl-save', t('rl.save')) : ''));

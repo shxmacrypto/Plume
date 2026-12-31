@@ -108,16 +108,6 @@
    "fr": "1 an"
   },
   {
-   "id": 2,
-   "en": "30 days",
-   "fr": "30 jours"
-  },
-  {
-   "id": 3,
-   "en": "7 days",
-   "fr": "7 jours"
-  },
-  {
    "id": 4,
    "en": "Add",
    "fr": "Ajouter"
@@ -238,19 +228,9 @@
    "fr": "Garder les fichiers copiés"
   },
   {
-   "id": 29,
-   "en": "Keep for",
-   "fr": "Garder pendant"
-  },
-  {
    "id": 30,
    "en": "Keep pictures",
    "fr": "Garder les images"
-  },
-  {
-   "id": 31,
-   "en": "Keep up to",
-   "fr": "Garder jusqu'à"
   },
   {
    "id": 32,
@@ -371,11 +351,6 @@
    "id": 55,
    "en": "Pinned items and snippets stay.",
    "fr": "Les éléments épinglés et les extraits restent."
-  },
-  {
-   "id": 56,
-   "en": "Pinned items do not count.",
-   "fr": "Les éléments épinglés ne comptent pas."
   },
   {
    "id": 57,
@@ -576,6 +551,11 @@
    "id": 96,
    "en": "{n} items",
    "fr": "{n} éléments"
+  },
+  {
+   "id": 175,
+   "en": "1 item",
+   "fr": "1 élément"
   },
   {
    "id": 97,
@@ -871,6 +851,146 @@
    "id": 174,
    "en": "Make a snippet of it",
    "fr": "En faire un extrait"
+  },
+  {
+   "id": 176,
+   "en": "Another number…",
+   "fr": "Un autre nombre…"
+  },
+  {
+   "id": 177,
+   "en": "days",
+   "fr": "jours"
+  },
+  {
+   "id": 178,
+   "en": "items",
+   "fr": "éléments"
+  },
+  {
+   "id": 179,
+   "en": "OK",
+   "fr": "OK"
+  },
+  {
+   "id": 180,
+   "en": "{n} days",
+   "fr": "{n} jours"
+  },
+  {
+   "id": 181,
+   "en": "No limit",
+   "fr": "Sans limite"
+  },
+  {
+   "id": 182,
+   "en": "Nothing is kept yet.",
+   "fr": "Rien n'est gardé pour l'instant."
+  },
+  {
+   "id": 183,
+   "en": "Oldest item now: {when}",
+   "fr": "Le plus ancien en ce moment : {when}"
+  },
+  {
+   "id": 184,
+   "en": "Keep what I copied for",
+   "fr": "Garder ce que j'ai copié pendant"
+  },
+  {
+   "id": 185,
+   "en": "{n} now. Pinned items do not count.",
+   "fr": "{n} en ce moment. Les éléments épinglés ne comptent pas."
+  },
+  {
+   "id": 186,
+   "en": "Keep at most",
+   "fr": "Garder au plus"
+  },
+  {
+   "id": 187,
+   "en": "Room on the disk",
+   "fr": "Place sur le disque"
+  },
+  {
+   "id": 188,
+   "en": "{size} now, pictures included",
+   "fr": "{size} en ce moment, images comprises"
+  },
+  {
+   "id": 189,
+   "en": "Type a number from {a} to {b}",
+   "fr": "Tapez un nombre de {a} à {b}"
+  },
+  {
+   "id": 190,
+   "en": "Remove what is over this limit?",
+   "fr": "Supprimer ce qui dépasse cette limite ?"
+  },
+  {
+   "id": 191,
+   "en": "Items removed now: {n}, the oldest ones, and they cannot come back. New limit: {limit}. Pinned items and snippets stay.",
+   "fr": "Éléments supprimés maintenant : {n}, les plus anciens, sans retour possible. Nouvelle limite : {limit}. Les éléments épinglés et les extraits restent."
+  },
+  {
+   "id": 192,
+   "en": "Remove them",
+   "fr": "Les supprimer"
+  },
+  {
+   "id": 193,
+   "en": "Ignored sites",
+   "fr": "Sites ignorés"
+  },
+  {
+   "id": 194,
+   "en": "What you copy on these sites is never kept, nor on their subdomains.",
+   "fr": "Ce que vous copiez sur ces sites n'est jamais gardé, ni sur leurs sous-domaines."
+  },
+  {
+   "id": 195,
+   "en": "Type a site like example.com",
+   "fr": "Tapez un site comme example.com"
+  },
+  {
+   "id": 196,
+   "en": "Nothing copied in {name} is kept from now on",
+   "fr": "Ce qui est copié dans {name} n'est plus gardé"
+  },
+  {
+   "id": 197,
+   "en": "Never keep copies from {name}",
+   "fr": "Ne jamais garder les copies de {name}"
+  },
+  {
+   "id": 198,
+   "en": "Show only {name}",
+   "fr": "Voir seulement {name}"
+  },
+  {
+   "id": 199,
+   "en": "Only {name}",
+   "fr": "Seulement {name}"
+  },
+  {
+   "id": 200,
+   "en": "Plume Clipboard does not start with Windows: what you copy before you open it is not kept.",
+   "fr": "Plume Clipboard ne démarre pas avec Windows : ce que vous copiez avant de l'ouvrir n'est pas gardé."
+  },
+  {
+   "id": 201,
+   "en": "Do not say it again",
+   "fr": "Ne plus le dire"
+  },
+  {
+   "id": 202,
+   "en": "Plume Clipboard starts with Windows from now on",
+   "fr": "Plume Clipboard démarre maintenant avec Windows"
+  },
+  {
+   "id": 203,
+   "en": "Windows did not allow it",
+   "fr": "Windows ne l'a pas permis"
   }
  ]
 }

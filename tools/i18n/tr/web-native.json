@@ -46,5 +46,8 @@
  "47": "Plume Web, web sayfalarını gösteren motoru (Microsoft Edge WebView2) başlatamadı. Sekmeleriniz ve sık kullanılanlarınız güvende.\n\nWindows onu güncelliyor veya başka bir program Plume Web'in verilerini kullanıyor olabilir. Yine olursa bilgisayarı yeniden başlatın.",
  "48": "Web sayfalarını gösteren motor (Microsoft Edge WebView2) sürekli duruyor. Sekmeleriniz ve sık kullanılanlarınız güvende.\n\nYeniden denensin mi, yoksa Plume Web kapatılsın mı?",
  "49": "Plume Web veri dosyasını (plume.json) okuyamıyor: başka bir program onu kullanıyor.\n\nYeniden denensin mi, yoksa sekmeleriniz, sık kullanılanlarınız ve ayarlarınız olmadan devam mı edilsin? Dosyada kalırlar ve bu kez değiştirdiğiniz hiçbir şey saklanmaz.",
- "50": "Bu dosyada sık kullanılan yok"
+ "50": "Bu dosyada sık kullanılan yok",
+ "51": "Temiz bağlantıyı kopyala",
+ "52": "Yapıştır ve git",
+ "53": "Motor bu uzantıyı reddetti. {error}"
 }

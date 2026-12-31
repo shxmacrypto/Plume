@@ -7,7 +7,7 @@ Files: `apps/create/src/engine/doc.rs`, `ops.rs`, `history.rs`; UI side `apps/cr
 
 - Document pixels, origin top left, y down. `Doc { w, h, layers (bottom first), next_id }`; ids from `Doc::id` (monotonic).
 - `Xf { cx, cy, w, h, rot (degrees, clockwise), flip_x, flip_y }`: a w × h box centred on (cx, cy). `Xf::to_doc()` = local box (0..w, 0..h) → document: centre the box, mirror, rotate, translate. `Affine` is 2 × 3 (`apply`, `invert` (singular → zero matrix), `then` = self then other).
-- `Layer::bounds()` = axis-aligned bounds of the box grown by `Layer::pad()` (text: effects reach; line/arrow: stroke_w × 2 + 2; others 1). Groups: union of children; `Layer::frame()` of a group = box of that union (its own `xf` is not used for drawing; it is created as `Xf::new(0,0,0,0)`).
+- `Layer::bounds()` = axis-aligned bounds of the box grown by `Layer::pad()` (text: effects reach; line/arrow: stroke_w × 2 + 2; others 1). Groups: union of children; `Layer::frame()` of a group = box around its children's boxes without `pad` (so a group lined up on an edge touches it; its own `xf` is not used for drawing; it is created as `Xf::new(0,0,0,0)`).
 - `norm_deg` keeps angles in (−180, 180].
 - Window ↔ document: `App::to_doc` (and through the crop angle while straightening), `App::to_win`.
 
@@ -17,7 +17,7 @@ Files: `apps/create/src/engine/doc.rs`, `ops.rs`, `history.rs`; UI side `apps/cr
 
 ## Move (`Drag::Move`)
 
-Starts after 3 DIP. Shift locks to the main axis. With snapping (setting on, Alt not held) the union of moving frames is passed to `ops::snap` with `within` = 6 DIP / zoom and the grid step if the grid is shown. Each move restarts from `orig` copies, so no drift. Children of a selected group are not moved twice (`moving_layers`); locked layers are not moved.
+Starts after 3 DIP. Shift locks to the main axis. With snapping (setting on, Alt not held) the union of moving frames is passed to `ops::snap` with `within` = 6 DIP / zoom and the grid step if the grid is shown. Each move restarts from `orig` copies, so no drift. Children of a selected group are not moved twice (`moving_layers`); locked layers are not moved. Last, `ops::sharp(layers, dx, dy)` rounds the shift so that the first photo at its own size and at a quarter turn lands on whole pixels (else it would be softened); placing and lining up go through it too.
 
 `ops::snap`: candidate lines = canvas 0, centre, edge on each axis, plus left/centre/right (top/middle/bottom) of every other visible non-group layer not being moved (nor inside a moving group). The smallest shift of any of the box's three lines to a candidate line or to the nearest grid line wins if |shift| ≤ within. Returned `Snap { dx, dy, xs, ys }` lists the lines met (drawn as guides).
 
@@ -41,9 +41,11 @@ Non-group: toggles `flip_x`/`flip_y` and negates `rot`. Group: each child is mir
 
 ## Crop and straighten (`ops::crop`, `CropState`)
 
-`CropState { cx, cy, w, h, angle, ratio }` in document pixels; ratio index 0 free, 1 original, 2 1:1, 3 4:5, 4 9:16, 5 16:9. Handles 0..7 resize in the frame's axes (`crop_pulled`: min 8 doc px; ratio forced from the dragged side; at most `MAX_CANVAS`, both sides scaled down when a ratio is on), 9 (inside the frame) moves it. Straighten slider (−45..45) recentres and shrinks the frame by k = min(w / bw, h / bh) where bw, bh are the rotated canvas bounds, so no empty corner. While the angle ≠ 0 the canvas draws the whole picture turned under a still frame.
+`CropState { cx, cy, w, h, angle, ratio, base }` in document pixels; ratio index 0 free, 1 original, 2 1:1, 3 4:5, 4 9:16, 5 16:9. Handles 0..7 resize in the frame's axes (`crop_pulled`: min 8 doc px; ratio forced from the dragged side; at most `MAX_CANVAS`, both sides scaled down when a ratio is on), 9 (inside the frame) moves it. `base` = the frame as last made by hand (or the whole picture). A ratio or the Straighten slider (−45..45) goes through `CropState::settle`: the largest frame of the ratio in `base`, same middle, then shrunk so that none of its turned corners leaves the picture (a frame that already goes past the picture on purpose is left so). Back to 0° or to Free, `base` comes back. `App::resized` (from `commit`, `undo`, `redo`) drops the selection and starts the frame again when the canvas size changes. While the angle ≠ 0 the canvas draws the whole picture turned under a still frame.
 
 `ops::crop(doc, cx, cy, w, h, angle)`: every top-level layer `rotate_about(cx, cy, −angle)` then `translate` so the frame's top left becomes (0, 0); canvas becomes round(w) × round(h). Not turned, both ends of each side are rounded instead, so layers move by whole pixels and photos stay sharp. At most `MAX_CANVAS` (`crop_size` gives the size beforehand). Layer pixels are kept (nothing outside is lost). `ops::resize_canvas` translates layers by whole pixels to stay centred.
+
+`ops::quarter_turn(doc, right)`: canvas sides swapped, `ops::turned` on every layer's centre and ±90° on its `rot`, children of groups included. Nothing is drawn again: a photo at its own size stays exact.
 
 ## Layer tree (`ops.rs`)
 

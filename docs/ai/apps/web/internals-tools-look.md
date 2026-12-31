@@ -1,6 +1,6 @@
 # web: internals of the tools (PiP, media, focus, eyedropper, export, read later) and appearance features
 
-Read this when you change auto picture-in-picture, media control, focus mode, the eyedropper and ruler, PDF/Markdown export, read later, the reader, the new tab page (background, widgets), per-site CSS/JS, zen mode or fullscreen.
+Read this when you change auto picture-in-picture, media control, focus mode, the eyedropper and ruler, PDF/Markdown/picture export, read later, the reader, the new tab page (background, widgets), per-site CSS/JS, zen mode or fullscreen.
 
 ## Picture-in-picture and media (`tools07.rs`)
 
@@ -17,7 +17,9 @@ WebView2 cancels the system `EyeDropper`, so `dq_color` takes `CapturePreview` (
 
 ## Export (`export`)
 
-PDF: `ICoreWebView2_7::PrintToPdf` to `export_target` (Save dialog with `expAsk`, else `expDir` or `%USERPROFILE%\Downloads`, free name via `free_path`; name from the title by `file_name`: forbidden chars to spaces, ≤ 80 chars, default `page`) → `expDone({ok, path})`. Markdown: `asks.ask(tab, "md")`, page `mdExport(expImg)` builds Markdown from `safeArticle()` (allowed tags only, http(s) links and images) with `# title` and `<url>` → `md-out` → written.
+PDF: `ICoreWebView2_7::PrintToPdf` to `export_target` (Save dialog with `expAsk`, else `expDir` or the Downloads folder of Windows (`media::downloads_dir`), free name via `free_path`; name from the title by `file_name`: forbidden chars to spaces, ≤ 80 chars, default `page`) → `expDone({ok, path})`. Markdown: `asks.ask(tab, "md")`, page `mdExport(expImg)` builds Markdown from `safeArticle()` (allowed tags only, http(s) links and images) with `# title` and `<url>` → `md-out` → written.
+
+Picture (`png`, `export_png`): the whole page, not only what is on screen. The late pictures are asked for first (`LAZY_JS`), then `Page.getLayoutMetrics` and `Page.captureScreenshot` with `captureBeyondViewport`; the file is decoded and written on a thread → `expDone({ok, path, cut})`. Chromium draws nothing larger than 16,384 points of the screen on a side (`PICTURE_MAX`, `picture_size`): a longer page is cut there and `cut` makes the message say so.
 
 ## Read later
 

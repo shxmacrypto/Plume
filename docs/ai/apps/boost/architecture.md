@@ -50,7 +50,7 @@ Read this when you need the start-up order, which thread owns what, how a change
 ## Flow of a change
 
 Click → `act(Hit)` → for Apply: `ask_apply` (nothing to do → toast; admin needed and not admin → `Modal::Elevate(Why::Apply)`; else `Modal::Confirm { ids, restore }`) → OK → (restore point wanted and not admin → `Modal::Elevate(Why::RestorePoint)`) → `guarded(Pending::Apply)` (Plume Backup question if missing) → `start_apply` on a worker: `protect` (snapshot + copy) → `take_snap` before → optional `Engine::restore_point` (failure → `Modal::RestoreFailed`, which can apply without it) → `Engine::apply` → sleep 600 ms → `take_snap` after → UI: `Modal::Done` (or `Modal::Elevate` when everything failed for admin rights).
-Other changes use `Pending::Limit`, `Attrib`, `GpuTry`, `GpuStock`, `Restore` through `flows::work` (same protect step). Undo of one tweak goes straight to `run_undo(Some(id))` (no snapshot); Undo everything goes through `guarded(Pending::UndoAll)`.
+Other changes use `Pending::Limit`, `Mode`, `Attrib`, `GpuTry`, `GpuStock`, `Restore` through `flows::work` (same protect step). Undo of one tweak goes straight to `run_undo(Some(id))` (no snapshot); Undo everything goes through `guarded(Pending::UndoAll)`.
 
 ## Administrator rights
 

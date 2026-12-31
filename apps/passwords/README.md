@@ -22,9 +22,11 @@ Portuguese, Dutch, Polish, Turkish, Japanese and Chinese (Plume Suite's language
   logins that fit its title, the best one chosen already, and Enter types it there (user name, Tab, password, and
   Enter if you want). A web page can copy a site's title, so it never types without your choice; when none fits, all
   logins are listed and none is chosen. The Auto-type button of a login does the same for the window you used last.
-  The window is checked before each step: if another one comes to the front, typing stops.
+  The window is checked before each step: if another one comes to the front, typing stops. Windows lets no program type into
+  one run as administrator: Plume Passwords says so.
 - **Locks itself** after a few minutes without use (1 min to 1 h, or never), when Windows locks, and from the icon
-  near the clock. An item being written is not lost: it waits, encrypted in memory, and comes back at the next unlock.
+  near the clock. An item being written is not lost: it waits, encrypted, and comes back at the next unlock, also when Windows was
+  restarted meanwhile.
 - **Windows Hello**: unlock with face, fingerprint or PIN instead of the master password.
 - **Automatic copies**: on the first change of a day, the vault as it was is kept, encrypted (the last 10). Settings go back to
   one of them, and the lock screen offers the newest when the vault's file is damaged or gone.
@@ -33,7 +35,8 @@ Portuguese, Dutch, Polish, Turkish, Japanese and Chinese (Plume Suite's language
 - **Import** the CSV files of Chrome, Edge, Brave, Opera, Firefox, Bitwarden, KeePass, KeePassXC, LastPass, 1Password, Dashlane, Proton Pass, NordPass and Plume Web (columns found by name;
   logins already in the vault are not added twice, but take the 2FA key or notes only the file has; Bitwarden's custom fields and extra addresses go to the notes, and so does a 2FA key this app makes no codes from; the message
   says how many rows were left out). **Export** an encrypted backup; **restore** one (it adds what is missing, newer
-  versions win; items of a kind only a newer Plume Passwords knows are left out and counted).
+  versions win; items of a kind only a newer Plume Passwords knows are left out and counted). **Export a CSV file** to move to another
+  password manager: it asks for the master password first, and that file is not encrypted.
 - Keeps running near the clock when its window is closed (so auto-type keeps working), and can start with Windows.
 
 ```
@@ -74,7 +77,8 @@ plume-passwords.exe --unregister    no more start with Windows; a running Plume 
 ## Files
 
 `%LOCALAPPDATA%\Plume\Passwords\`: `vault.ppw` (the vault), `hello.bin` (only with Windows Hello on),
-`copies\` (the last 10 automatic copies, sealed like the vault), `settings.json` (nothing secret: lock delay, shortcut, generator options, theme, language).
+`copies\` (the last 10 automatic copies, sealed like the vault), `form.bin` (an item being written when Windows closed the
+session, sealed; gone at the next unlock), `settings.json` (nothing secret: lock delay, shortcut, generator options, theme, language).
 
 ## Code
 
@@ -86,7 +90,7 @@ plume-passwords.exe --unregister    no more start with Windows; a running Plume 
 | `src/totp.rs` | base32, `otpauth://` addresses, RFC 6238 codes |
 | `src/qr.rs` | picture decoding (Windows Imaging Component) + QR reading (`rqrr`) |
 | `src/generator.rs` | password and passphrase generator, word list, strength meter |
-| `src/csv.rs` | CSV import |
+| `src/csv.rs` | CSV import and export |
 | `src/clip.rs` | copying with the history/cloud marks, clearing |
 | `src/field.rs` | Windows' text fields: copies of a secret made there, emptying |
 | `src/autotype.rs` | typing into the window in front (`SendInput`, Unicode), matching a window title |
@@ -112,6 +116,8 @@ saved next to a file of the same name ending in `.tmp` leaves that file alone; h
 once; a backup from a newer version (known items kept, the others counted); Bitwarden logins with several
 addresses; auto-type stops when another window comes to the front between two steps (fake input).
 
+The window's own script, `tests/ui/run.py`, plays long days of a vault made for it, through the test socket of a test build.
+
 The real clipboard is tested only when asked (it saves your clipboard and puts it back exactly):
 
 ```
@@ -127,6 +133,7 @@ socket on 127.0.0.1 (`src/test_hook.rs` lists the commands; answers show secrets
 | `PLUME_PASSWORDS_TEST_PORT` | opens the test socket; no global shortcut is registered; a second instance may run |
 | `PLUME_PASSWORDS_NOACTIVATE` | the window never takes the focus |
 | `PLUME_PASSWORDS_FAKE_INPUT` | auto-type writes what it would type to this file (lengths only), types nothing |
+| `PLUME_PASSWORDS_FAKE_ADMIN` | every window counts as run as administrator |
 | `PLUME_PASSWORDS_FAKE_CLIPBOARD` | copying is only noted, the clipboard is not touched |
 | `PLUME_PASSWORDS_FAKE_HELLO` | `yes`/`no`: Windows Hello's answer, without asking |
 | `PLUME_PASSWORDS_RUN_KEY` | registry key used for "Start with Windows" |

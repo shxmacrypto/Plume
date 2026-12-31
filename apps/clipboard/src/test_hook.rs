@@ -11,20 +11,24 @@
 //!   {"cmd":"add","kind":"text|link|image|files",…}       an item, as if copied (the clipboard is not touched);
 //!                                                        "ago": seconds, to backdate it
 //!   {"cmd":"snippet","name":"…","trigger":";sig","text":"…"}   {"cmd":"pin","id":3,"on":true}
+//!                                                        "app", "site": where it was copied
 //!   {"cmd":"capture","text":"…","app":"x.exe","private":true}   the copy decision (private, ignored apps, pause)
 //!   {"cmd":"capture_image","w":800,"h":500}              a picture through the real path (DIB → PNG on a thread)
 //!   {"cmd":"roundtrip","id":3}                           the real clipboard: saved, item written and read back,
 //!                                                        then put back exactly as it was
 //!   {"cmd":"set","key":"theme","value":"light"}          a setting
+//!   {"cmd":"fill","n":5000}                              that many texts at once (to measure a long history)
+//!   {"cmd":"shot","file":"C:/a.bmp"}                     a picture of the window (or of the panel), taken where it is
+//!                                                        drawn: nothing on the screen is needed
 //!   {"cmd":"go","page":"settings"}  {"cmd":"scroll","y":300}  {"cmd":"show"}  {"cmd":"quit"}
 
 use crate::{
-    clip::{self, Captured},
+    clip::{self, Captured, From},
     image,
     store::{self, Entry},
-    ui::{App, Page, panel::Panel},
+    ui::{App, Dialog, Page, panel::Panel},
 };
-use plume_ui::{Button, Cx, Event, Handler, Mods, Sender, Window, pt};
+use plume_ui::{Button, Canvas, Cx, Event, Handler, Mods, Sender, Window, pt};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -32,6 +36,30 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+
+thread_local! { static SHOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
+pub fn shoot(c: &mut Canvas) {
+    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
+    let Some((w, h, px)) = c.picture() else { return };
+    let mut b = b"BM".to_vec();
+    // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
+    for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend(px);
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, b).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
+
+/// Where a copy of the script comes from: "app", "site".
+fn from(cmd: &Value) -> From {
+    let s = |k: &str| cmd[k].as_str().unwrap_or("").to_string();
+    From { app: s("app"), site: s("site"), path: String::new() }
+}
 
 pub fn start(main: Window, panel: Window) {
     let Some(port) = std::env::var("PLUME_CLIPBOARD_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) else { return };
@@ -160,6 +188,11 @@ fn panel_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
             p.key(cmd["vk"].as_u64().unwrap_or(0) as u16, mods(cmd), cx);
             json!({ "ok": true })
         }
+        "shot" => {
+            SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+            cx.repaint();
+            json!({ "ok": true })
+        }
         "open" => {
             let at = (cmd["x"].as_i64().unwrap_or(500) as i32, cmd["y"].as_i64().unwrap_or(300) as i32);
             p.open(cmd["target"].as_i64().unwrap_or(0) as isize, Some(at), cx);
@@ -225,27 +258,27 @@ fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
             json!({ "ok": ok })
         }
         "add" => {
-            let app_name = cmd["app"].as_str().unwrap_or("").to_string();
+            let from = from(cmd);
             let mut m = app.model.borrow_mut();
             let id = match cmd["kind"].as_str().unwrap_or("text") {
                 "files" => {
                     let files: Vec<String> =
                         cmd["files"].as_array().map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default();
-                    Some(m.add_files(files, &app_name))
+                    Some(m.add_files(files, &from))
                 }
                 "image" => {
                     let (w, h) = (cmd["w"].as_u64().unwrap_or(640) as u32, cmd["h"].as_u64().unwrap_or(400) as u32);
                     let b = image::sample(w, h, cmd["hue"].as_u64().unwrap_or(60) as u8);
                     let hash = store::hash(store::Kind::Image, &b.px);
                     match (image::encode_png(&b), image::thumb_png(&b)) {
-                        (Some(png), Some(thumb)) => m.add_image(w, h, hash, &png, &thumb, &app_name).ok(),
+                        (Some(png), Some(thumb)) => m.add_image(w, h, hash, &png, &thumb, &from).ok(),
                         _ => None,
                     }
                 }
                 _ => {
                     let text = cmd["text"].as_str().unwrap_or("").to_string();
                     let html = cmd["html"].as_str().map(String::from);
-                    m.add_text(text, html, None, &app_name)
+                    m.add_text(text, html, None, &from)
                 }
             };
             // backdated (pictures of the window: not everything copied "now")
@@ -269,14 +302,18 @@ fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
         }
         "capture" => {
             let private = cmd["private"].as_bool().unwrap_or(false);
-            let app_name = cmd["app"].as_str().unwrap_or("").to_string();
             // the same decision as a real copy: private formats first, then the pause and the ignored apps
             if clip::is_private(private, None, None, false) {
                 app.model.borrow_mut().note("skipped: private");
                 return json!({ "kept": false, "why": "private" });
             }
+            let refused = app.model.borrow().set.refuse(&from(cmd));
+            if let Some(why) = refused {
+                app.model.borrow_mut().note(format!("skipped: {why}"));
+                return json!({ "kept": false, "why": why });
+            }
             let before = app.model.borrow().version;
-            app.ingest(Captured::Text { text: cmd["text"].as_str().unwrap_or("").to_string(), html: None, rtf: None }, app_name, cx);
+            app.ingest(Captured::Text { text: cmd["text"].as_str().unwrap_or("").to_string(), html: None, rtf: None }, from(cmd), cx);
             json!({ "kept": app.model.borrow().version != before })
         }
         "capture_image" => {
@@ -285,7 +322,28 @@ fn main_cmd(h: &mut dyn Handler, cmd: &Value, cx: &mut Cx) -> Value {
             let file = cmd["path"].as_str().and_then(|p| std::fs::read(p).ok());
             let png = file.is_some();
             let data = file.unwrap_or_else(|| image::to_dib(&image::sample(w, h, 140)));
-            app.ingest(Captured::Image { data, png }, cmd["app"].as_str().unwrap_or("").to_string(), cx);
+            app.ingest(Captured::Image { data, png }, from(cmd), cx);
+            json!({ "ok": true })
+        }
+        // many copies at once, of a few hours apart, to measure a long history
+        "fill" => {
+            let n = cmd["n"].as_u64().unwrap_or(0);
+            let mut m = app.model.borrow_mut();
+            let now = store::now();
+            for i in (0..n).rev() {
+                let at = now.saturating_sub(i * 100);
+                let text = format!("copy {i}: {}", "some words of a text of an ordinary length ".repeat(1 + (i % 9) as usize));
+                let item = store::Item { app: "chrome.exe".into(), site: format!("site{}.example", i % 40), ..store::Item::text(&text, store::Kind::Text) };
+                let id = m.store.next_id.max(i) + 1;
+                m.store.next_id = id;
+                m.store.items.insert(0, store::Item { id, at, ..item });
+            }
+            m.changed();
+            json!({ "items": m.store.items.len() })
+        }
+        "shot" => {
+            SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
+            cx.repaint();
             json!({ "ok": true })
         }
         "roundtrip" => roundtrip(app, cmd["id"].as_u64().unwrap_or(0)),
@@ -350,18 +408,20 @@ fn roundtrip(app: &mut App, id: u64) -> Value {
     let Some(before) = clip::saved::save(hwnd) else { return json!({ "error": "clipboard busy" }) };
     let written = app.model.borrow_mut().put_item(&item, false, true);
     // marked private, so Plume's own reader must refuse it; read again without that check to compare
-    let refused = clip::read(hwnd, true, true) == clip::Read::Skip("private");
-    let read = clip::read_any(hwnd, true, true, false);
+    let refused = clip::read_any(hwnd, true) == clip::Read::Skip("private".into());
+    let read = clip::read_any(hwnd, false);
     let restored = clip::saved::restore(hwnd, &before);
     let after = clip::saved::save(hwnd);
     let same = after.as_ref() == Some(&before);
     let read_back = match read {
-        clip::Read::Got(Captured::Text { text, .. }) => json!({ "text": text }),
-        clip::Read::Got(Captured::Files(f)) => json!({ "files": f }),
-        clip::Read::Got(Captured::Image { data, png }) => {
-            let b = if png { image::decode(&data) } else { image::decode_dib(&data) };
-            json!({ "image": b.map(|b| [b.w, b.h]) })
-        }
+        clip::Read::Got(copy) => match copy.what {
+            Captured::Text { text, .. } => json!({ "text": text }),
+            Captured::Files(f) => json!({ "files": f }),
+            Captured::Image { data, png } => {
+                let b = if png { image::decode(&data) } else { image::decode_dib(&data) };
+                json!({ "image": b.map(|b| [b.w, b.h]) })
+            }
+        },
         other => json!({ "other": format!("{other:?}") }),
     };
     json!({
@@ -383,12 +443,23 @@ fn window_size(hwnd: windows::Win32::Foundation::HWND) -> [i32; 2] {
 fn state(app: &mut App) -> Value {
     app.refresh_rows();
     let m = app.model.borrow();
+    let used = m.store.used();
     json!({
         "page": format!("{:?}", app.page),
         "query": app.query,
         "rows": app.rows,
-        "items": m.store.items.iter().map(|i| json!({ "id": i.id, "kind": format!("{:?}", i.kind), "text": i.preview(60), "pin": i.pin, "app": i.app, "count": i.count, "html": i.html.is_some(), "secret": i.secret.map(|s| format!("{s:?}")), "shown": app.reveal.shown(i.id) })).collect::<Vec<_>>(),
-        "dialog": app.dialog,
+        "items": m.store.items.iter().map(|i| json!({ "id": i.id, "kind": format!("{:?}", i.kind), "text": i.preview(60), "pin": i.pin, "app": i.app, "site": i.site, "count": i.count, "html": i.html.is_some(), "secret": i.secret.map(|s| format!("{s:?}")), "shown": app.reveal.shown(i.id) })).collect::<Vec<_>>(),
+        "dialog": app.dialog.map(|d| match d {
+            Dialog::Pin(id) => json!({ "pin": id }),
+            Dialog::Lower { to, gone, .. } => json!({ "to": to, "gone": gone }),
+        }),
+        "menu": app.menu.map(|_| app.menu_lines().into_iter().map(|l| l.words).collect::<Vec<_>>()),
+        "menu_at": app.menu.and_then(|m| m.hi),
+        "only": app.only.as_ref().map(|s| format!("{s:?}")),
+        "banner": app.start_banner(),
+        "typing": app.typing.map(|l| format!("{l:?}")),
+        "days": app.cells.iter().filter_map(|k| k.day).map(|d| d.title()).collect::<Vec<_>>(),
+        "used": { "items": used.items, "room": used.room, "oldest": used.oldest },
         "snippets": m.store.snippets.iter().map(|s| json!({ "id": s.id, "name": s.name, "trigger": s.trigger, "text": s.text })).collect::<Vec<_>>(),
         "settings": serde_json::to_value(&m.set).unwrap_or_default(),
         "autostart": m.autostart,

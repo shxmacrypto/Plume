@@ -1,7 +1,7 @@
 //! What both windows share: the history, the settings, the theme, and what goes to the clipboard.
 
 use crate::{
-    clip::{self, Put},
+    clip::{self, From, Put},
     detect,
     hotkey::{self, Hotkey},
     image, input, ocr,
@@ -90,8 +90,8 @@ pub struct Model {
     pub saver: store::Saver,
     /// Grows at each change of the history: the windows rebuild their lists.
     pub version: u64,
-    /// The clipboard's sequence number after Plume's own last write (that change is not a new copy).
-    pub own_seq: u32,
+    /// The clipboard's number when it was last read: the same one is not read twice.
+    pub seen: u32,
     pub autostart: bool,
     /// The shortcut in service, and whether Windows accepted it.
     pub hotkey: Option<Hotkey>,
@@ -111,7 +111,7 @@ impl Model {
         let dir = store::dir();
         let set = Settings::load(&dir);
         let mut store = Store::load_from(&dir);
-        let removed = store.prune(set.max_items as usize, set.days, set.secret_secs(), store::now());
+        let removed = store.prune(&set.limits(), store::now());
         for it in &removed {
             store::delete_image(&dir, it.id);
         }
@@ -129,7 +129,7 @@ impl Model {
             set,
             theme,
             version: 1,
-            own_seq: 0,
+            seen: 0,
             autostart: crate::sys::autostart(),
             hotkey: None,
             hotkey_ok: false,
@@ -264,24 +264,13 @@ impl Model {
         self.hotkey_ok
     }
 
-    /// Why a copy from `app` is not kept now, if it is not.
-    pub fn refuse(&self, app: &str) -> Option<&'static str> {
-        if self.set.paused {
-            Some("paused")
-        } else if self.set.ignores(app) {
-            Some("ignored app")
-        } else {
-            None
-        }
-    }
-
     /// Applies the limits now (items, days, sensitive items' short life). Returns whether anything went.
     pub fn prune_now(&mut self) -> bool {
         // (something deleted does not stay in memory)
         if !self.can_undo() {
             self.removed = None;
         }
-        let removed = self.store.prune(self.set.max_items as usize, self.set.days, self.set.secret_secs(), store::now());
+        let removed = self.store.prune(&self.set.limits(), store::now());
         for it in &removed {
             store::delete_image(&self.dir, it.id);
         }
@@ -296,7 +285,7 @@ impl Model {
 
     /// Keeps a copied text. A sensitive one (password, IP address, key) is marked, loses its formatting, or is
     /// not kept at all if the settings say so (None).
-    pub fn add_text(&mut self, text: String, html: Option<String>, rtf: Option<String>, app: &str) -> Option<u64> {
+    pub fn add_text(&mut self, text: String, html: Option<String>, rtf: Option<String>, from: &From) -> Option<u64> {
         let secret = detect::detect(&text, self.set.wanted());
         if secret.is_some() && self.set.never_keep_secrets {
             self.note("skipped: sensitive");
@@ -304,7 +293,7 @@ impl Model {
         }
         let kind = clip::kind_of_text(&text);
         let (html, rtf) = if secret.is_some() { (None, None) } else { (html, rtf) };
-        let it = Item { html, rtf, secret, app: app.to_string(), ..Item::text(&text, kind) };
+        let it = Item { html, rtf, secret, app: from.app.clone(), site: from.site.clone(), ..Item::text(&text, kind) };
         let (id, fresh) = self.store.add(it, store::now());
         let what = match secret {
             Some(s) => format!("sensitive {s:?}").to_lowercase(),
@@ -332,19 +321,19 @@ impl Model {
         }
     }
 
-    pub fn add_files(&mut self, files: Vec<String>, app: &str) -> u64 {
-        let (id, fresh) = self.store.add(Item { app: app.to_string(), ..Item::files(files) }, store::now());
+    pub fn add_files(&mut self, files: Vec<String>, from: &From) -> u64 {
+        let (id, fresh) = self.store.add(Item { app: from.app.clone(), site: from.site.clone(), ..Item::files(files) }, store::now());
         self.added(id, fresh, "files");
         id
     }
 
     /// A picture already turned into PNG (by a worker thread).
-    pub fn add_image(&mut self, w: u32, h: u32, hash: u64, png: &[u8], thumb: &[u8], app: &str) -> Result<u64, NotKept> {
+    pub fn add_image(&mut self, w: u32, h: u32, hash: u64, png: &[u8], thumb: &[u8], from: &From) -> Result<u64, NotKept> {
         if png.len() as u64 > self.set.max_image_mb as u64 * 1024 * 1024 {
             self.note(format!("skipped picture: {} bytes", png.len()));
             return Err(NotKept::TooLarge);
         }
-        let it = Item { app: app.to_string(), ..Item::image(w, h, hash, png.len() as u64) };
+        let it = Item { app: from.app.clone(), site: from.site.clone(), ..Item::image(w, h, hash, png.len() as u64) };
         let (id, fresh) = self.store.add(it, store::now());
         if fresh {
             let enc = self.set.encrypt;
@@ -423,13 +412,7 @@ impl Model {
             self.note(line);
             return true;
         }
-        match clip::write_ex(self.main_hwnd(), put, private) {
-            Some(seq) => {
-                self.own_seq = seq;
-                true
-            }
-            None => false,
-        }
+        clip::write_ex(self.main_hwnd(), put, private)
     }
 
     /// Puts an item back on the clipboard (`plain`: the text without its formatting) and moves it to the top.
@@ -472,13 +455,7 @@ impl Model {
             }
         };
         if real {
-            return match clip::write_ex(self.main_hwnd(), &put, true) {
-                Some(seq) => {
-                    self.own_seq = seq;
-                    true
-                }
-                None => false,
-            };
+            return clip::write_ex(self.main_hwnd(), &put, true);
         }
         // a sensitive item pasted again does not go into Windows' own clipboard history (Win+V) or the cloud
         self.write(&put, &what, it.secret.is_some())
@@ -565,8 +542,8 @@ impl Model {
     /// it is sensitive and those are never kept. Whether it is on the clipboard, and its item.
     pub fn take_text(&mut self, id: u64, text: String) -> (bool, Option<u64>) {
         let text = clip::crlf(&text);
-        let app = self.store.get(id).map(|i| i.app.clone()).unwrap_or_default();
-        let kept = if self.set.paused { None } else { self.add_text(text.clone(), None, None, &app) };
+        let from = self.store.get(id).map(|i| From { app: i.app.clone(), site: i.site.clone(), ..From::default() }).unwrap_or_default();
+        let kept = if self.set.paused { None } else { self.add_text(text.clone(), None, None, &from) };
         match kept {
             Some(id) => (self.put(id, true), Some(id)),
             None => (self.write(&Put::Text { text: &text, html: None, rtf: None }, "the text of a picture", true), None),

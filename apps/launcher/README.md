@@ -8,9 +8,11 @@ Press **Alt+Space** anywhere: a search box comes up over everything. Type, and t
 - **Commands**: lock, sleep, hibernate, turn off the screen, sign out, restart, shut down, empty the Recycle Bin, in the words
   of the eleven languages. Sign out, restart and shut down ask first.
 - **Files and folders**: in your own folders (Desktop, Documents, Downloads, Pictures, Music, Videos, OneDrive). The index
-  is Plume FEx's (`crates/fex-core`), built for these folders only, without admin rights; folders full of generated files
-  (`node_modules`, Rust's `target`, folders starting with a dot) are left out. It is kept on disk and rebuilt in the
-  background every half hour, or with **Rebuild** in the settings. Turned off, no name is read and the index is deleted.
+  is Plume FEx's (`crates/fex-core`), built for these folders only, without admin rights: what you save, rename or delete is known
+  the next time the box opens; folders full of generated files
+  (`node_modules`, Rust's `target`, folders starting with a dot) are left out. It is kept on disk and read again in the
+  background a few times a day (every half hour for a folder on a network or on a drive that can be unplugged), or with
+  **Rebuild** in the settings. Turned off, no name is read and the index is deleted.
 - **Windows settings**: 67 pages (Wi-Fi, Bluetooth, display, dark mode, default apps…), found by their name (in the
   launcher's language, in English and in French) or by the words people type, in the suite's eleven languages whatever
   the launcher's language: `wallpaper`, `fond d'écran`, `fondo de pantalla`, `Hintergrundbild`, `tapeta`, `壁紙`, `壁纸`…
@@ -20,6 +22,9 @@ Press **Alt+Space** anywhere: a search box comes up over everything. Type, and t
   `5公里是多少英里`; full-width digits are read too. Numbers are read and written as in your language (`1.500,25` in French or German,
   `1,500.25` in English).
 - **Web**: when nothing else fits, the last line searches the web with the default browser (Google, Bing, DuckDuckGo or Ecosia).
+- **Web shortcuts**: a short name first, then the words: `yt cats` searches YouTube, `w paris` Wikipedia (in your language),
+  `maps` Google Maps, `gh` GitHub. Change them or add your own in the settings, with `{q}` where the words go in the address.
+- **Short names of your own**: Tab, then *Give it a short name*: `vs` typed whole then always brings Visual Studio Code first.
 
 - **A path or an address typed whole** (`D:\Photos`, `%APPDATA%`, `example.com`) opens as it is.
 
@@ -30,14 +35,14 @@ The empty box shows what you pinned, then your recent picks.
 | --- | --- |
 | Enter | opens the selected result (copies a calculation) |
 | Ctrl+Enter | opens the result's folder, with it selected |
-| Tab, right arrow, right click | the actions of the result: open its folder, run as administrator (Ctrl+Shift+Enter), open with, copy its path (Ctrl+Shift+C), pin it to the top, remove it from the recent items, search with another engine |
+| Tab, right arrow, right click | the actions of the result: open its folder, run as administrator (Ctrl+Shift+Enter), open with, copy its path (Ctrl+Shift+C), pin it to the top, give it a short name, remove it from the recent items, search with another engine |
 | Up, Down, Page Up, Page Down | move |
 | Ctrl+, | settings |
 | Esc | closes the box (so does clicking elsewhere, or the shortcut again) |
 
 The launcher runs in the background with an icon near the clock (click: the box; right click: Open, Settings, Quit) and starts
 with Windows (turned on at the first start; a setting). The settings window: the shortcut (click it, press the new one),
-the sources on or off, the search engine, the theme, the language, the start with Windows, the history.
+the sources on or off, the search engine, the web shortcuts, the theme, the language, the start with Windows, the history.
 
 ```
 plume-launcher.exe                 starts (if needed) and opens the box
@@ -48,13 +53,13 @@ plume-launcher.exe --unregister    no more start with Windows; the running launc
 
 ## What goes online
 
-Nothing, unless you pick the web search line (your default browser then opens the search engine's page with what you typed) or
+Nothing, unless you pick a web search or a web shortcut (your default browser then opens that site's page with what you typed) or
 an address you typed (your browser opens it).
 Apps, windows, files, settings and calculations stay on the PC. No update check of its own (the Plume Suite hub does that).
 
 ## Where things are
 
-`%LOCALAPPDATA%\Plume\Launcher`: `settings.json`, `history.json` (your picks; never an open window or a command), `files.bin` (the file index). Start with
+`%LOCALAPPDATA%\Plume\Launcher`: `settings.json`, `history.json` (your picks and your short names; never an open window or a command), `files.bin` (the file index). Start with
 Windows: the `Plume Launcher` value of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
 ## How it stays fast
@@ -63,13 +68,15 @@ The box's window is created once, hidden, and drawn once out of sight at start (
 places it, shows it and paints it: 2 to 35 ms from the shortcut to the first image on this PC. Apps are read on a worker
 thread at start (and again when the box opens if the list is more than 3 minutes old); their icons are fetched ahead of time,
 on another thread, the icons of what is on screen first. File searches run on the index's own thread; what you typed
-before is dropped when you type more.
+before is dropped when you type more. Windows tells which folders changed; they are read when the box opens, not before.
+Opening something never holds the box: a disk asleep or a server that does not answer is waited for apart.
 
 ## Building and testing
 
 ```
 cargo build --profile fast -p plume-launcher [--features test-hook]
 cargo test -p plume-launcher
+python apps/launcher/tests/e2e.py     (LAUNCHER_EXE: the test-hook build)
 ```
 
 The unit tests cover the calculator (in each of the eleven languages), the matching and the ranking (frecency, remembered queries, sources on and off), the

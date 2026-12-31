@@ -38,9 +38,11 @@ Back/Forward (`Hit::Back`, `Hit::Forward`), search box (`Hit::SearchBox`; typing
 | `Artist(name or "name\u{1}id")`, `Release(id)` | YouTube Music artist / album pages ([internals-artist-pages.md](internals-artist-pages.md)) |
 | `Made(id)` | a home mix, For-you mix or community playlist (`MadeView`) |
 | `Recap` | [internals-recap-history.md](internals-recap-history.md) |
-| `Settings` | groups: Appearance (with the language), Now playing, Lyrics over games, Playback (incl. For you, Listening history, Version to prefer, Replace in my playlists), Equalizer, Downloads and storage, Cache, Tools, Jam, Phone, Lyrics translation, Keyboard shortcuts; the app version at the bottom |
+| `Accounts` | one card a service, files, songs being found ([internals-accounts.md](internals-accounts.md)); `Hit::Acc(On)` |
+| `Account` | the Plume account: signing in, or state, devices, ways to sign in, leaving ([internals-account.md](internals-account.md)); `Hit::Me(On)`. The page of the first start (`paint_first`) is drawn alone in the window |
+| `Settings` | groups: Appearance (with the language), Now playing, Lyrics over games, Playback (incl. For you, Listening history, Version to prefer, Replace in my playlists), Equalizer, Downloads and storage, Cache, Tools, Jam, Phone, Accounts, Lyrics translation, Keyboard shortcuts; the app version at the bottom |
 
-Lists of songs (`Songs`, `Liked`, `Downloads`, `Playlist`): `Hit::Find` (field: title, artist, album, accents ignored; Ctrl+Shift+F; Enter plays the first, Down goes into the rows, Esc empties then closes), `Hit::SortBy` (menu: own order, title, artist, album, duration, recently added) and the column titles (`Hit::SortCol`). See [internals-playback-queue.md](internals-playback-queue.md). The "Album" column is drawn only when a song of the list has an album.
+Lists of songs (`Songs`, `Liked`, `Downloads`, `Playlist`): `Hit::Find` (field: title, artist, album, accents ignored; Ctrl+Shift+F; Enter plays the first, Down goes into the rows, Esc empties then closes), `Hit::SortBy` (menu: own order, title, artist, album, duration, recently added, tempo: the tempo and the key then take the place of the album) and the column titles (`Hit::SortCol`). See [internals-playback-queue.md](internals-playback-queue.md). The "Album" column is drawn only when a song of the list has an album.
 
 Rows of cards (`cards_grid`): `per_row` picks a number of columns that fills every row when cards stay between 148 and 320 wide, else about 176.
 
@@ -64,7 +66,7 @@ Cover (`Hit::NowOpen`), title, artists, like (`LikeNow`, beside the words); Shuf
 
 ## Menus (`MenuAct`)
 
-- Song: Play next, Add to queue, Like, Download (not for files), Song radio (YouTube songs), Go to album, Go to artist (one entry per artist when several), Show in folder (files), Copy link (streams), Move to top / Move to bottom / Remove from playlist (inside a playlist), "Add to playlist" with "+ New playlist" and as many playlists as fit (`menu_room`: 22 px lines), the rest in a further menu (`MorePlaylists`). A song of a Jam only known by its name has no Like, Download or "Add to playlist".
+- Song: Play next, Add to queue, Like, Download (not for files), Song radio (YouTube songs), Go to album, Go to artist (one entry per artist when several), Show in folder (files), Song details, Copy link (streams), Move to top / Move to bottom / Remove from playlist (inside a playlist), "Add to playlist" with "+ New playlist" and as many playlists as fit (`menu_room`: 22 px lines), the rest in a further menu (`MorePlaylists`). A song of a Jam only known by its name has no Like, Download or "Add to playlist".
 - A sorting (`MenuAct::Sort`), ticked.
 - Signs and ticks are given by `Line::of` (`ui/paint.rs`) from the `MenuAct`; labels may keep a leading `♥`, `♡`, `✓` or `+`, which is not drawn.
 - Several songs picked: move to top/bottom, remove, queue them (`many_menu`).
@@ -75,7 +77,7 @@ Cover (`Hit::NowOpen`), title, artists, like (`LikeNow`, beside the words); Shuf
 
 ## Dialogs (`Modal`)
 
-`Import { stage }` (Link → Reading → Scrolling → Matching → Done / Failed), `NewPlaylist { with }`, `Rename(id)`, `DeletePlaylist(id)`, `Tools` (install yt-dlp / FFmpeg), `Lyrics` ("Other lyrics…"), `Jam(Ask)` (name, link, join confirmation, end), `Share` (community). One text field (`edit_for` = `modal`, `search`, `share_desc`, `share_by`) is a native edit placed over the drawn field. `edit_now` draws it in the same frame: while music plays Windows keeps putting its drawing off, and what was under it would show. Esc closes; closing an import in progress stops it. Toasts (`say`) last 4 s; with "Undo" (`say_undo`, `Hit::ToastUndo`) 8 s.
+`Import { stage }` (Link → Reading → Scrolling → Matching → Done / Failed), `NewPlaylist { with }`, `Rename(id)`, `DeletePlaylist(id)`, `Tools` (install yt-dlp / FFmpeg), `Lyrics` ("Other lyrics…"), `Jam(Ask)` (name, link, join confirmation, end), `Share` (community), `Smart` (the rules of a smart playlist), `Song` ("Song details"). A menu opened by a dialog is drawn over it. One text field (`edit_for` = `modal`, `search`, `share_desc`, `share_by`, `smart::FIELDS`) is a native edit placed over the drawn field. `edit_now` draws it in the same frame: while music plays Windows keeps putting its drawing off, and what was under it would show. Esc closes; closing an import in progress stops it. Toasts (`say`) last 4 s; with "Undo" (`say_undo`, `Hit::ToastUndo`) 8 s.
 
 ## Keyboard (`App::key`)
 
@@ -90,6 +92,8 @@ Cover (`Hit::NowOpen`), title, artists, like (`LikeNow`, beside the words); Shuf
 | Ctrl+L | lyrics panel (in Now playing: its lyrics tab) |
 | Ctrl+S / Ctrl+R | shuffle / repeat |
 | Ctrl+I | import a playlist |
+| Ctrl+M | mini player |
+| Alt+Enter | "Song details" of the song picked, else of the one playing |
 | Ctrl+N | new playlist ("My playlist #n") |
 | ↑ / ↓ (+Shift), Ctrl+A, Enter | select songs, play the selected |
 | Alt+↑ / Alt+↓ | move the selected songs in their playlist |
@@ -103,7 +107,7 @@ Cover (`Hit::NowOpen`), title, artists, like (`LikeNow`, beside the words); Shuf
 | Esc | cancel drag, close menu/dialog, leave stage, full screen, queue selection, Now playing, multi-selection (in that order) |
 | Ctrl+Shift+L (global) | lyrics over games |
 
-The Settings page lists 18 of these. Its cards are data: `SetRow` + `Ctl` (`ui/settings_view.rs`), drawn by `set_card`, each row as high as its words need; `group` remembers where each group is for the buttons at the top (`Hit::Group`).
+The Settings page lists 20 of these. Its cards are data: `SetRow` + `Ctl` (`ui/settings_view.rs`), drawn by `set_card`, each row as high as its words need; `group` remembers where each group is for the buttons at the top (`Hit::Group`).
 
 ## Accessibility and motion
 

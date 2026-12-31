@@ -104,7 +104,7 @@ open(os.path.join(data, "extensions", "ubol.json"), "w", encoding="utf-8").write
 rules = "MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"
 env = dict(os.environ, LOCALAPPDATA=os.path.join(ROOT, "local"), APPDATA=os.path.join(ROOT, "roaming"), PLUME_SUITE_LANG="en",
            PLUME_UPDATE_FEED="http://127.0.0.1:%d/latest.json" % FEED,
-           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 "--host-resolver-rules=%s"' % (CDP, rules))
+           WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=%d --remote-debugging-address=127.0.0.1 --disable-renderer-backgrounding --disable-backgrounding-occluded-windows "--host-resolver-rules=%s"' % (CDP, rules))
 si = subprocess.STARTUPINFO()
 si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 si.wShowWindow = 4  # SW_SHOWNOACTIVATE
@@ -234,6 +234,8 @@ try:
         time.sleep(0.2)
         key(ui, "Enter", 13)
         raw = wait_hit(ENG, n0, "/find")
+        if raw is None:  # (what the interface was doing)
+            print("  state:", ui.eval("JSON.stringify([mode, $('q').value, document.activeElement.id, S.info, S.a, S.tabs.map(t => [t.id, t.u, t.l])])"), flush=True)
         check("address bar: %r arrives intact" % q, raw is not None and query_of(raw) == q and query_of(raw, "src") == "plume", raw)
 
     # 2. the new tab page: its search box (click) then type

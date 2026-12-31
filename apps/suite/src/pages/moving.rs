@@ -403,8 +403,12 @@ impl Moving {
         self.save_note = Some(match r {
             Ok(s) => {
                 hub.say(tr("Saved.").into(), cx);
-                let n = s.apps.len().to_string();
-                (true, fill(tr("Saved {n} apps ({size}) to {path}."), &[("n", &n), ("size", &size(s.bytes)), ("path", &dest.display().to_string())]))
+                let (n, path) = (s.apps.len(), dest.display().to_string());
+                let said = match n {
+                    1 => format!("{} {path} ({})", tr("Saved."), size(s.bytes)),
+                    _ => fill(tr("Saved {n} apps ({size}) to {path}."), &[("n", &n.to_string()), ("size", &size(s.bytes)), ("path", &path)]),
+                };
+                (true, said)
             }
             Err(e) => (false, says(&e)),
         });
@@ -597,8 +601,8 @@ impl Moving {
                         v
                     })
                     .collect();
-                let n = done.apps.len().to_string();
-                self.restore_note = Some((true, fill(tr("Restored {n} apps."), &[("n", &n)])));
+                let n = done.apps.len();
+                self.restore_note = Some((true, if n == 1 { tr("Restored.").into() } else { fill(tr("Restored {n} apps."), &[("n", &n.to_string())]) }));
                 self.opened = None;
                 hub.say(tr("Restored.").into(), cx);
             }

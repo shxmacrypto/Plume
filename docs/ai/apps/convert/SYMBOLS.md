@@ -37,6 +37,17 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 612: fn e2e_folders_keep_their_structure() — Files of a folder dropped find the same folders in the one chosen;
 637: fn cancel_midway(s: &Spec) — Cancels a job once it is under way;
 662: fn e2e_cancel_in_the_middle()
+677: fn told(p: &Path, entry: &str) -> String — What ffprobe says of one entry of a file ("stream=codec_tag_string", "format_tags=location").
+684: fn e2e_every_advanced_choice_works_or_says_why() — "Advanced": every choice offered makes a file, or says plainly why it cannot.
+725: fn e2e_a_film_is_moved_to_another_container() — "Copy" puts a film in another container as it is;
+752: fn e2e_a_film_with_wide_pixels_keeps_its_shape() — The pixels of a DVD or of a DV tape are not square: what is made has the shape seen on the screen.
+774: fn e2e_a_kind_that_cannot_be_written() — Kinds FFmpeg reads and cannot write (a camera's .lrv, a sound in .ape, a name without an end) are copied in MKV or MKA.
+800: fn e2e_the_place_of_an_iphone_film_follows() — The place an iPhone writes in its films follows, when metadata is kept, and only then.
+825: fn e2e_an_hdr_film_with_odd_sides() — An HDR film with an odd width or height (possible in VP9) becomes a GIF, pictures and a shorter WebM.
+849: fn e2e_the_pictures_of_a_cut() — The pictures "Trim" shows are the first and the last ones of what it makes, the picture before the start when it copies.
+903: fn e2e_a_photo_windows_cannot_read() — A photo Windows has no codec for is read by FFmpeg: whole, upright, in its colours;
+952: fn e2e_the_dates_of_the_original() — The dates of the original, when they are to be kept.
+977: fn e2e_a_light_film_does_not_get_heavier() — A film that is already small: "Smaller file" still makes it lighter, and "For Discord" does not blow it up to fill the size.
 
 ## apps/convert/src/ffmpeg.rs
 15: pub const SPAWN_FLAGS: u32 = 0x0800_0000 | 0x0000_4000; — CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: no console, and the PC stays smooth while it works.
@@ -44,58 +55,73 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 25: const MEDIA: [&str; 2] = ["-format_whitelist", FORMATS]; — What makes FFmpeg (and ffprobe) read a file of the person as a film, a sound or a picture, and nothing else: to be given before it
 28: const FORMATS: &str — The names FFmpeg gives to the media it reads (`ffmpeg -demuxers`).
 38: pub struct Info
-58: pub enum Hdr — The two ways an HDR film writes its light.
-65: Hdr::fn from_transfer(s: &str) -> Option<Hdr> — From ffprobe's `color_transfer`.
-75: Hdr::fn filter(self) -> String — The filters that bring it to the ordinary range (BT.709, 8 bits): without them the film looks grey and flat.
-86: fn num(v: &Value) -> Option<f64>
-91: fn rate(s: &str) -> f64 — "30000/1001" → 29.97.
-102: pub fn parse_probe(json: &str) -> Result<Info, String> — ffprobe's JSON (`-show_format -show_streams`) → Info.
-152: pub fn probe(ffprobe: &Path, file: &Path) -> Result<Info, String>
-170: pub fn is_picture(path: &Path) -> bool — Pictures go through WIC;
-180: fn even(v: f64) -> u32
-185: pub fn fit_short(w: u32, h: u32, max: u32) -> (u32, u32) — The shorter side at most `max` (1080 → "1080p", portrait or landscape), even sides for the encoders.
-198: pub fn fit_long(w: u32, h: u32, max: u32) -> (u32, u32) — The longer side at most `max` (any parity: pictures and GIFs).
-210: pub struct Budget
-218: pub fn target_bytes(mb: u32) -> u64 — Bytes allowed for "N MB" (decimal megabytes: what upload limits count, a little under the binary ones).
-224: pub fn budget(bytes: u64, duration: f64, has_audio: bool, squeeze: f64) -> Result<Budget, String> — The bitrates that make `duration` seconds fit in `bytes`, with 5 % kept for the container.
-256: pub enum Hw
-263: Hw::fn suffix(self) -> &'static str
-270: Hw::pub fn label(self) -> &'static str
-280: pub fn detect_hw(ffmpeg: &Path) -> Option<Hw> — A half-second black clip encoded with each family: the first that works is this PC's.
-296: static HW: OnceLock<Option<Hw>> = OnceLock::new();
-299: pub fn hw_cached(ffmpeg: &Path) -> Option<Hw> — Detected once per run (on a worker thread: it takes about a second).
-303: pub fn hw_known() -> Option<Option<Hw>>
-311: pub struct Pass — One run of FFmpeg: its arguments and its share of the progress bar.
-320: pub struct Ctx<'a> — Everything a plan needs to know.
-334: enum Q
-339: fn s(v: &str) -> String
-343: fn push(a: &mut Vec<String>, items: &[&str])
-347: fn head(input: &Path) -> Vec<String>
-364: fn meta(a: &mut Vec<String>, keep: bool)
-372: fn ext_of(p: &Path) -> String
-377: fn venc(a: &mut Vec<String>, codec: &str, q: Q, hw: Option<Hw>, mp4_like: bool) — The video encoder: software, or the PC's hardware one for H.264, HEVC and AV1.
-433: fn aenc(a: &mut Vec<String>, codec: &str, kbps: u32, rate: u32)
-454: fn audio_for_mp4(a: &mut Vec<String>, info: &Info, kbps: u32) — The sound for an MP4: copied when MP4 takes it as it is, else AAC.
-464: fn maps(a: &mut Vec<String>, info: &Info)
-474: fn scale_filter(info: &Info, w: u32, h: u32) -> Vec<String> — To `w` × `h` (even sides), and to the ordinary range of light.
-480: fn cover(a: &mut Vec<String>, info: &Info, keep: bool, ext: &str) — A song keeps its cover, in the files that can hold one.
-488: pub fn length_args(input: &Path, info: &Info) -> Vec<String> — Goes through a file without writing anything: the time it ends at is its length (a film recorded by a browser does not say its own
-495: fn vf(a: &mut Vec<String>, filters: Vec<String>)
-502: fn out(a: &mut Vec<String>, p: &Path)
-508: fn numbered(dir: &Path, name: &str) -> PathBuf — `dir\name` for FFmpeg's numbered pictures (`name` holds the `%04d`): a `%` of the folder itself is doubled, else FFmpeg takes it f
-515: pub fn gif_delay_cs(secs: f64) -> u32 — How long a photo stays in a GIF, in hundredths of a second (the unit GIF delays are counted in).
-521: pub fn photo_gif_args(frames: &Path, count: usize, secs: f64, looped: bool, output: &Path) -> Vec<String> — A GIF from numbered PNG frames of one size (`frame_0001.png`…), one frame per photo, each shown `secs`.
-538: fn need_video(info: &Info) -> Result<(), String>
-543: fn audio_codec_for_ext(ext: &str) -> &'static str — The audio codec that goes with an audio file extension.
-555: pub fn out_ext(preset: Preset, o: &Opts, input: &Path, info: Option<&Info>) -> Option<String> — The extension of the result (None: frames go in a folder).
-603: pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> — The FFmpeg runs of a preset (one, or two for a size target).
-824: pub fn uses_hw(preset: Preset, o: &Opts, info: &Info) -> bool — True when the plan encodes video with the PC's hardware (so a failure can be retried in software).
-835: pub fn webp_args(png: &Path, output: &Path, quality: u32) -> Vec<String> — A PNG (WIC wrote it) to WebP.
-851: fn trim_num(v: f64) -> String — 1.0 → "1", 2.5 → "2.5", 0.125 → "0.125".
-859: pub struct Progress
-868: pub fn progress_line(line: &str, p: &mut Progress) -> bool — One line of `-progress pipe:1`.
-898: pub fn fraction(passes: &[(f64, f64)], pass: usize, time: f64) -> f64 — The part done, 0..1, of a job made of passes: `pass` runs and is at `time` seconds of its `span`.
-906: pub fn time_left(elapsed: f64, frac: f64) -> Option<f64> — Seconds left, from the time spent and the part done (None until it can be told).
+64: pub enum Hdr — The two ways an HDR film writes its light.
+71: Hdr::fn from_transfer(s: &str) -> Option<Hdr> — From ffprobe's `color_transfer`.
+81: Hdr::fn filter(self) -> String — The filters that bring it to the ordinary range (BT.709, 8 bits): without them the film looks grey and flat.
+92: fn num(v: &Value) -> Option<f64>
+97: fn rate(s: &str) -> f64 — "30000/1001" → 29.97.
+108: fn pixel(s: &str) -> f64 — How much wider than high a pixel is ("64:45"): 1 when it is square, not said, or not believable.
+116: pub fn parse_probe(json: &str) -> Result<Info, String> — ffprobe's JSON (`-show_format -show_streams`) → Info.
+175: pub fn probe(ffprobe: &Path, file: &Path) -> Result<Info, String>
+191: fn unread(said: &str, file: &Path) -> String — Why ffprobe could not read `file`, without its path (the list shows one line: the path would hide the reason).
+203: pub fn is_picture(path: &Path) -> bool — Pictures go through WIC;
+212: pub fn may_need_codec(path: &Path) -> bool — The photos Windows only reads with a codec that many PCs do not have, and that FFmpeg reads.
+218: fn even(v: f64) -> u32
+223: pub fn fit_short(w: u32, h: u32, max: u32) -> (u32, u32) — The shorter side at most `max` (1080 → "1080p", portrait or landscape), even sides for the encoders.
+236: pub fn fit_long(w: u32, h: u32, max: u32) -> (u32, u32) — The longer side at most `max` (any parity: pictures and GIFs).
+248: pub struct Budget
+256: pub fn target_bytes(mb: u32) -> u64 — Bytes allowed for "N MB" (decimal megabytes: what upload limits count, a little under the binary ones).
+262: pub fn budget(bytes: u64, duration: f64, has_audio: bool, squeeze: f64) -> Result<Budget, String> — The bitrates that make `duration` seconds fit in `bytes`, with 5 % kept for the container.
+293: Info::fn kbps(&self) -> Option<f64> — What the whole file weighs, in kbit a second (None when its length or its size is unknown).
+300: fn lighter(info: &Info) -> Option<(u32, u32)> — "Smaller file": the bitrates never to go past, so that the result is lighter than the film whatever it is (its picture, its sound)
+312: pub fn palette(passlog: &Path) -> PathBuf — The palette of a GIF, between its two passes.
+319: pub enum Hw
+326: Hw::fn suffix(self) -> &'static str
+333: Hw::pub fn label(self) -> &'static str
+343: pub fn detect_hw(ffmpeg: &Path) -> Option<Hw> — A half-second black clip encoded with each family: the first that works is this PC's.
+359: static HW: OnceLock<Option<Hw>> = OnceLock::new();
+362: pub fn hw_cached(ffmpeg: &Path) -> Option<Hw> — Detected once per run (on a worker thread: it takes about a second).
+366: pub fn hw_known() -> Option<Option<Hw>>
+374: pub struct Pass — One run of FFmpeg: its arguments and its share of the progress bar.
+383: pub struct Ctx<'a> — Everything a plan needs to know.
+397: enum Q
+402: fn s(v: &str) -> String
+406: fn push(a: &mut Vec<String>, items: &[&str])
+410: fn head(input: &Path) -> Vec<String>
+427: fn meta(a: &mut Vec<String>, keep: bool, info: &Info)
+438: fn ext_of(p: &Path) -> String
+443: fn venc(a: &mut Vec<String>, codec: &str, q: Q, hw: Option<Hw>, mp4_like: bool) — The video encoder: software, or the PC's hardware one for H.264, HEVC and AV1.
+499: fn aenc(a: &mut Vec<String>, codec: &str, kbps: u32, rate: u32)
+523: fn audio_for_mp4(a: &mut Vec<String>, info: &Info, kbps: u32) — The sound for an MP4: copied when MP4 takes it as it is, else AAC.
+533: fn maps(a: &mut Vec<String>, info: &Info)
+543: fn scale_filter(info: &Info, w: u32, h: u32) -> Vec<String> — To `w` × `h` (even sides) and square pixels, and to the ordinary range of light.
+549: fn square(info: &Info) -> &'static str — After a `scale` to the size shown: the pixels are square now, to the last digit.
+554: fn cover(a: &mut Vec<String>, info: &Info, keep: bool, ext: &str) — A song keeps its cover, in the files that can hold one.
+562: pub enum Seek — Where a picture of a film is taken from.
+573: pub fn frame_args(input: &Path, info: &Info, at: f64, seek: Seek, size: (u32, u32), fill: bool) -> Vec<String> — One picture of a film, raw on the standard output (`size.0 * size.1 * 4` bytes: blue, green, red, 255): the whole of it brought to
+593: fn over(w: u32, h: u32, size: (u32, u32)) -> (u32, u32) — The smallest even size with the shape of `w` × `h` that covers `size`.
+600: pub fn within(w: u32, h: u32, size: (u32, u32)) -> (u32, u32) — The largest even size with the shape of `w` × `h` that holds in `size`.
+607: pub fn length_args(input: &Path, info: &Info) -> Vec<String> — Goes through a file without writing anything: the time it ends at is its length (a film recorded by a browser does not say its own
+614: fn vf(a: &mut Vec<String>, filters: Vec<String>)
+621: fn out(a: &mut Vec<String>, p: &Path)
+627: fn numbered(dir: &Path, name: &str) -> PathBuf — `dir\name` for FFmpeg's numbered pictures (`name` holds the `%04d`): a `%` of the folder itself is doubled, else FFmpeg takes it f
+634: pub fn gif_delay_cs(secs: f64) -> u32 — How long a photo stays in a GIF, in hundredths of a second (the unit GIF delays are counted in).
+640: pub fn photo_gif_args(frames: &Path, count: usize, secs: f64, looped: bool, output: &Path) -> Vec<String> — A GIF from numbered PNG frames of one size (`frame_0001.png`…), one frame per photo, each shown `secs`.
+657: fn need_video(info: &Info) -> Result<(), String>
+662: fn audio_codec_for_ext(ext: &str) -> &'static str — The audio codec that goes with an audio file extension.
+674: const WRITES: [&str; 25] = [ — The kinds FFmpeg writes, for what is copied as it is: films, then sounds.
+678: const WRITES_SOUND: [&str; 21] =
+683: fn copy_ext(src: String, audio_only: bool) -> String — Where a film or a sound is copied as it is: a file of the same kind;
+692: pub fn out_ext(preset: Preset, o: &Opts, input: &Path, info: Option<&Info>) -> Option<String> — The extension of the result (None: frames go in a folder).
+740: pub fn plan(preset: Preset, o: &Opts, c: &Ctx) -> Result<Vec<Pass>, String> — The FFmpeg runs of a preset (one, or two for a size target).
+1000: pub fn uses_hw(preset: Preset, o: &Opts, info: &Info) -> bool — True when the plan encodes video with the PC's hardware (so a failure can be retried in software).
+1011: pub fn png_args(input: &Path, output: &Path) -> Vec<String> — A picture to a PNG (a photo made of tiles, as phones write them, comes out whole and upright).
+1019: pub fn webp_args(png: &Path, output: &Path, quality: u32) -> Vec<String> — A PNG (WIC wrote it) to WebP.
+1035: fn trim_num(v: f64) -> String — 1.0 → "1", 2.5 → "2.5", 0.125 → "0.125".
+1043: pub struct Progress
+1052: pub fn progress_line(line: &str, p: &mut Progress) -> bool — One line of `-progress pipe:1`.
+1082: pub fn fraction(passes: &[(f64, f64)], pass: usize, time: f64) -> f64 — The part done, 0..1, of a job made of passes: `pass` runs and is at `time` seconds of its `span`.
+1090: pub fn time_left(elapsed: f64, frac: f64) -> Option<f64> — Seconds left, from the time spent and the part done (None until it can be told).
 
 ## apps/convert/src/i18n.rs
 6: static FR: AtomicBool = AtomicBool::new(false);
@@ -123,18 +149,20 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 121: const LONG: usize = 248; — From this length on, a path is given in its raw form (a folder may not be longer than 248 characters without it).
 124: fn main_frame(dec: &IWICBitmapDecoder) -> Result<IWICBitmapFrameDecode, String> — The frame to read: the first one, or for an icon, which is one picture in several sizes, its largest.
 143: pub fn load(wic: &IWICImagingFactory, path: &Path) -> Result<Pixels, String> — A picture file, upright, as BGRA.
-169: fn bitmap(wic: &IWICImagingFactory, p: &Pixels) -> Result<IWICBitmap, String>
-174: pub fn resize(wic: &IWICImagingFactory, p: &Pixels, w: u32, h: u32) -> Result<Pixels, String> — Resized to w × h (high quality).
-187: pub fn flatten_white(p: &Pixels) -> (Vec<u8>, u32) — On a white background, 3 bytes a pixel (rows padded to 4 bytes): for JPEG and BMP, which have no transparency.
-204: pub fn pad_square(p: &Pixels, s: u32) -> Pixels — Centered in a transparent square of side `s` (the picture must already fit).
-209: pub fn pad_to(p: &Pixels, w: u32, h: u32, black: bool) -> Pixels — The picture centred on a `w`×`h` canvas: transparent around it, or (`black`) laid on opaque black.
-239: pub fn gif_frames(srcs: &[std::path::PathBuf], long: u32, dir: &Path, step: &mut dyn FnMut(usize) -> bool) -> Result<(u32, u32), String> — Photos → `frame_0001.png`… in `dir`, all one size, for a GIF.
-260: pub fn encode(wic: &IWICImagingFactory, p: &Pixels, fmt: Fmt, quality: u32, path: &Path) -> Result<(), String> — Writes `p` as PNG, JPEG, BMP or TIFF.
-306: pub fn ico_bytes(entries: &[(u32, Vec<u8>)]) -> Vec<u8> — An .ico made of PNG pictures (Windows Vista and later read them): (side, PNG bytes) each.
-326: fn temp_png(tag: &str) -> PathBuf
-333: pub fn ico_sizes(long: u32) -> Vec<u32> — The icon sizes for a picture whose longer side is `long`.
-341: pub fn convert(src: &Path, dst: &Path, fmt: Fmt, quality: u32, max: u32, webp: &dyn Fn(&Path, &Path, u32) -> Result<(), String>) -> Result<(), String> — The whole job: `src` to `dst` (already reserved) in `fmt`, the longer side at most `max` (0: as it is).
-372: pub fn decode_bytes(wic: &IWICImagingFactory, bytes: &[u8], px: u32) -> Option<IWICBitmapSource> — A PNG in memory for Direct2D (premultiplied), its longer side at most `px`: the logo.
+170: pub type ToPng<'a> = &'a dyn Fn(&Path, &Path) -> Result<(), String>; — Makes a PNG of a picture, with FFmpeg: the picture, the PNG.
+174: pub fn read(wic: &IWICImagingFactory, path: &Path, png: ToPng) -> Result<Pixels, String> — As `load`;
+183: fn bitmap(wic: &IWICImagingFactory, p: &Pixels) -> Result<IWICBitmap, String>
+188: pub fn resize(wic: &IWICImagingFactory, p: &Pixels, w: u32, h: u32) -> Result<Pixels, String> — Resized to w × h (high quality).
+201: pub fn flatten_white(p: &Pixels) -> (Vec<u8>, u32) — On a white background, 3 bytes a pixel (rows padded to 4 bytes): for JPEG and BMP, which have no transparency.
+218: pub fn pad_square(p: &Pixels, s: u32) -> Pixels — Centered in a transparent square of side `s` (the picture must already fit).
+223: pub fn pad_to(p: &Pixels, w: u32, h: u32, black: bool) -> Pixels — The picture centred on a `w`×`h` canvas: transparent around it, or (`black`) laid on opaque black.
+253: pub fn gif_frames(srcs: &[std::path::PathBuf], long: u32, dir: &Path, png: ToPng, step: &mut dyn FnMut(usize) -> bool) -> Result<(u32, u32), String> — Photos → `frame_0001.png`… in `dir`, all one size, for a GIF.
+274: pub fn encode(wic: &IWICImagingFactory, p: &Pixels, fmt: Fmt, quality: u32, path: &Path) -> Result<(), String> — Writes `p` as PNG, JPEG, BMP or TIFF.
+320: pub fn ico_bytes(entries: &[(u32, Vec<u8>)]) -> Vec<u8> — An .ico made of PNG pictures (Windows Vista and later read them): (side, PNG bytes) each.
+340: fn temp_png(tag: &str) -> PathBuf
+347: pub fn ico_sizes(long: u32) -> Vec<u32> — The icon sizes for a picture whose longer side is `long`.
+355: pub fn convert(src: &Path, dst: &Path, look: (Fmt, u32, u32), png: ToPng, webp: &dyn Fn(&Path, &Path, u32) -> Result<(), String>) -> Result<(), String — The whole job: `src` to `dst` (already reserved).
+387: pub fn decode_bytes(wic: &IWICImagingFactory, bytes: &[u8], px: u32) -> Option<IWICBitmapSource> — A PNG in memory for Direct2D (premultiplied), its longer side at most `px`: the logo.
 
 ## apps/convert/src/main.rs
 44: pub const LOGO: &[u8] = include_bytes!("../../../assets/brand/plume-convert-256.png");
@@ -179,34 +207,39 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 ## apps/convert/src/queue.rs
 23: pub enum Msg — What a job tells the window.
 31: pub struct Spec
-46: pub struct Ctl — Cancels a running job: the flag, and FFmpeg killed.
-54: Ctl::pub fn cancel(&self)
-60: Ctl::pub fn cancelled(&self) -> bool
-64: Ctl::pub fn set_done(&self) — Said by the worker once `run` has returned.
-69: Ctl::pub fn wait_done(&self, limit: std::time::Duration) -> bool — Waits, at most `limit`, for the job to be over (true when it is).
-81: pub const CANCELLED: &str = "cancelled";
-84: pub fn run(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> — The finished file (or folder) and its size.
-95: fn run_in(spec: &Spec, dir: PathBuf, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String>
-138: fn encode(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg), info: &Info, output: &Path, passlog: &Path) -> Result<(), String>
-181: fn run_passes(passes: &[ffmpeg::Pass], ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(), String>
-193: pub fn run_ffmpeg(args: &[String], ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Runs FFmpeg hidden, at low priority;
-232: pub fn last_error(stderr: &str) -> String — The last meaningful line FFmpeg wrote.
-236: fn run_picture(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String>
-265: fn run_photo_gif(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> — Photos → GIF: one photo makes a still GIF, several make a slideshow in name order.
-299: fn remove_made(output: &Path, folder: bool) — Removes what a job that failed or was cancelled had started to write.
-310: fn passlog_path() -> PathBuf
-316: fn clean_passlog(log: &Path) — x264 writes "<log>-0.log" and "<log>-0.log.mbtree".
-328: fn folder_size(dir: &Path) -> u64
-333: pub fn count_files(dir: &Path) -> usize — How many files a frames folder holds.
+48: pub struct Ctl — Cancels a running job: the flag, and FFmpeg killed.
+56: Ctl::pub fn cancel(&self)
+62: Ctl::pub fn cancelled(&self) -> bool
+66: Ctl::pub fn set_done(&self) — Said by the worker once `run` has returned.
+71: Ctl::pub fn wait_done(&self, limit: std::time::Duration) -> bool — Waits, at most `limit`, for the job to be over (true when it is).
+83: pub const CANCELLED: &str = "cancelled";
+85: pub const NEEDS_FFMPEG: &str = "FFmpeg is needed for this picture"; — Windows cannot read this picture and FFmpeg, which may, is not there yet: the window fetches it and starts again.
+88: pub fn run(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> — The finished file (or folder) and its size.
+102: fn same_dates(from: &Path, to: &Path) — `to` (a file) gets the dates of `from`: when it was made, when it was last written.
+119: fn run_in(spec: &Spec, dir: PathBuf, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String>
+163: fn encode(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg), info: &Info, output: &Path, passlog: &Path) -> Result<(), String>
+213: fn run_passes(passes: &[ffmpeg::Pass], ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(), String>
+225: pub fn run_ffmpeg(args: &[String], ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result<(), String> — Runs FFmpeg hidden, at low priority;
+265: pub fn picture(src: &Path, info: &Info, at: f64, seek: ffmpeg::Seek, size: (u32, u32), fill: bool, ctl: &Ctl) -> Option<Vec<u8>> — One picture of a film (see `ffmpeg::frame_args`), or a little before when nothing is shown at that time (the sound of a film often
+280: fn first_bytes(args: &[String], need: usize, ctl: &Ctl) -> Option<Vec<u8>> — The first `need` bytes FFmpeg writes on its standard output (fewer when it has not as many).
+302: pub fn last_error(stderr: &str) -> String — The last meaningful line FFmpeg wrote, without the part of FFmpeg that speaks ("[out#0/mp4 @ 000001d1]").
+317: fn run_picture(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String>
+346: pub fn to_png(src: &Path, to: &Path, ctl: &Ctl) -> Result<(), String> — A PNG of a picture Windows cannot read.
+356: fn run_photo_gif(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> — Photos → GIF: one photo makes a still GIF, several make a slideshow in name order.
+390: fn remove_made(output: &Path, folder: bool) — Removes what a job that failed or was cancelled had started to write.
+401: fn passlog_path() -> PathBuf
+407: fn clean_passlog(log: &Path) — x264 writes "<log>-0.log" and "<log>-0.log.mbtree".
+419: fn folder_size(dir: &Path) -> u64
+424: pub fn count_files(dir: &Path) -> usize — How many files a frames folder holds.
 
 ## apps/convert/src/settings.rs
 8: pub fn data_dir() -> PathBuf
 17: pub struct Settings
-35: Settings::fn default() -> Self
-50: Settings::fn file() -> PathBuf
-53: Settings::pub fn load() -> Settings
-56: Settings::fn read(json: &[u8]) -> Option<Settings>
-64: Settings::pub fn save(&self)
+37: Settings::fn default() -> Self
+53: Settings::fn file() -> PathBuf
+56: Settings::pub fn load() -> Settings
+59: Settings::fn read(json: &[u8]) -> Option<Settings>
+67: Settings::pub fn save(&self)
 
 ## apps/convert/src/shell.rs
 13: fn root() -> Option<String>
@@ -219,11 +252,11 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 68: pub fn installed() -> bool
 
 ## apps/convert/src/test_hook.rs
-35: pub fn shoot(c: &mut Canvas) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
-50: pub fn start(win: Window)
-73: fn click(app: &mut App, want: &str, cx: &mut plume_ui::Cx) -> Value
-87: fn run(sender: &Sender, line: &str) -> String
-214: fn state(app: &mut App) -> Value
+36: pub fn shoot(c: &mut Canvas) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
+51: pub fn start(win: Window)
+74: fn click(app: &mut App, want: &str, cx: &mut plume_ui::Cx) -> Value
+88: fn run(sender: &Sender, line: &str) -> String
+228: fn state(app: &mut App) -> Value
 
 ## apps/convert/src/today.rs
 10: static LAST: Mutex<Option<Line>> = Mutex::new(None); — The last conversion that ended.
@@ -288,71 +321,71 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 117: App::pub fn chip(&mut self, key: &str, i: usize) — A click on the `i`-th chip of a row.
 
 ## apps/convert/src/ui/mod.rs
-28: pub const TICK: usize = 1;
-30: pub const BAD_TIME: &str = "This time cannot be read. Write it like 1:15."; — Said of a time typed for "Trim" that is not one.
-32: pub const PANEL_W: f32 = 372.0; — The panel on the right: what one wants, where, Convert.
-33: pub const ROW_H: f32 = 64.0;
-36: pub enum View
-42: pub enum Hit
-83: pub enum State
-94: pub struct Item
-111: pub enum Tools
-121: pub struct Pal — Plume Convert's colours: the suite's theme (`skin`, for the shared controls), with the vermilion of its icon.
-126: Pal::pub fn new(dark: bool) -> Pal
-133: pub struct Menu — An open list: the choices of `key`, under its drop-down.
-140: pub struct App
-182: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-187: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
-236: App::pub fn note(&mut self, s: String)
-243: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-248: App::pub fn set_theme(&mut self)
-258: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-268: App::pub fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Files join the queue, ready;
-296: App::fn add_files(&mut self, files: Vec<(PathBuf, PathBuf)>, cx: &mut Cx) — Files join the queue, each with the folders it came with.
-330: App::fn suggest(&mut self) — The preset chosen makes nothing of the files that wait: the one that fits the first of them is chosen instead (photos dropped whil
-342: App::pub fn presets(&self) -> Vec<Preset> — The presets worth showing: those that fit one file at least (all of them when there is no file).
-349: App::pub fn misfit(&self, it: &Item) -> Option<&'static str> — Why the preset chosen makes nothing of this file, when that is known from its name.
-362: App::pub fn to_start(&self) -> usize — The files "Convert" would start now.
-366: App::pub fn pick_files(&mut self, cx: &mut Cx)
-381: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx)
-389: App::pub fn spec_for(&self, src: &std::path::Path, sub: &std::path::Path) -> Spec — What the chosen preset and options ask for.
-406: App::pub fn start(&mut self, cx: &mut Cx) — "Convert": every ready file gets the current preset and waits its turn.
-440: App::fn group_photos(&mut self) — GIF preset, "One animated GIF": the photos waiting in the queue become one slideshow.
-466: App::pub fn retry(&mut self, id: u64, cx: &mut Cx)
-480: App::pub fn cancel(&mut self, id: u64, cx: &mut Cx)
-494: App::pub fn cancel_all(&mut self, cx: &mut Cx)
-506: App::pub fn remove(&mut self, id: u64, cx: &mut Cx)
-514: App::pub fn clear_done(&mut self, cx: &mut Cx)
-522: App::pub fn pump(&mut self, cx: &mut Cx) — Starts the next waiting file when nothing runs.
-567: App::fn on_msg(&mut self, id: u64, m: Msg, cx: &mut Cx)
-578: App::fn finished(&mut self, id: u64, r: Result<(PathBuf, u64), String>, cx: &mut Cx)
-610: App::fn call(&self) — Everything is converted: a screen reader hears it, and the taskbar button says so when the person is looking at another window (no
-623: App::pub fn summary(&self) -> String — The files in one line: how many and how heavy, how far, or what was gained at the end.
-627: App::pub fn install_tools(&mut self, cx: &mut Cx)
-675: App::pub fn check_hw(&mut self) — Asks the graphics card once (on a thread) which encoder it has, for the settings page.
-697: App::pub fn toggle_menu(&mut self, cx: &mut Cx)
-711: App::pub fn open_result(&mut self, id: u64)
-718: App::pub fn play_result(&mut self, id: u64) — Opens the result itself (a folder of pictures opens as a folder).
-724: App::pub fn busy(&self) -> bool
-729: App::pub fn ask_close(&mut self, cx: &mut Cx) -> bool — The window is asked to close.
-739: App::fn tick(&mut self, cx: &mut Cx)
-753: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-759: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-763: App::fn area(&self, p: Pt) -> Area
-773: App::fn cursor(&self, p: Pt) -> Cursor
-780: App::fn as_any(&mut self) -> &mut dyn Any
-786: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
-909: App::fn panel_at(&self, p: Pt) -> bool — The panel is under `p` (it scrolls by itself).
-914: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of an open list: arrows, Home, End, Enter, Esc.
-931: App::fn open_menu(&mut self, key: &'static str, hit: &Hit) — Opens the list of `key` under its drop-down.
-937: App::pub fn sync_trim(&mut self) — The trim fields, read back into the options (a text that is not a time is not kept).
-943: App::pub fn trim_reads(&self) -> bool — Both trim fields hold a time, or nothing.
-947: App::pub fn act(&mut self, hit: Hit, cx: &mut Cx)
-1049: fn waits_for_ffmpeg(it: &Item) -> bool — This file waits its turn and cannot be made without FFmpeg.
-1054: fn next_file(items: &[Item], ffmpeg: bool) -> Option<usize> — The next file to convert: the first one waiting;
-1059: fn summary(items: &[Item], busy: bool) -> String — The files in one line (see `App::summary`).
-1080: fn clipboard_files(hwnd: windows::Win32::Foundation::HWND) -> Vec<PathBuf> — Files copied in Explorer (Ctrl+C), if the clipboard holds some.
-1098: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes group words).
+29: pub const TICK: usize = 1;
+31: pub const BAD_TIME: &str = "This time cannot be read. Write it like 1:15."; — Said of a time typed for "Trim" that is not one.
+33: pub const PANEL_W: f32 = 372.0; — The panel on the right: what one wants, where, Convert.
+34: pub const ROW_H: f32 = 64.0;
+37: pub enum View
+43: pub enum Hit
+87: pub enum State
+98: pub struct Item
+117: pub enum Tools
+127: pub struct Pal — Plume Convert's colours: the suite's theme (`skin`, for the shared controls), with the vermilion of its icon.
+132: Pal::pub fn new(dark: bool) -> Pal
+139: pub struct Menu — An open list: the choices of `key`, under its drop-down.
+146: pub struct App
+194: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+199: App::pub fn new(win: Window, gfx: Rc<Gfx>, dark_system: bool) -> App
+253: App::pub fn note(&mut self, s: String)
+260: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+265: App::pub fn set_theme(&mut self)
+275: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+285: App::pub fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Cx) — Files join the queue, ready;
+313: App::fn add_files(&mut self, files: Vec<(PathBuf, PathBuf)>, cx: &mut Cx) — Files join the queue, each with the folders it came with.
+348: App::fn suggest(&mut self) — The preset chosen makes nothing of the files that wait: the one that fits the first of them is chosen instead (photos dropped whil
+360: App::pub fn presets(&self) -> Vec<Preset> — The presets worth showing: those that fit one file at least (all of them when there is no file).
+367: App::pub fn misfit(&self, it: &Item) -> Option<&'static str> — Why the preset chosen makes nothing of this file, when that is known from its name.
+380: App::pub fn to_start(&self) -> usize — The files "Convert" would start now.
+384: App::pub fn pick_files(&mut self, cx: &mut Cx)
+399: App::pub fn open_args(&mut self, text: &str, cx: &mut Cx)
+407: App::pub fn spec_for(&self, src: &std::path::Path, sub: &std::path::Path) -> Spec — What the chosen preset and options ask for.
+425: App::pub fn start(&mut self, cx: &mut Cx) — "Convert": every ready file gets the current preset and waits its turn.
+459: App::fn group_photos(&mut self) — GIF preset, "One animated GIF": the photos waiting in the queue become one slideshow.
+485: App::pub fn retry(&mut self, id: u64, cx: &mut Cx)
+499: App::pub fn cancel(&mut self, id: u64, cx: &mut Cx)
+513: App::pub fn cancel_all(&mut self, cx: &mut Cx)
+525: App::pub fn remove(&mut self, id: u64, cx: &mut Cx)
+533: App::pub fn clear_done(&mut self, cx: &mut Cx)
+541: App::pub fn pump(&mut self, cx: &mut Cx) — Starts the next waiting file when nothing runs.
+586: App::fn on_msg(&mut self, id: u64, m: Msg, cx: &mut Cx)
+597: App::fn finished(&mut self, id: u64, r: Result<(PathBuf, u64), String>, cx: &mut Cx)
+635: App::fn call(&self) — Everything is converted: a screen reader hears it, and the taskbar button says so when the person is looking at another window (no
+648: App::pub fn summary(&self) -> String — The files in one line: how many and how heavy, how far, or what was gained at the end.
+652: App::pub fn install_tools(&mut self, cx: &mut Cx)
+700: App::pub fn check_hw(&mut self) — Asks the graphics card once (on a thread) which encoder it has, for the settings page.
+722: App::pub fn toggle_menu(&mut self, cx: &mut Cx)
+736: App::pub fn open_result(&mut self, id: u64)
+743: App::pub fn play_result(&mut self, id: u64) — Opens the result itself (a folder of pictures opens as a folder).
+749: App::pub fn busy(&self) -> bool
+754: App::pub fn ask_close(&mut self, cx: &mut Cx) -> bool — The window is asked to close.
+764: App::fn tick(&mut self, cx: &mut Cx)
+778: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+784: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+788: App::fn area(&self, p: Pt) -> Area
+798: App::fn cursor(&self, p: Pt) -> Cursor
+806: App::fn as_any(&mut self) -> &mut dyn Any
+812: App::fn handle(&mut self, ev: Event, cx: &mut Cx)
+945: App::fn panel_at(&self, p: Pt) -> bool — The panel is under `p` (it scrolls by itself).
+950: App::fn menu_key(&mut self, vk: u16, cx: &mut Cx) — The keys of an open list: arrows, Home, End, Enter, Esc.
+967: App::fn open_menu(&mut self, key: &'static str, hit: &Hit) — Opens the list of `key` under its drop-down.
+973: App::pub fn sync_trim(&mut self) — The trim fields, read back into the options (a text that is not a time is not kept).
+978: App::pub fn act(&mut self, hit: Hit, cx: &mut Cx)
+1084: pub fn trim_wrong((start, end): &(String, String)) -> Option<&'static str> — Why nothing can be cut with the two times typed (each may be empty), if so.
+1094: fn waits_for_ffmpeg(it: &Item) -> bool — This file waits its turn and cannot be made without FFmpeg.
+1099: fn next_file(items: &[Item], ffmpeg: bool) -> Option<usize> — The next file to convert: the first one waiting;
+1104: fn summary(items: &[Item], busy: bool) -> String — The files in one line (see `App::summary`).
+1125: fn clipboard_files(hwnd: windows::Win32::Foundation::HWND) -> Vec<PathBuf> — Files copied in Explorer (Ctrl+C), if the clipboard holds some.
+1143: pub fn split_args(s: &str) -> Vec<String> — Splits a command line into its arguments (quotes group words).
 
 ## apps/convert/src/ui/paint.rs
 19: const PAD: f32 = 20.0; — The margin inside the panel.
@@ -365,24 +398,52 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 88: App::pub fn drop_down(&mut self, c: &mut Canvas, r: Rect, name: &str, key: &'static str, hit: Hit) — The choices of `key` in a drop-down, against the right edge of `r`.
 100: App::fn option(&mut self, c: &mut Canvas, at: (f32, f32, f32), label: &str, key: &'static str) -> f32 — An option of the preset: its name over its choices when they fit side by side, else its name and a drop-down on one line.
 116: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-147: App::fn paint_ask(&mut self, c: &mut Canvas, w: f32, h: f32) — Closing while files are converted: go on, or stop.
-164: App::fn paint_top(&mut self, c: &mut Canvas, cx: &PaintCx)
-179: App::pub fn clip_hits(&mut self, from: usize, area: Rect) — What was registered since `from` and is scrolled out of `area` cannot be clicked.
-190: App::pub fn hits_len(&self) -> usize
-195: App::pub fn scrollbar(&mut self, c: &mut Canvas, area: Rect, panel: bool) — The scroll bar of the files or the settings (`panel` false) or of the panel.
-207: App::fn paint_files(&mut self, c: &mut Canvas, r: Rect)
-271: App::fn paint_drop(&mut self, c: &mut Canvas, r: Rect) — No file yet: the whole page is where they are dropped.
-284: App::fn state_line(&self, it: &Item) -> (String, Color) — What is said of a file under its name.
-318: App::fn paint_item(&mut self, c: &mut Canvas, row: Rect, it: &Item)
-386: App::fn paint_panel(&mut self, c: &mut Canvas, r: Rect, fields: &mut Vec<(&'static str, Rect)>)
-424: App::fn paint_options(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, fields: &mut Vec<(&'static str, Rect)>) -> f32 — The choices of the chosen preset.
-537: App::pub fn switch(&mut self, c: &mut Canvas, r: Rect, label: &str, on: bool, name: &'static str)
-544: App::fn field(&mut self, c: &mut Canvas, r: Rect, what: (&'static str, &str), text: &str, placeholder: &str, fields: &mut Vec<(&'static str, Rect)>) — A text field drawn by the app (the real edit control is placed on it when clicked).
-561: App::fn paint_foot(&mut self, c: &mut Canvas, r: Rect) — Where the results go, and the main button: always in sight, whatever the options above.
-608: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list, over everything: a click outside it closes it.
-625: App::fn place_edit(&mut self, fields: &[(&'static str, Rect)]) — The window's single edit control, over the field being typed in.
-661: fn dashes(c: &mut Canvas, r: Rect, ink: Color, ground: Color) — A soft surface with a dashed edge: files can be dropped there.
-682: pub fn tr_dyn(s: &str) -> &str — Messages made by the worker (English) shown translated when they are known.
+151: App::fn paint_ask(&mut self, c: &mut Canvas, w: f32, h: f32) — Closing while files are converted: go on, or stop.
+168: App::fn paint_top(&mut self, c: &mut Canvas, cx: &PaintCx)
+183: App::pub fn clip_hits(&mut self, from: usize, area: Rect) — What was registered since `from` and is scrolled out of `area` cannot be clicked.
+194: App::pub fn hits_len(&self) -> usize
+199: App::pub fn scrollbar(&mut self, c: &mut Canvas, area: Rect, panel: bool) — The scroll bar of the files or the settings (`panel` false) or of the panel.
+211: App::fn paint_files(&mut self, c: &mut Canvas, r: Rect)
+275: App::fn paint_drop(&mut self, c: &mut Canvas, r: Rect) — No file yet: the whole page is where they are dropped.
+288: App::fn state_line(&self, it: &Item) -> (String, Color) — What is said of a file under its name.
+322: App::fn paint_item(&mut self, c: &mut Canvas, row: Rect, it: &Item)
+390: App::fn paint_panel(&mut self, c: &mut Canvas, r: Rect, fields: &mut Vec<(&'static str, Rect)>)
+428: App::fn paint_options(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, fields: &mut Vec<(&'static str, Rect)>) -> f32 — The choices of the chosen preset.
+542: App::pub fn switch(&mut self, c: &mut Canvas, r: Rect, label: &str, on: bool, name: &'static str)
+549: App::fn field(&mut self, c: &mut Canvas, r: Rect, what: (&'static str, &str), text: &str, placeholder: &str, fields: &mut Vec<(&'static str, Rect)>) — A text field drawn by the app (the real edit control is placed on it when clicked).
+566: App::fn paint_foot(&mut self, c: &mut Canvas, r: Rect) — Where the results go, and the main button: always in sight, whatever the options above.
+613: App::fn paint_menu(&mut self, c: &mut Canvas, w: f32, h: f32) — The open list, over everything: a click outside it closes it.
+630: App::fn place_edit(&mut self, fields: &[(&'static str, Rect)]) — The window's single edit control, over the field being typed in.
+666: fn dashes(c: &mut Canvas, r: Rect, ink: Color, ground: Color) — A soft surface with a dashed edge: files can be dropped there.
+687: pub fn tr_dyn(s: &str) -> &str — Messages made by the worker (English) shown translated when they are known.
+
+## apps/convert/src/ui/preview.rs
+22: const CELLS: usize = 8; — The small pictures of the line, and the size they are read at (twice the one drawn: sharp on every screen).
+23: const CELL: (u32, u32) = (84, 88);
+25: const PIC: (u32, u32) = (322, 182); — The pictures of the start and the end hold in this.
+27: const HANDLE: f32 = 10.0; — The handles, as wide as they are drawn;
+28: const LINE_H: f32 = 44.0;
+29: const WAY_H: f32 = 8.0;
+31: const LEAST: f64 = 0.1; — The shortest cut the handles make, in seconds.
+34: struct Pic — A picture read, and its name for the canvas.
+41: Pic::fn draw(&self, c: &mut Canvas, wic: &IWICImagingFactory, q: Rect)
+52: struct Side — The picture of the start or of the end.
+58: pub struct Preview
+76: pub struct Grip — A handle being moved: the end's or the start's, and how far from it it was taken.
+82: fn read(src: &Path, ctl: &Ctl) -> Option<Info> — What the file holds, when it has pictures to show and a length.
+97: fn shown(info: &Info, start: f64, end: f64) -> (f64, f64) — The times of the pictures to show for a cut: the first one kept, the last one kept.
+107: fn moved((start, end): (f64, f64), long: f64, at_end: bool, t: f64) -> (f64, f64) — The cut (start, end;
+120: fn taken(x: f32, a: f32, b: f32) -> Grip — The handle a press at `x` takes, the handles being drawn outside `a` and `b`: the one under the mouse, held where it was taken;
+132: App::fn film(&self) -> Option<PathBuf> — The film shown: the first that waits to be cut, else the one shown already while it is in the list.
+139: App::pub fn end_preview(&mut self) — The pictures are not needed any more: what reads them stops, and they are forgotten.
+149: App::fn begin_preview(&mut self, src: PathBuf) — Begins to read `src`, then its line of pictures.
+200: App::fn read_sides(&mut self) — Reads the picture of the start or of the end when it is not the one to show (one at a time).
+230: App::pub fn paint_preview(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32) -> f32 — The film of "Trim", over the two times.
+313: App::pub fn take_handle(&mut self, p: Pt, hit: &Hit) — A press on the line of pictures: a handle is taken, the edit box gives way.
+328: App::pub fn move_handle(&mut self, x: f32) — The handle held follows the mouse: the times are written in their fields.
+343: App::pub fn keep_preview(&mut self) — Only "Trim" shows a film.
+350: App::pub fn preview_state(&self) -> serde_json::Value
+369: Preview::fn span(&self, start: f64, end: f64) -> (f32, f32) — Where the two handles are along the line, 0 to 1.
 
 ## apps/convert/src/ui/settings_view.rs
 14: const ROW: f32 = 60.0;
@@ -403,5 +464,8 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 90: def folders(root):
 124: def closing(root):
 159: def times(root):
-205: def without_ffmpeg(root):
-209: class Server(http.server.BaseHTTPRequestHandler):
+214: def children(pid):
+221: def preview(root):
+344: def without_ffmpeg(root):
+348: class Server(http.server.BaseHTTPRequestHandler):
+398: def afternoon(root):

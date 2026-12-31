@@ -22,8 +22,8 @@ pub const GLIDE: f32 = 0.42;
 
 /// The covers "Now playing" shows: the song's, over the one before while it fades in.
 pub struct NowArt {
-    shown: Option<String>,
-    before: Option<String>,
+    pub(super) shown: Option<String>,
+    pub(super) before: Option<String>,
     at: Instant,
     /// The song whose title is shown, and since when.
     song: Option<String>,
@@ -125,7 +125,8 @@ impl App {
                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
                 );
             } else if !on && let Some(s) = self.full.take() {
-                SetWindowLongPtrW(hwnd, GWL_STYLE, s.style);
+                // still without WS_MAXIMIZE: a window that already has it is not given its maximized size again
+                SetWindowLongPtrW(hwnd, GWL_STYLE, s.style & !(WS_MAXIMIZE.0 as isize));
                 let _ = SetWindowPlacement(hwnd, &s.placement);
                 let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
             }
@@ -398,7 +399,7 @@ impl App {
                         if let Some(a) = big
                             && k > 0.0
                         {
-                            c.image(a.big_key, r, opacity * k, || art::from_pixels(&wic, &a.big));
+                            c.image(a.big_key, r, opacity * k, || a.big(&wic));
                         }
                     }
                     None => {
@@ -463,7 +464,7 @@ impl App {
         // the buttons of the top
         draw::layer(c, rect(0.0, 0.0, w - 140.0, 60.0), extra, |c| {
             if glass {
-                self.glass_pane(c, rect(12.0, 10.0, 132.0, 44.0), 22.0, Pane::Over);
+                self.glass_pane(c, rect(12.0, 10.0, 174.0, 44.0), 22.0, Pane::Over);
             }
             self.icon_btn(c, &ic::COLLAPSE, rect(18.0, 14.0, 36.0, 36.0), Hit::NowClose, false);
             self.icon_btn(c, &ic::BARS, rect(60.0, 14.0, 36.0, 36.0), Hit::NowBackground, false);
@@ -471,6 +472,7 @@ impl App {
             let jr = rect(102.0, 14.0, 36.0, 36.0);
             self.icon_btn(c, &ic::JAM, jr, Hit::JamBtn, jam);
             self.paint_jam_badge(c, jr, white, Color::hex(0x111111));
+            self.mini_btn(c, rect(144.0, 14.0, 36.0, 36.0));
             // on the right when nothing is open, over the panel otherwise
             let tabs = [(Panel::Lyrics, tr("Lyrics")), (Panel::Queue, tr("Queue"))];
             // (with them, the way to the stage: the video and the words alone)
@@ -479,7 +481,7 @@ impl App {
             let wide: f32 = tabs.iter().map(|t| c.btn_w(&Btn::new(t.1)) + 8.0).sum::<f32>() + stage_w + 8.0;
             // (over a narrow panel, in a long language, they come out to the left rather than under the window's
             // buttons; never on the buttons on the left either)
-            let mut x = lerp(w - 156.0 - wide, w - at.side, self.side_p.x).min(w - 156.0 - wide).max(146.0);
+            let mut x = lerp(w - 156.0 - wide, w - at.side, self.side_p.x).min(w - 156.0 - wide).max(188.0);
             let mut tab_btn = |app: &mut App, c: &mut Canvas, b: Btn, on: bool, hit: Hit| {
                 let r = rect(x, 14.0, c.btn_w(&b), BTN_H);
                 x += r.w + 8.0;
@@ -568,7 +570,9 @@ impl App {
         draw::layer(c, band, controls, |c| {
             let (pos, dur) = self.shown_position();
             let v = if dur > 0.0 { (pos / dur) as f32 } else { 0.0 };
-            self.slider(c, rect(tx, py, tw, 20.0), v, Hit::Seek, white, &format!("{} / {}", clock(pos), clock(dur)));
+            // (the bars are higher than the line: they keep off the times under them)
+            let up = if self.set.seek_wave { 4.0 } else { 0.0 };
+            self.seek_bar(c, rect(tx, py - up, tw, 20.0), v, white, white.fade(0.95), &format!("{} / {}", clock(pos), clock(dur)));
             c.text(&clock(pos), rect(tx, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Left);
             c.text(&format!("-{}", clock((dur - pos).max(0.0))), rect(tx + tw - 80.0, py + 18.0, 80.0, 20.0), Font::Small, dim, Align::Right);
             // compact: the controls take little room over a picture or a video

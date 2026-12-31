@@ -425,9 +425,18 @@ pub fn set_defaults_explained() {
 /// new program (whatever its version) never finds it and hands itself over to it instead of opening.
 static RELAUNCH: Mutex<Option<Vec<&'static str>>> = Mutex::new(None);
 
-/// Asks for [`relaunch`] (the window is then closed by the caller).
-pub fn relaunch_after_close(args: &[&'static str]) {
-    *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(args.to_vec());
+/// Says to the new window that the person was doing something else: it opens behind it, without the keyboard.
+pub const BEHIND: &str = "--behind";
+
+/// Asks for [`relaunch`] (the window is then closed by the caller). `in_front`: this window is the one the person is
+/// using, and the new one takes its place there.
+pub fn relaunch_after_close(args: &[&'static str], in_front: bool) {
+    *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(relaunch_args(args, in_front));
+}
+
+/// (a Plume Suite from before 2.4.0 does not look at [`BEHIND`])
+fn relaunch_args(args: &[&'static str], in_front: bool) -> Vec<&'static str> {
+    args.iter().copied().chain((!in_front).then_some(BEHIND)).collect()
 }
 
 /// The command that starts the installed Plume Suite again: the program itself, no shell in between.
@@ -709,6 +718,8 @@ mod tests {
         assert_eq!(c.get_args().collect::<Vec<_>>(), ["--updated"]);
         assert_eq!(c.get_current_dir(), Some(install_dir().as_path()));
         assert!(relaunch_command(&[]).get_args().next().is_none());
+        assert_eq!(relaunch_args(&["--updated"], true), ["--updated"]);
+        assert_eq!(relaunch_args(&["--updated"], false), ["--updated", BEHIND]);
         // nothing asked: nothing started
         assert!(RELAUNCH.lock().unwrap().is_none());
         relaunch();

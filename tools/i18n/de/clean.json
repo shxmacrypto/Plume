@@ -156,5 +156,13 @@
  "153": "Hier liegen Einstellungen und Daten von Programmen: Eines könnte seine verlieren.",
  "154": "OneDrive entfernt es auch von Ihren anderen Geräten.",
  "155": "In den Papierkorb verschieben?",
- "156": "Verschieben"
+ "156": "Verschieben",
+ "158": "OneDrive entfernt seine Dateien auch von Ihren anderen Geräten.",
+ "159": "Dateien werden endgültig gelöscht: Der Papierkorb dieses Kontos ist nicht Ihrer.",
+ "160": "Dieses Fenster hat die Rechte eines anderen Kontos: Es bereinigt nur die Dateien von Windows. Um Ihre zu bereinigen, schließen Sie es und öffnen Sie Plume Clean erneut.",
+ "161": "Nie vorschlagen",
+ "162": "Den Ordner nie vorschlagen",
+ "163": "Nie vorgeschlagen",
+ "164": "Wieder vorschlagen",
+ "165": "„{name}“ wird nicht mehr vorgeschlagen. Die Liste steht in den Einstellungen."
 }

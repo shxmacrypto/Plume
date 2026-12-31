@@ -178,6 +178,9 @@ fn fr(en: &str) -> Option<&'static str> {
         "Make a GIF" => "Faire un GIF",
         "Share" => "Partager",
         "Watch" => "Regarder",
+        "The recording was cut for a moment and went on by itself. It is in {} files." => {
+            "L’enregistrement a été coupé un instant et a repris tout seul. Il est en {} fichiers."
+        }
         "What was recorded before is saved." => "Ce qui a été filmé avant est enregistré.",
         "Recording saved" => "Vidéo enregistrée",
         "Nothing was recorded" => "Rien n'a été filmé",
@@ -384,7 +387,7 @@ mod tests {
                     stack.push(p);
                     continue;
                 }
-                if p.ends_with("i18n.rs") || p.ends_with("i18n_more.rs") {
+                if p.ends_with("i18n.rs") || p.ends_with("i18n_more.rs") || p.extension().is_none_or(|e| e != "rs") {
                     continue;
                 }
                 let src = std::fs::read_to_string(&p).unwrap();

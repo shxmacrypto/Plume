@@ -91,7 +91,9 @@ source of each reason is given (comment, test, or code).
     minutes, and an app opened meanwhile would write its old data over what came back.
 31. **A closed window does not end the work under way**: `main` calls `apps::finish_work()` between the end of the
     window's loop and `apps::relaunch()`, and waits for whoever holds `apps::must_finish()`: a restore's moves, an undo,
-    an installer and what follows it, "Restart them". Take it when the short part begins, never during a download (the
+    an installer and what follows it, "Restart them". Not a removal: the installer asks its questions there, goes on
+    without the window, and its own lock keeps a second one out; a hub that waited for the answer stayed without a window
+    and kept another from opening. Take it when the short part begins, never during a download (the
     program would stay for minutes without a window). Long work that must clean up behind it (a save, an unpacking) takes
     `apps::finish_or_stop(&cancel)` instead: the close raises `cancel`. Give up before touching anything when it answers
     None. The thread does the end of the work itself: a task sent to a window that is gone never runs.

@@ -1,17 +1,20 @@
 //! Reading and writing the Windows clipboard.
 //!
 //! What is copied is read when Windows says the clipboard changed (AddClipboardFormatListener, no polling): the
-//! copied files, else the text (with its HTML and RTF formatting), else the picture. Content an app marks as private
-//! is never read: password managers add `ExcludeClipboardContentFromMonitorProcessing`, or set
-//! `CanIncludeInClipboardHistory` / `CanUploadToCloudClipboard` to 0.
+//! copied files, else the text (with its HTML and RTF formatting), else the picture, else the text of the HTML (the "copy"
+//! button of some web pages gives nothing else). Who copied it, and from which site, is read while the clipboard is open:
+//! between two questions another program can take its place. Content an app marks as private is never read: password
+//! managers add `ExcludeClipboardContentFromMonitorProcessing`, or set `CanIncludeInClipboardHistory` /
+//! `CanUploadToCloudClipboard` to 0.
 
-use crate::store::Kind;
+use crate::{page, store::Kind};
 use std::sync::OnceLock;
 use windows::{
     Win32::{
         Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND},
         System::{
             DataExchange::*,
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
             Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
         },
@@ -35,6 +38,12 @@ pub struct Formats {
     pub rtf: u32,
     pub png: u32,
     pub drop_effect: u32,
+    pub svg: u32,
+    /// The address of the page: Chromium's (Chrome, Edge, Electron…), Firefox's.
+    pub source: u32,
+    pub moz_source: u32,
+    /// Programs that copy through OLE (Office, .NET, Firefox…).
+    pub ole: u32,
 }
 
 pub fn formats() -> &'static Formats {
@@ -50,6 +59,10 @@ pub fn formats() -> &'static Formats {
             rtf: r("Rich Text Format"),
             png: r("PNG"),
             drop_effect: r("Preferred DropEffect"),
+            svg: r("image/svg+xml"),
+            source: r("Chromium internal source URL"),
+            moz_source: r("text/x-moz-url-priv"),
+            ole: r("DataObject"),
         }
     })
 }
@@ -99,13 +112,51 @@ pub enum Captured {
     Files(Vec<String>),
 }
 
+/// A copy, and where it comes from.
+#[derive(Debug, PartialEq)]
+pub struct Copy {
+    pub what: Captured,
+    pub from: From,
+}
+
+/// Where a copy comes from, as far as Windows and the program say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct From {
+    /// The program's file name in lower case, and where it is.
+    pub app: String,
+    pub path: String,
+    /// The site of the web page ("github.com").
+    pub site: String,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Read {
     /// Another program holds the clipboard: try again a little later.
     Busy,
+    /// It is there, but the program that has it did not give it (it is busy): try again a little later.
+    Late,
+    /// Plume Clipboard put it there itself, or it was already read.
+    Known,
     /// Nothing to keep, and why (for the log).
-    Skip(&'static str),
-    Got(Captured),
+    Skip(String),
+    Got(Box<Copy>),
+}
+
+fn skip(why: &str) -> Read {
+    Read::Skip(why.to_string())
+}
+
+/// What is read, and what is refused before its content is.
+pub struct Ask<'a> {
+    pub images: bool,
+    pub files: bool,
+    /// The clipboard's number when it was last read: the same one is not read twice (Windows can tell of two changes when
+    /// the second is already there).
+    pub seen: u32,
+    /// The program that made this change, looked up when Windows told of it: it can be gone since.
+    pub first: Option<&'a Owner>,
+    /// Why a copy from this program and this site is not kept, if it is not.
+    pub refuse: &'a dyn Fn(&From) -> Option<String>,
 }
 
 /// The list of a CF_HDROP (DROPFILES followed by the paths).
@@ -163,23 +214,41 @@ fn utf8_text(b: &[u8]) -> Option<String> {
     std::str::from_utf8(&b[..end]).ok().map(str::to_string)
 }
 
-/// The bytes of a format (the clipboard is open).
-unsafe fn bytes(fmt: u32, limit: usize) -> Option<Vec<u8>> {
+/// The bytes of a format, or why there are none.
+enum Bytes {
+    Here(Vec<u8>),
+    TooLarge,
+    /// A program can say that it has something and give it only when asked: it did not.
+    Late,
+}
+
+impl Bytes {
+    fn here(self) -> Option<Vec<u8>> {
+        if let Bytes::Here(b) = self { Some(b) } else { None }
+    }
+}
+
+/// The bytes of a format (the clipboard is open). `cut`: only its start when it is longer than `limit`.
+unsafe fn read_format(fmt: u32, limit: usize, cut: bool) -> Bytes {
     unsafe {
-        let h = GetClipboardData(fmt).ok()?;
+        let Ok(h) = GetClipboardData(fmt) else { return Bytes::Late };
         let g = HGLOBAL(h.0);
         let size = GlobalSize(g);
-        if size == 0 || size > limit {
-            return None;
+        if size > limit && !cut {
+            return Bytes::TooLarge;
         }
         let p = GlobalLock(g) as *const u8;
-        if p.is_null() {
-            return None;
+        if size == 0 || p.is_null() {
+            return Bytes::Late;
         }
-        let v = std::slice::from_raw_parts(p, size).to_vec();
+        let v = std::slice::from_raw_parts(p, size.min(limit)).to_vec();
         let _ = GlobalUnlock(g);
-        Some(v)
+        Bytes::Here(v)
     }
+}
+
+unsafe fn bytes(fmt: u32, limit: usize) -> Option<Vec<u8>> {
+    unsafe { read_format(fmt, limit, false) }.here()
 }
 
 fn has(fmt: u32) -> bool {
@@ -195,34 +264,88 @@ unsafe fn dword(fmt: u32) -> Option<u32> {
     Some(if b.len() >= 4 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { 0 })
 }
 
-/// The path of the program behind a window ("" if Windows does not say).
-fn path_of(hwnd: HWND) -> String {
-    if hwnd.0.is_null() {
-        return String::new();
-    }
+/// The path of a program that is running ("" if Windows does not say).
+fn path_of(pid: u32) -> String {
     unsafe {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 {
-            return String::new();
-        }
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
         let _ = CloseHandle(h);
-        if !ok {
-            return String::new();
-        }
-        String::from_utf16_lossy(&buf[..len as usize])
+        if ok { String::from_utf16_lossy(&buf[..len as usize]) } else { String::new() }
     }
 }
 
-/// The program that put something on the clipboard: its file name in lower case, and where it is ("" if Windows does
-/// not say).
-pub fn owner_app() -> (String, String) {
-    let path = unsafe { GetClipboardOwner() }.map(path_of).unwrap_or_default();
-    (path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase(), path)
+fn file_name(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase()
+}
+
+/// The program that started another one.
+fn parent_of(pid: u32) -> Option<u32> {
+    unsafe {
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(all, &mut e).is_ok();
+        let mut found = None;
+        while more && found.is_none() {
+            found = (e.th32ProcessID == pid).then_some(e.th32ParentProcessID);
+            more = Process32NextW(all, &mut e).is_ok();
+        }
+        let _ = CloseHandle(all);
+        found.filter(|p| *p != 0)
+    }
+}
+
+/// The program that made a change, and the clipboard's number then.
+#[derive(Clone, Debug, Default)]
+pub struct Owner {
+    seq: u32,
+    app: String,
+    path: String,
+}
+
+pub fn owner_now() -> Owner {
+    let seq = sequence();
+    let (app, path) = owner();
+    Owner { seq, app, path }
+}
+
+/// Whether the copy was made through OLE: the program says first what it has, then opens the clipboard again to write it
+/// for good. Reading between the two makes its copy fail (it is waited for, while the clipboard is not free for it).
+pub fn in_two_steps() -> bool {
+    has(formats().ole)
+}
+
+/// The program that put something on the clipboard. The web page of an app (Plume Web, Teams, the new Outlook…) is shown by
+/// Windows' own WebView2, which copies for it: the app is the one that started it.
+fn owner() -> (String, String) {
+    let mut pid = 0u32;
+    if let Ok(hwnd) = unsafe { GetClipboardOwner() } {
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    }
+    if pid == 0 {
+        return Default::default();
+    }
+    let path = path_of(pid);
+    let name = file_name(&path);
+    if name == "msedgewebview2.exe"
+        && let Some(app) = parent_of(pid).map(path_of).filter(|p| !p.is_empty())
+    {
+        return (file_name(&app), app);
+    }
+    (name, path)
+}
+
+/// The site of the page something was copied in, if the browser says it (nothing else of the address leaves this function).
+unsafe fn site(f: &Formats) -> String {
+    // (the site is at the start: an address can be very long)
+    let start = |fmt: u32, n: usize| if has(fmt) { unsafe { read_format(fmt, n, true) }.here() } else { None };
+    let text = |b: Vec<u8>| String::from_utf8_lossy(&b).split('\0').next().unwrap_or("").to_string();
+    start(f.source, 2048)
+        .and_then(|b| page::site_of(&text(b)))
+        .or_else(|| start(f.moz_source, 4096).and_then(|b| page::site_of(&utf16_text(&b))))
+        .or_else(|| start(f.html, 4096).and_then(|b| page::site_of(page::source_in_html(&text(b))?)))
+        .unwrap_or_default()
 }
 
 pub fn sequence() -> u32 {
@@ -233,58 +356,107 @@ pub fn sequence() -> u32 {
 /// setting limits is the PNG made of it, which is far smaller.)
 const MAX_RAW_IMAGE: usize = crate::image::MAX_PIXELS as usize * 4 + 4096;
 
-/// Reads what was copied. `images`, `files`: whether they are kept.
-pub fn read(hwnd: HWND, images: bool, files: bool) -> Read {
-    read_any(hwnd, images, files, true)
+/// Reads what was copied, and gives the clipboard's number at that moment.
+pub fn read(hwnd: HWND, ask: &Ask) -> (u32, Read) {
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return (0, Read::Busy);
+        }
+        // (nobody can change it from here on)
+        let n = sequence();
+        let own = GetClipboardOwner().is_ok_and(|o| o == hwnd);
+        let r = if own || n == ask.seen { Read::Known } else { read_open(formats(), ask, true) };
+        let _ = CloseClipboard();
+        (n, r)
+    }
 }
 
-/// `private`: whether private content is refused (always, except to check a test's own write).
-pub fn read_any(hwnd: HWND, images: bool, files: bool, private: bool) -> Read {
-    let f = formats();
+/// The same, whoever wrote it and even if it is private (a test's own write).
+#[cfg(feature = "test-hook")]
+pub fn read_any(hwnd: HWND, private: bool) -> Read {
     unsafe {
         if OpenClipboard(Some(hwnd)).is_err() {
             return Read::Busy;
         }
-        let r = read_open(f, images, files, private);
+        let r = read_open(formats(), &Ask { images: true, files: true, seen: 0, first: None, refuse: &|_| None }, private);
         let _ = CloseClipboard();
         r
     }
 }
 
-unsafe fn read_open(f: &Formats, images: bool, files: bool, private: bool) -> Read {
+unsafe fn read_open(f: &Formats, ask: &Ask, private: bool) -> Read {
     unsafe {
         if private && is_private(has(f.exclude), dword(f.include), dword(f.upload), has(f.viewer_ignore)) {
-            return Read::Skip("private");
+            return skip("private");
         }
+        let (mut app, mut path) = owner();
+        if app.is_empty()
+            && let Some(o) = ask.first.filter(|o| o.seq == sequence())
+        {
+            (app, path) = (o.app.clone(), o.path.clone());
+        }
+        let from = From { app, path, site: site(f) };
+        if let Some(why) = (ask.refuse)(&from) {
+            return Read::Skip(why);
+        }
+        match content(f, ask) {
+            Ok(what) => Read::Got(Box::new(Copy { what, from })),
+            Err(no) => no,
+        }
+    }
+}
+
+unsafe fn content(f: &Formats, ask: &Ask) -> Result<Captured, Read> {
+    unsafe {
         if has(CF_HDROP) {
-            if !files {
-                return Read::Skip("files are not kept");
+            if !ask.files {
+                return Err(skip("files are not kept"));
             }
-            let list = bytes(CF_HDROP, 16 << 20).map(|b| parse_dropfiles(&b)).unwrap_or_default();
-            return if list.is_empty() { Read::Skip("no files") } else { Read::Got(Captured::Files(list)) };
+            return match read_format(CF_HDROP, 16 << 20, false) {
+                Bytes::Late => Err(Read::Late),
+                b => Some(parse_dropfiles(&b.here().unwrap_or_default())).filter(|l| !l.is_empty()).map(Captured::Files).ok_or(skip("no files")),
+            };
         }
+        let html = || if has(f.html) { bytes(f.html, MAX_FORMAT).and_then(|b| utf8_text(&b)) } else { None };
         if has(CF_UNICODETEXT) {
-            let Some(b) = bytes(CF_UNICODETEXT, MAX_TEXT * 2 + 2) else { return Read::Skip("text too large") };
-            let text = utf16_text(&b);
-            if text.trim().is_empty() {
-                return Read::Skip("empty text");
+            let text = match read_format(CF_UNICODETEXT, MAX_TEXT * 2 + 2, false) {
+                Bytes::Here(b) => utf16_text(&b),
+                Bytes::TooLarge => return Err(skip("text too large")),
+                Bytes::Late => return Err(Read::Late),
+            };
+            if !text.trim().is_empty() {
+                let rtf = if has(f.rtf) { bytes(f.rtf, MAX_FORMAT).and_then(|b| utf8_text(&b)) } else { None };
+                return Ok(Captured::Text { text, html: html().and_then(|h| page::without_address(&h)), rtf });
             }
-            let html = if has(f.html) { bytes(f.html, MAX_FORMAT).and_then(|b| utf8_text(&b)) } else { None };
-            let rtf = if has(f.rtf) { bytes(f.rtf, MAX_FORMAT).and_then(|b| utf8_text(&b)) } else { None };
-            return Read::Got(Captured::Text { text, html, rtf });
         }
+        // (an empty text can come with a picture)
+        let mut why = if has(CF_UNICODETEXT) { skip("empty text") } else { skip("nothing kept") };
         for (fmt, png) in [(f.png, true), (CF_DIBV5, false), (CF_DIB, false)] {
             if has(fmt) {
-                if !images {
-                    return Read::Skip("pictures are not kept");
+                if !ask.images {
+                    why = skip("pictures are not kept");
+                    break;
                 }
-                return match bytes(fmt, MAX_RAW_IMAGE) {
-                    Some(data) => Read::Got(Captured::Image { data, png }),
-                    None => Read::Skip("picture too large"),
+                return match read_format(fmt, MAX_RAW_IMAGE, false) {
+                    Bytes::Here(data) => Ok(Captured::Image { data, png }),
+                    Bytes::TooLarge => Err(skip("picture too large")),
+                    Bytes::Late => Err(Read::Late),
                 };
             }
         }
-        Read::Skip("nothing kept")
+        // the page copied only HTML, or only a drawing (which is a text)
+        if let Some(h) = html() {
+            let text = page::text_of(&h);
+            if !text.is_empty() {
+                return Ok(Captured::Text { text, html: page::without_address(&h), rtf: None });
+            }
+        }
+        if has(f.svg)
+            && let Some(text) = bytes(f.svg, MAX_FORMAT).and_then(|b| utf8_text(&b)).filter(|t| !t.trim().is_empty())
+        {
+            return Ok(Captured::Text { text, html: None, rtf: None });
+        }
+        Err(why)
     }
 }
 
@@ -334,16 +506,16 @@ fn bytes_z(s: &str) -> Vec<u8> {
     s.bytes().chain(Some(0)).collect()
 }
 
-/// Puts an item on the clipboard. Returns the clipboard's new sequence number (to recognize this change).
+/// Puts an item on the clipboard, for the window `hwnd` (which is how `read` knows it again). False if it could not.
 /// `private`: marked so that clipboard histories (Windows' own, Plume's) leave it alone (a sensitive item; tests).
-pub fn write_ex(hwnd: HWND, put: &Put, private: bool) -> Option<u32> {
+pub fn write_ex(hwnd: HWND, put: &Put, private: bool) -> bool {
     let f = formats();
     unsafe {
         let mut tries = 0;
         while OpenClipboard(Some(hwnd)).is_err() {
             tries += 1;
             if tries > 10 {
-                return None;
+                return false;
             }
             std::thread::sleep(std::time::Duration::from_millis(15));
         }
@@ -376,7 +548,7 @@ pub fn write_ex(hwnd: HWND, put: &Put, private: bool) -> Option<u32> {
             }
         }
         let _ = CloseClipboard();
-        ok.then(sequence)
+        ok
     }
 }
 
@@ -522,6 +694,19 @@ mod tests {
     fn large_screenshots_are_read() {
         const { assert!(MAX_RAW_IMAGE > 3 * 3840 * 2160 * 4 + 124) };
         const { assert!(MAX_RAW_IMAGE > 7680 * 4320 * 4 + 124) };
+    }
+
+    #[test]
+    fn the_program_that_started_another() {
+        let mut other =
+            std::process::Command::new("cmd").args(["/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let parent = parent_of(other.id());
+        let _ = other.kill();
+        let _ = other.wait();
+        assert_eq!(parent, Some(std::process::id()));
+        let me = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        assert_eq!(file_name(&path_of(std::process::id())), file_name(&me));
+        assert_eq!((parent_of(u32::MAX), path_of(u32::MAX)), (None, String::new()));
     }
 
     #[test]

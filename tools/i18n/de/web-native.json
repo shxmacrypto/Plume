@@ -46,5 +46,8 @@
  "47": "Plume Web konnte die Engine, die Webseiten anzeigt (Microsoft Edge WebView2), nicht starten. Ihre Tabs und Favoriten sind sicher.\n\nVielleicht wird sie gerade von Windows aktualisiert, oder ein anderes Programm verwendet die Daten von Plume Web. Falls das wieder vorkommt, starten Sie den PC neu.",
  "48": "Die Engine, die Webseiten anzeigt (Microsoft Edge WebView2), wird immer wieder beendet. Ihre Tabs und Favoriten sind sicher.\n\nErneut versuchen oder Plume Web schließen?",
  "49": "Plume Web kann seine Datendatei (plume.json) nicht lesen: Ein anderes Programm verwendet sie.\n\nErneut versuchen oder ohne Ihre Tabs, Favoriten und Einstellungen fortfahren? Sie bleiben in der Datei, und nichts, was Sie diesmal ändern, wird behalten.",
- "50": "In dieser Datei sind keine Favoriten"
+ "50": "In dieser Datei sind keine Favoriten",
+ "51": "Sauberen Link kopieren",
+ "52": "Einfügen und öffnen",
+ "53": "Die Engine hat diese Erweiterung abgelehnt. {error}"
 }

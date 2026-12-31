@@ -19,6 +19,61 @@ pub const ENGINES: [(&str, &str, &str); 4] = [
     ("ecosia", "Ecosia", "https://www.ecosia.org/search?q="),
 ];
 
+/// A site searched by its short name typed first: "yt cats".
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Search {
+    pub key: String,
+    pub name: String,
+    /// "{q}" is where the words go; "{lang}", the language in use (Wikipedia has a site for each).
+    pub url: String,
+}
+
+/// Those a new launcher knows.
+const SEARCHES: [(&str, &str, &str); 4] = [
+    ("yt", "YouTube", "https://www.youtube.com/results?search_query={q}"),
+    ("w", "Wikipedia", "https://{lang}.wikipedia.org/w/index.php?search={q}"),
+    ("maps", "Google Maps", "https://www.google.com/maps/search/{q}"),
+    ("gh", "GitHub", "https://github.com/search?q={q}"),
+];
+/// More are not kept.
+pub const MOST_SEARCHES: usize = 60;
+
+/// What is wrong in a web shortcut being written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    Key,
+    Address,
+}
+
+impl Search {
+    /// A web shortcut as it is typed: the short name is one word, the address one of the web with "{q}" (or "%s", as
+    /// browsers write it) after the name of the site.
+    pub fn new(key: &str, url: &str) -> Result<Search, Wrong> {
+        let key = key.trim();
+        if key.is_empty() || key.chars().count() > 20 || key.contains(char::is_whitespace) {
+            return Err(Wrong::Key);
+        }
+        let url = url.trim().replace("%s", "{q}");
+        let url = if url.contains("://") { url } else { format!("https://{url}") };
+        let low = url.to_lowercase();
+        let rest = low.strip_prefix("https://").or(low.strip_prefix("http://")).ok_or(Wrong::Address)?;
+        let (host, after) = rest.split_at(rest.find(['/', '?', '#']).ok_or(Wrong::Address)?);
+        let shown = host.replace("{lang}.", "");
+        let clean = !shown.is_empty() && shown.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | ':'));
+        if !clean || !after.contains("{q}") || url.len() > 1000 || url.contains(|c: char| c.is_whitespace() || c.is_control()) {
+            return Err(Wrong::Address);
+        }
+        Ok(Search { key: key.into(), name: shown.trim_start_matches("www.").into(), url })
+    }
+
+    /// The address that searches `words`.
+    pub fn address(&self, words: &str, lang: &str) -> String {
+        // (a space as "%20": right in all parts of an address)
+        self.url.replace("{lang}", lang).replace("{q}", &encode(words).replace('+', "%20"))
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -33,6 +88,8 @@ pub struct Settings {
     pub windows: bool,
     pub commands: bool,
     pub engine: String,
+    /// The sites searched by a short name.
+    pub searches: Vec<Search>,
     /// "system", "dark", "light".
     pub theme: String,
     /// "system" (Plume's or Windows' language) or a code of `plume_ui::lang::ALL` ("en", "fr", "es"…).
@@ -54,6 +111,7 @@ impl Default for Settings {
             windows: true,
             commands: true,
             engine: "google".into(),
+            searches: SEARCHES.iter().map(|s| Search { key: s.0.into(), name: s.1.into(), url: s.2.into() }).collect(),
             theme: "system".into(),
             lang: "system".into(),
             hold: false,
@@ -91,6 +149,18 @@ impl Settings {
         {
             write_atomic(path, &b);
         }
+    }
+    /// The site whose short name begins `q`, and the words to search there: "yt cats".
+    pub fn searched(&self, q: &str) -> Option<(&Search, String)> {
+        let (key, words) = q.trim().split_once(char::is_whitespace)?;
+        let key = crate::rank::fold(key);
+        // (a file written by hand may hold anything: only what could have been typed here is opened)
+        let s = self.searches.iter().find(|s| crate::rank::fold(&s.key) == key && Search::new(&s.key, &s.url).is_ok())?;
+        Some((s, s.address(words, plume_ui::lang::current().code())))
+    }
+    /// The settings on the disk, when another program held them at the start and holds them no more.
+    pub fn found_again(&self) -> Option<Settings> {
+        if self.hold { read_now(&Self::file()) } else { None }
     }
     /// The web address that searches `q` with the chosen engine.
     pub fn search_url(&self, q: &str) -> String {
@@ -140,6 +210,11 @@ pub fn read_saved<T: serde::de::DeserializeOwned>(path: &Path) -> Saved<T> {
     }
 }
 
+/// Reads a JSON file if it can be read now, without waiting.
+pub fn read_now<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok())
+}
+
 /// Moves a file that could not be understood out of the way. False: it stays there.
 fn set_aside(path: &Path) -> bool {
     let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
@@ -177,6 +252,43 @@ pub fn encode(q: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sites_by_their_short_name() {
+        let set = Settings::default();
+        let a = |q: &str| set.searched(q).map(|(s, a)| (s.name.clone(), a)).unwrap_or_default();
+        assert_eq!(a("yt cats & dogs"), ("YouTube".into(), "https://www.youtube.com/results?search_query=cats%20%26%20dogs".into()));
+        assert_eq!(a("YT  é+").1, "https://www.youtube.com/results?search_query=%C3%A9%2B");
+        assert!(a("w paris").1.ends_with(".wikipedia.org/w/index.php?search=paris"), "{:?}", a("w paris"));
+        for q in ["yt", "yt ", "youtube cats", "ytcats", "", "cats yt"] {
+            assert_eq!(a(q), Default::default(), "{q}");
+        }
+        assert!(SEARCHES.iter().all(|s| Search::new(s.0, s.2).is_ok()));
+        // as people write them
+        let n = |url: &str| Search::new("x", url).map(|s| (s.name, s.url));
+        assert_eq!(n(" www.example.com/?s=%s "), Ok(("example.com".into(), "https://www.example.com/?s={q}".into())));
+        assert_eq!(n("http://nas:8080/find/{q}"), Ok(("nas:8080".into(), "http://nas:8080/find/{q}".into())));
+        for bad in [
+            "",
+            "example.com",
+            "https://example.com/",
+            "https://{q}.com/",
+            "https:///?{q}",
+            "file:///c:/{q}",
+            "javascript://x/{q}",
+            "ms-settings:{q}",
+            "https://a b/{q}",
+            "https://me@example.com/{q}",
+        ] {
+            assert_eq!(n(bad), Err(Wrong::Address), "{bad}");
+        }
+        for bad in ["", " ", "two words", "a name that is really too long"] {
+            assert_eq!(Search::new(bad, "https://example.com/{q}"), Err(Wrong::Key), "{bad}");
+        }
+        // one written by hand in the file is not opened if it is not an address of the web
+        let odd = Settings { searches: vec![Search { key: "c".into(), name: "c".into(), url: "file:///c:/{q}".into() }], ..Settings::default() };
+        assert!(odd.searched("c windows").is_none());
+    }
 
     #[test]
     fn web_address() {

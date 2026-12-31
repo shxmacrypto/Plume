@@ -3039,6 +3039,18 @@
    "fr": "Enregistrer en Markdown…"
   },
   {
+   "id": 1280,
+   "key": "ex.png",
+   "en": "Save the whole page as a picture…",
+   "fr": "Enregistrer toute la page en image…"
+  },
+  {
+   "id": 1281,
+   "key": "toast.exp-cut",
+   "en": "The page is very long, the picture stops before its end: {p}",
+   "fr": "La page est très longue, l'image s'arrête avant sa fin : {p}"
+  },
+  {
    "id": 428,
    "key": "toast.exp-busy",
    "en": "Saving…",
@@ -3187,6 +3199,12 @@
    "key": "a.md",
    "en": "Save as Markdown",
    "fr": "Enregistrer en Markdown"
+  },
+  {
+   "id": 1282,
+   "key": "a.png",
+   "en": "Save the whole page as a picture",
+   "fr": "Enregistrer toute la page en image"
   },
   {
    "id": 453,
@@ -7253,14 +7271,14 @@
   {
    "id": 1118,
    "key": "k.export",
-   "en": "Export as PDF or Markdown",
-   "fr": "Export PDF et Markdown"
+   "en": "Export as PDF, Markdown or picture",
+   "fr": "Export PDF, Markdown et image"
   },
   {
    "id": 1119,
    "key": "k.export.d",
-   "en": "Save the page as a PDF, or its article as Markdown.",
-   "fr": "Enregistrez la page en PDF, ou son article en Markdown."
+   "en": "Save the page as a PDF or a picture, or its article as Markdown.",
+   "fr": "Enregistrez la page en PDF ou en image, ou son article en Markdown."
   },
   {
    "id": 1120,

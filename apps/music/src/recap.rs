@@ -204,6 +204,75 @@ pub fn compute(h: &History, from: u64, to: u64, off: &dyn Fn(u64) -> i64, genre:
     r
 }
 
+/// The days of a year (local days) for the listening calendar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct YearDays {
+    pub year: i64,
+    /// Its first day, since 1970.
+    pub start: i64,
+    /// Seconds heard, and songs listened to, each day. A day with nothing listened to (only skips) has no second.
+    pub secs: Vec<u32>,
+    pub listens: Vec<u32>,
+    /// The song heard the longest each day that has one ("Title · Artist").
+    pub top: HashMap<u16, String>,
+    /// The year of the oldest song of the history (this year when there is none).
+    pub oldest: i64,
+}
+
+pub fn year_days(h: &History, year: i64, off: &dyn Fn(u64) -> i64) -> YearDays {
+    let local = |at: u64| (at as i64 + off(at)).div_euclid(86_400);
+    let start = days_from_civil(year, 1, 1);
+    let n = (days_from_civil(year + 1, 1, 1) - start) as usize;
+    let mut d = YearDays { year, start, secs: vec![0; n], listens: vec![0; n], top: HashMap::new(), oldest: year };
+    if let Some(p) = h.plays.first() {
+        d.oldest = civil_from_days(local(p.at)).0;
+    }
+    let mut songs: HashMap<(u16, u32), u32> = HashMap::new();
+    // (two days of room: no offset is longer)
+    let (from, to) = (((start - 2) * 86_400).max(0) as u64, ((start + n as i64 + 2) * 86_400).max(0) as u64);
+    for p in h.plays.iter().filter(|p| p.at >= from && p.at < to) {
+        let Some(i) = usize::try_from(local(p.at) - start).ok().filter(|i| *i < n) else { continue };
+        d.secs[i] = d.secs[i].saturating_add(p.heard);
+        if p.heard >= LISTENED {
+            d.listens[i] += 1;
+            *songs.entry((i as u16, p.song)).or_default() += p.heard;
+        }
+    }
+    for i in 0..n {
+        if d.listens[i] == 0 {
+            d.secs[i] = 0;
+        }
+    }
+    let mut best: HashMap<u16, (u32, u32)> = HashMap::new();
+    for ((day, song), secs) in songs {
+        let b = best.entry(day).or_insert((secs, song));
+        // (always the same one: the first known when two were heard as long)
+        if secs > b.0 || secs == b.0 && song < b.1 {
+            *b = (secs, song);
+        }
+    }
+    d.top = best
+        .into_iter()
+        .map(|(day, (_, song))| {
+            let s = &h.songs[song as usize];
+            (day, [s.title.as_str(), s.artist.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · "))
+        })
+        .collect();
+    d
+}
+
+/// The songs listened to on a local day, each once, in the order they were first heard.
+pub fn day_songs(h: &History, day: i64, off: &dyn Fn(u64) -> i64) -> Vec<Song> {
+    let (from, to) = (((day - 2) * 86_400).max(0) as u64, ((day + 3) * 86_400).max(0) as u64);
+    let mut seen = HashSet::new();
+    h.plays
+        .iter()
+        .filter(|p| p.at >= from && p.at < to && p.heard >= LISTENED && (p.at as i64 + off(p.at)).div_euclid(86_400) == day)
+        .filter(|p| seen.insert(p.song))
+        .map(|p| h.song(p).clone())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +327,35 @@ mod tests {
             }
             .into(),
         )
+    }
+
+    #[test]
+    fn the_calendar_of_a_year() {
+        let h = history(&[
+            (day(2025, 12, 31, 23, 30), 100, "yt:n", "New Year", "Mina Volt"),
+            // (half past midnight in Paris: still the day before in UTC)
+            (day(2026, 1, 1, 0, 30), 200, "yt:a", "One", "Lou Gravel"),
+            (day(2026, 1, 1, 9, 0), 90, "yt:b", "Two", ""),
+            (day(2026, 1, 1, 9, 30), 90, "yt:b", "Two", ""),
+            (day(2026, 1, 1, 10, 0), 150, "yt:a", "One", "Lou Gravel"),
+            // only a skip: no music that day
+            (day(2026, 3, 1, 10, 0), 5, "yt:a", "One", "Lou Gravel"),
+            (day(2026, 12, 31, 23, 59), 60, "yt:b", "Two", ""),
+        ]);
+        let y = year_days(&h, 2026, &paris);
+        assert_eq!((y.year, y.start, y.secs.len(), y.oldest), (2026, days_from_civil(2026, 1, 1), 365, 2025));
+        assert_eq!((y.secs[0], y.listens[0], y.secs[59], y.secs[364]), (530, 4, 0, 60));
+        assert_eq!(y.secs.iter().filter(|s| **s > 0).count(), 2);
+        assert_eq!((y.top[&0].as_str(), y.top[&364].as_str()), ("One · Lou Gravel", "Two"));
+        assert_eq!(year_days(&h, 2025, &paris).secs[364], 100);
+        assert_eq!(year_days(&h, 2024, &paris).secs.len(), 366);
+        let keys = |d: i64| day_songs(&h, d, &paris).into_iter().map(|s| s.key).collect::<Vec<_>>();
+        assert_eq!(keys(y.start), ["yt:a", "yt:b"]);
+        assert_eq!(keys(y.start - 1), ["yt:n"]);
+        assert!(keys(y.start + 59).is_empty());
+        // nothing heard yet
+        let none = year_days(&history(&[]), 2026, &paris);
+        assert_eq!((none.oldest, none.secs.iter().sum::<u32>()), (2026, 0));
     }
 
     #[test]

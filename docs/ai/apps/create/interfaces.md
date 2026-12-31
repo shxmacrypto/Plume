@@ -56,7 +56,7 @@ TCP on `127.0.0.1:<PLUME_CREATE_TEST_PORT>`, one JSON object per line, one JSON 
 
 | `cmd` | Fields | Does |
 |---|---|---|
-| `state` | | JSON: `editing`, `doc` [w,h], `name`, `layers` (id, name, visible, locked, opacity, blend, xf, look, adjusted, mask, kind), `sel`, `tool`, `tab`, `selection`, `crop`, `history` [undo, redo], `ver`, `dirty`, `view`, `stage`, `dialog`, `popup` (80 chars), `field`, `toast`, `colour`, `fonts` (count), `render_ms`, `frames`, `log` (last 60 notes), `hwnd`, `pid` |
+| `state` | | JSON: `editing`, `doc` [w,h], `name`, `layers` (id, name, visible, locked, opacity, blend, xf, look, adjusted, mask, mask_on, kind), `sel`, `tool`, `mask_paint` (the brush and the eraser are on the mask), `see_mask`, `tab`, `selection`, `crop`, `history` [undo, redo], `ver`, `dirty`, `saving` (a project is being written), `view`, `stage`, `dialog`, `popup` (80 chars), `field`, `toast`, `colour`, `fonts` (count), `render_ms`, `frames`, `log` (last 60 notes), `hwnd`, `pid` |
 | `ui_lang` | | `{"ui": code}` of `plume_ui::lang::current()` |
 | `hits` | | every hit rectangle: `id` = `format!("{:?}", Hit)` |
 | `click` | `id`, `clicks`, `ctrl`/`shift`/`alt` | move + down/up at the centre of that hit |
@@ -71,8 +71,9 @@ TCP on `127.0.0.1:<PLUME_CREATE_TEST_PORT>`, one JSON object per line, one JSON 
 | `template` / `preset` | `key` | `start_template` / `new_design` with `templates::preset` |
 | `slider` | `sl` (name of `Sl`, `Adj(n)`), `value` (as shown) | `slider_set`, one undo step when on the document |
 | `export` | `path`, `format` (`Png`/`Jpeg`/`Webp`), `w`, `quality` (90) | `App::export_to`, returns the path written |
-| `save` | `path` | `project::save` |
+| `save` | `path` | `project::save`, waited for (Ctrl+S through `key` goes the real way) |
 | `pixel` | `x`, `y` | `Renderer::pick` RGBA |
 | `doc_to_win` | `x`, `y` | `App::to_win` |
 | `repaint` | | repaint |
+| `shot` | `file` (.bmp) | a picture of the window, taken where it is drawn: works on a desktop that is not seen, where PrintWindow gives white |
 

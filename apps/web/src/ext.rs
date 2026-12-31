@@ -6,6 +6,7 @@ use std::{
     collections::VecDeque,
     fs,
     path::{Component, Path, PathBuf},
+    time::{Duration, Instant},
 };
 use webview2_com::{
     BrowserExtensionEnableCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2BrowserExtension, ProfileAddBrowserExtensionCompletedHandler,
@@ -57,6 +58,18 @@ pub fn unpack(data: &[u8], root: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(part)
 }
 
+/// Gives a folder just unpacked its name. Windows refuses while an antivirus still reads one of its new files: asked
+/// again until `wait` is over.
+pub fn settle(from: &Path, to: &Path, wait: Duration) -> std::io::Result<()> {
+    let end = Instant::now() + wait;
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+            r => return r,
+        }
+    }
+}
+
 /// `dir` avec un suffixe (`<id>.old`, `<id>.part`).
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
     let mut s = dir.as_os_str().to_owned();
@@ -74,7 +87,7 @@ pub fn swap_in(part: &Path) -> Result<PathBuf, String> {
     if dir.exists() {
         fs::rename(&dir, &old).map_err(|e| e.to_string())?;
     }
-    if let Err(e) = fs::rename(part, &dir) {
+    if let Err(e) = settle(part, &dir, Duration::from_millis(500)) {
         if old.exists() {
             let _ = fs::rename(&old, &dir);
         }
@@ -460,8 +473,62 @@ pub fn b64(d: &[u8]) -> String {
     s
 }
 
+/// Bytes written in base64, as DevTools gives a picture. None: something else.
+pub fn unb64(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim_end_matches('=').as_bytes();
+    let mut out = Vec::with_capacity(s.len() / 4 * 3 + 2);
+    for c in s.chunks(4) {
+        let mut n = 0u32;
+        for i in 0..4 {
+            let v = match c.get(i) {
+                Some(b @ b'A'..=b'Z') => b - b'A',
+                Some(b @ b'a'..=b'z') => b - b'a' + 26,
+                Some(b @ b'0'..=b'9') => b - b'0' + 52,
+                Some(b'+') => 62,
+                Some(b'/') => 63,
+                None if c.len() > 1 => 0,
+                _ => return None,
+            };
+            n = n << 6 | v as u32;
+        }
+        out.extend_from_slice(&n.to_be_bytes()[1..c.len()]);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn base64_both_ways() {
+        for d in [&b""[..], b"a", b"ab", b"abc", b"\x89PNG\xff\x00\xfe"] {
+            assert_eq!(super::unb64(&super::b64(d)).as_deref(), Some(d));
+        }
+        for bad in ["A", "AB*C", "AAAAA", "AA AA"] {
+            assert_eq!(super::unb64(bad), None, "{bad}");
+        }
+    }
+
+    /// A file of the folder that somebody is still reading.
+    #[test]
+    fn a_folder_being_read_gets_its_name_a_little_later() {
+        use super::*;
+        let root = std::env::temp_dir().join(format!("plume-settle-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::write(root.join("a").join("f"), "x").unwrap();
+        let held = fs::File::open(root.join("a").join("f")).unwrap();
+        assert_eq!(fs::rename(root.join("a"), root.join("b")).map_err(|e| e.kind()), Err(std::io::ErrorKind::PermissionDenied), "Windows refuses");
+        assert!(settle(&root.join("a"), &root.join("b"), Duration::from_millis(100)).is_err() && root.join("a").exists(), "not for ever");
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        settle(&root.join("a"), &root.join("b"), Duration::from_secs(20)).unwrap();
+        reader.join().unwrap();
+        assert!(root.join("b").join("f").exists() && !root.join("a").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn store_id_parse() {
         assert_eq!(

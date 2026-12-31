@@ -6,10 +6,8 @@ pub struct Strings {
     pub welcome: &'static str,
     pub sub_none: &'static str,
     #[allow(dead_code)] // (no longer shown; still in the generated tables)
-    pub sub_some: &'static str,
     pub desc: [&'static str; crate::apps::COUNT],
     #[allow(dead_code)]
-    pub installed: &'static str,
     pub not_installed: &'static str,
     pub coming_soon: &'static str,
     pub fex_default: &'static str,
@@ -41,7 +39,6 @@ pub struct Strings {
     pub notes: &'static str,
     pub set_default: &'static str,
     #[allow(dead_code)]
-    pub is_default: &'static str,
     pub opening: &'static str,
     pub default_explain: &'static str,
     pub continue_: &'static str,
@@ -90,7 +87,6 @@ const EN: Strings = Strings {
     title: "Plume Suite",
     welcome: "Your Plume apps",
     sub_none: "Pick the apps you want. Each one installs in a second, without administrator rights.",
-    sub_some: "Open, add or remove them here. One update brings all of them up to date.",
     desc: [
         "The light browser: sleeping tabs, a built-in blocker, encrypted passwords.",
         "The file explorer that finds any file on your PC while you type.",
@@ -115,7 +111,6 @@ const EN: Strings = Strings {
         "Capture an area of the screen, draw on it at once, copy or save it. Records videos too.",
         "Keeps the last seconds of your game: one key saves a clip to trim and paste. Nothing is sent.",
     ],
-    installed: "Installed",
     not_installed: "Not installed",
     coming_soon: "Coming soon",
     fex_default: "Folders and Win+E now open in Plume FEx. To undo it: Plume FEx, … menu.",
@@ -146,7 +141,6 @@ const EN: Strings = Strings {
     website: "Website",
     notes: "Release notes",
     set_default: "Set as default",
-    is_default: "Default ✓",
     opening: "Opening…",
     default_explain: "Make {app} your default app\n\nWindows asks you to confirm it. In the page that opens, click Set default at the top. On older versions of Windows, choose {app} for each file type instead.",
     continue_: "Continue",
@@ -191,7 +185,6 @@ const FR: Strings = Strings {
     title: "Plume Suite",
     welcome: "Vos applis Plume",
     sub_none: "Choisissez les applis que vous voulez. Chacune s'installe en une seconde, sans droits administrateur.",
-    sub_some: "Ouvrez-les, ajoutez-les ou retirez-les ici. Une seule mise à jour les met toutes à jour.",
     desc: [
         "Le navigateur léger : onglets en veille, bloqueur intégré, mots de passe chiffrés.",
         "L'explorateur de fichiers qui trouve n'importe quel fichier de votre PC pendant que vous tapez.",
@@ -216,7 +209,6 @@ const FR: Strings = Strings {
         "Capturez une zone de l'écran, dessinez dessus aussitôt, copiez ou enregistrez. Fait aussi des vidéos.",
         "Garde les derniers instants de votre jeu : une touche en fait un clip à raccourcir et à coller. Rien n'est envoyé.",
     ],
-    installed: "Installée",
     not_installed: "Pas installées",
     coming_soon: "Bientôt",
     fex_default: "Les dossiers et Win+E s'ouvrent maintenant dans Plume FEx. Pour l'annuler : Plume FEx, menu ….",
@@ -247,7 +239,6 @@ const FR: Strings = Strings {
     website: "Site web",
     notes: "Notes de version",
     set_default: "Définir par défaut",
-    is_default: "Par défaut ✓",
     opening: "Ouverture…",
     default_explain: "Faire de {app} votre appli par défaut\n\nWindows vous demande de le confirmer. Dans la page qui s'ouvre, cliquez sur Définir par défaut, en haut. Sur les versions plus anciennes de Windows, choisissez {app} pour chaque type de fichier.",
     continue_: "Continuer",

@@ -15,7 +15,7 @@ Plume Snap captures the screen. A key freezes every screen at once; an area is d
 | the frozen screen: choosing, moving, keys, magnifier | `src/stage/mod.rs` (`Stage`), `src/stage/over.rs` (`open`) | [frozen screen](internals-frozen-screen.md) |
 | the drawing tools, undo, blur | `src/board/` (`Board`, `model::Shape`, `render`), `src/redact.rs` | [frozen screen](internals-frozen-screen.md) |
 | the two bars | `src/board/bars.rs` (`place`, `Bars`) | [frozen screen](internals-frozen-screen.md) |
-| what is captured, monitors, windows | `src/screen.rs` | [frozen screen](internals-frozen-screen.md) |
+| what is captured, monitors, windows | `src/screen.rs`, `src/light.rs` (HDR) | [frozen screen](internals-frozen-screen.md) |
 | what happens after a button | `src/ui/flow.rs` (`did`, `press`, `hear`) | [architecture](architecture.md) |
 | video, sound | `src/record/` | [recording](internals-recording.md) |
 | sharing | `src/share/` (`share-server/` is the server) | [sharing](internals-sharing.md) |

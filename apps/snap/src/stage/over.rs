@@ -106,7 +106,7 @@ pub fn open(gfx: &Rc<Gfx>, o: Open) -> bool {
             .map(|m| {
                 s.spawn(move || {
                     sys::go_first();
-                    screen::grab(m.rect, o.pointer)
+                    screen::grab(m, o.pointer)
                 })
             })
             .collect();
@@ -165,6 +165,14 @@ pub fn open(gfx: &Rc<Gfx>, o: Open) -> bool {
         return false;
     }
     live.borrow_mut().windows = made.clone();
+    // (a screen changed while they were being made: whoever closed the frozen screen then had no window to close, and
+    // these would stay over everything)
+    if !LIVE.with(|l| l.borrow().as_ref().is_some_and(|l| Rc::ptr_eq(l, &live))) {
+        for w in made {
+            w.close();
+        }
+        return true;
+    }
     let ready = ms();
     for w in &made {
         unsafe {
@@ -234,6 +242,9 @@ impl Handler for Over {
         let theme = l.theme.clone();
         c.skin(&theme);
         l.stage.paint(c, &v, &mut self.shown, &theme);
+        if l.stage.recording {
+            crate::record::get_ready();
+        }
     }
 
     fn event(&mut self, ev: Event, cx: &mut Cx) {

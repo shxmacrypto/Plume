@@ -297,7 +297,7 @@ fn state(app: &mut App) -> Value {
         "sel": app.sel,
         "menu": app.menu.as_ref().map(|m| m.lines.iter().map(|l| l.as_ref().map(|l| l.label.clone())).collect::<Vec<_>>()),
         "toast": app.toast.as_ref().map(|t| t.0.clone()),
-        "recording": app.going.as_ref().map(|g| json!({ "secs": g.ctl.seconds(), "paused": g.ctl.paused() })),
+        "recording": app.going.as_ref().map(|g| json!({ "secs": g.ctl.seconds(), "paused": g.ctl.paused(), "memory": g.ctl.memory.load(std::sync::atomic::Ordering::Relaxed) })),
         "scroll": app.scroll, "content_h": app.content_h, "view_h": app.view_h,
         "typing_key": app.typing_key, "keys_on": app.keys_on,
     })

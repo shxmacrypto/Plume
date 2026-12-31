@@ -21,7 +21,8 @@ Window mark `PlumeClipboardWindow`; texts `open`, `panel`, `quit` via `plume_ui:
 |---|---|
 | clipboard notices | `AddClipboardFormatListener`, `WM_CLIPBOARDUPDATE` |
 | read/write | `OpenClipboard`, `GetClipboardData`, `SetClipboardData`, `GetClipboardSequenceNumber`, `GetClipboardOwner` |
-| owner exe | `QueryFullProcessImageNameW` |
+| owner exe | `QueryFullProcessImageNameW`; `CreateToolhelp32Snapshot` for the app that started a WebView2 |
+| site of a web page | the formats `Chromium internal source URL`, `text/x-moz-url-priv`, `SourceURL` of `HTML Format` (read only) |
 | shortcut | `RegisterHotKey` id 1 |
 | paste | `SendInput` (Ctrl+V), `SetForegroundWindow` |
 | caret position | `GetGUIThreadInfo` |
@@ -59,16 +60,18 @@ JSON lines on `127.0.0.1:<PLUME_CLIPBOARD_TEST_PORT>`; `"win":"panel"` routes to
 
 | `cmd` | Window | Fields / effect |
 |---|---|---|
-| `state` | main | page, query, rows, items (id, kind, preview, pin, app, count, html, secret, shown), dialog, snippets, settings, autostart, hotkey, hotkey_ok, edit_for, draft, capturing, toast, dark, visible, hwnd, panel_hwnd, dir, dirty, content_h, scroll, log |
+| `state` | main | page, query, rows, items (id, kind, preview, pin, app, site, count, html, secret, shown), dialog, menu (its lines), menu_at, only, banner, typing, days (the titles), used, snippets, settings, autostart, hotkey, hotkey_ok, edit_for, draft, capturing, toast, dark, visible, hwnd, panel_hwnd, dir, dirty, content_h, scroll, log |
 | `state` | panel | panel state |
 | `ui_lang` | main | language in use |
 | `hits`, `click`, `rclick`, `press`, `release` | both | hit list; click by Debug name; `press`/`release` hold and let go (the eye) |
 | `type`, `key` | both | text into the open field / panel query; a key with `ctrl`, `shift` |
 | `open` | panel | open at `x`,`y` with `target` |
 | `open_panel` | main | same from the main window |
-| `add` | main | `kind` text/link/image/files, `text`, `html`, `files`, `w`, `h`, `hue`, `app`, `ago` (backdate) |
+| `add` | main | `kind` text/link/image/files, `text`, `html`, `files`, `w`, `h`, `hue`, `app`, `site`, `ago` (backdate) |
+| `fill` | main | `n` texts at once, to measure a long history |
+| `shot` | both | `file`: a .bmp of the window, taken where it is drawn (nothing on the screen is needed) |
 | `snippet`, `pin` | main | |
-| `capture` | main | `text`, `app`, `private`: the real keep/skip decision without the clipboard; answers `kept` |
+| `capture` | main | `text`, `app`, `site`, `private`: the real keep/skip decision without the clipboard; answers `kept` |
 | `capture_image` | main | a generated DIB through the real picture path |
 | `roundtrip` | main | saves the real clipboard, writes item `id` (private), reads it back, restores and compares (`same_as_before`) |
 | `set` | main | one setting by key |

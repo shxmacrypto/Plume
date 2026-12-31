@@ -10,8 +10,11 @@ Read this before changing anything that lists or removes files.
 - **Links and junctions are never followed**: by the scan (`LINK`), by `size_of`, by `empty_tree`, by removal.
 - **The last copy of a duplicate group always stays** (`duplicates_to_remove`), even if all were ticked.
 - **An old download changed since it was listed stays** (`download_unchanged`: size and newest date).
+- **A folder something works in stays whole** (`in_use`, in `remove`): never half of the files of a running program.
+- **The rights may be another account's** (`Places::other`): nothing of a profile nor of a Recycle Bin is touched then.
+- **Every date of a suggestion comes from `last_touched`**, at the listing and just before the removal: both must read the same thing.
 - **A large file rewritten since the scan stays** (`unchanged`: size and modified time).
-- **A temporary file touched in the last 24 hours stays**, and one written in since the measure too (`temp_measure`).
+- **A temporary file touched in the last 24 hours stays**, and one written in since the measure too.
 - **What is sent from the map goes to the Recycle Bin or stays** (`to_bin`): never deleted for good.
 - **The Recycle Bin is emptied before anything is sent there** (`to_clean` puts it first).
 - **A browser that runs keeps its cache**: read at the measure (`blocked`) and again at the cleanup (`clean`).

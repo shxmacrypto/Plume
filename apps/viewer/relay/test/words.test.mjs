@@ -38,7 +38,7 @@ if (W) {
   // every key the page uses exists
   const used = new Set([
     ...[...viewer.matchAll(/\bt\('(\w+)'/g)].map((m) => m[1]),
-    ...[...viewer.matchAll(/'(c_\w+)'/g)].map((m) => m[1]),
+    ...[...viewer.matchAll(/'([cf]_\w+)'/g)].map((m) => m[1]),
     ...[...html.matchAll(/data-i(?:-title|-aria|-hint)?="(\w+)"/g)].map((m) => m[1]),
   ]);
   const unknown = [...used].filter((k) => !(k in WORDS.en));

@@ -154,6 +154,7 @@ impl App {
                             Act::Export => (Some(&icons::EXPORT), "Ctrl+E"),
                             Act::Place => (Some(&icons::IMAGE), ""),
                             Act::CanvasSize => (Some(&icons::CROP), ""),
+                            Act::Turn(right) => (Some(if *right { &icons::TURN_RIGHT } else { &icons::TURN_LEFT }), if *right { "R" } else { "Shift+R" }),
                             Act::Shortcuts => (Some(&icons::KEYBOARD), "F1"),
                             Act::Settings => (Some(&plume_ui::icons::GEAR), ""),
                             _ => (None, ""),
@@ -429,7 +430,7 @@ impl App {
                 );
             }
             Dialog::Shortcuts => {
-                let list: [(&str, &str); 31] = [
+                let list: [(&str, &str); 32] = [
                     ("V", "Move and transform"),
                     ("M / L", "Select / Lasso"),
                     ("C", "Crop and straighten"),
@@ -444,6 +445,7 @@ impl App {
                     ("H / Space", "Hand"),
                     ("[ ]", "Brush smaller / bigger"),
                     ("X", "Swap the two colours"),
+                    ("R", "Turn right (Shift: left)"),
                     ("Ctrl+Z", "Undo"),
                     ("Ctrl+Y", "Redo"),
                     ("Ctrl+S", "Save the project"),

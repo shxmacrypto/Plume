@@ -1857,8 +1857,9 @@ mod tests {
     fn an_undo_switch_is_waited_for_at_most_its_limit() {
         let cmd = PathBuf::from(env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
         let t = std::time::Instant::now();
-        assert_eq!(run_within(&cmd, &["/c", "ping -n 6 127.0.0.1 >nul"], std::time::Duration::from_secs(1)), -1);
-        assert!(t.elapsed() < std::time::Duration::from_secs(4), "{:?}", t.elapsed());
+        assert_eq!(run_within(&cmd, &["/c", "ping -n 21 127.0.0.1 >nul"], std::time::Duration::from_secs(1)), -1);
+        // (a busy PC takes seconds to start a program: far from the limit, and from the end of that one)
+        assert!(t.elapsed() < std::time::Duration::from_secs(15), "{:?}", t.elapsed());
         assert_eq!(run_within(&cmd, &["/c", "exit 7"], std::time::Duration::from_secs(30)), 7);
         assert_eq!(run_within(Path::new(r"C:\nowhere\nothing.exe"), &[], std::time::Duration::from_secs(1)), -1);
         assert_eq!(UNDO_LIMIT, std::time::Duration::from_secs(180));

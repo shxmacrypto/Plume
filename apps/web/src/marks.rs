@@ -14,18 +14,8 @@ pub fn address(typed: &str) -> Option<String> {
     if s.is_empty() || s.len() > URL_MAX || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return None;
     }
-    if let Some((scheme, rest)) = s.split_once("://") {
-        let ok = !rest.is_empty()
-            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b));
-        return ok.then(|| s.to_string());
-    }
-    if s.starts_with("about:") || s.starts_with("file:") {
-        return Some(s.to_string());
-    }
     // the same rules as the address bar; what it would search for is not an address
-    let u = to_url(s, "?");
-    (!u.starts_with('?')).then_some(u)
+    super::address::typed(s)
 }
 
 fn name_of(typed: &str, url: &str) -> String {

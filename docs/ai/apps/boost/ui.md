@@ -14,7 +14,7 @@ Read this when you add a control, a page or a dialog, or change painting, scroll
 
 `enum Hit` in `src/ui/mod.rs`. Each paint rebuilds `App.hits`; a click outside the part of a page in sight is not registered (test builds keep it, so that a script can click by name). A click is MouseDown + MouseUp on the same hit (`act`). The test hook clicks by `format!("{:?}", hit)`.
 Main groups: navigation (`Nav`), Tweaks (`Profile`, `Tick` = the switch, `Expand`, `Apply`, `Discard`, `UndoAll`), `Fold(id)` (a folded paragraph), Changes (`UndoTweak`, `ApplyAgain`, `SnapRestore`, `SnapOpen`, `BackupInstall`, `BackupWithout`), Overview (`Measure`, `StartProfile`), settings (`Choice(key, i)`, `Toggle(key)`, `LangOpen`, `LangShut`, `Lang`), Processor (`Choice("min_ac"...)` keys from `LIMIT_ROWS`, `CpuAttrib`), Graphics (`Card`, `KnobStep`, `Slider`, `FanMode`, `FanFixed`, `FanPoint`, `GpuTry`, `GpuStock`, `GpuDiscard`, `GpuTest`, `Profile*`, `Monitor`), dialogs (`ModalOk`, `ModalCancel`, `ModalSwitch`, `Inert` covering the page), `Toast`, `Scrollbar`.
-`Hit::Choice(key, i)` goes to the Processor page when `key` starts with `min_`, `max_`, `boost_`, `epp_` or `park_`; else to `settings_act` (`theme`).
+`Hit::Choice(key, i)` goes to the Processor page when `key` starts with `min_`, `max_`, `boost_`, `epp_` or `park_`, or is one of `MODE_ROWS` (`mode_ac`, `mode_dc`: the power mode); else to `settings_act` (`theme`).
 
 ## Scrolling and dragging
 

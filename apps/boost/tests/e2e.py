@@ -2,9 +2,9 @@
 
     python apps/boost/tests/e2e.py <plume-boost.exe built with --features test-hook> [folder for the pictures] [part]
 
-Parts: changes (with the graphics card), looks, slow, undo (snapshots and --undo-all when something goes wrong), gpu (the crash guard, the stability test, profiles, a minimized
+Parts: changes (with the graphics card), looks, slow, power (Windows 11's power mode), undo (snapshots and --undo-all when something goes wrong), gpu (the crash guard, the stability test, profiles, a minimized
 window); all of them, one after the other, when none is given. Each has its own port, so they can run at the same time.
-A test build changes nothing on this PC. Ports 9532 to 9536. Its files are in %TEMP%\\plume-next\\boost and go away at the
+A test build changes nothing on this PC. Ports 9532 to 9537. Its files are in %TEMP%\\plume-next\\boost and go away at the
 end; only the windows it started are closed, by PID."""
 import ctypes
 import ctypes.wintypes as wt
@@ -20,7 +20,7 @@ import time
 sys.stdout.reconfigure(encoding="utf-8")
 EXE = os.path.abspath(sys.argv[1])
 SHOTS = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
-PARTS = ["changes", "looks", "slow", "undo", "gpu"]
+PARTS = ["changes", "looks", "slow", "undo", "gpu", "power"]
 PART = sys.argv[3] if len(sys.argv) > 3 else None
 PORT = 9532 + (PARTS.index(PART) if PART else 0)
 ROOT = os.path.join(tempfile.gettempdir(), "plume-next", "boost")
@@ -271,7 +271,7 @@ def slow():
     ok("nothing is looked at before the page is opened", app()["report"] is None and not app()["checking"])
     app.cmd("go", page="slow")
     s = app.wait(lambda s: s["report"])
-    ok("a good PC is said good", s["report"]["found"] == [] and s["report"]["fine"] == 10 and s["report"]["unread"] == 2, s["report"])
+    ok("a good PC is said good", s["report"]["found"] == [] and s["report"]["fine"] == 11 and s["report"]["unread"] == 2, s["report"])
     app.shot("slow-good-dark")
     before = app.pc()["writes"]
 
@@ -282,19 +282,28 @@ def slow():
         app.click("CheckAgain")
         return app.wait(lambda s: not s["checking"] and pred(s["report"]))
     s = again("brakes", lambda r: r["found"])
-    ok("everything against it is found", len(s["report"]["found"]) == 17 and len(s["report"]["know"]) == 2, s["report"])
+    ok("everything against it is found", len(s["report"]["found"]) == 19 and len(s["report"]["know"]) == 3, s["report"])
     ok("the fast cores held at 99 % are seen", "Capped { max: 99 }" in s["report"]["found"], s["report"]["found"])
     app.shot("slow-bad-1-dark")
     app.click("BrakeSource(false, 0)")
     notes = app()["notes"]
     ok("a source opens its own page", notes[-1].startswith("open https://www.computerbase.de/"), notes[-1])
-    app.click("BrakeGo(%d)" % next(i for i, b in enumerate(s["report"]["found"]) if b.startswith("Hog")))
+    app.click("BrakeGo(false, %d)" % next(i for i, b in enumerate(s["report"]["found"]) if b.startswith("Hog")))
     ok("a busy program leads to Task Manager", app()["notes"][-1] == "open taskmgr.exe", app()["notes"][-1])
-    app.click("BrakeGo(%d)" % s["report"]["found"].index("NoTurbo"))
+    app.click("BrakeGo(false, %d)" % s["report"]["found"].index("NoTurbo"))
     ok("the turbo leads to the Processor page", app()["page"] == "cpu", app()["page"])
     app.shot("slow-cpu-dark")
+    app.cmd("go", page="slow")
+    app.click("BrakeGo(false, %d)" % s["report"]["found"].index("EnergySaver"))
+    ok("the energy saver leads to Windows' power settings", app()["notes"][-1] == "open ms-settings:powersleep", app()["notes"][-1])
+    app.click("BrakeGo(false, %d)" % s["report"]["found"].index("SavingMode"))
+    ok("the power mode leads to the Processor page", app()["page"] == "cpu", app()["page"])
     ok("looking changes nothing", app.pc()["writes"] == before, app.pc()["writes"])
     app.cmd("go", page="slow")
+    app.cmd("scroll", y=99999)
+    time.sleep(0.4)
+    app.click("BrakeGo(true, %d)" % next(i for i, b in enumerate(s["report"]["know"]) if b.startswith("Startup")))
+    ok("what starts with Windows leads to Windows' own list", app()["notes"][-1] == "open ms-settings:startupapps", app()["notes"][-1])
     s = again("blind", lambda r: r["unread"])
     ok("what could not be read is said, not called fine", s["report"]["unread"] == 9, s["report"])
     app.shot("slow-blind-dark")
@@ -311,6 +320,79 @@ def slow():
                 break
             app.cmd("scroll", y=i * 480)
             app.shot("slow-%s-%s-%02d" % (lang, theme, i))
+        app.close()
+
+
+EFFICIENCY, BALANCED, PERFORMANCE = "961cc777-2547-4f9d-8174-7d86181b8a7a", "00000000-0000-0000-0000-000000000000", "ded574b5-45a0-4f42-8737-46345c09c238"
+HIGH_PLAN = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+
+
+def power():
+    """Windows 11's power mode, on the Processor page."""
+    fake = os.path.join(DIR, "pc-power")
+    app = App(admin=False, fake=fake)
+    app.cmd("go", page="cpu")
+    s = app()
+    ok("the power mode is read", s["modes"] == [BALANCED, BALANCED] and s["plan_has_modes"], [s["modes"], s["plan_has_modes"]])
+    app.shot("power-dark")
+    app.click('Choice("mode_ac", 2)')
+    s = app.wait(lambda s: s["modes"][0] == PERFORMANCE and not s["busy"])
+    ok("a choice applies at once, without administrator rights", s["modes"] == [PERFORMANCE, BALANCED] == app.pc()["modes"] and not s["modal"], [s["modes"], s["modal"], s["toast"]])
+    ok("a snapshot was taken first", len(s["snapshots"]) == 1 and s["snapshots"][0]["why"] == "Processor", s["snapshots"])
+    writes = app.pc()["writes"]
+    app.click('Choice("mode_ac", 2)')
+    time.sleep(1)
+    ok("the same choice again does nothing", app.pc()["writes"] == writes)
+    app.click('Choice("mode_ac", 0)')
+    app.wait(lambda s: s["modes"][0] == EFFICIENCY and not s["busy"])
+    app.cmd("scroll", y=99999)
+    app.click('Choice("mode_dc", 0)')
+    s = app.wait(lambda s: s["modes"] == [EFFICIENCY, EFFICIENCY] and not s["busy"])
+    ok("on battery it has its own", s["modes"] == [EFFICIENCY, EFFICIENCY] and s["log_entries"] == 2, [s["modes"], s["log_entries"]])
+    app.cmd("go", page="changes")
+    app.shot("power-changes-dark")
+    app.close()
+    app = App(admin=False, fake=fake)
+    app.cmd("go", page="changes")
+    app.click("UndoTweak(0)")
+    s = app.wait(lambda s: s["modal"] or not s["changed"], 5)
+    if s["modal"]:
+        app.click("ModalOk")
+    s = app.wait(lambda s: not s["changed"] and not s["busy"])
+    ok("after a restart, one Undo puts both back", s["modes"] == [BALANCED, BALANCED] and not s["log_entries"], [s["modes"], s["toast"]])
+
+    # ---- the snapshot of before the last change (performance was on, plugged in, before efficiency) ----
+    app.free()
+    app.cmd("scroll", y=99999)
+    time.sleep(0.4)
+    app.click("SnapRestore(0)")
+    s = app.wait(lambda s: s["modal"], 5)
+    ok("a snapshot offers it", "power mode (plugged in)" in (s["modal"] or ""), [s["modal"], s["toast"]])
+    app.shot("power-restore-dark")
+    app.click("ModalOk")
+    s = app.wait(lambda s: s["modes"][0] == EFFICIENCY and not s["busy"])
+    ok("and puts it back", s["modes"] == [EFFICIENCY, BALANCED], [s["modes"], s["toast"]])
+    app.close()
+
+    # ---- a plan without it, then a Windows without it ----
+    p = os.path.join(fake, "fake_system.json")
+    pc = json.load(open(p, encoding="utf-8"))
+    pc["active"] = HIGH_PLAN
+    json.dump(pc, open(p, "w", encoding="utf-8"))
+    app = App(fake=fake)
+    app.cmd("go", page="cpu")
+    app.cmd("repaint")
+    time.sleep(0.4)
+    ok("High performance does not use it: no choice, and it is said", not app()["plan_has_modes"] and "error" in app.click('Choice("mode_ac", 1)'))
+    app.shot("power-other-plan-dark")
+    app.cmd("event", what="no_modes")
+    s = app.wait(lambda s: s["modes"] == [None, None], 10)
+    ok("Windows 10: nothing of it", s["modes"] == [None, None] and "error" in app.click('Choice("mode_ac", 1)'), s["modes"])
+    ok("it closes", app.close() == 0)
+    for lang, theme in (("fr", "light"), ("de", "dark"), ("ja", "light")):
+        app = App(lang, theme, fake=os.path.join(DIR, "pc-power-" + lang))
+        app.cmd("go", page="cpu")
+        app.shot("power-%s-%s" % (lang, theme))
         app.close()
 
 

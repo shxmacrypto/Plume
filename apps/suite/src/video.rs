@@ -9,7 +9,13 @@
 //! The file reaches the engine only after its MP4 frame was checked (news.rs); the engine decodes it on its own
 //! threads, the window only copies finished frames.
 
-use std::{ffi::c_void, path::Path, sync::OnceLock};
+use std::{
+    cell::Cell,
+    ffi::c_void,
+    path::Path,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 use windows::{
     Win32::{
         Foundation::{E_NOINTERFACE, E_POINTER, RECT, S_OK},
@@ -105,6 +111,29 @@ pub struct Player {
     last_pts: i64,
     /// A frame arrived since the window last took it.
     pub fresh: bool,
+    owed: Cell<Option<Owed>>,
+}
+
+/// Another time was asked for, and its picture has not come.
+#[derive(Clone, Copy)]
+struct Owed {
+    /// The time asked for, in seconds.
+    at: f64,
+    /// Not waited for after this.
+    until: Instant,
+    /// When it may be claimed (again), and how many times.
+    next: Instant,
+    left: u8,
+}
+
+/// A picture this near the time asked for is the one of it (a claim may be a few pictures further).
+const NEAR: f64 = 0.15;
+
+impl Owed {
+    /// The picture of `pts` (ticks of 100 ns) is the one asked for, not a late one of a time asked for before it.
+    fn paid_by(&self, pts: i64) -> bool {
+        (pts as f64 / 1e7 - self.at).abs() < NEAR
+    }
 }
 
 impl Player {
@@ -131,7 +160,7 @@ impl Player {
             engine.SetAutoPlay(false).ok()?;
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
             let ex = engine.cast::<IMFMediaEngineEx>().ok();
-            let player = Player { engine, ex, wic, target: None, w: 0, h: 0, last_pts: -1, fresh: false };
+            let player = Player { engine, ex, wic, target: None, w: 0, h: 0, last_pts: -1, fresh: false, owed: Cell::new(None) };
             player.engine.SetSource(&BSTR::from(path.to_string_lossy().as_ref())).ok()?;
             Some(player)
         }
@@ -199,6 +228,8 @@ impl Player {
 
     pub fn seek(&self, t: f64) {
         let t = t.clamp(0.0, self.duration().max(0.0));
+        let now = Instant::now();
+        self.owed.set(Some(Owed { at: t, until: now + Duration::from_secs(20), next: now, left: 4 }));
         unsafe {
             match &self.ex {
                 Some(ex) => {
@@ -207,6 +238,28 @@ impl Player {
                 None => {
                     let _ = self.engine.SetCurrentTime(t);
                 }
+            }
+        }
+    }
+
+    /// Paused, and the picture of the time asked for has not come: the window goes on asking for it.
+    pub fn owing(&self) -> bool {
+        self.owed.get().is_some_and(|o| Instant::now() < o.until) && self.paused()
+    }
+
+    /// In pause, the engine sometimes says it is at the time asked for before the picture is decoded (a slow processor),
+    /// and then never gives it, even asked for the same time again. A step gives that very picture (as Plume Media does it),
+    /// once decoded: seconds later on such a processor. Asked again only much later: each step more is one picture further.
+    fn claim(&self) {
+        let Some(o) = self.owed.get().filter(|o| o.left > 0 && o.next <= Instant::now()) else { return };
+        unsafe {
+            if let Some(ex) = &self.ex
+                && self.paused()
+                && !self.engine.IsSeeking().as_bool()
+                && self.has_video()
+            {
+                let _ = ex.FrameStep(true);
+                self.owed.set(Some(Owed { next: Instant::now() + Duration::from_secs(3), left: o.left - 1, ..o }));
             }
         }
     }
@@ -228,7 +281,16 @@ impl Player {
     pub fn tick(&mut self) -> bool {
         unsafe {
             let Ok(pts) = self.engine.OnVideoStreamTick() else { return false };
-            if pts == self.last_pts || pts < 0 {
+            if pts < 0 {
+                self.claim();
+                return false;
+            }
+            // (still on its way to another time, or the late picture of a time a drag passed by: a picture of before)
+            let there = !self.engine.IsSeeking().as_bool() && (!self.paused() || self.owed.get().is_none_or(|o| o.paid_by(pts)));
+            if pts == self.last_pts {
+                if there {
+                    self.owed.set(None);
+                }
                 return false;
             }
             let (w, h) = self.size();
@@ -247,6 +309,9 @@ impl Player {
             }
             self.last_pts = pts;
             self.fresh = true;
+            if there {
+                self.owed.set(None);
+            }
             true
         }
     }

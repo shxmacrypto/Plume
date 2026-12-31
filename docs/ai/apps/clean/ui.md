@@ -8,12 +8,12 @@ Sidebar with the pages (Drives, Map, Cleanup, Settings) and the drives' free spa
 
 ## Hits (`enum Hit`, `src/ui/mod.rs`)
 
-Navigation `Tab(View)`; Drives `ScanDrive(i)`, `ScanFolder`, `OpenMap`; Map `Up`, `Crumb(id)`, `Block(id)`, `Row(i)`, `Mode(ListMode)`, `Sort(Order)`, `Explorer`, `Fex`, `Rescan`, `CancelScan`; Cleanup `Tick(i)`, `Review(i)`, `FindDupes`, `CancelDupes`, `Elevate`, `Refresh`, `Clean`, `GoScan`, `DismissResult`, `TickSafe`, `EmptyBin`; review `ReviewRow(k)`, `ReviewAll(bool)`, `KeepOldest`, `ReviewDone`; settings `Choice(key, i)` (`theme`, `lang`, `old_days`, `large_mb`, `dup_mb`), `Toggle("recycle")`, `LangMenu`; shared `MenuItem(i)`, `ModalOk`, `ModalCancel`, `Toast`, `Bar(which)` (scroll bars). A click = press and release on the same hit (`act`).
+Navigation `Tab(View)`; Drives `ScanDrive(i)`, `ScanFolder`, `OpenMap`; Map `Up`, `Crumb(id)`, `Block(id)`, `Row(i)`, `Mode(ListMode)`, `Sort(Order)`, `Explorer`, `Fex`, `Rescan`, `CancelScan`; Cleanup `Tick(i)`, `Review(i)`, `FindDupes`, `CancelDupes`, `Elevate`, `Refresh`, `Clean`, `GoScan`, `DismissResult`, `TickSafe`, `EmptyBin`; review `ReviewRow(k)`, `ReviewAll(bool)`, `KeepOldest`, `ReviewDone`; settings `Choice(key, i)` (`theme`, `lang`, `old_days`, `large_mb`, `dup_mb`), `Toggle("recycle")`, `LangMenu`, `Again(i)` (never suggested); shared `MenuItem(i)`, `ModalOk`, `ModalCancel`, `Toast`, `Bar(which)` (scroll bars). A click = press and release on the same hit (`act`).
 
 ## Mouse
 
 - Double-click: `Row` of a folder enters it, of a file shows it in Explorer; `Block` of a file shows it in Explorer.
-- Right-click: `Row`/`Block` → `node_menu` (Open here / Open, Show in Explorer, Open in Plume FEx, Copy path, Send to the Recycle Bin…); `ReviewRow` → `item_menu` (Open, Show in Explorer, Copy path); elsewhere closes the menu.
+- Right-click: `Row`/`Block` → `node_menu` (Open here / Open, Show in Explorer, Open in Plume FEx, Copy path, Never suggest it or Suggest again, Send to the Recycle Bin…); `ReviewRow` → `item_menu` (Open, Show in Explorer, Copy path, Never suggest it, Never suggest its folder); elsewhere closes the menu.
 - Mouse back button: up one folder.
 - Wheel: 3 rows (120 px) per notch in the list under the mouse (review list, map list, cleanup cards).
 - A click outside an open menu only closes it.
@@ -31,13 +31,13 @@ Navigation `Tab(View)`; Drives `ScanDrive(i)`, `ScanFolder`, `OpenMap`; Map `Up`
 | Enter | Map: enters the folder chosen, shows a file in Explorer |
 | Del | Map: sends the row chosen to the Recycle Bin (asks first) |
 | Space, Enter | review: tick the current row |
-| Menu key | Map: the menu of the row chosen |
+| Menu key | Map, review: the menu of the row chosen |
 | Ctrl+1 / 2 / 3 | Drives / Map / Cleanup |
 | Ctrl+, | Settings |
 
 ## Menus and dialogs
 
-`Menu { x, y, items: Vec<(label, MenuAct)>, checked, hi }`; `MenuAct`: `Enter`, `Open`, `Explorer`, `Fex`, `Copy`, `Bin(node)`, `Lang(code)`. Language menu opens under its button with the current choice ticked.
+`Menu { x, y, items: Vec<(label, MenuAct)>, checked, hi }`; `MenuAct`: `Enter`, `Open`, `Explorer`, `Fex`, `Copy`, `Never(path)`, `Again(path)`, `Bin(node)`, `Lang(code)`. Language menu opens under its button with the current choice ticked.
 `Modal::Confirm` ("Clean now?", `confirm_lines`, button "Clean") `Modal::Elevate` ("Restart as administrator?", button "Restart") and `Modal::Bin(Chosen)` ("Send to the Recycle Bin?", button "Send"); lines wrap rather than being cut. Under a dialog, the page does not answer.
 
 ## Toast

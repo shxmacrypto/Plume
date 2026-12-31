@@ -8,6 +8,51 @@
    "fr": "Accueil"
   },
   {
+   "id": 680,
+   "en": "Change the shape",
+   "fr": "Changer de forme"
+  },
+  {
+   "id": 681,
+   "en": "Back to Plume Music",
+   "fr": "Revenir à Plume Music"
+  },
+  {
+   "id": 682,
+   "en": "Strip",
+   "fr": "Bandeau"
+  },
+  {
+   "id": 683,
+   "en": "Card",
+   "fr": "Carte"
+  },
+  {
+   "id": 684,
+   "en": "Big cover",
+   "fr": "Grande pochette"
+  },
+  {
+   "id": 685,
+   "en": "Show the line being sung",
+   "fr": "Afficher la ligne chantée"
+  },
+  {
+   "id": 686,
+   "en": "Close the mini player",
+   "fr": "Fermer le mini-lecteur"
+  },
+  {
+   "id": 687,
+   "en": "Shape of the song in the seek bar",
+   "fr": "Forme du titre dans la barre de lecture"
+  },
+  {
+   "id": 688,
+   "en": "The bar shows where the song is quiet and where it is loud. Worked out on this PC the first time a song plays.",
+   "fr": "La barre montre où le titre est calme et où il est fort. Calculée sur ce PC à la première écoute d'un titre."
+  },
+  {
    "id": 672,
    "en": "This link is not from Spotify, Apple Music, Deezer, SoundCloud or YouTube.",
    "fr": "Ce lien ne vient pas de Spotify, Apple Music, Deezer, SoundCloud ou YouTube."
@@ -708,11 +753,6 @@
    "fr": "Ajoutés récemment"
   },
   {
-   "id": 36,
-   "en": "Your playlists",
-   "fr": "Vos playlists"
-  },
-  {
    "id": 37,
    "en": "Made for you",
    "fr": "Pour vous"
@@ -1153,11 +1193,6 @@
    "fr": "Impossible de lire ce titre : {s}"
   },
   {
-   "id": 112,
-   "en": "Could not find this song.",
-   "fr": "Titre introuvable."
-  },
-  {
    "id": 113,
    "en": "Added to {s}",
    "fr": "Ajouté à {s}"
@@ -1166,16 +1201,6 @@
    "id": 114,
    "en": "Added to the queue",
    "fr": "Ajouté à la file"
-  },
-  {
-   "id": 115,
-   "en": "Saved to Downloads",
-   "fr": "Enregistré dans Téléchargements"
-  },
-  {
-   "id": 116,
-   "en": "Playlist created",
-   "fr": "Playlist créée"
   },
   {
    "id": 117,
@@ -1318,11 +1343,6 @@
    "fr": "Égaliseur"
   },
   {
-   "id": 144,
-   "en": "Preset",
-   "fr": "Préréglage"
-  },
-  {
    "id": 145,
    "en": "Preamp",
    "fr": "Préampli"
@@ -1373,11 +1393,6 @@
    "fr": "Réanalyser"
   },
   {
-   "id": 155,
-   "en": "Cache for streamed songs",
-   "fr": "Cache des titres écoutés"
-  },
-  {
    "id": 156,
    "en": "Clear",
    "fr": "Vider"
@@ -1421,6 +1436,26 @@
    "id": 576,
    "en": "The downloaded file is not the expected one, so nothing was installed",
    "fr": "Le fichier téléchargé n'est pas celui attendu : rien n'a été installé"
+  },
+  {
+   "id": 689,
+   "en": "YouTube refuses to give songs right now. Press Play to try again in a few minutes.",
+   "fr": "YouTube refuse de donner les titres pour le moment. Appuyez sur Lecture pour réessayer dans quelques minutes."
+  },
+  {
+   "id": 690,
+   "en": "YouTube gives it only to signed-in adults",
+   "fr": "YouTube ne le donne qu'aux adultes connectés"
+  },
+  {
+   "id": 691,
+   "en": "YouTube does not give it in your country",
+   "fr": "YouTube ne le donne pas dans votre pays"
+  },
+  {
+   "id": 692,
+   "en": "YouTube does not give it any more",
+   "fr": "YouTube ne le donne plus"
   },
   {
    "id": 577,
@@ -1483,16 +1518,6 @@
    "fr": "Explicite"
   },
   {
-   "id": 175,
-   "en": "Matching…",
-   "fr": "Correspondance…"
-  },
-  {
-   "id": 176,
-   "en": "Not found on YouTube Music",
-   "fr": "Introuvable sur YouTube Music"
-  },
-  {
    "id": 177,
    "en": "Volume",
    "fr": "Volume"
@@ -1515,7 +1540,7 @@
   {
    "id": 181,
    "en": "Mini player",
-   "fr": "Mini lecteur"
+   "fr": "Mini-lecteur"
   },
   {
    "id": 182,
@@ -1961,6 +1986,746 @@
    "id": 270,
    "en": "Draws the sound that plays, in the colors of the cover.",
    "fr": "Dessine le son joué, dans les couleurs de la pochette."
+  },
+  {
+   "id": 693,
+   "en": "Accounts",
+   "fr": "Comptes"
+  },
+  {
+   "id": 694,
+   "en": "Accounts and imports",
+   "fr": "Comptes et importations"
+  },
+  {
+   "id": 695,
+   "en": "Show all",
+   "fr": "Tout afficher"
+  },
+  {
+   "id": 696,
+   "en": "Disconnect",
+   "fr": "Déconnecter"
+  },
+  {
+   "id": 697,
+   "en": "On Spotify's page, sign in, open “Account privacy” and go down to “Download your data”.",
+   "fr": "Sur la page de Spotify, connectez-vous, ouvrez « Confidentialité du compte » et descendez à « Télécharger vos données »."
+  },
+  {
+   "id": 698,
+   "en": "Tick “Account data” and ask for it. Spotify sends you an e-mail when the file is ready, often after a few days.",
+   "fr": "Cochez « Données du compte » et demandez-les. Spotify vous envoie un e-mail quand le fichier est prêt, souvent après quelques jours."
+  },
+  {
+   "id": 699,
+   "en": "Bring the .zip here as it is: liked songs, playlists, albums and followed artists are in it.",
+   "fr": "Apportez le .zip ici tel quel : il contient les titres likés, les playlists, les albums et les artistes suivis."
+  },
+  {
+   "id": 700,
+   "en": "Spotify: account privacy",
+   "fr": "Spotify : confidentialité du compte"
+  },
+  {
+   "id": 701,
+   "en": "Apple only lets the members of its paid developer program connect to a library. Your library comes with a file, a shared playlist with its link.",
+   "fr": "Apple ne laisse que les membres de son programme payant pour développeurs se connecter à une bibliothèque. Votre bibliothèque vient avec un fichier, une playlist partagée avec son lien."
+  },
+  {
+   "id": 702,
+   "en": "On a Mac, in the Music app: File > Library > Export Library. With iTunes on Windows: File > Library > Export Library.",
+   "fr": "Sur un Mac, dans l'app Musique : Fichier > Bibliothèque > Exporter la bibliothèque. Avec iTunes sur Windows : Fichier > Bibliothèque > Exporter la bibliothèque."
+  },
+  {
+   "id": 703,
+   "en": "Without a Mac or iTunes: on privacy.apple.com, “Request a copy of your data”, then “Apple Media Services information”. Apple prepares it in a few days.",
+   "fr": "Sans Mac ni iTunes : sur privacy.apple.com, « Demander une copie de vos données », puis « Informations sur les services multimédias Apple ». Apple la prépare en quelques jours."
+  },
+  {
+   "id": 704,
+   "en": "Bring the Library.xml file or the .zip here as it is.",
+   "fr": "Apportez ici le fichier Library.xml ou le .zip tel quel."
+  },
+  {
+   "id": 705,
+   "en": "Apple: your data",
+   "fr": "Apple : vos données"
+  },
+  {
+   "id": 706,
+   "en": "Google has no open connection for the library of YouTube Music. Google Takeout gives it as a file, and a public playlist comes with its link.",
+   "fr": "Google n'ouvre pas de connexion à la bibliothèque de YouTube Music. Google Takeout la donne en fichier, et une playlist publique vient avec son lien."
+  },
+  {
+   "id": 707,
+   "en": "On Google Takeout, press “Deselect all”, then tick only “YouTube and YouTube Music”.",
+   "fr": "Sur Google Takeout, appuyez sur « Tout désélectionner », puis cochez seulement « YouTube et YouTube Music »."
+  },
+  {
+   "id": 708,
+   "en": "In “All YouTube data included”, keep the playlists and the music library, then create the export. It is often ready the same day.",
+   "fr": "Dans « Toutes les données YouTube sont incluses », gardez les playlists et la bibliothèque musicale, puis créez l'exportation. Elle est souvent prête le jour même."
+  },
+  {
+   "id": 709,
+   "en": "Bring the .zip here as it is.",
+   "fr": "Apportez le .zip ici tel quel."
+  },
+  {
+   "id": 710,
+   "en": "Deezer does not accept new apps any more. Your favorites come with the file of your data, a public playlist with its link.",
+   "fr": "Deezer n'accepte plus de nouvelles apps. Vos favoris viennent avec le fichier de vos données, une playlist publique avec son lien."
+  },
+  {
+   "id": 711,
+   "en": "On deezer.com, open the settings of your account and ask for your personal data.",
+   "fr": "Sur deezer.com, ouvrez les paramètres de votre compte et demandez vos données personnelles."
+  },
+  {
+   "id": 712,
+   "en": "Bring the Excel file (.xlsx) here as it is.",
+   "fr": "Apportez le fichier Excel (.xlsx) ici tel quel."
+  },
+  {
+   "id": 713,
+   "en": "Deezer: your account",
+   "fr": "Deezer : votre compte"
+  },
+  {
+   "id": 714,
+   "en": "SoundCloud keeps its connection for paid artist accounts. A public playlist comes with its link.",
+   "fr": "SoundCloud réserve sa connexion aux comptes d'artiste payants. Une playlist publique vient avec son lien."
+  },
+  {
+   "id": 715,
+   "en": "TIDAL opens its accounts to the apps it has approved, and Plume Music is not one of them. A file made by a transfer service works.",
+   "fr": "TIDAL ouvre ses comptes aux apps qu'il a approuvées, et Plume Music n'en fait pas partie. Un fichier fait par un service de transfert fonctionne."
+  },
+  {
+   "id": 716,
+   "en": "Amazon opens its accounts to its partners only. A file made by a transfer service works.",
+   "fr": "Amazon n'ouvre ses comptes qu'à ses partenaires. Un fichier fait par un service de transfert fonctionne."
+  },
+  {
+   "id": 717,
+   "en": "Qobuz opens its accounts to its partners only. A file made by a transfer service works.",
+   "fr": "Qobuz n'ouvre ses comptes qu'à ses partenaires. Un fichier fait par un service de transfert fonctionne."
+  },
+  {
+   "id": 718,
+   "en": "Use a transfer service that can export to a file, such as Soundiiz or TuneMyMusic. They are other companies, with their own terms and prices.",
+   "fr": "Utilisez un service de transfert qui sait exporter en fichier, comme Soundiiz ou TuneMyMusic. Ce sont d'autres entreprises, avec leurs conditions et leurs prix."
+  },
+  {
+   "id": 719,
+   "en": "There, connect your account and export your songs or your playlists as CSV.",
+   "fr": "Là, connectez votre compte et exportez vos titres ou vos playlists en CSV."
+  },
+  {
+   "id": 720,
+   "en": "Bring the .csv file here.",
+   "fr": "Apportez le fichier .csv ici."
+  },
+  {
+   "id": 721,
+   "en": "today at {time}",
+   "fr": "aujourd'hui à {time}"
+  },
+  {
+   "id": 722,
+   "en": "yesterday at {time}",
+   "fr": "hier à {time}"
+  },
+  {
+   "id": 723,
+   "en": "{n} days ago",
+   "fr": "il y a {n} jours"
+  },
+  {
+   "id": 724,
+   "en": "{n} h",
+   "fr": "{n} h"
+  },
+  {
+   "id": 725,
+   "en": "A Client ID is 32 letters and digits. Copy it from the settings of your app on Spotify's page.",
+   "fr": "Un Client ID fait 32 lettres et chiffres. Copiez-le depuis les paramètres de votre app sur la page de Spotify."
+  },
+  {
+   "id": 726,
+   "en": "Connected to Spotify",
+   "fr": "Connecté à Spotify"
+  },
+  {
+   "id": 727,
+   "en": "This is not a ListenBrainz token. Copy it whole from the settings page of ListenBrainz.",
+   "fr": "Ce n'est pas un jeton ListenBrainz. Copiez-le en entier depuis la page des paramètres de ListenBrainz."
+  },
+  {
+   "id": 728,
+   "en": "Type your ListenBrainz user name.",
+   "fr": "Tapez votre nom d'utilisateur ListenBrainz."
+  },
+  {
+   "id": 729,
+   "en": "One playlist belongs to {service} itself and cannot be read by an app. Import it with its link.",
+   "fr": "Une playlist appartient à {service} et ne peut pas être lue par une app. Importez-la avec son lien."
+  },
+  {
+   "id": 730,
+   "en": "{n} playlists belong to {service} itself and cannot be read by an app. Import them with their links.",
+   "fr": "{n} playlists appartiennent à {service} et ne peuvent pas être lues par une app. Importez-les avec leurs liens."
+  },
+  {
+   "id": 731,
+   "en": "ListenBrainz does not know this token any more. Copy a new one from its settings page.",
+   "fr": "ListenBrainz ne connaît plus ce jeton. Copiez-en un nouveau depuis sa page des paramètres."
+  },
+  {
+   "id": 732,
+   "en": "Spotify ended the connection (it lasts 180 days at most). Connect again: your songs stay, and only what is new is added.",
+   "fr": "Spotify a mis fin à la connexion (elle dure 180 jours au plus). Connectez-vous de nouveau : vos titres restent, et seul le nouveau est ajouté."
+  },
+  {
+   "id": 733,
+   "en": "{service} asks to wait {time}. The rest comes by itself after that.",
+   "fr": "{service} demande d'attendre {time}. La suite vient toute seule après."
+  },
+  {
+   "id": 734,
+   "en": "Nothing was connected: the access was not allowed on Spotify's page.",
+   "fr": "Rien n'a été connecté : l'accès n'a pas été autorisé sur la page de Spotify."
+  },
+  {
+   "id": 735,
+   "en": "Spotify refused. The account that made the app needs Premium, and another account has to be added to the users of the app on Spotify's page.",
+   "fr": "Spotify a refusé. Le compte qui a créé l'app doit avoir Premium, et un autre compte doit être ajouté aux utilisateurs de l'app sur la page de Spotify."
+  },
+  {
+   "id": 736,
+   "en": "Spotify does not know this Client ID, or the address in step 3 is not in the settings of your app. Check both, then connect again.",
+   "fr": "Spotify ne connaît pas ce Client ID, ou l'adresse de l'étape 3 n'est pas dans les paramètres de votre app. Vérifiez les deux, puis connectez-vous de nouveau."
+  },
+  {
+   "id": 737,
+   "en": "{service} does not find this account.",
+   "fr": "{service} ne trouve pas ce compte."
+  },
+  {
+   "id": 738,
+   "en": "No answer came from the browser. Press Connect to try again.",
+   "fr": "Aucune réponse n'est venue du navigateur. Appuyez sur Connecter pour réessayer."
+  },
+  {
+   "id": 739,
+   "en": "{service} cannot be reached for now. What is already here stays, the rest is asked for again later.",
+   "fr": "{service} est injoignable pour le moment. Ce qui est déjà là reste, la suite sera redemandée plus tard."
+  },
+  {
+   "id": 740,
+   "en": "{service} is disconnected",
+   "fr": "{service} est déconnecté"
+  },
+  {
+   "id": 741,
+   "en": "Not found on YouTube Music: {s}",
+   "fr": "Introuvable sur YouTube Music : {s}"
+  },
+  {
+   "id": 742,
+   "en": "This song is still being looked for. Try again in a moment.",
+   "fr": "Ce titre est encore recherché. Réessayez dans un moment."
+  },
+  {
+   "id": 743,
+   "en": "Followed",
+   "fr": "Suivi"
+  },
+  {
+   "id": 744,
+   "en": "Opening the album…",
+   "fr": "Ouverture de l'album…"
+  },
+  {
+   "id": 745,
+   "en": "This file cannot be opened. It may be in use by another program.",
+   "fr": "Ce fichier ne peut pas être ouvert. Un autre programme l'utilise peut-être."
+  },
+  {
+   "id": 746,
+   "en": "There are no songs to read in this file. The services below say which file to bring.",
+   "fr": "Il n'y a pas de titres à lire dans ce fichier. Les services ci-dessous disent quel fichier apporter."
+  },
+  {
+   "id": 747,
+   "en": "1 song added",
+   "fr": "1 titre ajouté"
+  },
+  {
+   "id": 748,
+   "en": "{n} songs added",
+   "fr": "{n} titres ajoutés"
+  },
+  {
+   "id": 749,
+   "en": "1 playlist",
+   "fr": "1 playlist"
+  },
+  {
+   "id": 750,
+   "en": "{n} playlists",
+   "fr": "{n} playlists"
+  },
+  {
+   "id": 751,
+   "en": "1 play in the history",
+   "fr": "1 écoute dans l'historique"
+  },
+  {
+   "id": 752,
+   "en": "{n} plays in the history",
+   "fr": "{n} écoutes dans l'historique"
+  },
+  {
+   "id": 753,
+   "en": "This song plays from now on",
+   "fr": "Ce titre se lit désormais"
+  },
+  {
+   "id": 754,
+   "en": "Bring a file",
+   "fr": "Apporter un fichier"
+  },
+  {
+   "id": 755,
+   "en": "Bring your songs and playlists from another service. They join your library here and play in Plume Music.",
+   "fr": "Apportez vos titres et vos playlists d'un autre service. Ils rejoignent votre bibliothèque ici et se lisent dans Plume Music."
+  },
+  {
+   "id": 756,
+   "en": "Connect an account",
+   "fr": "Connecter un compte"
+  },
+  {
+   "id": 757,
+   "en": "Other services",
+   "fr": "Autres services"
+  },
+  {
+   "id": 758,
+   "en": "Plume Music asks a service for your songs only when you connect it or refresh it. Sign-ins are sealed by Windows for your account on this PC. Files are read on this PC and sent nowhere. Each song is then looked for on YouTube Music by its title and artist.",
+   "fr": "Plume Music ne demande vos titres à un service que lorsque vous le connectez ou l'actualisez. Les connexions sont scellées par Windows pour votre compte sur ce PC. Les fichiers sont lus sur ce PC et ne sont envoyés nulle part. Chaque titre est ensuite cherché sur YouTube Music par son nom et son artiste."
+  },
+  {
+   "id": 759,
+   "en": "Finding your songs: {n} of {total}",
+   "fr": "Recherche de vos titres : {n} sur {total}"
+  },
+  {
+   "id": 760,
+   "en": "You can already play them all: the one you start is found first. This goes on after Plume Music is closed and opened again.",
+   "fr": "Vous pouvez déjà tous les écouter : celui que vous lancez est trouvé en premier. La recherche reprend quand Plume Music est fermé puis rouvert."
+  },
+  {
+   "id": 761,
+   "en": "1 song is still to be found.",
+   "fr": "1 titre reste à trouver."
+  },
+  {
+   "id": 762,
+   "en": "{n} songs are still to be found.",
+   "fr": "{n} titres restent à trouver."
+  },
+  {
+   "id": 763,
+   "en": "1 song was not found on YouTube Music.",
+   "fr": "1 titre est introuvable sur YouTube Music."
+  },
+  {
+   "id": 764,
+   "en": "They keep their place in your playlists and are looked for again from time to time.",
+   "fr": "Ils gardent leur place dans vos playlists et sont recherchés de nouveau de temps en temps."
+  },
+  {
+   "id": 765,
+   "en": "Hide the list",
+   "fr": "Cacher la liste"
+  },
+  {
+   "id": 766,
+   "en": "Show the list",
+   "fr": "Afficher la liste"
+  },
+  {
+   "id": 767,
+   "en": "Look again now",
+   "fr": "Chercher de nouveau"
+  },
+  {
+   "id": 768,
+   "en": "Nothing near was found.",
+   "fr": "Rien d'approchant n'a été trouvé."
+  },
+  {
+   "id": 769,
+   "en": "Use this one",
+   "fr": "Prendre celui-ci"
+  },
+  {
+   "id": 770,
+   "en": "Reading the file…",
+   "fr": "Lecture du fichier…"
+  },
+  {
+   "id": 771,
+   "en": "Works for everybody, without a key: drop here the file a service gives you with your songs, as it is.",
+   "fr": "Marche pour tout le monde, sans clé : déposez ici, tel quel, le fichier de vos titres donné par un service."
+  },
+  {
+   "id": 772,
+   "en": "Spotify, Apple Music and iTunes, YouTube Music (Google Takeout), Deezer, lists in CSV (Exportify, Soundiiz, TuneMyMusic) and M3U.",
+   "fr": "Spotify, Apple Music et iTunes, YouTube Music (Google Takeout), Deezer, listes en CSV (Exportify, Soundiiz, TuneMyMusic) et M3U."
+  },
+  {
+   "id": 773,
+   "en": "Choose a file…",
+   "fr": "Choisir un fichier…"
+  },
+  {
+   "id": 774,
+   "en": "Paste a link…",
+   "fr": "Coller un lien…"
+  },
+  {
+   "id": 775,
+   "en": "Here is what the file holds. Untick what you do not want.",
+   "fr": "Voici ce que contient le fichier. Décochez ce que vous ne voulez pas."
+  },
+  {
+   "id": 776,
+   "en": "Here is what the file from {service} holds. Untick what you do not want.",
+   "fr": "Voici ce que contient le fichier de {service}. Décochez ce que vous ne voulez pas."
+  },
+  {
+   "id": 777,
+   "en": "A part of this file is damaged or too big, and was left out.",
+   "fr": "Une partie de ce fichier est abîmée ou trop grosse, et a été laissée de côté."
+  },
+  {
+   "id": 778,
+   "en": "Other songs of the library",
+   "fr": "Autres titres de la bibliothèque"
+  },
+  {
+   "id": 779,
+   "en": "They come as one playlist.",
+   "fr": "Ils viennent en une seule playlist."
+  },
+  {
+   "id": 780,
+   "en": "Followed artists",
+   "fr": "Artistes suivis"
+  },
+  {
+   "id": 781,
+   "en": "For your Recap and For you, kept on this PC.",
+   "fr": "Pour votre Récap et Pour vous, gardé sur ce PC."
+  },
+  {
+   "id": 782,
+   "en": "Waiting for your answer on Spotify's page, in your browser…",
+   "fr": "En attente de votre réponse sur la page de Spotify, dans votre navigateur…"
+  },
+  {
+   "id": 783,
+   "en": "{n} of {total}",
+   "fr": "{n} sur {total}"
+  },
+  {
+   "id": 784,
+   "en": "and {n} more",
+   "fr": "et {n} de plus"
+  },
+  {
+   "id": 785,
+   "en": "Sign-in ended",
+   "fr": "Connexion terminée"
+  },
+  {
+   "id": 786,
+   "en": "Reading…",
+   "fr": "Lecture du compte…"
+  },
+  {
+   "id": 787,
+   "en": "Not finished",
+   "fr": "Pas terminé"
+  },
+  {
+   "id": 788,
+   "en": "Refreshed {when}",
+   "fr": "Actualisé {when}"
+  },
+  {
+   "id": 789,
+   "en": "Connected",
+   "fr": "Connecté"
+  },
+  {
+   "id": 790,
+   "en": "1 liked song",
+   "fr": "1 titre liké"
+  },
+  {
+   "id": 791,
+   "en": "{n} liked songs",
+   "fr": "{n} titres likés"
+  },
+  {
+   "id": 792,
+   "en": "1 album",
+   "fr": "1 album"
+  },
+  {
+   "id": 793,
+   "en": "{n} albums",
+   "fr": "{n} albums"
+  },
+  {
+   "id": 794,
+   "en": "1 artist",
+   "fr": "1 artiste"
+  },
+  {
+   "id": 795,
+   "en": "{service} is forgotten here at once. What about the songs it brought?",
+   "fr": "{service} est oublié ici tout de suite. Et les titres qu'il a apportés ?"
+  },
+  {
+   "id": 796,
+   "en": "Removing them leaves the songs you had before, those you have played and those you put in other playlists.",
+   "fr": "Les retirer laisse les titres que vous aviez avant, ceux que vous avez écoutés et ceux que vous avez mis dans d'autres playlists."
+  },
+  {
+   "id": 797,
+   "en": "Keep the songs",
+   "fr": "Garder les titres"
+  },
+  {
+   "id": 798,
+   "en": "Remove them",
+   "fr": "Les retirer"
+  },
+  {
+   "id": 799,
+   "en": "Connect again",
+   "fr": "Se reconnecter"
+  },
+  {
+   "id": 800,
+   "en": "Refresh once a day",
+   "fr": "Actualiser une fois par jour"
+  },
+  {
+   "id": 801,
+   "en": "When Plume Music starts. Adds what is new, and never removes or reorders anything here.",
+   "fr": "Au démarrage de Plume Music. Ajoute ce qui est nouveau, ne retire et ne déplace jamais rien ici."
+  },
+  {
+   "id": 802,
+   "en": "Your liked songs, playlists, albums and followed artists, read from your account and refreshed when you want.",
+   "fr": "Vos titres likés, playlists, albums et artistes suivis, lus depuis votre compte et actualisés quand vous voulez."
+  },
+  {
+   "id": 1008,
+   "en": "Before you start: this needs a Spotify Premium account, and Spotify asks you to connect again every 180 days. It takes about five minutes, once.",
+   "fr": "Avant de commencer : Spotify demande un compte Premium pour cela, et une nouvelle connexion tous les 180 jours. Comptez environ cinq minutes, une seule fois."
+  },
+  {
+   "id": 804,
+   "en": "Open Spotify's page for apps and sign in there. If it asks, accept its terms.",
+   "fr": "Ouvrez la page de Spotify pour les apps et connectez-vous-y. Si elle le demande, acceptez ses conditions."
+  },
+  {
+   "id": 805,
+   "en": "Open Spotify's page",
+   "fr": "Ouvrir la page de Spotify"
+  },
+  {
+   "id": 806,
+   "en": "Press “Create app”. Type any name and description, for example “My music”.",
+   "fr": "Appuyez sur « Create app ». Tapez un nom et une description, par exemple « Ma musique »."
+  },
+  {
+   "id": 807,
+   "en": "In “Redirect URIs”, paste this address and press “Add”.",
+   "fr": "Dans « Redirect URIs », collez cette adresse et appuyez sur « Add »."
+  },
+  {
+   "id": 808,
+   "en": "Tick “Web API”, accept the terms, then press “Save”.",
+   "fr": "Cochez « Web API », acceptez les conditions, puis appuyez sur « Save »."
+  },
+  {
+   "id": 809,
+   "en": "In the settings of the app, copy the “Client ID” and paste it here.",
+   "fr": "Dans les paramètres de l'app, copiez le « Client ID » et collez-le ici."
+  },
+  {
+   "id": 810,
+   "en": "This looks right.",
+   "fr": "Cela semble bon."
+  },
+  {
+   "id": 811,
+   "en": "A Client ID is 32 letters and digits.",
+   "fr": "Un Client ID fait 32 lettres et chiffres."
+  },
+  {
+   "id": 812,
+   "en": "Press “Connect”: Spotify's page opens in your browser and asks for your agreement. Plume Music never sees your password.",
+   "fr": "Appuyez sur « Connecter » : la page de Spotify s'ouvre dans votre navigateur et demande votre accord. Plume Music ne voit jamais votre mot de passe."
+  },
+  {
+   "id": 813,
+   "en": "Connect",
+   "fr": "Connecter"
+  },
+  {
+   "id": 814,
+   "en": "Connecting asks for a Premium account. Without Premium, bring the file of your data: it works for every account.",
+   "fr": "Se connecter demande un compte Premium. Sans Premium, apportez le fichier de vos données : il marche pour tous les comptes."
+  },
+  {
+   "id": 815,
+   "en": "Connect Spotify",
+   "fr": "Connecter Spotify"
+  },
+  {
+   "id": 816,
+   "en": "How to get my file",
+   "fr": "Comment avoir mon fichier"
+  },
+  {
+   "id": 817,
+   "en": "Send what I listen to",
+   "fr": "Envoyer ce que j'écoute"
+  },
+  {
+   "id": 818,
+   "en": "The title, artist, album and time of each song you play go to your public ListenBrainz profile. Nothing is sent while this is off.",
+   "fr": "Le titre, l'artiste, l'album et l'heure de chaque titre écouté vont sur votre profil ListenBrainz public. Rien n'est envoyé tant que c'est coupé."
+  },
+  {
+   "id": 819,
+   "en": "With your token, Plume Music can also read your private playlists and send what you listen to.",
+   "fr": "Avec votre jeton, Plume Music peut aussi lire vos playlists privées et envoyer ce que vous écoutez."
+  },
+  {
+   "id": 820,
+   "en": "Change the account",
+   "fr": "Changer de compte"
+  },
+  {
+   "id": 821,
+   "en": "Add my token",
+   "fr": "Ajouter mon jeton"
+  },
+  {
+   "id": 822,
+   "en": "A free and open listening diary, made by the people behind MusicBrainz. Brings your loved songs and your playlists.",
+   "fr": "Un journal d'écoute libre et gratuit, fait par l'équipe de MusicBrainz. Apporte vos titres aimés et vos playlists."
+  },
+  {
+   "id": 823,
+   "en": "Connect ListenBrainz",
+   "fr": "Connecter ListenBrainz"
+  },
+  {
+   "id": 824,
+   "en": "User name",
+   "fr": "Nom d'utilisateur"
+  },
+  {
+   "id": 825,
+   "en": "Optional: your token, from the settings page of ListenBrainz, for private playlists and to send what you listen to.",
+   "fr": "Facultatif : votre jeton, sur la page des paramètres de ListenBrainz, pour les playlists privées et pour envoyer ce que vous écoutez."
+  },
+  {
+   "id": 826,
+   "en": "Token (optional)",
+   "fr": "Jeton (facultatif)"
+  },
+  {
+   "id": 827,
+   "en": "Open ListenBrainz's settings",
+   "fr": "Ouvrir les paramètres de ListenBrainz"
+  },
+  {
+   "id": 828,
+   "en": "Copy",
+   "fr": "Copier"
+  },
+  {
+   "id": 829,
+   "en": "Bring your songs and playlists from Spotify, Apple Music, YouTube Music, Deezer and others.",
+   "fr": "Apportez vos titres et vos playlists de Spotify, Apple Music, YouTube Music, Deezer et d'autres."
+  },
+  {
+   "id": 830,
+   "en": "Connected: {services}",
+   "fr": "Connecté : {services}"
+  },
+  {
+   "id": 831,
+   "en": "Your music from other services",
+   "fr": "Votre musique d'autres services"
+  },
+  {
+   "id": 832,
+   "en": "Open",
+   "fr": "Ouvrir"
+  },
+  {
+   "id": 833,
+   "en": "Imported library",
+   "fr": "Bibliothèque importée"
+  },
+  {
+   "id": 834,
+   "en": "{service} library",
+   "fr": "Bibliothèque {service}"
+  },
+  {
+   "id": 835,
+   "en": "This page is not the one Plume Music waits for.",
+   "fr": "Cette page n'est pas celle que Plume Music attend."
+  },
+  {
+   "id": 836,
+   "en": "Start again from Plume Music.",
+   "fr": "Recommencez depuis Plume Music."
+  },
+  {
+   "id": 837,
+   "en": "Nothing was connected.",
+   "fr": "Rien n'a été connecté."
+  },
+  {
+   "id": 838,
+   "en": "You can go back to Plume Music.",
+   "fr": "Vous pouvez revenir à Plume Music."
+  },
+  {
+   "id": 839,
+   "en": "Connected.",
+   "fr": "C'est connecté."
+  },
+  {
+   "id": 840,
+   "en": "The songs you listen to, for your Recap and For you. It stays on this PC. ListenBrainz gets each song too: you switched that on in Accounts.",
+   "fr": "Les titres que vous écoutez, pour votre Récap et Pour vous. Cela reste sur ce PC. ListenBrainz reçoit aussi chaque titre : vous l'avez activé dans Comptes."
   },
   {
    "id": 271,
@@ -2813,6 +3578,76 @@
    "fr": "Clips vidéo"
   },
   {
+   "id": 841,
+   "en": "Live performances",
+   "fr": "En concert"
+  },
+  {
+   "id": 842,
+   "en": "Unreleased songs",
+   "fr": "Titres inédits"
+  },
+  {
+   "id": 843,
+   "en": "Unreleased",
+   "fr": "Inédit"
+  },
+  {
+   "id": 844,
+   "en": "Snippet",
+   "fr": "Extrait"
+  },
+  {
+   "id": 845,
+   "en": "Demo",
+   "fr": "Démo"
+  },
+  {
+   "id": 846,
+   "en": "Official video",
+   "fr": "Clip officiel"
+  },
+  {
+   "id": 847,
+   "en": "Lyric video",
+   "fr": "Vidéo avec paroles"
+  },
+  {
+   "id": 848,
+   "en": "Visualizer",
+   "fr": "Visualizer"
+  },
+  {
+   "id": 849,
+   "en": "Live",
+   "fr": "Live"
+  },
+  {
+   "id": 850,
+   "en": "Audio",
+   "fr": "Audio"
+  },
+  {
+   "id": 851,
+   "en": "Video",
+   "fr": "Vidéo"
+  },
+  {
+   "id": 852,
+   "en": "Uploaded by",
+   "fr": "Mis en ligne par"
+  },
+  {
+   "id": 853,
+   "en": "Title on YouTube",
+   "fr": "Titre sur YouTube"
+  },
+  {
+   "id": 854,
+   "en": "Produced by",
+   "fr": "Produit par"
+  },
+  {
    "id": 515,
    "en": "Appears on",
    "fr": "Apparaît sur"
@@ -3083,6 +3918,396 @@
    "fr": "Modifier les infos du titre"
   },
   {
+   "id": 855,
+   "en": "Listening calendar",
+   "fr": "Calendrier d'écoute"
+  },
+  {
+   "id": 856,
+   "en": "Less",
+   "fr": "Moins"
+  },
+  {
+   "id": 857,
+   "en": "More",
+   "fr": "Plus"
+  },
+  {
+   "id": 858,
+   "en": "Music on 1 day",
+   "fr": "De la musique 1 jour"
+  },
+  {
+   "id": 859,
+   "en": "Music on {n} days",
+   "fr": "De la musique {n} jours"
+  },
+  {
+   "id": 860,
+   "en": "Play this day",
+   "fr": "Écouter cette journée"
+  },
+  {
+   "id": 861,
+   "en": "The year before",
+   "fr": "L'année d'avant"
+  },
+  {
+   "id": 862,
+   "en": "The year after",
+   "fr": "L'année d'après"
+  },
+  {
+   "id": 863,
+   "en": "Smart playlist",
+   "fr": "Playlist intelligente"
+  },
+  {
+   "id": 864,
+   "en": "Smart playlist…",
+   "fr": "Playlist intelligente…"
+  },
+  {
+   "id": 865,
+   "en": "New smart playlist",
+   "fr": "Nouvelle playlist intelligente"
+  },
+  {
+   "id": 866,
+   "en": "Change the rules",
+   "fr": "Changer les règles"
+  },
+  {
+   "id": 867,
+   "en": "Remove this rule",
+   "fr": "Enlever cette règle"
+  },
+  {
+   "id": 868,
+   "en": "Add a rule",
+   "fr": "Ajouter une règle"
+  },
+  {
+   "id": 869,
+   "en": "Rule",
+   "fr": "Règle"
+  },
+  {
+   "id": 870,
+   "en": "Every rule",
+   "fr": "Toutes les règles"
+  },
+  {
+   "id": 871,
+   "en": "One rule at least",
+   "fr": "Au moins une règle"
+  },
+  {
+   "id": 872,
+   "en": "A rule of a later version of Plume Music",
+   "fr": "Une règle d'une version plus récente de Plume Music"
+  },
+  {
+   "id": 873,
+   "en": "It fills itself from your library, and follows it: a song comes in or goes out by itself.",
+   "fr": "Elle se remplit depuis votre bibliothèque et la suit : un titre y entre ou en sort tout seul."
+  },
+  {
+   "id": 874,
+   "en": "No song follows these rules yet",
+   "fr": "Aucun titre ne suit ces règles pour l'instant"
+  },
+  {
+   "id": 875,
+   "en": "Songs come in by themselves as soon as they follow the rules.",
+   "fr": "Les titres arrivent tout seuls dès qu'ils suivent les règles."
+  },
+  {
+   "id": 876,
+   "en": "A smart playlist fills itself: change its rules, or keep it as an ordinary playlist.",
+   "fr": "Une playlist intelligente se remplit toute seule : changez ses règles, ou gardez-la comme playlist normale."
+  },
+  {
+   "id": 877,
+   "en": "Keep as an ordinary playlist",
+   "fr": "Garder comme playlist normale"
+  },
+  {
+   "id": 878,
+   "en": "It is an ordinary playlist now: its songs stay as they are.",
+   "fr": "C'est une playlist normale maintenant : ses titres restent tels quels."
+  },
+  {
+   "id": 879,
+   "en": "Genre",
+   "fr": "Genre"
+  },
+  {
+   "id": 880,
+   "en": "Liked",
+   "fr": "Liké"
+  },
+  {
+   "id": 881,
+   "en": "On this PC",
+   "fr": "Sur ce PC"
+  },
+  {
+   "id": 882,
+   "en": "Times played",
+   "fr": "Nombre d'écoutes"
+  },
+  {
+   "id": 883,
+   "en": "Tempo",
+   "fr": "Tempo"
+  },
+  {
+   "id": 884,
+   "en": "Tempo and key",
+   "fr": "Tempo et tonalité"
+  },
+  {
+   "id": 885,
+   "en": "contains",
+   "fr": "contient"
+  },
+  {
+   "id": 886,
+   "en": "does not contain",
+   "fr": "ne contient pas"
+  },
+  {
+   "id": 887,
+   "en": "is",
+   "fr": "est"
+  },
+  {
+   "id": 888,
+   "en": "is not",
+   "fr": "n'est pas"
+  },
+  {
+   "id": 889,
+   "en": "Yes",
+   "fr": "Oui"
+  },
+  {
+   "id": 890,
+   "en": "in the last",
+   "fr": "il y a moins de"
+  },
+  {
+   "id": 891,
+   "en": "not in the last",
+   "fr": "il y a plus de"
+  },
+  {
+   "id": 892,
+   "en": "at least",
+   "fr": "au moins"
+  },
+  {
+   "id": 893,
+   "en": "at most",
+   "fr": "au plus"
+  },
+  {
+   "id": 894,
+   "en": "days",
+   "fr": "jours"
+  },
+  {
+   "id": 895,
+   "en": "minutes",
+   "fr": "minutes"
+  },
+  {
+   "id": 896,
+   "en": "or",
+   "fr": "ou"
+  },
+  {
+   "id": 897,
+   "en": "Most played",
+   "fr": "Les plus écoutés"
+  },
+  {
+   "id": 898,
+   "en": "Heard last",
+   "fr": "Écoutés en dernier"
+  },
+  {
+   "id": 899,
+   "en": "Not heard for the longest",
+   "fr": "Pas écoutés depuis longtemps"
+  },
+  {
+   "id": 900,
+   "en": "Tempo, slow to fast",
+   "fr": "Tempo, du lent au rapide"
+  },
+  {
+   "id": 901,
+   "en": "All of them",
+   "fr": "Tous"
+  },
+  {
+   "id": 902,
+   "en": "At most {n} songs",
+   "fr": "{n} titres au plus"
+  },
+  {
+   "id": 903,
+   "en": "Added lately",
+   "fr": "Ajoutés il y a peu"
+  },
+  {
+   "id": 904,
+   "en": "Fast songs",
+   "fr": "Titres rapides"
+  },
+  {
+   "id": 905,
+   "en": "Choose…",
+   "fr": "Choisir…"
+  },
+  {
+   "id": 906,
+   "en": "Song details",
+   "fr": "Détails du titre"
+  },
+  {
+   "id": 907,
+   "en": "The sound",
+   "fr": "Le son"
+  },
+  {
+   "id": 908,
+   "en": "The song and you",
+   "fr": "Le titre et vous"
+  },
+  {
+   "id": 909,
+   "en": "Source",
+   "fr": "Source"
+  },
+  {
+   "id": 910,
+   "en": "A file on this PC",
+   "fr": "Un fichier de ce PC"
+  },
+  {
+   "id": 911,
+   "en": "YouTube Music, kept on this PC",
+   "fr": "YouTube Music, gardé sur ce PC"
+  },
+  {
+   "id": 912,
+   "en": "Quality",
+   "fr": "Qualité"
+  },
+  {
+   "id": 913,
+   "en": "Bit rate",
+   "fr": "Débit"
+  },
+  {
+   "id": 914,
+   "en": "lossless",
+   "fr": "sans perte"
+  },
+  {
+   "id": 915,
+   "en": "{n} bits",
+   "fr": "{n} bits"
+  },
+  {
+   "id": 916,
+   "en": "{n} channels",
+   "fr": "{n} canaux"
+  },
+  {
+   "id": 917,
+   "en": "{n} MB",
+   "fr": "{n} Mo"
+  },
+  {
+   "id": 918,
+   "en": "Mono",
+   "fr": "Mono"
+  },
+  {
+   "id": 919,
+   "en": "Stereo",
+   "fr": "Stéréo"
+  },
+  {
+   "id": 920,
+   "en": "Volume correction",
+   "fr": "Correction du volume"
+  },
+  {
+   "id": 921,
+   "en": "As it is",
+   "fr": "Aucune"
+  },
+  {
+   "id": 922,
+   "en": "On",
+   "fr": "Activé"
+  },
+  {
+   "id": 923,
+   "en": "Key",
+   "fr": "Tonalité"
+  },
+  {
+   "id": 924,
+   "en": "About {n} BPM",
+   "fr": "Environ {n} BPM"
+  },
+  {
+   "id": 925,
+   "en": "Not clear",
+   "fr": "Pas nette"
+  },
+  {
+   "id": 926,
+   "en": "Known once the song has played",
+   "fr": "Connu une fois le titre écouté"
+  },
+  {
+   "id": 927,
+   "en": "Plays",
+   "fr": "Écoutes"
+  },
+  {
+   "id": 928,
+   "en": "Not played yet",
+   "fr": "Pas encore écouté"
+  },
+  {
+   "id": 929,
+   "en": "First heard",
+   "fr": "Première écoute"
+  },
+  {
+   "id": 930,
+   "en": "Last heard",
+   "fr": "Dernière écoute"
+  },
+  {
+   "id": 931,
+   "en": "Added on",
+   "fr": "Ajouté le"
+  },
+  {
+   "id": 932,
+   "en": "Tempo and key are estimated on this PC.",
+   "fr": "Tempo et tonalité sont estimés sur ce PC."
+  },
+  {
    "id": 650,
    "en": "Waiting for the connection…",
    "fr": "En attente de la connexion…"
@@ -3186,6 +4411,346 @@
    "id": 670,
    "en": "This PC cannot read Opus songs: Windows' own decoder is missing.",
    "fr": "Ce PC ne peut pas lire les titres Opus : le décodeur de Windows est absent."
+  },
+  {
+   "id": 933,
+   "en": "Plume account",
+   "fr": "Compte Plume"
+  },
+  {
+   "id": 934,
+   "en": "Your music, on all your devices",
+   "fr": "Votre musique, sur tous vos appareils"
+  },
+  {
+   "id": 935,
+   "en": "A Plume account keeps the same library on this PC, on your other PCs and on the Plume Music page of your phone. It is free, and Plume Music works just as well without one.",
+   "fr": "Un compte Plume garde la même bibliothèque sur ce PC, sur vos autres PC et sur la page Plume Music de votre téléphone. Il est gratuit, et Plume Music marche tout aussi bien sans."
+  },
+  {
+   "id": 936,
+   "en": "Your library follows you",
+   "fr": "Votre bibliothèque vous suit"
+  },
+  {
+   "id": 937,
+   "en": "Liked songs, playlists and their order: the same on every device where you sign in.",
+   "fr": "Titres likés, playlists et leur ordre : les mêmes sur chaque appareil où vous vous connectez."
+  },
+  {
+   "id": 938,
+   "en": "Your files stay on this PC",
+   "fr": "Vos fichiers restent sur ce PC"
+  },
+  {
+   "id": 939,
+   "en": "Of a file, only its title, artist and album are sent. Never its sound, never where it is.",
+   "fr": "D'un fichier, seuls le titre, l'artiste et l'album sont envoyés. Jamais le son, jamais l'endroit où il est."
+  },
+  {
+   "id": 940,
+   "en": "What is kept, plainly",
+   "fr": "Ce qui est gardé, clairement"
+  },
+  {
+   "id": 941,
+   "en": "Your library, the names of your devices and what Google sends (e-mail address, name, link to your picture), on a server run for Plume by Supabase. It is not end-to-end encrypted: whoever runs the server could read it. You can delete everything at any time, and an account unused for 24 months is deleted.",
+   "fr": "Votre bibliothèque, le nom de vos appareils et ce que Google envoie (adresse e-mail, nom, lien de votre photo), sur un serveur tenu pour Plume par Supabase. Ce n'est pas chiffré de bout en bout : ceux qui tiennent le serveur pourraient lire ces données. Vous pouvez tout supprimer à tout moment, et un compte inutilisé pendant 24 mois est supprimé."
+  },
+  {
+   "id": 942,
+   "en": "Continue with Google",
+   "fr": "Continuer avec Google"
+  },
+  {
+   "id": 944,
+   "en": "Go on without an account",
+   "fr": "Continuer sans compte"
+  },
+  {
+   "id": 945,
+   "en": "Google gives your e-mail address and your name. Plume never sees your password. You can change your mind at any time in Settings.",
+   "fr": "Google donne votre adresse e-mail et votre nom. Plume ne voit jamais votre mot de passe. Vous pouvez changer d'avis à tout moment dans les réglages."
+  },
+  {
+   "id": 946,
+   "en": "Google gives your e-mail address and your name. Plume never sees your password.",
+   "fr": "Google donne votre adresse e-mail et votre nom. Plume ne voit jamais votre mot de passe."
+  },
+  {
+   "id": 947,
+   "en": "Waiting for your answer in the browser…",
+   "fr": "En attente de votre réponse dans le navigateur…"
+  },
+  {
+   "id": 948,
+   "en": "One moment…",
+   "fr": "Un instant…"
+  },
+  {
+   "id": 949,
+   "en": "Nothing came back from the browser. Try again.",
+   "fr": "Rien n'est revenu du navigateur. Réessayez."
+  },
+  {
+   "id": 950,
+   "en": "The sign-in was cancelled in the browser.",
+   "fr": "La connexion a été annulée dans le navigateur."
+  },
+  {
+   "id": 952,
+   "en": "The sign-in did not work. Try again in a moment.",
+   "fr": "La connexion n'a pas marché. Réessayez dans un instant."
+  },
+  {
+   "id": 953,
+   "en": "The server did not answer. Nothing was changed. Try again in a moment.",
+   "fr": "Le serveur n'a pas répondu. Rien n'a été changé. Réessayez dans un instant."
+  },
+  {
+   "id": 954,
+   "en": "This PC was signed out of your Plume account. Your music is still here.",
+   "fr": "Ce PC a été déconnecté de votre compte Plume. Votre musique est toujours là."
+  },
+  {
+   "id": 956,
+   "en": "You are signed in",
+   "fr": "Vous êtes connecté"
+  },
+  {
+   "id": 957,
+   "en": "Signed in as {who}",
+   "fr": "Connecté : {who}"
+  },
+  {
+   "id": 958,
+   "en": "Every other device is signed out",
+   "fr": "Tous les autres appareils sont déconnectés"
+  },
+  {
+   "id": 959,
+   "en": "Your Plume account is deleted. Your music is still on this PC.",
+   "fr": "Votre compte Plume est supprimé. Votre musique est toujours sur ce PC."
+  },
+  {
+   "id": 960,
+   "en": "You are signed out. Your music is still on this PC.",
+   "fr": "Vous êtes déconnecté. Votre musique est toujours sur ce PC."
+  },
+  {
+   "id": 961,
+   "en": "You are signed out. Only your files are left on this PC.",
+   "fr": "Vous êtes déconnecté. Seuls vos fichiers restent sur ce PC."
+  },
+  {
+   "id": 962,
+   "en": "Not synced yet",
+   "fr": "Pas encore synchronisé"
+  },
+  {
+   "id": 963,
+   "en": "Synced {when}",
+   "fr": "Synchronisé {when}"
+  },
+  {
+   "id": 964,
+   "en": "Syncing…",
+   "fr": "Synchronisation…"
+  },
+  {
+   "id": 965,
+   "en": "Offline. Your changes wait here. {last}",
+   "fr": "Hors connexion. Vos changements attendent ici. {last}"
+  },
+  {
+   "id": 966,
+   "en": "The server does not answer for now. Your changes wait here. {last}",
+   "fr": "Le serveur ne répond pas pour l'instant. Vos changements attendent ici. {last}"
+  },
+  {
+   "id": 967,
+   "en": "The account is full: new changes stay on this PC.",
+   "fr": "Le compte est plein : les nouveaux changements restent sur ce PC."
+  },
+  {
+   "id": 968,
+   "en": "The account was changed by a later version of Plume. Update Plume Music to have everything.",
+   "fr": "Le compte a été modifié par une version plus récente de Plume. Mettez Plume Music à jour pour tout avoir."
+  },
+  {
+   "id": 969,
+   "en": "The same library on your PCs and your phone. Plume Music works just as well without one.",
+   "fr": "La même bibliothèque sur vos PC et votre téléphone. Plume Music marche tout aussi bien sans."
+  },
+  {
+   "id": 970,
+   "en": "There is no Plume account in this version.",
+   "fr": "Il n'y a pas de compte Plume dans cette version."
+  },
+  {
+   "id": 971,
+   "en": "The Plume server does not answer for now. Come back in a moment.",
+   "fr": "Le serveur de Plume ne répond pas pour l'instant. Revenez dans un instant."
+  },
+  {
+   "id": 972,
+   "en": "The music on this PC was with another Plume account",
+   "fr": "La musique de ce PC était avec un autre compte Plume"
+  },
+  {
+   "id": 973,
+   "en": "Add it to the account you just signed in with, or leave only your files here and take the music of that account. Nothing is sent before you choose.",
+   "fr": "Ajoutez-la au compte que vous venez de connecter, ou ne laissez ici que vos fichiers et prenez la musique de ce compte. Rien n'est envoyé avant votre choix."
+  },
+  {
+   "id": 974,
+   "en": "Take only the account's music",
+   "fr": "Prendre seulement celle du compte"
+  },
+  {
+   "id": 975,
+   "en": "Add it to this account",
+   "fr": "L'ajouter à ce compte"
+  },
+  {
+   "id": 976,
+   "en": "Hello {name}",
+   "fr": "Bonjour {name}"
+  },
+  {
+   "id": 977,
+   "en": "Sync now",
+   "fr": "Synchroniser"
+  },
+  {
+   "id": 978,
+   "en": "Share what I listen to",
+   "fr": "Partager ce que j'écoute"
+  },
+  {
+   "id": 979,
+   "en": "The songs you play and when, so that your Recap is the same on every device. Off: nothing of it is sent, and what this PC had sent is removed.",
+   "fr": "Les titres que vous écoutez et quand, pour que votre Récap soit le même sur chaque appareil. Désactivé : rien n'en est envoyé, et ce que ce PC avait envoyé est retiré."
+  },
+  {
+   "id": 980,
+   "en": "Devices",
+   "fr": "Appareils"
+  },
+  {
+   "id": 981,
+   "en": "PC",
+   "fr": "PC"
+  },
+  {
+   "id": 982,
+   "en": "Web page",
+   "fr": "Page web"
+  },
+  {
+   "id": 983,
+   "en": "Device",
+   "fr": "Appareil"
+  },
+  {
+   "id": 984,
+   "en": "last used {day}",
+   "fr": "dernière utilisation : {day}"
+  },
+  {
+   "id": 985,
+   "en": "This PC",
+   "fr": "Ce PC"
+  },
+  {
+   "id": 986,
+   "en": "Sign out",
+   "fr": "Déconnecter"
+  },
+  {
+   "id": 987,
+   "en": "The list comes from the server…",
+   "fr": "La liste vient du serveur…"
+  },
+  {
+   "id": 988,
+   "en": "Every other device",
+   "fr": "Tous les autres appareils"
+  },
+  {
+   "id": 989,
+   "en": "Their music stays on them; they do not follow your account any more.",
+   "fr": "Leur musique reste dessus ; ils ne suivent plus votre compte."
+  },
+  {
+   "id": 990,
+   "en": "Sign out everywhere else",
+   "fr": "Déconnecter partout ailleurs"
+  },
+  {
+   "id": 995,
+   "en": "Sign out on this PC",
+   "fr": "Se déconnecter sur ce PC"
+  },
+  {
+   "id": 996,
+   "en": "The account stays as it is, with your other devices.",
+   "fr": "Le compte reste tel quel, avec vos autres appareils."
+  },
+  {
+   "id": 997,
+   "en": "What about the music on this PC?",
+   "fr": "Et la musique de ce PC ?"
+  },
+  {
+   "id": 998,
+   "en": "Keep it here, or remove the playlists, the liked songs and the online songs once they are in your account. Your files are never deleted.",
+   "fr": "Gardez-la ici, ou retirez les playlists, les titres likés et les titres en ligne une fois qu'ils sont dans votre compte. Vos fichiers ne sont jamais supprimés."
+  },
+  {
+   "id": 999,
+   "en": "Remove it from this PC",
+   "fr": "La retirer de ce PC"
+  },
+  {
+   "id": 1000,
+   "en": "Keep it here",
+   "fr": "La garder ici"
+  },
+  {
+   "id": 1001,
+   "en": "Delete the account for good?",
+   "fr": "Supprimer le compte pour de bon ?"
+  },
+  {
+   "id": 1002,
+   "en": "Everything the server keeps of you is deleted now, and every device is signed out. The music on your devices stays there. This cannot be undone.",
+   "fr": "Tout ce que le serveur garde de vous est supprimé maintenant, et chaque appareil est déconnecté. La musique de vos appareils y reste. C'est définitif."
+  },
+  {
+   "id": 1003,
+   "en": "Delete the account",
+   "fr": "Supprimer le compte"
+  },
+  {
+   "id": 1004,
+   "en": "Everything the server keeps of you, at once.",
+   "fr": "Tout ce que le serveur garde de vous, d'un coup."
+  },
+  {
+   "id": 1005,
+   "en": "Delete…",
+   "fr": "Supprimer…"
+  },
+  {
+   "id": 1006,
+   "en": "The songs you listen to, for your Recap and For you. Your Plume account and ListenBrainz have them too: you switched that on.",
+   "fr": "Les titres que vous écoutez, pour votre Récap et Pour vous. Votre compte Plume et ListenBrainz les ont aussi : vous l'avez activé."
+  },
+  {
+   "id": 1007,
+   "en": "The songs you listen to, for your Recap and For you. Your Plume account has them too: you switched that on there.",
+   "fr": "Les titres que vous écoutez, pour votre Récap et Pour vous. Votre compte Plume les a aussi : vous l'y avez activé."
   },
   {
    "id": 467,

@@ -75,7 +75,7 @@ fn profile4(w: &ICoreWebView2) -> Option<ICoreWebView2Profile4> {
 }
 
 /// Appel DevTools dont la réponse (JSON, Null si refusé) est rendue à `done`, sur le fil de l'interface.
-unsafe fn cdp(w: &ICoreWebView2, method: &str, params: Value, done: impl FnOnce(Value) + 'static) {
+pub unsafe fn cdp(w: &ICoreWebView2, method: &str, params: Value, done: impl FnOnce(Value) + 'static) {
     unsafe {
         let mut done = Some(done);
         let _ = w.CallDevToolsProtocolMethod(

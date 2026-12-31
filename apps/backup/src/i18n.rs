@@ -337,6 +337,85 @@ pub fn tr(en: &'static str) -> &'static str {
         "No plan backs up this folder." => "Aucun plan ne sauvegarde ce dossier.",
         // 2.0.1
         "Too big for this drive." => "Trop gros pour ce disque.",
+        // 2.1, encrypted plans
+        "This file of the backup is damaged: it cannot be read." => "Ce fichier de la sauvegarde est abîmé : il ne peut pas être lu.",
+        "The files of this folder are encrypted by Plume Backup. To open them: Plume Backup, Restore, “Open other backups…”, then this drive and the password." => {
+            "Les fichiers de ce dossier sont chiffrés par Plume Backup. Pour les ouvrir : Plume Backup, Restaurer, « Ouvrir d'autres sauvegardes… », puis ce disque et le mot de passe."
+        }
+        "This Windows account cannot read the key of this encrypted backup. Open Restore and type the password." => {
+            "Ce compte Windows ne peut pas lire la clé de cette sauvegarde chiffrée. Ouvrez Restaurer et tapez le mot de passe."
+        }
+        "The password needs at least {} characters." => "Le mot de passe doit avoir au moins {} caractères.",
+        "The two passwords are not the same." => "Les deux mots de passe ne sont pas les mêmes.",
+        "This does not open these backups. Check the password, or type the recovery text." => {
+            "Cela n'ouvre pas ces sauvegardes. Vérifiez le mot de passe, ou tapez le texte de secours."
+        }
+        "Save the recovery text" => "Enregistrer le texte de secours",
+        "Text" => "Texte",
+        "Recovery text of “{}”" => "Texte de secours de « {} »",
+        "To use it: Plume Backup, Restore, “Open other backups…”, then the drive. Type this text in the place of the password." => {
+            "Pour s'en servir : Plume Backup, Restaurer, « Ouvrir d'autres sauvegardes… », puis le disque. Tapez ce texte à la place du mot de passe."
+        }
+        "Saved: {}" => "Enregistré : {}",
+        "Encryption" => "Chiffrement",
+        "Recovery text…" => "Texte de secours…",
+        "Another PC asks for the password to restore. The password cannot be changed." => {
+            "Un autre PC demande le mot de passe pour restaurer. Le mot de passe ne peut pas être changé."
+        }
+        "This backup is encrypted" => "Cette sauvegarde est chiffrée",
+        "Encryption is chosen when a plan is made. To encrypt these folders, make a new plan." => {
+            "Le chiffrement se choisit à la création d'un plan. Pour chiffrer ces dossiers, créez un nouveau plan."
+        }
+        "On this PC, your Windows account restores the files without asking. If the password is forgotten and the recovery text is lost, nobody can open these backups any more. The password cannot be changed later." => {
+            "Sur ce PC, votre compte Windows restaure les fichiers sans rien demander. Si le mot de passe est oublié et le texte de secours perdu, plus personne ne peut ouvrir ces sauvegardes. Le mot de passe ne peut pas être changé ensuite."
+        }
+        "Only the password or the recovery text opens the files. Their names, sizes and dates stay visible." => {
+            "Seul le mot de passe ou le texte de secours ouvre les fichiers. Leurs noms, tailles et dates restent visibles."
+        }
+        "Encrypt this backup" => "Chiffrer cette sauvegarde",
+        "Password" => "Mot de passe",
+        "The same password again" => "Le même mot de passe encore une fois",
+        "These backups are encrypted." => "Ces sauvegardes sont chiffrées.",
+        "Type their password, or the recovery text, to restore the files." => "Tapez leur mot de passe, ou le texte de secours, pour restaurer les fichiers.",
+        "Open" => "Ouvrir",
+        "Password or recovery text" => "Mot de passe ou texte de secours",
+        "It opens the backup if the password is forgotten. Print it, or save it away from the backup drive: whoever has it can read the files. It can be shown again in the plan, on this PC." => {
+            "Il ouvre la sauvegarde si le mot de passe est oublié. Imprimez-le, ou enregistrez-le ailleurs que sur le disque de sauvegarde : qui l'a peut lire les fichiers. Il peut être montré à nouveau dans le plan, sur ce PC."
+        }
+        "Save as a file…" => "Enregistrer dans un fichier…",
+        "Type the password" => "Taper le mot de passe",
+        // 2.1
+        "Another file has the same name, except for its capitals." => "Un autre fichier a le même nom, aux majuscules près.",
+        "The copy does not match the original." => "La copie ne correspond pas à l'original.",
+        "A folder has this name." => "Un dossier porte ce nom.",
+        "The file that is there could not be kept." => "Le fichier déjà en place n'a pas pu être gardé.",
+        "No backup for {} days" => "Aucune sauvegarde depuis {} jours",
+        "Not backed up yet" => "Pas encore sauvegardé",
+        "The folders or the destination changed after the last backup, which does not cover them." => {
+            "Les dossiers ou la destination ont changé après la dernière sauvegarde, qui ne les couvre pas."
+        }
+        "One file is only in the cloud (OneDrive or another): this backup does not hold it as it is now." => {
+            "Un fichier est seulement dans le cloud (OneDrive ou autre) : cette sauvegarde ne l'a pas dans son état actuel."
+        }
+        "{} files are only in the cloud (OneDrive or another): this backup does not hold them as they are now." => {
+            "{} fichiers sont seulement dans le cloud (OneDrive ou autre) : cette sauvegarde ne les a pas dans leur état actuel."
+        }
+        "Download and back up" => "Télécharger et sauvegarder",
+        "Leave them out" => "Les laisser de côté",
+        "Back up files that are only in the cloud" => "Sauvegarder les fichiers qui sont seulement dans le cloud",
+        "OneDrive and others can keep a file online only. Backing it up downloads it to this PC." => {
+            "OneDrive et d'autres peuvent garder un fichier seulement en ligne. Le sauvegarder le télécharge sur ce PC."
+        }
+        "Files that could not be restored" => "Fichiers qui n'ont pas pu être restaurés",
+        "They could not be read from the backup, or written where they go. The backup still holds what it held." => {
+            "Ils n'ont pas pu être lus dans la sauvegarde, ou écrits à leur place. La sauvegarde contient toujours ce qu'elle contenait."
+        }
+        "Open other backups…" => "Ouvrir d'autres sauvegardes…",
+        "Folder or drive that holds the backups" => "Dossier ou disque qui contient les sauvegardes",
+        "There are no backups made by Plume Backup there." => "Il n'y a pas de sauvegarde faite par Plume Backup à cet endroit.",
+        "These backups belong to no plan of this PC: “Restore to…” puts the selection back where you choose." => {
+            "Ces sauvegardes ne viennent d'aucun plan de ce PC : « Restaurer vers… » remet la sélection où vous voulez."
+        }
         "The backups do not hold it yet." => "Les sauvegardes ne le contiennent pas encore.",
         _ => en,
     }

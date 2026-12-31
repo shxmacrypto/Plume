@@ -1,7 +1,7 @@
 # create: card
 Read this first for any change to Plume Create, the photo editor and design app.
 
-Plume Create (`apps/create`, package and program `plume-create`, `plume-create.exe`): photo editing and graphic design with layers (picture, text, shape, group), masks, 16 blend modes, adjustments, looks, a background remover, templates. Window mark `PlumeCreateWindow` (single instance). Project files `.plumecreate` (JSON + PNG in base64). Offline. Threads: everything on the UI thread; `img::par_rows` fans pixel work out to scoped threads; a test-socket thread in `test-hook` builds.
+Plume Create (`apps/create`, package and program `plume-create`, `plume-create.exe`): photo editing and graphic design with layers (picture, text, shape, group), masks, 16 blend modes, adjustments, looks, a background remover, templates. Window mark `PlumeCreateWindow` (single instance). Project files `.plumecreate` (JSON + PNG in base64). Offline. Threads: the UI thread, one each for saving, exporting and the recovery copy; `img::par_rows` fans pixel work out to scoped threads; a test-socket thread in `test-hook` builds.
 
 | To change | Open (item) | Read |
 |---|---|---|

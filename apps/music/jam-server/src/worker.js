@@ -2,6 +2,7 @@
 //
 //   GET /new       WebSocket: starts a Jam (its code is in the first answer)
 //   GET /ws        WebSocket: joins the Jam of the header `x-jam-code` (never in the address, which may be logged)
+//                  The web player of the site cannot set a header: it says `plume-jam-v1, code.<code>` as subprotocols
 //   GET /j/<code>  the page behind an invite link
 //   /link/...      Plume Music on a phone, fed by its own PC (link.js)
 //
@@ -9,7 +10,7 @@
 
 import { CODE, newCode } from "./limits.js";
 import { invite, pick } from "./page.js";
-import { linkRoute } from "./link.js";
+import { closed, linkRoute, origins, source } from "./link.js";
 
 export { Jam } from "./jam.js";
 export { LinkAddr, LinkRoom } from "./link.js";
@@ -31,30 +32,37 @@ function plain(status, text) {
 }
 
 async function allowed(limit, request, env) {
-  if (!limit) return true;
-  let who = request.headers.get("CF-Connecting-IP") || "unknown";
-  // the tests play several people from one PC (`--var JAM_TEST:1`, never set when deployed)
-  if (env.JAM_TEST) who = request.headers.get("x-test-ip") || who;
-  // an IPv6 home has 2^64 addresses: counted as one
-  if (who.includes(":")) who = who.split(":").slice(0, 4).join(":");
-  return (await limit.limit({ key: who })).success;
+  return !limit || (await limit.limit({ key: source(request, env) })).success;
 }
 
 const room = (env, code) => env.JAMS.get(env.JAMS.idFromName(code));
 
+/// What a page speaks; the server repeats it, or the browser hangs up.
+const WEB = "plume-jam-v1";
+
 async function socket(request, env, path) {
-  // a web page always sends an Origin, Plume Music never does: a site cannot use its visitors to open Jams
-  if (request.headers.has("Origin")) return plain(403, "not for web pages");
+  // Plume Music never sends an Origin, a web page always does: only those of the site may come in, so that no other
+  // site can use its visitors to open Jams
+  const web = request.headers.has("Origin");
+  if (web && !origins(env.JAM_ORIGINS).includes(request.headers.get("Origin"))) return plain(403, "not for web pages");
   if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") return plain(426, "websocket only");
-  if (path === "/new") {
-    if (!(await allowed(env.NEW_LIMIT, request, env))) return plain(429, "too many, wait a minute");
-    const code = newCode();
-    return room(env, code).fetch(new Request("https://jam/new", { headers: { Upgrade: "websocket", "x-jam-code": code } }));
+  let code = request.headers.get("x-jam-code") || "";
+  if (web) {
+    const said = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((s) => s.trim());
+    if (said[0] !== WEB) return plain(400, "bad protocol");
+    code = said[1]?.startsWith("code.") ? said[1].slice(5) : "";
   }
-  if (!(await allowed(env.JOIN_LIMIT, request, env))) return plain(429, "too many, wait a minute");
-  const code = request.headers.get("x-jam-code") || "";
-  if (!CODE.test(code)) return plain(400, "bad code");
-  return room(env, code).fetch(new Request("https://jam/ws", { headers: { Upgrade: "websocket" } }));
+  const headers = web ? { "Sec-WebSocket-Protocol": WEB } : undefined;
+  // a browser cannot read an HTTP status: the same number as a close code (4404 for 404)
+  const refuse = (status, text) => (web ? closed(4000 + status, text, headers) : plain(status, text));
+  const fresh = path === "/new";
+  if (!(await allowed(fresh ? env.NEW_LIMIT : env.JOIN_LIMIT, request, env))) return refuse(429, "too many, wait a minute");
+  if (fresh) code = newCode();
+  else if (!CODE.test(code)) return refuse(400, "bad code");
+  const inner = fresh ? { Upgrade: "websocket", "x-jam-code": code } : { Upgrade: "websocket" };
+  const r = await room(env, code).fetch(new Request(`https://jam${path}`, { headers: inner }));
+  if (!web) return r;
+  return r.status === 101 ? new Response(null, { status: 101, webSocket: r.webSocket, headers }) : refuse(r.status, await r.text());
 }
 
 export default {

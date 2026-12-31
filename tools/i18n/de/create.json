@@ -322,5 +322,12 @@
  "320": "Plume Create wurde beendet, bevor „{a}“ gespeichert war. Hier ist die Kopie, die es behalten hat, wie sie damals war.",
  "321": "Kopie löschen",
  "322": "Später",
- "323": "Kopie öffnen"
+ "323": "Kopie öffnen",
+ "324": "Speichern…",
+ "325": "Nach links drehen",
+ "326": "Nach rechts drehen",
+ "327": "Rechts drehen (Umschalt: links)",
+ "328": "Maske ansehen",
+ "329": "Maske bemalen",
+ "330": "Der Pinsel (B) zeigt die Ebene, der Radierer (E) verbirgt sie."
 }

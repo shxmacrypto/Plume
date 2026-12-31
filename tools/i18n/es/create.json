@@ -322,5 +322,12 @@
  "320": "Plume Create se detuvo antes de guardar «{a}». Esta es la copia que conservó, tal como estaba entonces.",
  "321": "Eliminar la copia",
  "322": "Más tarde",
- "323": "Abrir la copia"
+ "323": "Abrir la copia",
+ "324": "Guardando…",
+ "325": "Girar a la izquierda",
+ "326": "Girar a la derecha",
+ "327": "Girar a la derecha (Shift: izquierda)",
+ "328": "Ver la máscara",
+ "329": "Pintar la máscara",
+ "330": "El pincel (B) muestra la capa, el borrador (E) la oculta."
 }

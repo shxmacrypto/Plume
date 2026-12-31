@@ -232,13 +232,8 @@ const foldField = (id, d) => `<label for="${id}">${t('bf.folder')}</label><input
 
 /* ---------- Ajouter, modifier un favori ---------- */
 const TE = { u: '', t: '', nu: '', d: '', err: false };
-// adresse telle qu'elle sera gardée ('' : ce n'en est pas une) ; mêmes règles que marks.rs, qui a le dernier mot
-function favAddr(s) {
-  s = String(s).trim();
-  if (!s || /\s/.test(s)) return '';
-  if (/^[a-z][a-z0-9+.-]*:\/\/./i.test(s) || /^(about|file):/.test(s)) return s;
-  return !s.includes('://') && (s.includes('.') || /^(localhost$|localhost[/:]|[^/?#:]+:\d+([/?#]|$))/i.test(s)) ? 'https://' + s : '';
-}
+// est-ce une adresse ? Mêmes règles que marks.rs, qui a le dernier mot
+const favAddr = (s) => !/\s/.test(String(s).trim()) && isAddress(s);
 const tileForm = () => `<h3>${t(TE.u ? 'tl.editT' : 'tl.add')}</h3><form id="tlf" class="form wide" novalidate>`
   + `<label for="tlu">${t('se.url')}</label><input class="inp" id="tlu" value="${esc(TE.nu)}" placeholder="example.com" autocomplete="off" spellcheck="false" inputmode="url" aria-describedby="tle"${TE.err ? ' aria-invalid="true"' : ''}>`
   + `<label for="tln">${t('se.name')}</label><input class="inp" id="tln" maxlength="200" value="${esc(TE.t)}" autocomplete="off">` + foldField('tld', TE.d)

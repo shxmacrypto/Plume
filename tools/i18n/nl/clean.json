@@ -156,5 +156,13 @@
  "153": "Programma’s bewaren hier hun instellingen en gegevens: een ervan kan die verliezen.",
  "154": "OneDrive verwijdert het ook van je andere apparaten.",
  "155": "Naar de Prullenbak verplaatsen?",
- "156": "Verplaatsen"
+ "156": "Verplaatsen",
+ "158": "OneDrive verwijdert zijn bestanden ook van je andere apparaten.",
+ "159": "Bestanden worden definitief verwijderd: de Prullenbak van dit account is niet de jouwe.",
+ "160": "Dit venster heeft de rechten van een ander account: het ruimt alleen de eigen bestanden van Windows op. Sluit het en open Plume Clean opnieuw om de jouwe op te ruimen.",
+ "161": "Nooit voorstellen",
+ "162": "Map ervan nooit voorstellen",
+ "163": "Nooit voorgesteld",
+ "164": "Weer voorstellen",
+ "165": "“{name}” wordt niet meer voorgesteld. De lijst staat in Instellingen."
 }

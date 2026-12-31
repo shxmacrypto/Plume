@@ -73,7 +73,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Open Apps to update everything at once" => "Ouvrez Applis pour tout mettre à jour d'un coup",
         "Downloading… {p}" => "Téléchargement… {p}",
         "Everything is up to date" => "Tout est à jour",
-        "Nothing to report. Open an app and it will show here." => "Rien à signaler. Ouvrez une appli et elle apparaîtra ici.",
         "Coming up" => "À venir",
         "Earlier" => "Plus tôt",
         "Good to know" => "Bon à savoir",
@@ -90,10 +89,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Feather at startup" => "Plume au démarrage",
         "A feather appears for a moment in the middle of the screen when Plume Suite starts." => {
             "Une plume apparaît un instant au milieu de l'écran quand Plume Suite démarre."
-        }
-        "Show the feather" => "Afficher la plume",
-        "Panes of frosted glass over a soft background in each app's colour, in every Plume app. It asks a little more of the graphics card." => {
-            "Des panneaux de verre dépoli sur un fond doux à la couleur de chaque appli, dans toutes les applis Plume. Cela demande un peu plus à la carte graphique."
         }
         "Like Windows" => "Comme Windows",
         "Light" => "Clair",
@@ -114,15 +109,9 @@ pub fn tr(en: &'static str) -> &'static str {
         "Green" => "Vert",
         "Teal" => "Bleu canard",
         "Size of text and interface" => "Taille du texte et de l'interface",
-        "Makes everything bigger or smaller in every Plume app, on top of Windows' display scale." => {
-            "Agrandit ou réduit tout dans chaque appli Plume, en plus de l'échelle d'affichage de Windows."
-        }
         "{n}%" => "{n} %",
-        "Preview" => "Aperçu",
         "Your Plume apps" => "Vos applis Plume",
-        "Titles, text, buttons and switches will look like this." => "Les titres, les textes, les boutons et les interrupteurs ressembleront à ceci.",
         "Open" => "Ouvrir",
-        "This is only a preview." => "Ce n'est qu'un aperçu.",
         "Back to the defaults" => "Revenir aux réglages par défaut",
         // Startup and shortcuts (autostart.rs)
         "Starts with Windows" => "Démarre avec Windows",
@@ -141,7 +130,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Keeps what you copy from the moment Windows starts." => "Garde ce que vous copiez dès le démarrage de Windows.",
         "Shows reminders even when its window is closed." => "Montre les rappels même quand sa fenêtre est fermée.",
         "Opens your sticky pads when you sign in." => "Ouvre vos notes autocollantes à l'ouverture de session.",
-        "Opens its window when you sign in." => "Ouvre sa fenêtre à l'ouverture de session.",
         "Turned on" => "Activé",
         "Turned off" => "Désactivé",
         "Keyboard shortcuts that work everywhere" => "Raccourcis clavier qui marchent partout",
@@ -349,8 +337,11 @@ pub fn tr(en: &'static str) -> &'static str {
         "Not the website caches, nor the daily background picture" => "Pas les caches des sites, ni l'image de fond du jour",
         "Not the search index (it is built again)" => "Pas l'index de recherche (il est refait)",
         "Not the messages kept on this PC (they come back from the mail server)" => "Pas les messages gardés sur ce PC (ils reviennent du serveur de courrier)",
-        "Not the songs kept for offline listening, nor the covers (fetched again)" => {
-            "Pas les titres gardés pour l'écoute hors connexion, ni les pochettes (téléchargées de nouveau)"
+        "Not the songs kept for offline listening, the covers (fetched again), the phones linked to this PC, nor the sign-ins to your other music accounts" => {
+            "Pas les titres gardés pour l'écoute hors connexion, les pochettes (téléchargées de nouveau), les téléphones liés à ce PC, ni les connexions à vos autres comptes de musique"
+        }
+        "The sign-in to your Plume account stays with this PC: sign in again on the new one." => {
+            "La connexion à votre compte Plume reste liée à ce PC : reconnectez-vous sur le nouveau."
         }
         "Not the file index (it is built again)" => "Pas l'index des fichiers (il est refait)",
         "Not the thumbnails and the list of files (made again)" => "Pas les miniatures ni la liste des fichiers (refaites)",
@@ -383,7 +374,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "Your settings and recent projects" => "Vos réglages et projets récents",
         "Your settings and recent files" => "Vos réglages et fichiers récents",
         // Repair (repair.rs)
-        "Check and repair" => "Vérifier et réparer",
         "Plume compares the files of each app with the installer it keeps on this PC. Nothing changes until you click Repair, and your data is never touched." => {
             "Plume compare les fichiers de chaque appli avec l'installeur qu'il garde sur ce PC. Rien ne change avant que vous cliquiez sur Réparer, et vos données ne sont jamais touchées."
         }
@@ -523,7 +513,6 @@ pub fn tr(en: &'static str) -> &'static str {
         "{app} will fetch what it needs when you use it." => "{app} téléchargera ce qu'il lui faut au besoin.",
         "{app} is ready: everything it needs is installed." => "{app} est prête : tout ce qu'il lui faut est installé.",
         // each app's own version (versions.rs, Repair)
-        "{v} available" => "{v} disponible",
         "Update" => "Mettre à jour",
         "Updating…" => "Mise à jour…",
         "New versions: {apps}. Open apps take theirs when you restart them." => {

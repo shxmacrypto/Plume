@@ -62,7 +62,7 @@ Engine items (`Command::Sync`, `message::build`...) are in `crates/mail-core`; s
 
 | Feature | Where | Limits |
 |---|---|---|
-| New, reply, reply all, forward | `App::compose` (`Start`) | quote of the first 60,000 chars; reply uses `Reply-To` if any; reply-all removes your own and the sender's address, and leaves out what has no address |
+| New, reply, reply all, forward | `App::compose` (`Start`) | quote of the first 60,000 chars; reply uses `Reply-To` if any; reply-all removes your own and the sender's address, writes nobody twice, and leaves out what has no address; a reply to your own message goes to its recipients |
 | Forward carries attachments | `App::compose` (`Start::Forward`) | from the kept `.eml`; one that cannot be read is named |
 | From: choose the account | `App::sender_menu`, `set_sender` (`Id::From`) | only with 2+ accounts, not for a draft, swaps the signature |
 | To, Cc, Bcc with suggestions | `update_suggestions`, `accept_suggestion` | from 2 typed chars; 5 shown (from 12 matched) |

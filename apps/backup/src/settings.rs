@@ -137,6 +137,10 @@ pub struct PlanState {
     /// Unix time of the last attempt.
     pub last_try: u64,
     pub last: Option<Last>,
+    /// The plan got another destination, or more folders, since its last backup: that backup does not cover them.
+    pub changed: bool,
+    /// Unix time of the last message about a trouble that lasts: it is not said again at each try.
+    pub told: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -160,8 +164,22 @@ impl PlanState {
         self.last_try = if ok { start } else { end };
         if ok {
             self.last_ok = start;
+            self.changed = false;
         }
         self.last = Some(Last { time: start, ok, report, fail });
+    }
+
+    /// The plan is `new` now. What its last backup does not hold (another destination, a drive that took the place of the
+    /// one that had it, a folder added) is due at once, and is not said to be backed up.
+    pub fn edited(&mut self, old: &Plan, new: &Plan) {
+        let key = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        let moved = key(&old.dest) != key(&new.dest) || matches!((old.dest_serial, new.dest_serial), (Some(a), Some(b)) if a != b);
+        let more = new.sources.iter().any(|s| !old.sources.iter().any(|o| key(o) == key(s)));
+        if moved || more {
+            self.changed = true;
+            // (no wait either: the last try was for the plan as it was)
+            self.last_try = 0;
+        }
     }
 
     /// When the plan has run, if it ever worked: its copies have these dates (`engine::own_folder`).
@@ -239,6 +257,7 @@ pub fn fail_code(f: &Fail) -> String {
         Fail::DestFull => "dest_full".into(),
         Fail::Link(p) => format!("link:{}", p.display()),
         Fail::OtherPc => "other_pc".into(),
+        Fail::Locked => "locked".into(),
         Fail::Io(e) => format!("io:{e}"),
     }
 }
@@ -256,6 +275,7 @@ pub fn fail_from(code: &str) -> Fail {
             "overlap" => Fail::Overlap,
             "dest_full" => Fail::DestFull,
             "other_pc" => Fail::OtherPc,
+            "locked" => Fail::Locked,
             other => Fail::Io(other.to_string()),
         },
     }
@@ -275,6 +295,7 @@ mod tests {
             Fail::DestFull,
             Fail::Overlap,
             Fail::OtherPc,
+            Fail::Locked,
             Fail::Link(PathBuf::from(r"E:\Plume Backup\Docs\current")),
         ] {
             assert_eq!(fail_from(&fail_code(&f)), f);
@@ -316,7 +337,7 @@ mod tests {
         let mut s = Store::load_from(&f, Duration::from_secs(20));
         assert!(!s.held && start.elapsed() < Duration::from_secs(5));
         s.plans = vec![named(1, "Photos"), named(2, "Documents")];
-        s.states.insert(1, PlanState { last_ok: 5, last_try: 5, last: None });
+        s.states.insert(1, PlanState { last_ok: 5, last_try: 5, last: None, ..Default::default() });
         assert!(s.save_to(&f));
         let whole = std::fs::read(&f).unwrap();
         let hold = || std::fs::File::options().read(true).share_mode(0).open(&f).unwrap();
@@ -372,7 +393,7 @@ mod tests {
         let end = 1_800_000_000;
         let start = end - 40 * 60;
         let plan = Plan { schedule: Schedule::Hourly, ..Default::default() };
-        let mut st = PlanState { last_ok: start - 7200, last_try: start - 7200, last: None };
+        let mut st = PlanState { last_ok: start - 7200, last_try: start - 7200, last: None, ..Default::default() };
         let mut good = st.clone();
         st.record(start, end, &Err(Fail::Stopped));
         assert_eq!((st.last_ok, st.last.as_ref().unwrap().time), (start - 7200, start));
@@ -391,7 +412,7 @@ mod tests {
     fn plans_survive_a_round_trip() {
         let mut s = Store::default();
         s.plans.push(Plan { id: 7, name: "Docs".into(), sources: vec![PathBuf::from(r"C:\x")], ..Default::default() });
-        s.states.insert(7, PlanState { last_ok: 5, last_try: 6, last: Some(Last { time: 6, ok: true, ..Default::default() }) });
+        s.states.insert(7, PlanState { last_ok: 5, last_try: 6, last: Some(Last { time: 6, ok: true, ..Default::default() }), ..Default::default() });
         let back: Store = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(back, s);
         // a file from an older version, with missing fields, still loads

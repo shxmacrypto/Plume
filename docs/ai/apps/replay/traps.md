@@ -7,7 +7,7 @@ Read this before you "simplify" something, and when something behaves strangely.
 1. **No game, no work.** Nothing captures or listens when no game is there (the main screen counts as one, if the person chose it). Any new timer must stop with the window.
 2. **Nothing on the disk while playing**, until the key. With the window closed, no trace, no cache, no setting is written while a game is kept: `tests/e2e.py` looks at it. (The question about an unknown program writes the settings once, `App::wonder`: nothing is kept then.)
 3. **The game is not touched.** No code in its process, no hook, no overlay in it: anti-cheats, and trust.
-4. **The original clip is only read**, by the player, the small pictures and `export.rs`. A deletion goes to the Recycle Bin or does not happen.
+4. **The original clip is only read**, by the player, the small pictures and `export.rs`. A deletion goes to the Recycle Bin or does not happen; so does the clip that a trimmed part replaces (`Library::replace`). The page lets go of the file first (`ClipPage::put_down`, then `come_back`).
 5. **A file from outside is never believed** (`mp4read.rs`, stores, settings): check, cap, return `None`.
 6. **Nothing goes online.** The page says so to the person.
 
@@ -87,6 +87,7 @@ Read this before you "simplify" something, and when something behaves strangely.
 ## Looks wrong but is right
 
 - `sound::DELAY` is 0: measured, not forgotten.
+- About seven handles more stay open after each capture. Intel's encoder leaves three by itself each time it is made and shut down, seen in a script without any of our code; memory does not grow.
 - The ring keeps two seconds more than asked, and a clip may be up to one second longer: it starts on a whole picture.
 - "Under 20 MB" aims lower than 20: places count megabytes in two ways.
 - The capture threads have the highest thread priority **and** ask for the economical cores: on time, without taking the fast cores.

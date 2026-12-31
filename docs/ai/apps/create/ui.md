@@ -20,17 +20,17 @@ Paths start at `apps/create/src/ui/`. Every control is the kit's (`docs/ai/crate
 
 ## Options bar per tool
 
-- Brush/Eraser/Clone/Cutout: Clone has Clone/Heal (`Sg::CloneMode`); Cutout has "Remove background" and Erase/Restore (`Sg::CutMode`); Brush has the colour; then sliders on one line, their value typed with a click: Size, Hardness, Opacity (Cutout: Tolerance).
+- Brush/Eraser/Clone/Cutout: Clone has Clone/Heal (`Sg::CloneMode`); Cutout has "Remove background" and Erase/Restore (`Sg::CutMode`); Brush has the colour; Brush and Eraser on a layer with a mask choose Layer or Mask (`Sg::PaintOn`, `App::mask_paint`; no colour on a mask; in a small window two icons, and no colour); then sliders on one line, their value typed with a click: Size, Hardness, Opacity (Cutout: Tolerance).
 - Fill: colour, Tolerance. Select: shapes (`Sg::SelMode`); with a selection, Deselect, Invert, Fill, Clear, To layer, To mask, Crop (left out when no room).
-- Crop: ratios Free/Original/1:1/4:5/9:16/16:9 (`Sg::CropRatio`), Straighten, Cancel, Apply.
+- Crop: ratios Free/Original/1:1/4:5/9:16/16:9 (`Sg::CropRatio`), Turn left / Turn right (left out when no room), Straighten, Cancel, Apply. In a small window the tool's name goes first, then the words of the two buttons (icons), so that the ratios stay readable (`crop_w`).
 - Shape: kinds (`Sg::NewShape`), colour. Text, Picker: colour (Picker also shows hex). Hand: Fit, 100 %.
-- Move, with something selected (`paint_place`): X, Y, W, H typed (`Field::Geo(0..3)`, `App::geo_get` / `geo_set`: the top left corner stays; photos, groups and several layers keep their proportions, a shape takes the side given, a text the width of its lines), then the buttons that line layers up (`align_items`).
+- Move, with something selected (`paint_place`): X, Y, W, H typed (`Field::Geo(0..3)`, `App::geo_get` / `geo_set`: the top left corner seen stays; photos, groups and several layers keep their proportions, a shape takes the side given, a text the width of its lines), then the buttons that line layers up (`align_items`).
 
 ## Panel, Layer tab (`panel.rs` `paint_props`)
 
-- Nothing selected: "Canvas", size, "Change the canvas size…".
+- Nothing selected: "Canvas", size, "Change the canvas size…", Turn left / Turn right.
 - Several: count, align row (8 buttons when 3+ selected), Group, Flip (horizontal).
-- One: name field; what its kind has (Text: text box 72 high, font list, colour, weight, alignment, italic; Size, Letter spacing, Line height, Outline and Shadow with their colours and sliders. Shape: kind, Fill/Gradient/angle (not for lines), Outline or Colour, Thickness, Corner radius (rect). Photo: Remove background + note. Group: Ungroup); then Rotation, Flip H/V, To front/back, align row (not with the Move tool, whose bar has it); Mask section (not groups).
+- One: name field; what its kind has (Text: text box 72 high, font list, colour, weight, alignment, italic; Size, Letter spacing, Line height, Outline and Shadow with their colours and sliders. Shape: kind, Fill/Gradient/angle (not for lines), Outline or Colour, Thickness, Corner radius (rect). Photo: Remove background + note. Group: Ungroup); then Rotation, Flip H/V, To front/back, align row (not with the Move tool, whose bar has it); Mask section (not groups): Add a mask; with one: Paint the mask (a line of help in its place while the brush or the eraser is on the mask), See the mask, Mask on, Invert, Delete.
 - Adjust tab: 4 sections of sliders, "Reset adjustments". Looks tab: Strength slider, 12 tiles in 2 columns.
 
 Layers: header buttons Add text, Add shape, Place, Duplicate, Delete; then the blend mode and the opacity of the selected layer (`Hit::BlendMenu`, `Sl::Opacity`); then the list: row height 46 (`ROW`), top layer first, indent 14 per depth; eye, group chevron, 34 px thumbnail (max 8 made per frame, not during drags; `make_thumb` renders the layer alone framed on its bounds), name, under it what it is or its blend mode and opacity when they are not the usual ones, mask, lock (offered under the pointer). Drag a row 4 DIP vertically to reorder; the accent line shows the drop place (`App::drop_place`). The list is one Tab stop.
@@ -46,7 +46,7 @@ Layers: header buttons Add text, Add shape, Place, Duplicate, Delete; then the b
 
 Closing a colour popup adds the colour to `Settings::colours` and commits the change (`settle`). A click outside any popup closes it and does nothing else.
 
-App menu (`open_app_menu`): editing adds "New design or photo…", Copy, Save project, Save project as…, Export…, Place a photo…, Canvas size…; always Open…, Paste, Keyboard shortcuts, Settings….
+App menu (`open_app_menu`): editing adds "New design or photo…", Copy, Save project, Save project as…, Export…, Place a photo…, Canvas size…, Turn left, Turn right; always Open…, Paste, Keyboard shortcuts, Settings….
 
 ## Dialogs (`popups.rs` `paint_dialog`)
 
@@ -56,17 +56,17 @@ Scrim covers the window below the title bar; a dialog takes all clicks except ca
 |---|---|---|
 | `Dialog::Export` | 480 × 282 (PNG) / 346 | a card of rows: format, W × H fields and 50/100/200 %, Quality (not PNG); format note, Cancel / Export… |
 | `Dialog::Custom` / `Dialog::Canvas` | 420 × 206 | W × H fields; Create / Apply |
-| `Dialog::Shortcuts` | 720 × ≤600 | 31 rows in two columns |
+| `Dialog::Shortcuts` | 720 × ≤600 | 32 rows in two columns |
 | `Dialog::Settings` | 520 × 248 | language menu, theme; the version |
 | `Dialog::Unsaved(Then)` | 480 × 176 | Cancel, Don't save, Save |
 
 ## Fields (Win32 edit box)
 
-`Field` variants open the window's single edit box over their hit rectangle (`place_field`), text pre-selected. `Field::LayerText` is multiline (Enter = newline, Ctrl+Enter or Esc closes). Number fields go through `typed_number` (accepts "12,5", "40 %", "15°", "1080 px"; rejects NaN/inf). Width/height fields clamp 1..16000. Leaving a number field (blur, click elsewhere) applies it; other fields just close. A click on the value of a panel slider opens `Field::Value(Sl)` (those of the options bar too).
+`Field` variants open the window's single edit box over their hit rectangle (`place_field`), text pre-selected. `Field::LayerText` is multiline (Enter = newline, Ctrl+Enter or Esc closes). Number fields go through `typed_number` (accepts "12,5", "40 %", "15°", "1080 px"; rejects NaN/inf). Width/height fields clamp 1..16000. Leaving a number field (blur, click elsewhere) applies it if it was changed (`take_field`); other fields just close. A click on the value of a panel slider opens `Field::Value(Sl)` (those of the options bar too).
 
 ## Keyboard (`events.rs` `key`)
 
-Esc order: close popup → close dialog → cancel crop → drop selection → cancel the drag (`App::cancel_drag`: the document exactly as before it, no undo step, `dirty` as before) → clear layer selection.
+Esc order: cancel the drag (`App::cancel_drag`: the document exactly as before it, no undo step, `dirty` as before) → close popup → close dialog → cancel crop → drop selection → clear layer selection.
 
 | Key | Action |
 |---|---|
@@ -79,11 +79,12 @@ Esc order: close popup → close dialog → cancel crop → drop selection → c
 | Ctrl+' / Ctrl+; | grid / snapping |
 | Delete, Backspace | delete |
 | Enter (crop on) | apply crop |
-| Arrows / Shift+arrows | nudge 1 / 10 doc px (unlocked layers) |
+| Arrows / Shift+arrows | nudge 1 / 10 doc px (unlocked layers); held down or pressed again within 700 ms: one undo step (`App::nudge`) |
 | [ / ] | brush size ÷ / × 1.2 (1..500) |
 | F1 or / | shortcuts dialog (F1 also on the start page) |
 | V M L C B E G I T U S K H | tools (L = Select in lasso mode) |
 | X | swap colours |
+| R / Shift+R | turn the whole picture to the right / left |
 
 ## Mouse
 

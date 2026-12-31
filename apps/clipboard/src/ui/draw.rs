@@ -33,11 +33,16 @@ pub fn origin_icon(c: &mut Canvas, o: &Origin, r: Rect) -> bool {
     true
 }
 
-/// The icon and the name of a program on one line, starting at `r.x`. Returns the width used.
-pub fn origin(c: &mut Canvas, o: &Origin, r: Rect, ink: Color) -> f32 {
+/// Where a copy comes from: the program, and the site if it was a web page ("Google Chrome  ·  github.com").
+pub fn origin_words(o: &Origin, site: &str) -> String {
+    if o.name.is_empty() || site.is_empty() { format!("{}{site}", o.name) } else { format!("{}  ·  {site}", o.name) }
+}
+
+/// The icon of a program and `words` (`origin_words`) on one line, starting at `r.x`. Returns the width used.
+pub fn origin(c: &mut Canvas, o: &Origin, words: &str, r: Rect, ink: Color) -> f32 {
     let w = if origin_icon(c, o, rect(r.x, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0)) { 22.0 } else { 0.0 };
-    let tw = c.text_width(&o.name, Font::Small).ceil().min(r.w - w) + 1.0;
-    c.text(&o.name, rect(r.x + w, r.y, tw, r.h), Font::Small, ink, Align::Left);
+    let tw = c.text_width(words, Font::Small).ceil().min(r.w - w) + 1.0;
+    c.text(words, rect(r.x + w, r.y, tw, r.h), Font::Small, ink, Align::Left);
     w + tw
 }
 

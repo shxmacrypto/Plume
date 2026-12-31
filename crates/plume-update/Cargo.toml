@@ -8,7 +8,7 @@ license = "MIT"
 [dependencies]
 serde_json = "1"
 sha2 = "0.10"
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinInet"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_NetworkListManager", "Win32_Networking_WinInet", "Win32_System_Com"] }
 
 [dev-dependencies]
 # (tests only: InternetCrackUrlW, to check how WinINet reads an address)

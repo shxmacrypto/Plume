@@ -36,6 +36,8 @@ pub struct Spec {
     /// The folders the file came with, made again in `out_dir` (empty: none).
     pub sub: PathBuf,
     pub keep_meta: bool,
+    /// The file made has the dates of the original.
+    pub keep_date: bool,
     pub hw: bool,
     /// GIF from photos: the other photos of the slideshow (empty: `src` alone).
     pub extra: Vec<PathBuf>,
@@ -79,6 +81,8 @@ impl Ctl {
 }
 
 pub const CANCELLED: &str = "cancelled";
+/// Windows cannot read this picture and FFmpeg, which may, is not there yet: the window fetches it and starts again.
+pub const NEEDS_FFMPEG: &str = "FFmpeg is needed for this picture";
 
 /// The finished file (or folder) and its size.
 pub fn run(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
@@ -86,10 +90,30 @@ pub fn run(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathB
     let first = spec.extra.iter().chain([&spec.src]).min_by(|a, b| naming::by_name(a, b)).unwrap_or(&spec.src);
     let (dir, made) = naming::out_dir(first, spec.out_dir.as_deref(), &spec.sub).map_err(|e| e.to_string())?;
     let r = run_in(spec, dir, ctl, report);
-    if r.is_err() {
-        naming::unmake(&made);
+    match &r {
+        Ok((out, _)) if spec.keep_date => same_dates(first, out),
+        Ok(_) => {}
+        Err(_) => naming::unmake(&made),
     }
     r
+}
+
+/// `to` (a file) gets the dates of `from`: when it was made, when it was last written.
+fn same_dates(from: &Path, to: &Path) {
+    use std::os::windows::fs::FileTimesExt;
+    let Ok(m) = std::fs::metadata(from) else { return };
+    let mut times = std::fs::FileTimes::new();
+    if let Ok(t) = m.modified() {
+        times = times.set_modified(t);
+    }
+    if let Ok(t) = m.created() {
+        times = times.set_created(t);
+    }
+    if to.is_file()
+        && let Ok(f) = std::fs::OpenOptions::new().write(true).open(to)
+    {
+        let _ = f.set_times(times);
+    }
 }
 
 fn run_in(spec: &Spec, dir: PathBuf, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
@@ -117,6 +141,7 @@ fn run_in(spec: &Spec, dir: PathBuf, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> 
     let passlog = passlog_path();
     let r = encode(spec, ctl, report, &info, &output, &passlog);
     clean_passlog(&passlog);
+    let _ = std::fs::remove_file(ffmpeg::palette(&passlog));
     match r {
         // (FFmpeg can end well without having had a picture to write)
         Ok(()) if folder && count_files(&output) == 0 => {
@@ -173,6 +198,13 @@ fn encode(spec: &Spec, ctl: &Ctl, report: &mut dyn FnMut(Msg), info: &Info, outp
                 continue;
             }
         }
+        // (the card works by quality alone, and a film that is already light comes out heavier: the processor has a ceiling)
+        if spec.preset == Preset::Smaller && hw.is_some() && std::fs::metadata(output).is_ok_and(|m| info.size > 0 && m.len() >= info.size) {
+            hw = None;
+            report(Msg::Note("A little too big: trying again smaller".into()));
+            report(Msg::Progress(0.0));
+            continue;
+        }
         report(Msg::Progress(1.0));
         return Ok(());
     }
@@ -228,9 +260,58 @@ pub fn run_ffmpeg(args: &[String], ctl: &Ctl, at: &mut dyn FnMut(f64)) -> Result
     }
 }
 
-/// The last meaningful line FFmpeg wrote.
+/// One picture of a film (see `ffmpeg::frame_args`), or a little before when nothing is shown at that time (the sound of a
+/// film often lasts longer than its pictures). None: it cannot be read, or `ctl` said to stop.
+pub fn picture(src: &Path, info: &Info, at: f64, seek: ffmpeg::Seek, size: (u32, u32), fill: bool, ctl: &Ctl) -> Option<Vec<u8>> {
+    let need = (size.0 * size.1 * 4) as usize;
+    for back in [0.0, 0.5, 1.0, 2.0, 4.0, 8.0] {
+        let px = first_bytes(&ffmpeg::frame_args(src, info, at - back, seek, size, fill), need, ctl)?;
+        if px.len() == need {
+            return Some(px);
+        }
+        if at <= back {
+            break;
+        }
+    }
+    None
+}
+
+/// The first `need` bytes FFmpeg writes on its standard output (fewer when it has not as many).
+fn first_bytes(args: &[String], need: usize, ctl: &Ctl) -> Option<Vec<u8>> {
+    if ctl.cancelled() {
+        return None;
+    }
+    let mut child = ffmpeg::command(&tools::ffmpeg()).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let out = child.stdout.take();
+    *ctl.child.lock().unwrap() = Some(child);
+    if ctl.cancelled() {
+        ctl.cancel();
+    }
+    let mut px = Vec::with_capacity(need);
+    if let Some(out) = out {
+        let _ = out.take(need as u64).read_to_end(&mut px);
+    }
+    if let Some(mut c) = ctl.child.lock().unwrap().take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    (!ctl.cancelled()).then_some(px)
+}
+
+/// The last meaningful line FFmpeg wrote, without the part of FFmpeg that speaks ("[out#0/mp4 @ 000001d1]").
 pub fn last_error(stderr: &str) -> String {
-    stderr.lines().map(str::trim).rfind(|l| !l.is_empty()).map(|l| l.chars().take(200).collect()).unwrap_or_else(|| "FFmpeg stopped with an error".into())
+    // (said in many ways by many parts: the reason in plain words)
+    if stderr.contains("No space left on device") {
+        return "The disk is full".into();
+    }
+    let mut line = stderr.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("FFmpeg stopped with an error");
+    while line.starts_with('[')
+        && let Some((who, said)) = line.split_once("] ")
+        && who.contains(['@', '#'])
+    {
+        line = said;
+    }
+    line.chars().take(200).collect()
 }
 
 fn run_picture(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
@@ -243,7 +324,8 @@ fn run_picture(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) 
     let output = naming::reserve_file(&spec.src, dir, &ext).map_err(|e| e.to_string())?;
     report(Msg::Progress(0.3));
     let webp = |png: &Path, dst: &Path, q: u32| -> Result<(), String> { run_ffmpeg(&ffmpeg::webp_args(png, dst, q), ctl, &mut |_| {}) };
-    let made = image::convert(&spec.src, &output, fmt, o.img_quality, o.img_max, &webp).and_then(|()| {
+    let png = |src: &Path, to: &Path| to_png(src, to, ctl);
+    let made = image::convert(&spec.src, &output, (fmt, o.img_quality, o.img_max), &png, &webp).and_then(|()| {
         // an empty file is not a picture: it was only the name kept for it
         let size = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
         if size > 0 { Ok(size) } else { Err(last_error("")) }
@@ -260,6 +342,15 @@ fn run_picture(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) 
     }
 }
 
+/// A PNG of a picture Windows cannot read.
+pub fn to_png(src: &Path, to: &Path, ctl: &Ctl) -> Result<(), String> {
+    if !tools::ready() {
+        // (of the others, what Windows says of them is the whole truth)
+        return Err(if ffmpeg::may_need_codec(src) { NEEDS_FFMPEG.into() } else { String::new() });
+    }
+    run_ffmpeg(&ffmpeg::png_args(src, to), ctl, &mut |_| {})
+}
+
 /// Photos → GIF: one photo makes a still GIF, several make a slideshow in name order. WIC reads the photos (turned
 /// upright, any format Windows reads) into same-size PNG frames in a temporary folder; FFmpeg makes the GIF.
 fn run_photo_gif(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)) -> Result<(PathBuf, u64), String> {
@@ -270,7 +361,7 @@ fn run_photo_gif(spec: &Spec, dir: &Path, ctl: &Ctl, report: &mut dyn FnMut(Msg)
     let output = naming::reserve_file(&srcs[0], dir, "gif").map_err(|e| e.to_string())?;
     let frames = passlog_path().with_extension("frames");
     let r = std::fs::create_dir_all(&frames).map_err(|e| e.to_string()).and_then(|_| {
-        image::gif_frames(&srcs, o.gif_width.max(16), &frames, &mut |i| {
+        image::gif_frames(&srcs, o.gif_width.max(16), &frames, &|src, to| to_png(src, to, ctl), &mut |i| {
             report(Msg::Progress(0.5 * (i + 1) as f64 / n as f64));
             !ctl.cancelled()
         })?;
@@ -342,6 +433,9 @@ mod tests {
     fn error_lines() {
         assert_eq!(last_error("a\nUnknown encoder 'h264_nvenc'\n\n"), "Unknown encoder 'h264_nvenc'");
         assert_eq!(last_error(""), "FFmpeg stopped with an error");
+        assert_eq!(last_error("x\n[vost#0:0/libx264 @ 00a1] [enc:libx264 @ 00b2] Could not open encoder\n"), "Could not open encoder");
+        assert_eq!(last_error("[1] of [2] x"), "[1] of [2] x");
+        assert_eq!(last_error("[out#0/mp4 @ 00a1] Error writing trailer: No space left on device\nConversion failed!"), "The disk is full");
     }
 
     #[test]

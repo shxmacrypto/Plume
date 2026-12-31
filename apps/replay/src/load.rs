@@ -213,7 +213,8 @@ pub fn window(secs: f64, w: i32, h: i32, resize: f64, close: f64) {
         let class = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: me.into(), lpszClassName: wide!("PlumeReplayMadeUpGame"), ..Default::default() };
         RegisterClassW(&class);
         let x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 3000;
-        let look = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        // (PLUME_GAME_SEEN: as a real game is made, for the watch to find it)
+        let look = if std::env::var_os("PLUME_GAME_SEEN").is_some() { WINDOW_EX_STYLE::default() } else { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE };
         let hwnd = CreateWindowExW(look, class.lpszClassName, wide!("A made-up game"), WS_POPUP, x, 0, w, h, None, None, Some(me.into()), None).unwrap();
         let (mut dev, mut ctx) = (None, None);
         D3D11CreateDevice(

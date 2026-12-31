@@ -75,9 +75,9 @@ usable.
   `Suite\updates\PlumeSetup-<v>.exe`, runs it with `--update` (all installed apps) through `outcome::after` (it worked
   when Plume Suite itself is back, even if an app is not), deletes the copy, then (`gone_back`) deletes the
   record and `PlumeSetup.previous.exe`, and marks the version left as skipped (`mark_gone_back`: `skipped = from`,
-  a postponed `later` of that version cleared). The installed hub then restarts (`restart`: `apps::relaunch_after_close(&[])`,
+  a postponed `later` of that version cleared). The installed hub then restarts (`Hub::reopen(&[])`,
   no `--updated`, so no what's new screen; the older program is started once this window is destroyed). When an app could
-  not go back, a dialog names it first ("Not updated: …", on the Repair page, which gets its answer) and "Continue" restarts. Plume Suite itself not written: an
+  not go back, a dialog names it first ("Not updated: …", on the Repair page, which gets its answer) and "Continue" restarts; cancelled, the window stays and the page checks again (nothing is kept to go back to any more). Plume Suite itself not written: an
   error, and the record, the copy and the skipped version stay as they were.
 
 ## "Report a problem"

@@ -1,7 +1,7 @@
 # Test client for the Plume FEx test hook (feature "test-hook"): drives the window over 127.0.0.1, never the real mouse.
 # The window is shown without taking focus, menus are recorded instead of displayed, drags are recorded instead of
 # performed, and each run uses its own settings folder: nothing touches the user's own Plume FEx.
-import json, os, shutil, socket, subprocess, time
+import json, os, shutil, socket, struct, subprocess, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
@@ -98,10 +98,34 @@ class Fex:
         return self.cmd("names", **{"from": start, "count": count})
 
     def shot(self, name):
-        path = os.path.join(OUT, name + ".png")
+        """A picture of the window, made by the window itself: right even on a desktop that no screen shows. (The field where
+        one types is a window of Windows laid over it: it is not in the picture.)"""
+        path, bmp = os.path.join(OUT, name + ".png"), os.path.join(OUT, name + ".bmp")
         time.sleep(0.25)
-        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", CAP, "-ProcId", str(self.p.pid), "-Out", path],
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if os.path.exists(bmp):
+            os.remove(bmp)
+        self.cmd("shot", file=bmp)
+        end = time.time() + 5
+        while not os.path.exists(bmp):
+            if time.time() > end:
+                raise RuntimeError("no picture of the window")
+            time.sleep(0.02)
+        with open(bmp, "rb") as f:
+            raw = f.read()
+        os.remove(bmp)
+        w, h = int.from_bytes(raw[18:22], "little"), -int.from_bytes(raw[22:26], "little", signed=True)
+        rows = bytearray()
+        for y in range(h):
+            line = raw[54 + y * w * 4:54 + (y + 1) * w * 4]
+            rgb = bytearray(w * 3)
+            rgb[0::3], rgb[1::3], rgb[2::3] = line[2::4], line[1::4], line[0::4]
+            rows += b"\0" + rgb
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
         return path
 
     def close(self):

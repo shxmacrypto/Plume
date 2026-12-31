@@ -53,9 +53,12 @@ Both JSON files use `serde(default)`: missing fields take their defaults (a `pla
 | `excludes` | [string] | [] | patterns |
 | `skip_temp` | bool | true | |
 | `verify` | bool | false | |
+| `cloud` | bool or null | null | files only in the cloud: true = downloaded and backed up, false = left out, null = left out and asked |
 | `paused` | bool | false | |
+| `lock` | `Lock`, absent | absent | an encrypted plan: its key sealed by the password, as the backup holds it |
+| `key` | hex, absent | absent | the same key sealed for this Windows account (DPAPI) |
 
-`states`: map plan id → `PlanState { last_ok, last_try, last: Option<Last> }`, written by `PlanState::record`; `last_ok` = start of the last run that worked, `last_try` = the same after a run that worked, the **end** of the run after one that failed or was stopped (before 2.3.1: its start). `Last { time, ok, report: Report, fail }`, `time` = start of the run. `fail` codes (`fail_code` / `fail_from`): `stopped`, `no_sources`, `no_dest`, `dest_missing`, `source_missing:<path>`, `overlap`, `dest_full`, `link:<path>`, `other_pc`, `io:<message>`. `Report`: `stamp`, `files`, `copied`, `linked`, `unchanged`, `removed`, `bytes`, `verified`, `pruned`, `resumed`, `errors` (list of `[path, reason]`; the reason `engine::TOO_BIG` is translated where it is shown).
+`states`: map plan id → `PlanState { last_ok, last_try, last: Option<Last>, changed, told }`, written by `PlanState::record`; `changed` = the plan got another destination, another drive or one more folder since its last good backup (`PlanState::edited`, called by `keep_plan` and `cli::ensure_known`; a run that works clears it); `told` = time of the last message about a trouble that lasts; `last_ok` = start of the last run that worked, `last_try` = the same after a run that worked, the **end** of the run after one that failed or was stopped (before 2.3.1: its start). `Last { time, ok, report: Report, fail }`, `time` = start of the run. `fail` codes (`fail_code` / `fail_from`): `stopped`, `no_sources`, `no_dest`, `dest_missing`, `source_missing:<path>`, `overlap`, `dest_full`, `link:<path>`, `other_pc`, `locked`, `io:<message>`. `Report`: `stamp`, `files`, `copied`, `linked`, `unchanged`, `removed`, `bytes`, `verified`, `pruned`, `resumed`, `cloud` (files left out because they are only in the cloud), `errors` (list of `[path, reason]`; the reasons of `engine::REASONS` are kept in English and translated where they are shown). `files` counts what the copy holds, not what the sources hold.
 
 ## Registry
 

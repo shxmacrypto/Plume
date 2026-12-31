@@ -293,11 +293,6 @@
    "fr": "Tout est à jour"
   },
   {
-   "id": 58,
-   "en": "Nothing to report. Open an app and it will show here.",
-   "fr": "Rien à signaler. Ouvrez une appli et elle apparaîtra ici."
-  },
-  {
    "id": 59,
    "en": "Coming up",
    "fr": "À venir"
@@ -346,16 +341,6 @@
    "id": 351,
    "en": "A feather appears for a moment in the middle of the screen when Plume Suite starts.",
    "fr": "Une plume apparaît un instant au milieu de l'écran quand Plume Suite démarre."
-  },
-  {
-   "id": 352,
-   "en": "Show the feather",
-   "fr": "Afficher la plume"
-  },
-  {
-   "id": 281,
-   "en": "Panes of frosted glass over a soft background in each app's colour, in every Plume app. It asks a little more of the graphics card.",
-   "fr": "Des panneaux de verre dépoli sur un fond doux à la couleur de chaque appli, dans toutes les applis Plume. Cela demande un peu plus à la carte graphique."
   },
   {
    "id": 65,
@@ -443,19 +428,9 @@
    "fr": "Taille du texte et de l'interface"
   },
   {
-   "id": 79,
-   "en": "Makes everything bigger or smaller in every Plume app, on top of Windows' display scale.",
-   "fr": "Agrandit ou réduit tout dans chaque appli Plume, en plus de l'échelle d'affichage de Windows."
-  },
-  {
    "id": 80,
    "en": "{n}%",
    "fr": "{n} %"
-  },
-  {
-   "id": 81,
-   "en": "Preview",
-   "fr": "Aperçu"
   },
   {
    "id": 82,
@@ -463,19 +438,9 @@
    "fr": "Vos applis Plume"
   },
   {
-   "id": 83,
-   "en": "Titles, text, buttons and switches will look like this.",
-   "fr": "Les titres, les textes, les boutons et les interrupteurs ressembleront à ceci."
-  },
-  {
    "id": 84,
    "en": "Open",
    "fr": "Ouvrir"
-  },
-  {
-   "id": 85,
-   "en": "This is only a preview.",
-   "fr": "Ce n'est qu'un aperçu."
   },
   {
    "id": 86,
@@ -541,11 +506,6 @@
    "id": 97,
    "en": "Opens your sticky pads when you sign in.",
    "fr": "Ouvre vos notes autocollantes à l'ouverture de session."
-  },
-  {
-   "id": 329,
-   "en": "Opens its window when you sign in.",
-   "fr": "Ouvre sa fenêtre à l'ouverture de session."
   },
   {
    "id": 98,
@@ -1293,9 +1253,14 @@
    "fr": "Pas les messages gardés sur ce PC (ils reviennent du serveur de courrier)"
   },
   {
-   "id": 210,
-   "en": "Not the songs kept for offline listening, nor the covers (fetched again)",
-   "fr": "Pas les titres gardés pour l'écoute hors connexion, ni les pochettes (téléchargées de nouveau)"
+   "id": 434,
+   "en": "Not the songs kept for offline listening, the covers (fetched again), the phones linked to this PC, nor the sign-ins to your other music accounts",
+   "fr": "Pas les titres gardés pour l'écoute hors connexion, les pochettes (téléchargées de nouveau), les téléphones liés à ce PC, ni les connexions à vos autres comptes de musique"
+  },
+  {
+   "id": 435,
+   "en": "The sign-in to your Plume account stays with this PC: sign in again on the new one.",
+   "fr": "La connexion à votre compte Plume reste liée à ce PC : reconnectez-vous sur le nouveau."
   },
   {
    "id": 211,
@@ -1386,11 +1351,6 @@
    "id": 228,
    "en": "Your settings and recent files",
    "fr": "Vos réglages et fichiers récents"
-  },
-  {
-   "id": 229,
-   "en": "Check and repair",
-   "fr": "Vérifier et réparer"
   },
   {
    "id": 230,
@@ -1901,11 +1861,6 @@
    "id": 343,
    "en": "{app} is ready: everything it needs is installed.",
    "fr": "{app} est prête : tout ce qu'il lui faut est installé."
-  },
-  {
-   "id": 344,
-   "en": "{v} available",
-   "fr": "{v} disponible"
   },
   {
    "id": 345,

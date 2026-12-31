@@ -24,6 +24,7 @@ Read this when you add, run or fix tests of Plume FEx. Tests of the index and qu
 | `src/app/transfer.rs` | `move_on_the_same_drive_copy_across` |
 | `src/app/remote.rs` | `upload_plan_follows_the_answer`, `downloads_get_free_names`; with the server of Git: `a_rename_never_takes_the_place_of_another_file`, `one_refused_item_does_not_stop_the_others`, `a_cancelled_transfer_costs_nothing_to_the_others` |
 | `src/shell/copies.rs` | `a_changed_copy_is_never_replaced`, `two_folders_do_not_share_a_copy`, `only_old_untouched_copies_go` |
+| `src/shell/documents.rs` | `office_documents_give_their_text`, `a_pdf_gives_its_text`, `hostile_documents_stay_bounded` (a ZIP that inflates to 300 MB, files cut and changed at random) |
 | `src/shell/tree.rs` | `every_item_gets_a_name_of_its_own`, `what_stops_everything`, `a_folder_comes_with_all_that_can_come` (server of Git) |
 | `src/app/preview.rs` | `a_phone_photo_stands_upright`, `a_file_that_is_only_online_is_not_read`, `only_the_last_request_waits` |
 | `src/shell/backups.rs` | `only_what_a_plan_copies_has_previous_versions` |
@@ -49,6 +50,10 @@ Build `cargo build --profile fast -p plume-fex --features test-hook`, then `pyth
 | `test_search.py`, `test_search_filters.py`, `test_content.py`, `test_index.py`, `test_index_idle.py`, `test_extra_drives.py` | search syntax, filter menu, export, content search, index following the disk, sleeping, removable drives |
 | `test_search_same_names.py` | results with the same name in several folders: F2 renames the one selected, the selection stays on the same file through a refresh, no entry to compress |
 | `test_search_follow.py` | results by name follow the disk with the selection kept; results from inside files wait for F5 but lose the files that are gone; the date filter with a text inside files, an expression, a quote left open, and in the export |
+| `test_extra_follow.py` | on a drive without a journal: a rename made in the results, a file and a folder that are gone |
+| `test_content.py` (documents) | words of .docx, .xlsx, .pptx, .odt and .pdf files, damaged ones |
+| `test_many_tabs.py` | up to 35 tabs: the buttons of the window stay free, the row scrolls and follows |
+| `test_rename.py` | the field follows its item (size, icons), a click on another file, hidden extensions, the menu key among icons |
 | `test_slow_folders.py` | slow folders (`PLUME_FEX_TEST_SLOW`): one background read at a time for a tab and a panel, its answer shown, going elsewhere meanwhile; the address bar and a folder that disappeared never hold the window; free space without F5; which places have an address to copy |
 | `test_sidebar.py`, `test_comfort.py`, `test_preview.py`, `test_thumbs.py` | side bar, categories, comfort features, preview, icon views |
 | `test_rename_many.py`, `test_quick_look.py` | rename of a selection and its Undo; quick look, paste of a picture (`PLUME_FEX_TEST_CLIP`: a picture file stands for the clipboard) |

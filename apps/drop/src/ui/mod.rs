@@ -189,6 +189,11 @@ fn show_in_folder(p: &Path) {
     plume_ui::folder::show(p);
 }
 
+/// What "Show in folder" shows, and whether the file is gone (moved, renamed or removed since).
+fn in_folder(p: &Path) -> (Option<&Path>, bool) {
+    if p.exists() { (Some(p), false) } else { (p.parent().filter(|d| d.is_dir()), true) }
+}
+
 /// A path as the person knows it: its last part ("Holiday", "photo.jpg"), or the whole path for a drive.
 fn shown_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.to_string_lossy().to_string())
@@ -519,7 +524,14 @@ impl App {
             },
             RowAct::Folder => {
                 if let Some(p) = &e.path {
-                    show_in_folder(p);
+                    // (a file moved or removed since: the folder it was in, and it is said)
+                    let (show, gone) = in_folder(p);
+                    if let Some(show) = show {
+                        show_in_folder(show);
+                    }
+                    if gone {
+                        self.say(fill(tr("Can't read {}"), &[&shown_name(p)]), cx);
+                    }
                 }
             }
             RowAct::Copy => {
@@ -1172,6 +1184,20 @@ pub fn dropped_files(drop: windows::Win32::UI::Shell::HDROP) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Explorer asked to select a file that is not there opens the Documents folder instead.
+    #[test]
+    fn a_file_that_is_gone_is_not_asked_of_explorer() {
+        let dir = std::env::temp_dir().join(format!("plume-drop-gone-{}", util::random_text(8)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("photo.jpg");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(in_folder(&file), (Some(file.as_path()), false));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(in_folder(&file), (Some(dir.as_path()), true));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(in_folder(&file), (None, true));
+    }
 
     #[test]
     fn every_language_is_offered() {

@@ -278,7 +278,17 @@ pub fn decode_file(wic: &IWICImagingFactory, path: &Path, px: u32) -> Option<IWI
         let dec = wic
             .CreateDecoderFromFilename(&windows::core::HSTRING::from(path), None, windows::Win32::Foundation::GENERIC_READ, WICDecodeMetadataCacheOnDemand)
             .ok()?;
-        scaled(wic, &dec.GetFrame(0).ok()?.cast().ok()?, px)
+        scaled(wic, &dec.GetFrame(0).ok()?.cast().ok()?, px, false)
+    }
+}
+
+/// The same in the shape of a video (16:9): its middle, without the black bars of an old thumbnail.
+pub fn decode_wide(wic: &IWICImagingFactory, path: &Path, px: u32) -> Option<IWICBitmapSource> {
+    unsafe {
+        let dec = wic
+            .CreateDecoderFromFilename(&windows::core::HSTRING::from(path), None, windows::Win32::Foundation::GENERIC_READ, WICDecodeMetadataCacheOnDemand)
+            .ok()?;
+        scaled(wic, &dec.GetFrame(0).ok()?.cast().ok()?, px, true)
     }
 }
 
@@ -288,24 +298,27 @@ pub fn decode_bytes(wic: &IWICImagingFactory, bytes: &[u8], px: u32) -> Option<I
         let stream = wic.CreateStream().ok()?;
         stream.InitializeFromMemory(bytes).ok()?;
         let dec = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
-        scaled(wic, &dec.GetFrame(0).ok()?.cast().ok()?, px)
+        scaled(wic, &dec.GetFrame(0).ok()?.cast().ok()?, px, false)
     }
 }
 
-fn scaled(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32) -> Option<IWICBitmapSource> {
+fn scaled(wic: &IWICImagingFactory, src: &IWICBitmapSource, px: u32, wide: bool) -> Option<IWICBitmapSource> {
     unsafe {
         let (mut w, mut h) = (0u32, 0u32);
         src.GetSize(&mut w, &mut h).ok()?;
         // covers are drawn square: a wide picture (a video's) keeps its middle
         let cropped: IWICBitmapSource;
-        let src = if w != h && w > 0 && h > 0 {
-            let side = w.min(h);
+        let (cw, ch) = match wide {
+            false => (w.min(h), w.min(h)),
+            true if w * 9 > h * 16 => (h * 16 / 9, h),
+            true => (w, w * 9 / 16),
+        };
+        let src = if (cw, ch) != (w, h) && cw > 0 && ch > 0 {
             let clip = wic.CreateBitmapClipper().ok()?;
-            let r = WICRect { X: ((w - side) / 2) as i32, Y: ((h - side) / 2) as i32, Width: side as i32, Height: side as i32 };
+            let r = WICRect { X: ((w - cw) / 2) as i32, Y: ((h - ch) / 2) as i32, Width: cw as i32, Height: ch as i32 };
             clip.Initialize(src, &r).ok()?;
             cropped = clip.cast().ok()?;
-            w = side;
-            h = side;
+            (w, h) = (cw, ch);
             &cropped
         } else {
             src
@@ -349,7 +362,9 @@ pub type Pixels = (u32, u32, Vec<u8>);
 /// A cover made ready for "Now playing" on another thread: nothing is left to decode or to blur when it is shown.
 pub struct Prepared {
     pub big_key: u64,
-    pub big: Pixels,
+    /// Until the graphics card has it (2 MB a cover): nothing reads it after.
+    big: std::cell::RefCell<Option<Pixels>>,
+    path: PathBuf,
     /// Small and softly blurred, to fill the window.
     pub blur_key: u64,
     pub blur: Pixels,
@@ -359,16 +374,38 @@ pub struct Prepared {
     pub at: std::time::Instant,
 }
 
+impl Prepared {
+    /// The big picture, for the graphics card: its pixels the first time, decoded again if the card lost it since.
+    pub fn big(&self, wic: &IWICImagingFactory) -> Option<IWICBitmapSource> {
+        match self.big.take() {
+            Some(p) => from_pixels(wic, &p),
+            None => decode_file(wic, &self.path, BIG),
+        }
+    }
+}
+
+/// The side of the cover of "Now playing" (pixels).
+const BIG: u32 = 720;
+
 /// Prepares the cached cover of a source (blocking; COM must be initialised on this thread).
 pub fn prepare(src: &str) -> Option<Prepared> {
     let path = cached(src)?;
     let wic = wic()?;
-    let big = pixels(&decode_file(&wic, &path, 720)?)?;
+    let big = pixels(&decode_file(&wic, &path, BIG)?)?;
     let mut blur = pixels(&decode_file(&wic, &path, 256)?)?;
     soften(&mut blur);
     let (palette, dark) = palette(&wic, &path);
     let k = key(src);
-    Some(Prepared { big_key: k ^ 0x0B16_0000_0000_0001, big, blur_key: k ^ 0x0B1A_0000_0000_0002, blur, palette, dark, at: std::time::Instant::now() })
+    Some(Prepared {
+        big_key: k ^ 0x0B16_0000_0000_0001,
+        big: Some(big).into(),
+        path,
+        blur_key: k ^ 0x0B1A_0000_0000_0002,
+        blur,
+        palette,
+        dark,
+        at: std::time::Instant::now(),
+    })
 }
 
 /// A soft blur: three passes of a box make a bell.
@@ -633,6 +670,10 @@ pub fn cover_stem(src: &str) -> String {
 }
 
 pub fn motion(t: &Track) -> Option<Motion> {
+    // (a song that never came out has no album: the one of that name is another's)
+    if t.upload.is_some() {
+        return None;
+    }
     let artist = t.artist.split(',').next().unwrap_or("").trim().to_string();
     let album = if t.album.is_empty() { t.title.clone() } else { t.album.clone() };
     let akey = motion_key(t);

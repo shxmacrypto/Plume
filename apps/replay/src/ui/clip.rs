@@ -1,10 +1,10 @@
-//! One clip, the whole window for it: it is watched, its good seconds are kept, and it is taken away. The original is
-//! never changed. What does not draw (the ends of the part, the keys, the words) is in [`cut`].
+//! One clip, the whole window for it: it is watched, its good seconds are kept, and it is taken away. The file is only
+//! read: a part takes its place when that is asked (`Act::Trim`), and the whole clip is then in the Recycle Bin. What does not draw (the ends of the part, the keys, the words) is in [`cut`].
 
 mod cut;
 
 use super::{
-    Core, Do, Making, Page, Pick, Where,
+    Core, Do, Making, Page, Pick, Then, Where,
     kit::{Board, Did, Menu, Menued, item},
 };
 use crate::{
@@ -74,7 +74,7 @@ struct Before {
 }
 
 /// How a clip was left: the window put away in the taskbar comes back to it.
-struct Left {
+pub struct Left {
     id: u64,
     at: f64,
     part: Option<(f64, f64)>,
@@ -499,9 +499,15 @@ impl ClipPage {
                 self.between();
             }
             Act::Copy if part.is_none() => core.ask(Do::Copy { id, part }),
+            Act::Picture => {
+                if let Some(at) = self.player.as_ref().and_then(|p| p.shown()) {
+                    ops::picture(core, id, at);
+                }
+            }
             Act::Copy if !busy => self.make(act, Do::Copy { id, part }, core, cx),
             Act::Small if !busy && !self.fits(&clip, core) => self.make(act, Do::Small { id, part }, core, cx),
             Act::Keep if !busy && part.is_some() && self.full.is_none() => self.make(act, Do::Part { id, part }, core, cx),
+            Act::Trim if !busy && part.is_some() && self.full.is_none() => self.make(act, Do::Trim { id, part }, core, cx),
             Act::Phones if !busy && self.player.as_ref().is_some_and(|p| cut::wide(p.size())) => {
                 self.phones = Some(0.5);
                 core.said = None;
@@ -546,7 +552,10 @@ impl ClipPage {
     }
 
     fn open_menu(&mut self, at: Pt, keyed: bool) {
+        let shown = self.player.as_ref().is_some_and(|p| p.shown().is_some());
         let mut l = vec![
+            Some(item(Some(&ic::PICTURE), tr("Copy this frame"), Act::Picture).keys("Ctrl+Shift+C").off(!shown)),
+            None,
             Some(item(Some(&icons::FOLDER), tr("Show in folder"), Act::Folder)),
             Some(item(Some(&ic::OPEN), tr("Open with another program"), Act::Outside)),
         ];
@@ -572,6 +581,23 @@ impl ClipPage {
                 core.ask(Do::Go(next.map_or(Where::Clips, Where::Clip)));
             }
         }
+    }
+
+    /// Its file is about to be replaced: nothing here holds it any more. How it was, and whether it played.
+    pub fn put_down(&mut self, core: &mut Core, cx: &mut Cx) -> (Left, bool) {
+        let was = Left { id: self.id, at: self.at(), part: self.cut.kept() };
+        let on = self.playing() && sys::seen(core.win.hwnd);
+        // (the screen stays filled)
+        self.stay = true;
+        self.leave(core, cx);
+        (was, on)
+    }
+
+    /// `now`: the clip that took its place, from its beginning. None: it is still there, and it is shown as it was.
+    pub fn come_back(&mut self, now: Option<u64>, (was, on): (Left, bool), core: &mut Core, cx: &mut Cx) {
+        let id = now.unwrap_or(was.id);
+        self.left = if now.is_none() { Some(was) } else { (!on).then_some(Left { id, at: 0.0, part: None }) };
+        self.enter(Where::Clip(id), core, cx);
     }
 
     // ---- its name ----
@@ -1132,7 +1158,7 @@ impl ClipPage {
         }
         let hint = match (self.cut.can(), kept) {
             (false, _) => return,
-            (true, true) => tr("The original clip stays as it is"),
+            (true, true) => tr("Trimming sends the whole clip to the Recycle Bin"),
             (true, false) => tr("Pull the two ends to keep the best part"),
         };
         let w = c.text_width(hint, Font::Small).ceil() + 2.0;
@@ -1175,15 +1201,22 @@ impl ClipPage {
 
         let copy = Btn::new(tr("Copy")).icon(&icons::COPY).primary();
         let less = Btn::new(&small).icon(&ic::SMALLER);
-        let keep = Btn::new(tr("Save as a new clip")).icon(&ic::SCISSORS);
+        let trim = Btn::new(tr("Trim this clip")).icon(&ic::SCISSORS);
+        let mut keep = Btn::new(tr("Save as a new clip")).icon(&icons::PLUS);
         // (as wide whether it already fits or not: what follows does not move while an end is pulled)
         let (cw, sw) = (c.btn_w(&copy), c.btn_w(&less).max(c.text_width(&fits, Font::Body).ceil() + 30.0));
-        let (kw, more) = (c.btn_w(&keep), BTN_H);
+        let (tw, more) = (c.btn_w(&trim), BTN_H);
+        // (what the others leave to these two, whether they are there or not)
+        let two = tw + c.btn_w(&keep) + gap;
         let mut phones = Btn::new(tr("For phones")).icon(&ic::PHONE);
         // (long words in a small window: this one keeps only its sign)
-        if cw + sw + c.btn_w(&phones) + more + kw + 4.0 * gap + 12.0 > r.w {
+        if cw + sw + c.btn_w(&phones) + more + two + 4.0 * gap + 12.0 > r.w {
             phones = Btn { tone: Tone::Plain, ..Btn::round(&ic::PHONE, tr("For phones")) };
         }
+        if cw + sw + c.btn_w(&phones) + more + two + 4.0 * gap + 12.0 > r.w {
+            keep = Btn { tone: Tone::Plain, ..Btn::round(&icons::PLUS, tr("Save as a new clip")) };
+        }
+        let kw = c.btn_w(&keep);
         let pw = c.btn_w(&phones);
         let mut x = r.x;
         self.tool(c, rect(x, r.y, cw, r.h), &copy, Act::Copy, (kept && busy).then_some(wait));
@@ -1204,7 +1237,12 @@ impl ClipPage {
         self.board.put(q, h);
         // at the other end, so that nothing moves when it comes
         if kept {
-            self.tool(c, rect(r.right() - kw, r.y, kw, r.h), &keep, Act::Keep, busy.then_some(wait));
+            self.tool(c, rect(r.right() - tw - gap - kw, r.y, kw, r.h), &keep, Act::Keep, busy.then_some(wait));
+            let q = rect(r.right() - tw, r.y, tw, r.h);
+            self.tool(c, q, &trim, Act::Trim, busy.then_some(wait));
+            if !busy {
+                c.tip(q, tr("Trimming sends the whole clip to the Recycle Bin"), &"trim");
+            }
         }
     }
 
@@ -1213,8 +1251,9 @@ impl ClipPage {
             Some(Act::Small) => tr("Making the small copy…"),
             Some(Act::PhonesSave) => tr("Making the clip for phones…"),
             Some(Act::Copy) => tr("Copying the part…"),
+            _ if m.then == Then::Place => tr("Trimming the clip…"),
             // (asked from another page)
-            _ if m.copy => tr("Making the copy…"),
+            _ if m.then == Then::Copy => tr("Making the copy…"),
             _ => tr("Making the new clip…"),
         };
         let v = m.work.progress().clamp(0.0, 1.0);
@@ -1575,6 +1614,7 @@ impl Page for ClipPage {
         serde_json::json!({
             "id": self.id,
             "at": self.at(),
+            "shown": self.player.as_ref().and_then(|p| p.shown()).map(|t| t as f64 / 1e7),
             "secs": self.cut.secs,
             "part": self.cut.kept().map(|(a, b)| [a, b]),
             "playing": self.playing(),

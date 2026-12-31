@@ -26,7 +26,8 @@ class P {
     p.all = [];
     p.wait = [];
     return new Promise((res) => {
-      const ws = new WebSocket(base.replace("http", "ws") + path, { headers: { "x-test-ip": ip(), ...headers } });
+      const { protocols, ...more } = headers;
+      const ws = new WebSocket(base.replace("http", "ws") + path, { protocols, headers: { "x-test-ip": ip(), ...more } });
       p.ws = ws;
       p.closed = new Promise((r) => (ws.onclose = (e) => ((p.code = e.code), r(e.code))));
       ws.onmessage = (e) => {
@@ -105,6 +106,9 @@ async function join(base, code, name, headers) {
   if (p.up) await p.hello(name);
   return p;
 }
+const SITE = "https://plumeweb.netlify.app";
+/// What the web player of the site sends.
+const web = (code) => ({ Origin: SITE, protocols: code ? ["plume-jam-v1", "code." + code] : ["plume-jam-v1"] });
 const song = (n, o = {}) => ({ title: "Song " + n, artist: "Band", album: "Disc", dur: 200, yt: "abcdefghi" + String(n).padStart(2, "0"), ...o });
 
 // ───────────────────────── without the network ─────────────────────────
@@ -163,6 +167,9 @@ async function tests() {
   ok((await fetch(base + "/new")).status === 426 && (await fetch(base + "/ws")).status === 426, "websocket only");
   ok((await fetch(base + "/new", { headers: { Origin: "https://evil.test" } })).status === 403, "a web page cannot start a Jam");
   ok(!(await P.open(base, "/new", { Origin: "https://evil.test" })).up, "nor open its socket");
+  for (const o of ["https://evil.test", "null", "http://plumeweb.netlify.app", "https://plumeweb.netlify.app.evil.test", "https://x.plumeweb.netlify.app"])
+    ok((await status(base + "/new", { Origin: o, "Sec-WebSocket-Protocol": "plume-jam-v1" })) === 403 && (await status(base + "/ws", { Origin: o, "Sec-WebSocket-Protocol": "plume-jam-v1, code.abcdefgh2345" })) === 403, "refused from " + o);
+  ok((await status(base + "/new", { Origin: SITE })) === 400 && (await status(base + "/ws", { Origin: SITE, "x-jam-code": "abcdefgh2345" })) === 400, "the site must say plume-jam-v1");
   ok(!(await P.open(base, "/ws", { "x-jam-code": "short" })).up, "bad code refused");
   ok(!(await P.open(base, "/ws", { "x-jam-code": "abcdefgh2345" })).up, "unknown code refused");
   const none = await fetch(base + "/j/abcdefgh2345");
@@ -187,7 +194,7 @@ async function tests() {
   const page = await fetch(`${base}/j/${a.jam}`);
   const html = await page.text();
   ok(page.status === 200 && page.headers.get("cache-control") === "no-store" && safe(page), "invite page");
-  ok(html.includes(`href="plume-music://jam/${a.jam}"`) && html.includes("PlumeSetup.exe") && /og:title" content="Listen together on Plume Music"/.test(html) && html.includes(`${base}/og.png`), "invite page content");
+  ok(html.includes(`href="plume-music://jam/${a.jam}"`) && html.includes(`/musique#jam=${a.jam}"`) && html.includes("PlumeSetup.exe") && /og:title" content="Listen together on Plume Music"/.test(html) && html.includes(`${base}/og.png`), "invite page content");
   ok(!/<script/i.test(html) && !/style=/.test(html) && !html.includes("Ana"), "no script, no inline style, no names");
   ok(/Rejoindre|invité/.test(await (await fetch(`${base}/j/${a.jam}`, { headers: { "Accept-Language": "fr-CA,fr;q=0.9" } })).text()), "French page");
   // the other languages of the apps, from the browser's list
@@ -199,6 +206,40 @@ async function tests() {
   const overEs = await fetch(base + "/j/abcdefgh2345", { headers: { "Accept-Language": "es-MX" } });
   ok(overEs.status === 404 && (await overEs.text()).includes("<h1>Esta Jam ha terminado</h1>"), "the page of a Jam that is over, in Spanish");
   ok((await (await fetch(`${base}/j/${a.jam}`, { method: "HEAD" })).text()) === "", "HEAD");
+
+  // ── the web player of the site: the code among the subprotocols, the refusals as close codes
+  {
+    const w = await P.open(base, "/new", web());
+    ok(w.up && w.ws.protocol === "plume-jam-v1", "the site starts a Jam", w.ws.protocol);
+    await w.hello("Web");
+    ok(CODE.test(w.jam) && w.welcome.host === w.me, "it has its code");
+    const w2 = await P.open(base, "/ws", web(w.jam));
+    await w2.hello("Web two");
+    const app = await join(base, w.jam, "App");
+    ok(w2.ws.protocol === "plume-jam-v1" && app.welcome.people.map((p) => p.name).join() === "Web,Web two,App", "two pages and Plume Music in one Jam", app.welcome.people);
+    app.send("add", { items: [song(1)] });
+    const id = (await w.until("queue")).items[0].id;
+    for (const p of [w, w2, app]) p.send("ready", { id });
+    const at = await Promise.all([w, w2, app].map((p) => p.play((m) => m.phase === "playing")));
+    ok(new Set(at.map((m) => m.at)).size === 1, "the same moment for the pages and the app");
+    w.send("rules", { locked: true });
+    await w2.until("rules");
+    const late = await P.open(base, "/ws", web(w.jam));
+    late.send("hello", { v: 1, name: "Late", dev: hex() });
+    ok((await late.closed) === 4012, "a locked Jam says so to a page", late.code);
+    w.send("end");
+    ok((await w2.closed) === 4001, "the end, on a page");
+    await sleep(200);
+    ok((await (await P.open(base, "/ws", web(w.jam))).closed) === 4404, "a Jam that is over: 4404");
+    ok((await (await P.open(base, "/ws", web("short"))).closed) === 4400 && (await (await P.open(base, "/ws", web())).closed) === 4400, "a wrong code: 4400");
+    const net = ip();
+    const codes = [];
+    for (let i = 0; i < 7; i++) {
+      const p = await P.open(base, "/new", { ...web(), "x-test-ip": net });
+      codes.push(await Promise.race([p.closed, sleep(i < 6 ? 60 : 3000).then(() => 0)]));
+    }
+    ok(codes.join() === "0,0,0,0,0,0,4429", "a page has the same limits: 4429", codes);
+  }
 
   // ── clock
   a.send("ping", { c: 12.5 });

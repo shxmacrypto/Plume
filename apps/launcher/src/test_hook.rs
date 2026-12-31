@@ -10,7 +10,7 @@
 //!   {"cmd":"click","id":"Row(1)"}         a click on an element (its name as `hits` gives it)
 //!   {"cmd":"set","key":"theme","value":"light"}   a setting
 //!   {"cmd":"settings"}                    opens the settings window
-//!   {"cmd":"swin","sub":"state|hits|click|key|shot", …}   the same, in the settings window
+//!   {"cmd":"swin","sub":"state|hits|click|key|type|ekey|shot", …}   the same, in the settings window
 //!   {"cmd":"shot","file":"C:/…/a.bmp"}    a picture of the box, taken where it is drawn (also "swin"); it is there once it is whole
 //!   {"cmd":"rebuild"}                     rebuilds the file index
 //!   {"cmd":"quit"}
@@ -222,6 +222,7 @@ fn settings_cmd(s: &mut SettingsApp, cmd: &Value, cx: &mut plume_ui::Cx) -> Valu
         "state" => json!({
             "capturing": s.capturing,
             "note": s.note,
+            "draft": s.draft.as_ref().map(|d| json!([d.text[0], d.text[1], d.field, d.wrong.map(|w| format!("{w:?}"))])),
             "hwnd": s.win.hwnd.0 as isize,
             "autostart": sys::autostart(),
             // the language list: open, its lines as drawn, and a text of the window in the language in use
@@ -235,6 +236,16 @@ fn settings_cmd(s: &mut SettingsApp, cmd: &Value, cx: &mut plume_ui::Cx) -> Valu
             "accent": plume_ui::look::hex(s.accent()),
             "scale": s.win.scale(),
         }),
+        "type" => {
+            let text = cmd["text"].as_str().unwrap_or("").to_string();
+            s.win.edit_set_text(&text);
+            s.event(Event::EditChanged(text), cx);
+            json!({ "ok": true })
+        }
+        "ekey" => {
+            s.event(Event::EditKey { vk: cmd["vk"].as_u64().unwrap_or(13) as u16, mods: Mods::default() }, cx);
+            json!({ "ok": true })
+        }
         "hits" => json!(s.hits.iter().map(|(r, id)| json!({ "id": format!("{id:?}"), "rect": [r.x, r.y, r.w, r.h] })).collect::<Vec<_>>()),
         "click" => {
             let want = cmd["id"].as_str().unwrap_or("").to_string();
@@ -289,6 +300,7 @@ fn state(app: &mut App) -> Value {
         "actions_open": app.acts.as_ref().map(|a| a.iter().map(|e| json!([e.label, e.keys])).collect::<Vec<_>>()),
         "action": app.act_sel,
         "notice": app.notice,
+        "naming": app.naming.as_ref().map(|n| n.text.clone()),
         "windows": app.open.len(),
         "list_max": app.list_max,
         "show_ms": app.show_ms,

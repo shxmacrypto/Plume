@@ -106,19 +106,23 @@ impl App {
         }
         self.paint_status(c, cx, &t);
         self.paint_overlays(c, cx, &t);
+        let renamed = self.rename_place();
         // le champ de saisie suit sa place quand la fenêtre change de taille
         let wanted = match &self.edit {
             Some(EditKind::Address) => Some(self.lay.addr_text),
             Some(EditKind::Search) => Some(self.lay.search_text),
             Some(EditKind::Password | EditKind::Names(_)) => self.sheet_text(),
             Some(EditKind::Category(ci)) => self.cat_edit_rect(*ci),
-            _ => None,
+            Some(EditKind::Rename { .. }) => renamed,
+            None => None,
         };
         if let Some(r) = wanted
             && r != self.edit_rect
         {
             self.edit_rect = r;
             self.win.edit_place(r);
+            // (the frame around it is drawn with the list, before this)
+            cx.animate = true;
         }
     }
 
@@ -803,20 +807,38 @@ impl App {
         let ty = (m::TITLE_H - m::TAB_H) / 2.0;
         let titles: Vec<String> = self.tabs.iter().map(|tab| self.title_of(&tab.loc)).collect();
         self.tab_w = tw;
+        // more tabs than room, even at their narrowest: the row scrolls, and follows the active tab when that one changes
+        let step = tw + 4.0;
+        let row = rect(PAD, 0.0, avail, m::TITLE_H);
+        (self.tab_row, self.tab_max) = (row, (n as f32 * step - 4.0 - avail).max(0.0));
+        let shown = (self.tabs[self.cur].id, self.cur, avail);
+        if self.tab_shown != shown {
+            self.tab_shown = shown;
+            let left = self.cur as f32 * step;
+            self.tab_scroll = self.tab_scroll.min(left).max(left + tw - avail);
+        }
+        self.tab_scroll = self.tab_scroll.clamp(0.0, self.tab_max);
+        let from = PAD - self.tab_scroll;
         // un onglet tiré suit le pointeur, par-dessus les autres (dessiné en dernier), sans sortir de la rangée
         let dragged = match &self.drag {
             Drag::TabMove { id, grab } => self.tabs.iter().position(|t| t.id == *id).map(|i| (i, *grab)),
             _ => None,
         };
-        let last_x = PAD + (n as f32 - 1.0) * (tw + 4.0);
+        let last_x = (from + (n as f32 - 1.0) * step).min(row.right() - tw);
         let order: Vec<usize> = (0..n).filter(|&i| dragged.is_none_or(|d| d.0 != i)).chain(dragged.map(|d| d.0)).collect();
+        c.clip(row);
         for i in order {
             let title = &titles[i];
             let x = match dragged {
                 Some((d, grab)) if d == i => (self.mouse.x - grab).clamp(PAD, last_x.max(PAD)),
-                _ => PAD + i as f32 * (tw + 4.0),
+                _ => from + i as f32 * step,
             };
             let r = rect(x, ty, tw, m::TAB_H);
+            // (what the row shows of it: only that answers the pointer)
+            let seen = r.intersect(&row);
+            if seen.w <= 0.0 {
+                continue;
+            }
             let active = i == self.cur;
             let hot = matches!(self.hover, Some(Id::Tab(j) | Id::TabClose(j)) if j == i);
             let key = ("tab", self.tabs[i].id);
@@ -844,17 +866,18 @@ impl App {
             } else {
                 c.note(r, Role::Tab, title, st, &Id::Tab(i))
             }
-            self.hits.add(r, Id::Tab(i));
+            self.hits.add(seen, Id::Tab(i));
             if show_close {
                 let cr = rect(r.right() - 27.0, r.y + (r.h - 22.0) / 2.0, 22.0, 22.0);
                 let hot = c.ease(&Id::TabClose(i), 0, (self.hover == Some(Id::TabClose(i))) as u8 as f32, 0.1);
                 c.fill_round(cr, 11.0, t.fill2.fade(hot));
                 c.icon(&icons::CLOSE, cr.centered(9.0, 9.0), t.t3.mix(t.t1, hot));
                 c.note_tip(cr, Role::Button, self.s.close_tab, St::default(), &Id::TabClose(i));
-                self.hits.add(cr, Id::TabClose(i));
+                self.hits.add(cr.intersect(&row), Id::TabClose(i));
             }
         }
-        let nb = rect(PAD + n as f32 * (tw + 4.0) + 2.0, ty, m::NB_H, m::NB_H);
+        c.unclip();
+        let nb = rect((from + n as f32 * step + 2.0).min(row.right() + 6.0), ty, m::NB_H, m::NB_H);
         let st = self.st(Id::NewTab);
         self.button(c, nb, &Btn::round(&icons::PLUS, self.s.new_tab), st, Id::NewTab);
 

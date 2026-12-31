@@ -414,6 +414,14 @@ impl App {
             ),
             row(tr("Restore a backup"), tr("Adds the items of a backup to this vault"), Ctl::Button(tr("Restore…"), Some(&ic::IMPORT), Hit::Action("restore"))),
             row(
+                tf("Move to another password manager", "Passer à un autre gestionnaire de mots de passe"),
+                tf(
+                    "A CSV file that browsers and other password managers read. It is not encrypted.",
+                    "Un fichier CSV que lisent les navigateurs et les autres gestionnaires. Il n'est pas chiffré.",
+                ),
+                Ctl::Button(tr("Export…"), Some(&ic::EXPORT), Hit::Action("csv")),
+            ),
+            row(
                 tr("Automatic copies"),
                 tr("On the first change of a day, the vault as it was is kept, encrypted. The last 10 stay on this PC."),
                 Ctl::Button(tr("Go back…"), Some(&icons::RELOAD), Hit::Action("copies")),
@@ -533,6 +541,7 @@ impl App {
             Hit::Action("password") => self.open_modal(Modal::ChangePassword, cx),
             Hit::Action("import") => self.ask_file(Pick::Import, cx),
             Hit::Action("export") => self.ask_file(Pick::Export, cx),
+            Hit::Action("csv") => self.open_modal(Modal::ExportCsv, cx),
             Hit::Action("restore") => self.ask_file(Pick::Restore, cx),
             Hit::Action("copies") => self.open_copies(cx),
             _ => {}

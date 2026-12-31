@@ -58,7 +58,7 @@ Steps: `Step::Text(username)` and `Step::Tab` if the user name is not empty; `St
 4. `send_step`: text as `KEYEVENTF_UNICODE` down/up pairs per UTF-16 unit (layout independent); Tab and Enter as virtual keys. False if `SendInput` took fewer inputs than given. `wScan` overwritten afterwards.
 5. `done(ok)` posts back; failure toast "Could not type into that window."; log "autotype done" or "autotype failed".
 
-Windows blocks `SendInput` into elevated windows unless Plume Passwords is elevated too (module comment).
+Windows drops what `SendInput` sends to a window with more rights (run as administrator, its own questions), and the call still succeeds. So `App::autotype` asks `autotype::out_of_reach(target)` first: `rights(pid)` reads the integrity level of the program (`TokenIntegrityLevel`; a token that may not be opened counts as more), compared with ours. More: nothing is typed, the message says why. Rights that cannot be read: it types, as before.
 
 ## Shortcut registration (`sys::set_hotkey`)
 
@@ -70,4 +70,4 @@ Windows blocks `SendInput` into elevated windows unless Plume Passwords is eleva
 
 ## Test switch
 
-`PLUME_PASSWORDS_FAKE_INPUT=<file>` (test-hook builds): nothing is typed; a line `into "{title}": {describe(steps)}` is appended, e.g. `text:4 key:tab text:7 key:enter` (lengths only).
+`PLUME_PASSWORDS_FAKE_INPUT=<file>` (test-hook builds): nothing is typed; a line `into "{title}": {describe(steps)}` is appended, e.g. `text:4 key:tab text:7 key:enter` (lengths only). `PLUME_PASSWORDS_FAKE_ADMIN=1`: every target counts as out of reach.

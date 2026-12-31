@@ -21,6 +21,7 @@
 //!   {"cmd":"lock"}  {"cmd":"quit"}
 //!   {"cmd":"shot","file":"C:/a.bmp"}        a picture of the window, taken where it is drawn (nothing on the screen is
 //!                                           needed); the file is there once it is whole
+//!   {"cmd":"series","folder":"C:/b","n":60} a picture of the bar under the 2FA code at each of the next n images
 
 use crate::ui::{App, F};
 use plume_ui::{Button, Canvas, Event, Handler, Mods, Sender, Window, pt};
@@ -60,24 +61,53 @@ pub fn start(win: Window, quitting: Rc<Cell<bool>>) {
 }
 
 thread_local! {
+    /// A series of pictures: the folder, how many are made, how many are wanted.
+    static SERIES: std::cell::RefCell<Option<(std::path::PathBuf, u32, u32)>> = const { std::cell::RefCell::new(None) };
     static SHOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
     static QUIT: std::cell::RefCell<Option<Rc<Cell<bool>>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// At the end of an image: a picture of it (a plain .bmp), when one was asked.
-pub fn shoot(c: &mut Canvas) {
-    let Some(file) = SHOT.with(|s| s.borrow_mut().take()) else { return };
-    let Some((w, h, px)) = c.picture() else { return };
+/// At the end of an image: a picture of it (a plain .bmp), when one was asked. `bar`: the bar under the 2FA code, for a
+/// series of pictures of it.
+pub fn shoot(c: &mut Canvas, bar: Option<plume_ui::Rect>) {
+    if let Some(bar) = bar
+        && let Some(file) = SERIES.with(|s| {
+            let mut s = s.borrow_mut();
+            let (folder, made, wanted) = s.as_mut().filter(|s| s.1 < s.2)?;
+            *made += 1;
+            Some(folder.join(format!("{made:04}-{}-{wanted}.bmp", crate::vault::now_ms())))
+        })
+    {
+        let s = c.scale();
+        let at = |v: f32| (v * s).round() as u32;
+        save(c, file, Some((at(bar.x - 4.0), at(bar.y - 9.0), at(bar.w + 50.0), at(bar.h + 18.0))));
+    }
+    if let Some(file) = SHOT.with(|s| s.borrow_mut().take()) {
+        save(c, file, None);
+    }
+}
+
+/// The picture, or a part of it (x, y, width, height in pixels).
+fn save(c: &mut Canvas, file: std::path::PathBuf, part: Option<(u32, u32, u32, u32)>) {
+    let Some((mut w, mut h, mut px)) = c.picture() else { return };
+    if let Some((x, y, pw, ph)) = part.filter(|p| p.0 + p.2 <= w && p.1 + p.3 <= h) {
+        let row = |k: u32| ((k * w + x) * 4) as usize;
+        px = (y..y + ph).flat_map(|k| px[row(k)..row(k) + (pw * 4) as usize].to_vec()).collect();
+        (w, h) = (pw, ph);
+    }
     let mut b = b"BM".to_vec();
     // (the heads of the file and of the picture: 54 bytes, rows from the top, 32 bits)
     for v in [54 + px.len() as u32, 0, 54, 40, w, (h as i32).wrapping_neg() as u32, 1 | 32 << 16, 0, px.len() as u32, 0, 0, 0, 0] {
         b.extend(v.to_le_bytes());
     }
     b.extend(px);
-    let part = file.with_extension("part");
-    if std::fs::write(&part, b).is_ok() {
-        let _ = std::fs::rename(part, file);
-    }
+    // (not here: a disk busy with something else would make the next image late)
+    std::thread::spawn(move || {
+        let part = file.with_extension("part");
+        if std::fs::write(&part, b).is_ok() {
+            let _ = std::fs::rename(part, file);
+        }
+    });
 }
 
 fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value {
@@ -221,6 +251,11 @@ fn run(sender: &Sender, line: &str) -> String {
                     SHOT.with(|s| *s.borrow_mut() = cmd["file"].as_str().map(Into::into));
                     json!({ "ok": true })
                 }
+                "series" => {
+                    let folder = std::path::PathBuf::from(cmd["folder"].as_str().unwrap_or(""));
+                    SERIES.with(|s| *s.borrow_mut() = Some((folder, 0, cmd["n"].as_u64().unwrap_or(1) as u32)));
+                    json!({ "ok": true })
+                }
                 "repaint" => {
                     cx.repaint();
                     json!({ "ok": true })
@@ -313,6 +348,8 @@ fn state(app: &mut App) -> Value {
         "search_field": app.fields.iter().any(|(f, _)| *f == F::Search),
         "hwnd": app.win.hwnd.0 as isize,
         "paints": app.paints,
+        // the timer of the bar under the 2FA code, in milliseconds (null: nothing glides)
+        "gliding": app.gliding,
         // the settings' list of languages as drawn (System, then each language's own name), the language in use and a
         // text in it
         "menu_lang": app.menu_lang,

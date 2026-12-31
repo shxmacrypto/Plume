@@ -19,7 +19,7 @@ Read this when you need the full list of what Plume FEx does for the user, with 
 | Folder filter (before the index is ready, and on servers) | `Tab::apply_filter` | every word contained; case and accents ignored |
 | Instant search of all fixed drives | `search.rs`, fex-core | in the open folder and below, or everywhere (`search_everywhere`); 10,000 rows shown, total counted; full Everything-style syntax ([syntax](../../crates/fex-core/internals-query-syntax.md)) |
 | Search options | filter menu, `search_opts` | type, date, size, case, whole words, path, regex, content; session only |
-| Search inside files | `Options::content`, `content:` | text files; skips binaries, cloud-only files, files over 64 MiB; reads 16 MiB |
+| Search inside files | `Options::content`, `content:` | text files (16 MiB read) and, through `shell/documents.rs`, Word, Excel, PowerPoint, OpenDocument and PDF; skips binaries, cloud-only files, files over 64 MiB; no text from scans (no OCR), protected files, old .doc/.xls/.ppt |
 | Export results | `search::export` | CSV, all results |
 | USB, cards, network drives in search | `follow_extras` | checked every 10 s, re-read every 15 min |
 | Index sleeps when unused | service loop | after 90 s without search; back in about half a second |

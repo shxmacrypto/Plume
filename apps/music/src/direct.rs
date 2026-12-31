@@ -22,6 +22,8 @@ const KEEP: u64 = 5 * 3600;
 const TRIES: usize = 6;
 /// After that, the direct way rests (yt-dlp alone), so that no song pays for it again.
 const REST: Duration = Duration::from_secs(10 * 60);
+/// The visitor asked for the loudness was refused: not asked again before this.
+const DEAF: Duration = Duration::from_secs(10 * 60);
 /// How long YouTube is not asked for a visitor id after it gave none.
 const SILENCE: Duration = Duration::from_secs(2);
 /// YouTube refuses from the second megabyte on: a byte asked behind it tells whether a visitor is a good one.
@@ -112,11 +114,15 @@ struct State {
     rest_until: Option<Instant>,
     /// YouTube gave no visitor id a moment ago (no network): not asked again before this.
     silent_until: Option<Instant>,
+    /// The visitor that asks how loud songs are: never the one songs are served to, which a refusal there would spend.
+    ear: Option<Visitor>,
+    deaf_until: Option<Instant>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 /// One visitor is asked for at a time (two songs at once would draw two).
 static ASKING: Mutex<()> = Mutex::new(());
+static EAR: Mutex<()> = Mutex::new(());
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -148,6 +154,11 @@ fn base() -> Option<String> {
 /// The direct way can be tried now.
 pub fn open() -> bool {
     base().is_some() && state().rest_until.is_none_or(|t| Instant::now() >= t)
+}
+
+/// YouTube refused every new visitor a moment ago: what it gives this way, it gives to nobody now.
+pub fn refuses_all() -> bool {
+    state().rest_until.is_some_and(|t| Instant::now() < t)
 }
 
 /// The visitor id written in YouTube's own start-up data (`/sw.js_data`): "Cgt…" or "Cgs…", base64 with "%3D".
@@ -189,17 +200,42 @@ fn visitor() -> Option<Visitor> {
     if state().silent_until.is_some_and(|t| Instant::now() < t) {
         return None;
     }
-    let id = match net::request_within("GET", &format!("{}/sw.js_data", base()?), net::UA, &["Accept: */*"], None, PATIENCE) {
-        Ok((200, data)) => visitor_in(&String::from_utf8_lossy(&data)),
-        _ => None,
-    };
-    let Some(id) = id else {
+    let Some(id) = draw() else {
         state().silent_until = Some(Instant::now() + SILENCE);
         return None;
     };
     let v = Visitor { id, born: now(), proven: false };
     state().visitor = Some(v.clone());
     Some(v)
+}
+
+/// A new visitor id, as YouTube gives one to anybody.
+fn draw() -> Option<String> {
+    match net::request_within("GET", &format!("{}/sw.js_data", base()?), net::UA, &["Accept: */*"], None, PATIENCE) {
+        Ok((200, data)) => visitor_in(&String::from_utf8_lossy(&data)),
+        _ => None,
+    }
+}
+
+/// The visitor that asks for the loudness (YouTube answers no question without one). None: none now.
+fn ear() -> Option<String> {
+    let _one = EAR.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let s = state();
+        if s.deaf_until.is_some_and(|t| Instant::now() < t) {
+            return None;
+        }
+        if let Some(v) = s.ear.as_ref().filter(|v| v.fresh(now())) {
+            return Some(v.id.clone());
+        }
+    }
+    let id = draw();
+    let mut s = state();
+    match &id {
+        Some(id) => s.ear = Some(Visitor { id: id.clone(), born: now(), proven: false }),
+        None => s.deaf_until = Some(Instant::now() + SILENCE),
+    }
+    id
 }
 
 fn read_from(file: &Path) -> Option<Visitor> {
@@ -268,6 +304,12 @@ enum Answer {
     No(String),
 }
 
+/// This visitor is taken for a robot ("Sign in to confirm you're not a bot").
+fn not_believed(v: &Value) -> bool {
+    let reason = v["playabilityStatus"]["reason"].as_str().unwrap_or("");
+    v["playabilityStatus"]["status"].as_str() == Some("LOGIN_REQUIRED") && (reason.contains("bot") || reason.is_empty())
+}
+
 /// The file wanted in a player's answer.
 fn answer(v: &Value, want: Want, visitor: &str) -> Answer {
     let status = v["playabilityStatus"]["status"].as_str().unwrap_or("");
@@ -275,7 +317,7 @@ fn answer(v: &Value, want: Want, visitor: &str) -> Answer {
     match status {
         "OK" => {}
         // ("Sign in to confirm you're not a bot": the visitor; the others are about the song: its age limit…)
-        "LOGIN_REQUIRED" if reason.contains("bot") || reason.is_empty() => return Answer::Visitor,
+        _ if not_believed(v) => return Answer::Visitor,
         "" => return Answer::No("no answer".into()),
         s => return Answer::No(if reason.is_empty() { s.into() } else { reason.into() }),
     }
@@ -479,7 +521,12 @@ pub fn loudness(id: &str) -> Option<f32> {
     if !open() {
         return None;
     }
-    let a = ask(&QUEST, id, &visitor()?.id).ok()?;
+    let a = ask(&QUEST, id, &ear()?).ok()?;
+    if not_believed(&a) {
+        // (another visitor, later: until then songs are measured)
+        let mut s = state();
+        (s.ear, s.deaf_until) = (None, Some(Instant::now() + DEAF));
+    }
     if a["playabilityStatus"]["status"].as_str() != Some("OK") {
         return None;
     }

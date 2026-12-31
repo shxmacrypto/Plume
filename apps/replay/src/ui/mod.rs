@@ -78,6 +78,11 @@ pub enum Do {
         id: u64,
         part: Option<(f64, f64)>,
     },
+    /// This part of a clip in its place: the whole one goes to the Recycle Bin.
+    Trim {
+        id: u64,
+        part: Option<(f64, f64)>,
+    },
     /// Copied to be pasted elsewhere: the file itself, or this part of it, nothing encoded again.
     Copy {
         id: u64,
@@ -180,8 +185,18 @@ pub struct Live {
 pub struct Making {
     pub id: u64,
     pub work: Work,
-    /// It is copied once made (else it is a new clip).
-    pub copy: bool,
+    pub then: Then,
+}
+
+/// What becomes of the file once it is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Then {
+    /// It is one more clip.
+    Clip,
+    /// It is copied, to be pasted somewhere.
+    Copy,
+    /// It takes the place of the clip it was made from.
+    Place,
 }
 
 struct Said {

@@ -59,9 +59,10 @@ Window mark: `PlumeBackupWindow`, or `PlumeBackupWindow-<8 hex FNV-1a of the low
 | `PLUME_BACKUP_TEST_PORT` | test hook port (test-hook builds); also disables hand-off and balloons |
 | `PLUME_BACKUP_RUN_KEY` | registry key used for "Start with Windows" (test-hook builds) |
 | `PLUME_TEST_FOLDER` | answer of the folder dialog (plume-ui, test-hook builds; settable with the `env` command) |
+| `PLUME_TEST_SETTLED` | set: a destination that is away is told without waiting ten minutes (test-hook builds; settable with `env`) |
 | `PLUME_SUITE_LANG`, `PLUME_SUITE_THEME` | language and theme overrides read by plume-ui (README) |
 | `LOCALAPPDATA` | data folder |
 
 ## Test hook (`src/test_hook.rs`)
 
-TCP on 127.0.0.1, one JSON command per line (`cmd`), one JSON answer per line: `state` (plans, runs, restore view, toast, log), `ui_lang`, `hits`, `click` (`id` as `hits` names it, e.g. `Run(0)`), `dblclick`, `type` (`text` into the open field), `key` (`vk`), `keydown`, `wheel` (`x`, `y`, `dy`), `leave`, `env` (`key`, `value`), `wait` (`timeout` seconds: until no run, queue or restore), `schedules`, `devices`, `quit`.
+TCP on 127.0.0.1, one JSON command per line (`cmd`), one JSON answer per line: `state` (plans, runs, restore view with `other` and `others`, `closed` = the password is asked, `not_back`, `recovery` = the text shown, toast, log), `ui_lang`, `hits`, `click` (`id` as `hits` names it, e.g. `Run(0)`), `dblclick`, `type` (`text` into the open field), `key` (`vk`), `keydown`, `wheel` (`x`, `y`, `dy`), `leave`, `env` (`key`, `value`), `wait` (`timeout` seconds: until no run, queue or restore), `schedules`, `devices`, `shot` (`file`: a .bmp of the window as it is drawn, on the invisible desktop too), `quit`.

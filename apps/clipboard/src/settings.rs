@@ -1,5 +1,6 @@
 //! Plume Clipboard's settings, in settings.json next to the history. The start with Windows lives in the registry.
 
+use crate::{clip::From, store::Limits};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -16,6 +17,8 @@ pub struct Settings {
     pub max_items: u32,
     /// Days kept (0: no limit), pins aside.
     pub days: u32,
+    /// Room on the disk, in MB (0: no limit), pins aside.
+    pub max_mb: u32,
     /// Largest picture kept, in MB.
     pub max_image_mb: u32,
     pub images: bool,
@@ -24,6 +27,10 @@ pub struct Settings {
     pub encrypt: bool,
     /// Programs whose copies are never kept (exe names, lowercase).
     pub ignored: Vec<String>,
+    /// Sites whose copies are never kept ("example.com": its subdomains too).
+    pub ignored_sites: Vec<String>,
+    /// The window has said that Plume Clipboard does not start with Windows, and the person answered: not said again.
+    pub start_told: bool,
     /// Picking an item also pastes it (otherwise it is only put on the clipboard).
     pub paste: bool,
     /// Nothing new is kept for now.
@@ -41,8 +48,6 @@ pub struct Settings {
     pub hold: bool,
 }
 
-pub const MAX_ITEMS: [u32; 4] = [100, 500, 1000, 5000];
-pub const DAYS: [u32; 5] = [1, 7, 30, 365, 0];
 pub const IMAGE_MB: [u32; 4] = [2, 10, 25, 50];
 pub const SECRET_MINUTES: [u32; 5] = [5, 15, 60, 480, 1440];
 
@@ -54,12 +59,15 @@ impl Default for Settings {
             hotkey: "Ctrl+Shift+V".into(),
             max_items: 500,
             days: 30,
+            max_mb: 0,
             max_image_mb: 10,
             images: true,
             files: true,
             encrypt: true,
             // they already mark their copies as private; listed in case an older version does not
             ignored: vec!["keepass.exe".into(), "keepassxc.exe".into(), "1password.exe".into(), "bitwarden.exe".into(), "plume-passwords.exe".into()],
+            ignored_sites: Vec::new(),
+            start_told: false,
             paste: true,
             paused: false,
             hide_passwords: true,
@@ -68,6 +76,59 @@ impl Default for Settings {
             secret_minutes: 60,
             never_keep_secrets: false,
             hold: false,
+        }
+    }
+}
+
+/// What the history is limited by. Each one is a few choices and a number of one's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    Days,
+    Items,
+    /// Room on the disk, in MB.
+    Room,
+}
+
+impl Limit {
+    /// The choices offered (0: no limit).
+    pub fn choices(self) -> &'static [u32] {
+        match self {
+            Limit::Days => &[1, 3, 7, 14, 30, 90, 365, 0],
+            Limit::Items => &[100, 500, 1000, 5000, 20_000],
+            Limit::Room => &[50, 100, 250, 500, 1024, 5120, 0],
+        }
+    }
+
+    /// The smallest and the largest number that can be typed. Beyond the largest number of items the search would no longer
+    /// follow the typing.
+    pub fn range(self) -> (u32, u32) {
+        match self {
+            Limit::Days => (1, 3650),
+            Limit::Items => (10, 50_000),
+            Limit::Room => (5, 102_400),
+        }
+    }
+
+    /// A number typed ("2 000", "45"), if it is one that can be.
+    pub fn typed(self, s: &str) -> Option<u32> {
+        let digits: String = s.chars().filter(|c| !c.is_whitespace() && !matches!(c, '\'' | '’')).collect();
+        let (min, max) = self.range();
+        digits.parse().ok().filter(|n| (min..=max).contains(n))
+    }
+
+    pub fn get(self, s: &Settings) -> u32 {
+        match self {
+            Limit::Days => s.days,
+            Limit::Items => s.max_items,
+            Limit::Room => s.max_mb,
+        }
+    }
+
+    pub fn set(self, s: &mut Settings, n: u32) {
+        match self {
+            Limit::Days => s.days = n,
+            Limit::Items => s.max_items = n,
+            Limit::Room => s.max_mb = n,
         }
     }
 }
@@ -90,7 +151,7 @@ impl Settings {
         let path = dir.join("settings.json");
         match crate::store::read_patiently(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
-            r => r.ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| {
+            r => r.ok().and_then(|b| serde_json::from_slice(&b).ok()).map(Settings::tidy).unwrap_or_else(|| {
                 let mut moved = false;
                 for n in 1..100 {
                     let aside = dir.join(if n == 1 { "settings.json.bad".to_string() } else { format!("settings.json.bad{n}") });
@@ -102,6 +163,18 @@ impl Settings {
                 Settings { hold: !moved, ..Settings::default() }
             }),
         }
+    }
+
+    /// A file edited by hand can hold any number: those that make no sense are brought back to the nearest that does.
+    fn tidy(mut self) -> Settings {
+        self.max_items = self.max_items.clamp(1, Limit::Items.range().1);
+        self.days = self.days.min(Limit::Days.range().1);
+        self.max_mb = self.max_mb.min(Limit::Room.range().1);
+        self
+    }
+
+    pub fn limits(&self) -> Limits {
+        Limits { items: self.max_items as usize, days: self.days, room: self.max_mb as u64 * 1024 * 1024, secret_secs: self.secret_secs() }
     }
 
     /// Whether they are on the disk now.
@@ -124,6 +197,23 @@ impl Settings {
 
     pub fn ignores(&self, app: &str) -> bool {
         !app.is_empty() && self.ignored.iter().any(|a| a.eq_ignore_ascii_case(app))
+    }
+
+    /// Why a copy from there is not kept now, if it is not.
+    pub fn refuse(&self, from: &From) -> Option<String> {
+        if self.paused {
+            Some("paused".into())
+        } else if self.ignores(&from.app) {
+            Some(format!("ignored app ({})", from.app))
+        } else if self.ignores_site(&from.site) {
+            Some(format!("ignored site ({})", from.site))
+        } else {
+            None
+        }
+    }
+
+    pub fn ignores_site(&self, site: &str) -> bool {
+        crate::page::listed(site, &self.ignored_sites)
     }
 }
 
@@ -205,5 +295,49 @@ mod tests {
         assert_eq!(s.max_items, 100);
         assert_eq!(s.hotkey, "Ctrl+Shift+V");
         assert!(s.encrypt);
+        // an update brings no new limit and ignores nothing more
+        assert_eq!((s.limits().room, s.limits().items, s.days, s.ignored_sites.len(), s.start_told), (0, 100, 30, 0, false));
+    }
+
+    #[test]
+    fn limits_typed() {
+        assert_eq!(Limit::Items.typed(" 2 000 "), Some(2000));
+        assert_eq!(Limit::Items.typed("50\u{202f}000"), Some(50_000));
+        for no in ["", "0", "9", "50001", "-5", "many", "99999999999999"] {
+            assert_eq!(Limit::Items.typed(no), None, "{no}");
+        }
+        assert_eq!((Limit::Days.typed("45"), Limit::Days.typed("3651"), Limit::Room.typed("4")), (Some(45), None, None));
+        for l in [Limit::Days, Limit::Items, Limit::Room] {
+            let mut s = Settings::default();
+            for n in l.choices() {
+                assert!(*n == 0 || l.typed(&n.to_string()) == Some(*n), "{l:?} {n}");
+                l.set(&mut s, *n);
+                assert_eq!(l.get(&s), *n);
+            }
+            assert!(l.choices().contains(&l.get(&Settings::default())));
+        }
+        assert_eq!(Settings { max_mb: 50, ..Settings::default() }.limits().room, 50 << 20);
+    }
+
+    #[test]
+    fn absurd_numbers_are_brought_back() {
+        let s: Settings = serde_json::from_str(r#"{"max_items":0,"days":4000000000,"max_mb":4000000000}"#).unwrap();
+        let s = s.tidy();
+        assert_eq!((s.max_items, s.days, s.max_mb), (1, 3650, 102_400));
+        // a number written by hand between the choices stays
+        let s = Settings { max_items: 5, days: 45, max_mb: 7, ..Settings::default() }.tidy();
+        assert_eq!((s.max_items, s.days, s.max_mb), (5, 45, 7));
+    }
+
+    #[test]
+    fn ignored_sites() {
+        let s = Settings { ignored_sites: vec!["github.com".into()], ..Settings::default() };
+        assert!(s.ignores_site("github.com") && s.ignores_site("gist.github.com"));
+        assert!(!s.ignores_site("notgithub.com") && !s.ignores_site(""));
+        let from = |app: &str, site: &str| From { app: app.into(), site: site.into(), ..From::default() };
+        assert_eq!(s.refuse(&from("chrome.exe", "example.com")), None);
+        assert!(s.refuse(&from("chrome.exe", "gist.github.com")).is_some_and(|w| w.contains("site")));
+        assert!(s.refuse(&from("keepass.exe", "")).is_some_and(|w| w.contains("app")));
+        assert!(Settings { paused: true, ..s }.refuse(&from("", "")).is_some());
     }
 }

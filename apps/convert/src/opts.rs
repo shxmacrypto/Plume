@@ -255,7 +255,8 @@ pub fn typed_time(s: &str) -> Option<f64> {
 
 /// Seconds → "1:05", "1:02:03", with tenths when asked ("1:05.5").
 pub fn clock(t: f64, tenths: bool) -> String {
-    let t = t.max(0.0);
+    // (to the tenth first: 1.97 is 2 seconds, not 1)
+    let t = if tenths { (t.max(0.0) * 10.0).round() / 10.0 } else { t.max(0.0) };
     let whole = t.floor() as u64;
     let (h, m, s) = (whole / 3600, whole / 60 % 60, whole % 60);
     let mut out = if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") };
@@ -309,5 +310,6 @@ mod tests {
         assert_eq!(clock(75.0, false), "1:15");
         assert_eq!(clock(3723.5, true), "1:02:03.5");
         assert_eq!(clock(7.0, true), "0:07");
+        assert_eq!((clock(1.97, true), clock(59.96, true), clock(1.97, false)), ("0:02".into(), "1:00".into(), "0:01".into()));
     }
 }

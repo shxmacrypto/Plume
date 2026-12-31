@@ -20,14 +20,14 @@ Read this when you need the start-up order, the threads and state of Plume Backu
 | UI thread | `App`: views, editor, queue, schedules, notifications, saving `plans.json` and `settings.json` |
 | Presence check (one at a time) | `sys::resolve` of every plan's destination → `on_presence` |
 | Run (one at a time) | resolve destination, `engine::run`, progress closures → `on_progress`, end → `on_done` |
-| Restore-view loaders (`App::bg`) | `snapshots`, `list`, `restore` |
+| Restore-view loaders (`App::bg`) | `snapshots`, `list`, `restore`, `plan_folders` |
 | Command-line process | separate process: hands a request to the window or runs it itself |
 
 Workers post closures with `Sender::send`; `ui::with_app` downcasts the handler. Progress messages are thinned to one per 120 ms plus each phase end (`forward`).
 
 ## State (`src/ui/mod.rs`, `App`)
 
-`store: Store` (plans and states), `set: Settings`, `view: View` (`Plans`, `Edit`, `Restore`, `Settings`), editor `draft: Option<Draft>` and open text field `field`, `running: Option<Running { id, stop, prog }>`, `queue`, `present` (destination presence per plan at the last check), restore view (`rplan`, `browse: Browse`, `snaps`, `snap`, `path`, `rows`, `sel`, `restoring`), scroll per zone (`Zone`, 5 zones), toast, `autostart`, `keep`, `quitting`, `log` (last 300 events, read by tests), `cli_waits` (plan id, nonce), language list state.
+`store: Store` (plans and states), `set: Settings`, `view: View` (`Plans`, `Edit`, `Restore`, `Settings`), editor `draft: Option<Draft>` and open text field `field`, `running: Option<Running { id, stop, prog }>`, `queue`, `present` (destination presence per plan at the last check), `keys` (of the encrypted backups known now), `recovery` (the text shown), restore view (`rplan`, `browse: Browse`, `snaps`, `snap`, `path`, `rows`, `sel`, `restoring`, `others` and `other`, `not_back`), `scheduled` (runs a schedule started), scroll per zone (`Zone`, 6 zones), toast, `autostart`, `keep`, `quitting`, `log` (last 300 events, read by tests), `cli_waits` (plan id, nonce), language list state.
 
 ## A scheduled run, end to end
 

@@ -14,7 +14,8 @@ Folder `apps/music/jam-server/` (JavaScript, not part of the Rust build). Files:
 | `/link/pc`, `/link/phone`, `/link/health` | phone link relay (below); `LINK_LIMIT` 30/min. |
 | `/health`, `/robots.txt` (`Allow: /j/`), `/og.png`, `/jam.css`, `/icon.png` | static; assets cached 1 h. |
 
-- Any request with an `Origin` header cannot open the Jam WebSockets or `/link/pc` (403): a web page cannot use its visitors. Only GET/HEAD.
+- Plume Music never sends an `Origin`, a web page always does. The Jam WebSockets take only the pages of the site (`origins()` in `link.js`: `https://plumeweb.netlify.app`, or the test variable `JAM_ORIGINS`); any other origin gets 403, so a site cannot use its visitors. `/link/pc` takes no page at all. Only GET/HEAD.
+- The web player (musique-jam.js, in the site) cannot set a header: it offers the subprotocols `plume-jam-v1` and, on `/ws`, `code.<code>`; the server answers `plume-jam-v1` (400 without it). It cannot read an HTTP status either: a refusal is a WebSocket accepted and closed with 4000 + the status (4400 bad code, 4404 no such Jam, 4429 too many, 4503 try again; `closed()` in `link.js`). `wrangler dev` prints "Network connection lost" for each of them: harmless.
 - Per-address counting: `CF-Connecting-IP`, IPv6 counted per /64 (first four groups). `JAM_TEST` lets tests set `x-test-ip`.
 - Safe headers on everything (`SAFE`): CSP `default-src 'none'; style-src 'self'; img-src 'self'…`, nosniff, no referrer, `X-Frame-Options: DENY`, COOP, HSTS, `noindex, nofollow`.
 - Nothing is logged (no console, `observability.enabled = false`).
@@ -39,7 +40,7 @@ Folder `apps/music/jam-server/` (JavaScript, not part of the Rust build). Files:
 
 ## Invite page (`page.js`)
 
-No script, everything escaped, Open Graph tags (preview picture `og.png`), "Open in Plume Music" link `plume-music://jam/<code>`, a download link to the latest `PlumeSetup.exe` release, the playing song if `preview`. Language from `Accept-Language` among en fr es de it pt nl pl tr ja zh (simplified Chinese only), else English (`pick`, header cut at 512 chars / 32 parts). `Vary: Accept-Language`, `no-store`.
+No script, everything escaped, Open Graph tags (preview picture `og.png`), "Open in Plume Music" link `plume-music://jam/<code>`, "Listen in the browser" link to the web player `/musique#jam=<code>` (after `#`: the site never sees the code), a download link to the latest `PlumeSetup.exe` release, the playing song if `preview`. Language from `Accept-Language` among en fr es de it pt nl pl tr ja zh (simplified Chinese only), else English (`pick`, header cut at 512 chars / 32 parts). `Vary: Accept-Language`, `no-store`.
 
 ## Phone link relay (`link.js`)
 

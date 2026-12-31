@@ -87,6 +87,12 @@ impl App {
         self.icon_btn(c, &icons::SWAP, rect((RAIL_W - 26.0) / 2.0, y + 48.0, 26.0, 26.0), &name, Hit::Act(Act::SwapColours), false);
     }
 
+    /// The least the crop bar takes with all its ratios in full: they, a short slider and the two buttons.
+    fn crop_w(&self, c: &mut Canvas, icons: bool) -> f32 {
+        let buttons: f32 = crop_buttons(icons).iter().map(|(b, _)| crop_button_w(c, b) + 8.0).sum();
+        c.choices_w(&crop_ratios()) + self.mini_w(c, "", 0.0) + 50.0 + 26.0 + buttons - 12.0
+    }
+
     pub fn paint_options(&mut self, c: &mut Canvas, cx: &PaintCx) {
         let p = self.pal.clone();
         let r = rect(RAIL_W, TITLE_H, cx.w - RAIL_W - PANEL_W, OPTS_H);
@@ -100,15 +106,18 @@ impl App {
         // the tool's name and its key
         let name = tr(self.tool.label());
         let nw = c.text_width(name, Font::BodyBold).ceil().min(200.0f32.max(r.w * 0.28)) + 2.0;
-        c.text(name, rect(x, r.y, nw, r.h), Font::BodyBold, p.t1, Align::Left);
-        x += nw + 8.0;
-        let key = rect(x, mid - 10.0, 20.0, 20.0);
-        c.fill_round(key, 6.0, p.fill);
-        c.text(self.tool.key(), key, Font::SmallBold, p.t2, Align::Center);
-        x += 32.0;
-        c.vline(x, mid - 9.0, 18.0, p.line);
-        x += 14.0;
         let right = r.right() - 14.0;
+        // (left out in a small window when it leaves no room for the shapes of the crop frame: the rail shows the tool)
+        if self.tool != Tool::Crop || right - x - nw - 54.0 >= self.crop_w(c, false) {
+            c.text(name, rect(x, r.y, nw, r.h), Font::BodyBold, p.t1, Align::Left);
+            x += nw + 8.0;
+            let key = rect(x, mid - 10.0, 20.0, 20.0);
+            c.fill_round(key, 6.0, p.fill);
+            c.text(self.tool.key(), key, Font::SmallBold, p.t2, Align::Center);
+            x += 32.0;
+            c.vline(x, mid - 9.0, 18.0, p.line);
+            x += 14.0;
+        }
         let mut hint: Option<&str> = None;
         match self.tool {
             Tool::Brush | Tool::Eraser | Tool::Clone | Tool::Cutout => {
@@ -130,7 +139,26 @@ impl App {
                     self.segmented(c, rect(x, y, w, BTN_H), &items, self.cut_restore as usize, Sg::CutMode);
                     x += w + 14.0;
                 }
-                if self.tool == Tool::Brush {
+                let masked = matches!(self.tool, Tool::Brush | Tool::Eraser) && self.primary().is_some_and(|l| l.mask.is_some());
+                // (on a mask the brush shows the layer: it has no colour)
+                let mut colour = self.tool == Tool::Brush && !self.on_mask();
+                if masked {
+                    let names = [tr("Layer"), tr("Mask")];
+                    let w = c.choices_w(&names);
+                    // a small window: two icons, and the colour is on the left with the tools
+                    let sliders = 3.0 * (self.mini_w(c, "", 36.0) + 12.0);
+                    let w = if x + w + 14.0 + if colour { 50.0 } else { 0.0 } + sliders <= right {
+                        self.segmented(c, rect(x, y, w, BTN_H), &names, self.mask_paint as usize, Sg::PaintOn);
+                        w
+                    } else {
+                        colour = false;
+                        let items = [(&icons::IMAGE, names[0]), (&icons::MASK, names[1])];
+                        self.segmented_icons(c, rect(x, y, 86.0, BTN_H), &items, self.mask_paint as usize, Sg::PaintOn);
+                        86.0
+                    };
+                    x += w + 14.0;
+                }
+                if colour {
                     self.swatch(c, rect(x, mid - 13.0, 36.0, 26.0), tr("Colour"), self.colour, Ct::Brush);
                     x += 50.0;
                 }
@@ -187,11 +215,27 @@ impl App {
                 }
             }
             Tool::Crop => {
-                let crop = self.crop.unwrap_or(CropState { cx: 0.0, cy: 0.0, w: 0.0, h: 0.0, angle: 0.0, ratio: 0 });
-                let items = [tr("Free"), tr("Original"), "1:1", "4:5", "9:16", "16:9"];
-                // the two buttons first (as wide as their words), then the ratios and the slider in what is left
-                let list = [(Btn::new(tr("Cancel")), Hit::Act(Act::CropCancel)), (Btn::new(tr("Apply")).primary(), Hit::Act(Act::CropApply))];
-                let bx = self.buttons_right(c, right + 4.0, y, &list);
+                let crop = self.crop.unwrap_or(CropState::whole(1.0, 1.0));
+                let items = crop_ratios();
+                // the two buttons first (as wide as their words, or an icon each), then the ratios and the slider in what
+                // is left
+                let icons = right - x < self.crop_w(c, false);
+                let mut bx = right + 4.0;
+                for (b, act) in crop_buttons(icons).into_iter().rev() {
+                    let w = crop_button_w(c, &b);
+                    bx -= w;
+                    self.button(c, rect(bx, y, w, BTN_H), &b, Hit::Act(act));
+                    bx -= 8.0;
+                }
+                bx += 8.0;
+                // the quarter turns, where there is room for them (they are in the menu too)
+                if bx - 26.0 - x - c.choices_w(&items) - self.mini_w(c, "", 0.0) - 60.0 >= 2.0 * BTN_H + 12.0 {
+                    for (icon, name, right) in turns() {
+                        self.icon_btn(c, icon, rect(x, y, BTN_H, BTN_H), &name, Hit::Act(Act::Turn(right)), false);
+                        x += BTN_H + 1.0;
+                    }
+                    x += 10.0;
+                }
                 let mut sw = self.mini_w(c, tr("Straighten"), 0.0);
                 let words = bx - 26.0 - x - c.choices_w(&items) - sw >= 60.0;
                 if !words {
@@ -398,6 +442,29 @@ pub fn shape_index(k: ShapeKind) -> usize {
 
 pub fn shape_names() -> [(&'static Icon, &'static str); 4] {
     [(&icons::SH_RECT, tr("Rectangle")), (&icons::SH_ELLIPSE, tr("Ellipse")), (&icons::SH_LINE, tr("Line")), (&icons::SH_ARROW, tr("Arrow"))]
+}
+
+/// The shapes of the crop frame, in the order of `CropState::ratio`.
+fn crop_ratios() -> [&'static str; 6] {
+    [tr("Free"), tr("Original"), "1:1", "4:5", "9:16", "16:9"]
+}
+
+/// The two buttons that end a crop; `icons`: without their words.
+fn crop_buttons(icons: bool) -> [(Btn<'static>, Act); 2] {
+    let (no, yes) = (tr("Cancel"), tr("Apply"));
+    if icons {
+        return [(Btn::round(&plume_ui::icons::CLOSE, no), Act::CropCancel), (Btn::round(&plume_ui::icons::CHECK, yes).primary(), Act::CropApply)];
+    }
+    [(Btn::new(no), Act::CropCancel), (Btn::new(yes).primary(), Act::CropApply)]
+}
+
+fn crop_button_w(c: &mut Canvas, b: &Btn) -> f32 {
+    if b.label.is_empty() { BTN_H } else { c.btn_w(b).max(88.0) }
+}
+
+/// The whole picture by a quarter turn: icon, name with its key, to the right or not.
+pub fn turns() -> [(&'static Icon, String, bool); 2] {
+    [(&icons::TURN_LEFT, format!("{} (Shift+R)", tr("Turn left")), false), (&icons::TURN_RIGHT, format!("{} (R)", tr("Turn right")), true)]
 }
 
 /// The buttons that line layers up; the last two need three layers.

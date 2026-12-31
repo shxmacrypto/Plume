@@ -180,7 +180,7 @@ impl App {
     fn look_up(&mut self) {
         self.history.clear();
         let (Some(snap), Some(rel)) = (self.from().map(|s| s.path.clone()), self.restore_rel()) else { return };
-        let sources = self.store.plans.get(self.rplan).map(|p| p.sources.clone()).unwrap_or_default();
+        let sources = self.shown_sources();
         let (snaps, wanted) = (self.snaps.clone(), rel.clone());
         self.bg(
             move || (engine::origins(&snap, &sources), engine::history(&snaps, &rel), snap),
@@ -247,37 +247,54 @@ impl App {
         label
     }
 
+    /// What the restore page can show: the plans, then the other backups opened.
+    pub(super) fn shown_names(&self) -> Vec<String> {
+        // (a folder's name comes from the drive)
+        self.store.plans.iter().map(|p| p.name.clone()).chain(self.others.iter().map(|o| engine::shown(&o.0))).collect()
+    }
+
     pub(super) fn paint_restore(&mut self, c: &mut Canvas, cx: &PaintCx, x0: f32, cw: f32) {
         let t = self.theme.clone();
         let sub = tr("Pick a backup by its date, then a file or a folder to put back.");
         let mut top = c.page_title(x0, parts::TITLE_H, cw - 140.0, tr("Restore"), sub);
-        if self.store.plans.is_empty() {
+        if self.store.plans.is_empty() && self.others.is_empty() {
             let area = rect(x0, top, cw, (cx.h - top) * 0.8);
             let y = c.empty(area, &I_HISTORY, tr("No backup plan yet"), tr("Create a plan first: its backups will show here."));
-            let b = Btn::new(tr("Create a plan")).primary();
-            let w = c.btn_w(&b);
-            self.button(c, rect(x0 + (cw - w) / 2.0, y, w, parts::BTN_H), &b, Id::NewPlan);
+            // (a new PC, its backups of the old one on a drive: the way to them is here)
+            let (b, o) = (Btn::new(tr("Create a plan")).primary(), Btn::new(tr("Open other backups…")));
+            let (w, ow) = (c.btn_w(&b), c.btn_w(&o));
+            let x = x0 + (cw - w - 10.0 - ow) / 2.0;
+            self.button(c, rect(x, y, w, parts::BTN_H), &b, Id::NewPlan);
+            self.button(c, rect(x + w + 10.0, y, ow, parts::BTN_H), &o, Id::ROpen);
             return;
         }
         // which plan, and the search over all its backups
         let fw = 300.0f32.min(cw * 0.42);
-        let room = cw - fw - 16.0;
-        if self.store.plans.len() > 1 {
-            let names: Vec<String> = self.store.plans.iter().map(|p| p.name.clone()).collect();
+        let room = cw - fw - 16.0 - parts::BTN_H - 8.0;
+        let names = self.shown_names();
+        let end = if names.len() > 1 {
             let labels: Vec<&str> = names.iter().map(String::as_str).collect();
             let w = c.choices_w(&labels);
+            let chosen = self.other.map_or(self.rplan, |k| self.store.plans.len() + k);
             if w <= room {
-                let ids: Vec<Id> = (0..labels.len()).map(Id::RPlan).collect();
-                self.choices(c, rect(x0, top, w, parts::BTN_H), &labels, self.rplan, &ids);
+                let ids: Vec<Id> = (0..labels.len()).map(|k| self.shown_id(k)).collect();
+                self.choices(c, rect(x0, top, w, parts::BTN_H), &labels, chosen, &ids);
+                w
             } else {
-                let name = labels.get(self.rplan).copied().unwrap_or("");
+                let name = labels.get(chosen).copied().unwrap_or("");
                 let r = rect(x0, top, c.drop_w(name).min(room), parts::BTN_H);
                 c.drop(r, tr("Backups"), name, self.st(Id::RPlans), &Id::RPlans);
                 self.hit(r, Id::RPlans);
+                r.w
             }
-        } else if let Some(p) = self.store.plans.first() {
-            c.text(&p.name.clone(), rect(x0, top, room, parts::BTN_H), Font::Title, t.t1, Align::Left);
-        }
+        } else {
+            let name = names.first().map(String::as_str).unwrap_or("");
+            let w = c.text_width(name, Font::Title).ceil().min(room);
+            c.text(name, rect(x0, top, w + 2.0, parts::BTN_H), Font::Title, t.t1, Align::Left);
+            w
+        };
+        let r = rect(x0 + end + 8.0, top, parts::BTN_H, parts::BTN_H);
+        self.button(c, r, &Btn::round(&icons::FOLDER, tr("Open other backups…")), Id::ROpen);
         let fr = rect(x0 + cw - fw, top - 1.0, fw, parts::FIELD_H);
         self.field(c, fr, Field::Find, tr("Find a file in every backup"), t.bg);
         if !self.query.is_empty() {
@@ -486,6 +503,9 @@ impl App {
             let (p, asked) = (run.prog.clone(), run.stop.load(Ordering::Relaxed));
             return self.paint_restoring(c, r, &p, asked);
         }
+        if self.closed().is_some() {
+            return self.paint_unlock(c, r);
+        }
         let rel = self.restore_rel();
         let place = self.restore_place();
         let (here, to) = (Btn::new(tr("Restore to its place")), Btn::new(tr("Restore to…")));
@@ -507,6 +527,9 @@ impl App {
                 c.text(&what, one, Font::BodyBold, t.t1, Align::Left);
                 let (line, ink) = match &place {
                     Some(p) => (fit_middle(c, &fill(tr("Its place: {}"), &[&engine::shown(&p.display().to_string())]), Font::Small, tw), t.t2),
+                    None if self.other.is_some() => {
+                        (tr("These backups belong to no plan of this PC: “Restore to…” puts the selection back where you choose.").to_string(), t.t2)
+                    }
                     None => (
                         tr("Not one of this plan's folders: only “Restore to…” can put it back.").to_string(),
                         parts::readable(t.orange, if t.dark { Color::hex(0x242426) } else { Color::hex(0xffffff) }),
@@ -517,7 +540,13 @@ impl App {
         }
         let by = r.y + 54.0;
         let off = rel.is_none();
-        let first = if place.is_some() || rel.is_none() { here.primary() } else { here };
+        let (first, to) = if self.other.is_some() {
+            (here, to.primary())
+        } else if place.is_some() || rel.is_none() {
+            (here.primary(), to)
+        } else {
+            (here, to)
+        };
         let st = self.st(Id::RestoreTo).off(off);
         self.button_st(c, rect(r.right() - hw - 8.0 - ow, by, ow, parts::BTN_H), &to, st, Id::RestoreTo);
         let st = self.st(Id::RestoreHere).off(off || place.is_none());

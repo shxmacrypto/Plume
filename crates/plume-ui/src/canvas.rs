@@ -205,10 +205,31 @@ impl Canvas {
 
     /// Gives back the surface and all that belongs to it. The next image makes them again.
     pub(crate) fn rest(&mut self) {
-        self.rt = None;
         self.brush = None;
         self.bitmaps.clear();
         self.glass = None;
+        self.empty_image();
+        self.rt = None;
+    }
+
+    /// Windows takes the memory of released pictures back at the next image of the window only: without one, it stays
+    /// taken for as long as nothing is drawn (measured; a drawing beside the window is not enough). An image with nothing
+    /// in it does. For a window nobody sees: what it shows after is not defined.
+    pub(crate) fn empty_image(&self) {
+        if let Some(rt) = &self.rt {
+            unsafe {
+                rt.BeginDraw();
+                let _ = rt.EndDraw(None, None);
+            }
+        }
+    }
+
+    /// The glass is not shown any more: its copies, its effects and what Direct2D kept to go faster are given back. The
+    /// next pane makes them again.
+    pub(crate) fn glass_rest(&mut self) {
+        if let Some(g) = self.glass.take() {
+            g.rest();
+        }
     }
 
     #[cfg(test)]

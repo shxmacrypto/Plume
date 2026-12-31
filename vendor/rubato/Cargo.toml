@@ -44,23 +44,6 @@ name = "rubato"
 path = "src/lib.rs"
 bench = false
 
-[[example]]
-name = "fastfixedin_ramp64"
-path = "examples/fastfixedin_ramp64.rs"
-
-[[example]]
-name = "fixedout_ramp64"
-path = "examples/fixedout_ramp64.rs"
-
-[[example]]
-name = "process_f64"
-path = "examples/process_f64.rs"
-
-[[bench]]
-name = "resamplers"
-path = "benches/resamplers.rs"
-harness = false
-
 [dependencies.log]
 version = "0.4.18"
 optional = true
@@ -80,24 +63,3 @@ version = "3.3.0"
 optional = true
 # Plume: no SIMD variants of rustfft (AVX/SSE/NEON), see PLUME.md
 default-features = false
-
-[dev-dependencies.approx]
-version = "0.5.1"
-
-[dev-dependencies.criterion]
-version = "0.5.1"
-
-[dev-dependencies.env_logger]
-version = "0.10.0"
-
-[dev-dependencies.log]
-version = "0.4.18"
-
-[dev-dependencies.num-traits]
-version = "0.2.15"
-
-[dev-dependencies.rand]
-version = "0.8.5"
-
-[dev-dependencies.test-log]
-version = "0.2.16"

@@ -142,7 +142,8 @@ impl App {
     fn homemix_build(&mut self, now: u64) {
         let stop = Arc::new(AtomicBool::new(false));
         self.homemix.building = Some(stop.clone());
-        let in_pl: std::collections::HashSet<&str> = self.lib.playlists.iter().flat_map(|p| p.tracks.iter().map(|k| k.as_str())).collect();
+        let in_pl: std::collections::HashSet<&str> =
+            self.lib.playlists.iter().filter(|p| p.smart.is_none()).flat_map(|p| p.tracks.iter().map(|k| k.as_str())).collect();
         let tracks: HashMap<String, Track> = self
             .lib
             .tracks
@@ -154,7 +155,7 @@ impl App {
             now,
             listens: Vec::new(),
             tracks,
-            playlists: self.lib.playlists.iter().map(|p| p.tracks.clone()).collect(),
+            playlists: self.lib.playlists.iter().filter(|p| p.smart.is_none()).map(|p| p.tracks.clone()).collect(),
             genres: self.foryou.genres.songs.clone(),
             clean: self.set.want_explicit() == Some(false),
         };

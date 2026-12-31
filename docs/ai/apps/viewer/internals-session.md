@@ -1,6 +1,6 @@
 # viewer: the session (WebRTC, screen capture and encoding, input)
 
-Read this when you change `src/rtc.rs`, `src/net.rs`, `src/capture.rs`, `src/input.rs`, `src/clip.rs`, or the session half of `relay/public/viewer.js`.
+Read this when you change `src/rtc.rs`, `src/net.rs`, `src/capture.rs`, `src/input.rs`, `src/clip.rs`, `src/files.rs`, or the session half of `relay/public/viewer.js`.
 
 ## Transport (`src/rtc.rs`)
 
@@ -18,7 +18,7 @@ Read this when you change `src/rtc.rs`, `src/net.rs`, `src/capture.rs`, `src/inp
 - Socket waits: 4 ms while linked, 50 ms before; a Windows `ConnectionReset` on UDP is treated as a timeout.
 - Pacing: `IN_FLIGHT` = 2. Each counted frame (ending in a frame-end message) needs an `{"t":"ack"}`; the capture gets a credit only while `sent - acked + asked < 2`. A slow network gets fewer frames, not more delay.
 - Input channel messages: `ack`, `bye`, `screen` (next screen: `pick += 1`), `full` (ask a whole frame), `cg` and `cs` (clipboard, below), else handed to `Injector::handle`.
-- The PC speaks on `input` too (`Session::say`, `Link::talk`): `{t:"can", clip, back, secs}` once linked, and the clipboard's answers. An older page ignores them; the page hides the clipboard until it hears `can`.
+- The PC speaks on `input` too (`Session::say`, `Link::talk`): `{t:"can", clip, files, back, secs}` once linked, and the clipboard's answers. An older page ignores them; the page hides the clipboard until it hears `can`.
 - End: `Injector::release_all`, capture dropped, goodbye byte `[4]` on `screen`, up to 300 ms to flush, `disconnect`. `Session::end_and_wait` (quit) waits up to 1 s for that.
 
 ## Screen messages (little endian, `src/capture.rs`)
@@ -80,6 +80,22 @@ Nothing is read or written before `App::clip_wanted` has a yes: "Share the clipb
 
 The question takes the front, so `ClipAsk::front` keeps the window that had it. After a yes, that window gets the front back (`sys::give_front`), and `App::paste_soon` (timer `PASTE`) presses Ctrl+V and says `ok` only once it is in front (`paste_now`, 1 s at most). If it closed, did not come back, or if Plume Viewer's own window is the one in front, nothing is pressed and the answer is `no: "busy"`: the text is on the clipboard all the same.
 
+## Files
+
+Channel `files` (ordered), made by the page after `can.files`. `files::Files` holds the state (idle, asked, receiving, offered, sending) and knows nothing of WebRTC; `Link::move_files` gives it to the channel after the screen: a piece of 16 KB leaves only when no tile waits and under 64 KB are on their way. Texts are JSON, the bytes of a lot follow each other in binary messages without marks (the announced sizes cut them).
+
+| Message | From | Meaning |
+|---|---|---|
+| `put {id, files: [{n, s}]}` | viewer | wants to send these |
+| `take {id}`, `no {id, why}` | PC | yes, or why not: `denied`, `busy`, `many`, `space`, `disk` |
+| `got {id, n}` | PC | bytes written so far; the page keeps at most 1 MB ahead (over 4 MB the PC stops it) |
+| `done {id}` | PC | all in Downloads |
+| `give {id, files}` | PC | offers these |
+| `ok {id}`, `no {id}`, `have {id}` | viewer | yes, no, all came |
+| `stop {id}` | either | ends it; what was still on its way is dropped |
+
+A cut link ends the transfer (nothing is taken up again); files picked on the phone while the link is away are announced once it is back.
+
 ## Viewer page side (`relay/public/viewer.js`)
 
 - `RTCPeerConnection` with the relay's `iceServers` when it sent `{t:"ice"}`, else `PC_CONFIG` (STUN `stun.cloudflare.com:3478` and `stun.l.google.com:19302`).
@@ -88,8 +104,8 @@ The question takes the front, so `ClipAsk::front` keeps the window that had it. 
 - Drawing: tiles decoded with `createImageBitmap` into an off-screen canvas, drawn on each frame end, then `ack`. The remote pointer is drawn unless the local mouse moved within 1.5 s.
 - Touch: tap = click (or right click when the bar's right-click toggle is on), long press 550 ms = right click, one-finger drag = left drag (8 px threshold), two fingers = zoom 1..6× around the fingers, or wheel when not zooming. A touch that does not end as one (a second finger, `touchcancel`, the page left) goes through `dropTouch`: the button comes up where the drag began.
 - Keyboard: `keydown`/`keyup` send `kd`/`ku` with place and character (`keys.js`; F5, F11, F12 without Ctrl are left to the browser; everything held is let go when the page loses the keyboard). The hidden `kbd` field is always filled with a few characters: what changed there is what was typed or erased (`typedChange`), corrected words included; an emoji of several characters is one Backspace (`backspaceStops`), other signs one each; languages composed on screen wait for the end of the word (`waitsForEnd`).
-- `#keys`: the special keys. `#clip`: the clipboard sheet. `#covered`: what cannot be shown (hidden at a cut: the PC says it again after the return if it is still so).
+- `#keys`: the special keys. `#clip`: the clipboard sheet. `#files`: the files sheet (outside `#session`: files that came and are not saved stay in sight after the end). `#covered`: what cannot be shown (hidden at a cut: the PC says it again after the return if it is still so).
 - Every step has a time limit, set by the step before (`limit`, `patience`): 12 s for the relay, 12 s for the challenge, 15 s after the proof, 20 s after the offer, 75 s once the PC says `wait` (its person has 60 s), 15 s to link. A page that slept past its limit first reads what came (3 s). While coming back, a limit leads to the next try. A cut (`lost`) goes to `comeBack` while the PC's ticket is valid.
-- Bar: keyboard, special keys, clipboard (when the PC says `can`), Next screen ("1/2", only when count > 1), right-click toggle, full screen, Disconnect (`bye`).
+- Bar: keyboard, special keys, clipboard and files (when the PC says `can`), Next screen ("1/2", only when count > 1), right-click toggle, full screen, Disconnect (`bye`).
 - Screen Wake Lock is held while connecting and connected.
 - `window.__viewer()` returns page state for tests; `window.__cut()` cuts the link as a lost network does.

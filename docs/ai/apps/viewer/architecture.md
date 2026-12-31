@@ -22,6 +22,7 @@ Read this when you need start-up, threads, how relay and session events reach th
 | "relay" | the host WebSocket ([relay](internals-relay.md)); posts `FromRelay` events |
 | "session" | one at a time: str0m, UDP socket, injector ([session](internals-session.md)) |
 | "capture" | per linked session: DXGI/GDI grab and JPEG encoding |
+| "files in" / "files out" | one per transfer: writes or reads the disk for `files::Files`, which lives on the session thread |
 | firewall check / elevate | short threads (`firewall::state`, `firewall::elevate`) |
 | test socket | test-hook builds |
 
@@ -34,7 +35,8 @@ Events reach the window through `win.sender()`: `App::on_relay(FromRelay)`, `App
 3. `SessionEvent::Ended` → code renewed if the session used the code, gate freed, toast "The session ended", title and tip restored. When the link was cut (`rtc::LOST`) and nobody ended it, the gate keeps the device's ticket for `BACK_FOR` (3 min) and the window shows the card of a device that is away, with "End" ([pairing](internals-pairing.md)).
 4. While linked, the 500 ms `TICK` re-shows the window without activation if it was hidden (`sys::show_quiet`): it may be minimised, not hidden.
 5. `SessionEvent::ClipAsked` / `ClipGiven` → `App::clip_wanted`: the person at the PC is asked once per session (sheet `ClipAsk`), unless "Share the clipboard" is on.
-6. While a session is linked the PC does not sleep and its screen stays on (`plume_ui::awake::screen`).
+6. `SessionEvent::Files` → `App::on_files`: `Ready` (the page opened its channel), `Asked` (sheet, unless all were allowed), `At`, `Over`. The answers go back by `Session::take_files`, `offer_files`, `stop_files`.
+7. While a session is linked the PC does not sleep and its screen stays on (`plume_ui::awake::screen`).
 
 ## Keep running
 

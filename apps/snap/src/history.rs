@@ -5,7 +5,10 @@
 use crate::files::{self, When};
 use plume_ui::lang::Lang;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -84,7 +87,18 @@ impl History {
             },
         }
         // files deleted or moved by hand leave the list
-        h.items.retain(|i| i.file.is_file() || !i.file.parent().is_some_and(Path::is_dir));
+        // (their folder is asked first, once: a disk that does not answer would be waited for at each file)
+        let mut there: HashMap<&Path, bool> = HashMap::new();
+        let gone: Vec<u64> = h
+            .items
+            .iter()
+            .filter(|i| i.file.parent().is_some_and(|d| *there.entry(d).or_insert_with(|| d.is_dir())) && !i.file.is_file())
+            .map(|i| i.id)
+            .collect();
+        for id in gone {
+            // (and their small picture with them)
+            h.remove(id);
+        }
         h
     }
 
@@ -279,6 +293,25 @@ mod tests {
         // a file deleted by hand leaves the list
         std::fs::remove_file(d.join("b.png")).unwrap();
         assert_eq!(History::load(&d).items.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A capture deleted by hand takes its small picture with it; one whose folder does not answer (a disk unplugged)
+    /// keeps both.
+    #[test]
+    fn nothing_is_left_of_a_capture_deleted_by_hand() {
+        let d = folder("byhand");
+        let mut h = History::load(&d);
+        let (gone, here) = (h.add(item(&d, "gone.png", 1, false)), h.add(item(&d, "here.png", 1, false)));
+        let away = h.add(Item { file: d.join("no such disk").join("away.png"), saved: true, ..Default::default() });
+        for id in [gone, here, away] {
+            files::write_whole(&h.thumb(id), b"x").unwrap();
+        }
+        assert!(h.save());
+        std::fs::remove_file(d.join("captures").join("gone.png")).unwrap();
+        let h = History::load(&d);
+        assert_eq!(h.items.iter().map(|i| i.id).collect::<Vec<_>>(), [away, here]);
+        assert_eq!([gone, here, away].map(|id| h.thumb(id).exists()), [false, true, true]);
         let _ = std::fs::remove_dir_all(&d);
     }
 

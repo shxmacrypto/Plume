@@ -185,8 +185,10 @@ impl Repair {
                             // (the answer goes to the page that shows)
                             hub.show_tab(crate::ui::Tab::Settings, 3, cx);
                             hub.ask(said, hub.s.continue_, false, BACK_READ);
+                            // (cancelled, this window stays: what it offered is over)
+                            page.start_check(hub);
                         } else if apps::running_installed() {
-                            restart(cx);
+                            hub.reopen(&[], cx);
                         } else {
                             page.start_check(hub);
                         }
@@ -284,12 +286,6 @@ enum Tone {
     Good,
     Bad,
     Quiet,
-}
-
-/// Starts this Plume Suite again once its window is closed (after going back: the older one).
-fn restart(cx: &mut Cx) {
-    apps::relaunch_after_close(&[]);
-    cx.after(|w| w.close());
 }
 
 impl Page for Repair {
@@ -467,7 +463,7 @@ impl Page for Repair {
                 }
             }
             GO_BACK_SURE => self.go_back(hub, cx),
-            BACK_READ => restart(cx),
+            BACK_READ => hub.reopen(&[], cx),
             REPORT => hub.open_report(cx),
             n if (LINE..RETRY).contains(&n) || n >= RETRY => {
                 let i = (if n >= RETRY { n - RETRY } else { n - LINE }) as usize;

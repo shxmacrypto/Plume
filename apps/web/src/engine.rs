@@ -3,6 +3,7 @@
 //!
 //! - It does not start: tried again for a few seconds, then a question (try again, or close Plume Web with its data as
 //!   it was).
+//! - It does not make the page of a tab: asked again by itself three times, then a bar offers it.
 //! - A page's process stops: the page on screen is loaded again once, then a bar offers it; a page in the background
 //!   comes back when its tab is chosen.
 //! - A page no longer answers: a bar offers to stop it and load it again.
@@ -151,6 +152,33 @@ pub fn start(owner: isize, mut make: impl FnMut() -> wry::Result<WebView>) -> Op
     }
 }
 
+/// How long after each refusal (ms) the page of a tab is asked for again.
+const AGAIN: [u64; 3] = [300, 1_500, 5_000];
+
+/// When to ask again, by itself, for a page refused `tries` times before with the error `c`; None: the person decides.
+/// (no answer at all has already lasted long: one more time only)
+fn again(tries: u8, c: u32) -> Option<Duration> {
+    let max = if c == TIMEOUT { 1 } else { AGAIN.len() };
+    AGAIN[..max].get(tries as usize).map(|ms| Duration::from_millis(*ms))
+}
+
+/// Test builds: the first `PLUME_TEST_NOVIEW` pages asked for are refused, and every refusal, true or not, is a line of
+/// the file `PLUME_TEST_VIEWS`.
+#[cfg(feature = "test-hook")]
+pub fn refuse(built: wry::Result<WebView>) -> wry::Result<WebView> {
+    use std::io::Write;
+    static ASKED: AtomicU32 = AtomicU32::new(0);
+    let n: u32 = std::env::var("PLUME_TEST_NOVIEW").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let asked = ASKED.fetch_add(1, Ordering::Relaxed);
+    let built = if asked < n { Err(wry::Error::WebView2Error(webview2_com::Error::WindowsError(windows::Win32::Foundation::E_ABORT.into()))) } else { built };
+    if let (Err(e), Some(f)) = (&built, std::env::var_os("PLUME_TEST_VIEWS"))
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f)
+    {
+        let _ = writeln!(f, "{} {asked} 0x{:08X} {e:?}", now_ms(), code(e).0);
+    }
+    built
+}
+
 pub fn ask_retry(owner: isize, msg: &str) -> bool {
     let owner = (owner != 0).then_some(HWND(owner as _));
     unsafe { MessageBoxW(owner, &HSTRING::from(msg), w!("Plume"), MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) == IDRETRY }
@@ -178,7 +206,62 @@ impl App {
         }
     }
 
-    fn on_screen(&self, i: usize) -> bool {
+    /// The engine did not make the page of the tab `i`: a refusal is often short, so it is asked again a little later;
+    /// after a few times, a bar offers it.
+    pub fn no_view(&mut self, i: usize, e: &wry::Error) {
+        let t = &mut self.tabs[i];
+        let Some(wait) = again(t.tries, code(e).0 as u32) else {
+            (t.tries, t.loading) = (0, false);
+            t.info = Some(json!({"k": "noview"}));
+            return;
+        };
+        t.tries += 1;
+        t.loading = true;
+        let (id, p) = (t.id, self.proxy.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(wait);
+            let _ = p.send_event(Ev::Do(Box::new(move |a: &mut App| a.view_again(id))));
+        });
+    }
+
+    /// The engine made the page of the tab `i`.
+    pub fn has_view(&mut self, i: usize) {
+        let t = &mut self.tabs[i];
+        t.tries = 0;
+        if t.info.as_ref().is_some_and(|x| x["k"] == "noview") {
+            t.info = None;
+        }
+    }
+
+    fn view_again(&mut self, id: u32) {
+        // (a tab of a space that is not shown is not found by `focus_tab`: its page is asked for when it is chosen)
+        if !self.focus_tab(id) {
+            return;
+        }
+        let Some(i) = self.idx(id).filter(|i| self.tabs[*i].view.is_none() && !self.tabs[*i].url.is_empty() && !internal(&self.tabs[*i].url)) else {
+            return;
+        };
+        self.build_view(i);
+        if self.tabs[i].view.is_some() {
+            if self.on_screen(i) {
+                self.tabs[i].auto_muted = false;
+                self.relayout();
+                // (never while something is being typed in the address bar)
+                if i == self.active
+                    && menus::BAR.load(Ordering::Relaxed) != self.wid
+                    && let Some(v) = &self.tabs[i].view
+                {
+                    let _ = v.focus();
+                }
+            } else {
+                self.bg_mute(i);
+                self.sleep(i);
+            }
+        }
+        self.push();
+    }
+
+    pub fn on_screen(&self, i: usize) -> bool {
         i == self.active || self.x.split.is_some_and(|sp| sp.a == self.tabs[i].id || sp.b == self.tabs[i].id)
     }
 
@@ -385,6 +468,14 @@ mod tests {
         drop(lock);
         assert!(!in_use(&d), "left by a crash");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A page the engine refuses is asked for again by itself, but not for ever.
+    #[test]
+    fn a_refused_page_is_asked_for_again() {
+        let ms = |tries, c| again(tries, c).map(|d| d.as_millis());
+        assert_eq!((ms(0, E_ABORT.0 as u32), ms(2, E_ABORT.0 as u32), ms(3, E_ABORT.0 as u32)), (Some(300), Some(5_000), None));
+        assert_eq!((ms(0, TIMEOUT), ms(1, TIMEOUT)), (Some(300), None), "silence");
     }
 
     #[test]

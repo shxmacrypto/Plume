@@ -15,8 +15,11 @@ python apps/replay/tests/e2e.py <plume-replay.exe> [part ...] [--shots DIR]
 | Part | What it proves |
 |---|---|
 | `clip` | a game, the key, a whole MP4 in the right folder, picture and sound of the same length, none missing; without a game, the key says why; an unknown program: the key says yes, also where no word can be seen |
+| `chain` | every way to save, up to the file: the key, with Shift, the launch with `--save`, the icon, the button; the other launches (`--settings`, `--pause`, `--resume`, `--quit`, `--background`) |
+| `watch` | programs that really run, under the names of games: found, followed when minimized, covered by another game, crashed or closed; a browser is not. Only the pictures are made up |
 | `shape` | a stretched desktop: the size of the clip with and without the setting, nothing black on its sides |
 | `page` | playing, cutting, copying, "under", tall; a clip whose length the list does not know, or that is gone |
+| `frame` | one picture of a clip copied with the keys, from the menu, in full screen: as large as the clip, and the very one that is seen (against FFmpeg); a clip that is gone |
 | `library` | names, favourites, bin, files changed outside |
 | `tray` | the menu of the icon: the last clip after another folder is chosen or once it is gone, the folder of the clips on a slow or missing disk, what is said when the window is closed |
 | `settings` | changes while a game is kept |
@@ -65,7 +68,9 @@ Four tests of `src/video.rs` (`it_always_ends_on_the_right_picture`, `a_real_cli
 - A test build ends with code 9 if its window would open on the desktop of the person. If it crashes, it says where on its error output.
 - A measure is worth something only on a quiet PC, alternating "with" and "without" several times. A compilation can keep the disk busy to the point that every program that writes a line waits for seconds, a test script included: pictures seemed lost, and the capture had lost none (once open it asks nothing of the disk). So `PLUME_REPLAY_TRACE` writes from a thread of its own, and a build that runs beside a test gets a low disk priority.
 - End only what you started.
+- The app under test runs at the usual priority. Below it, on a PC whose processor is full, its threads wait for half a minute: parts failed at random ("waited in vain"), and nothing was wrong.
+- A test waits for what it needs to be so (`App.wait`), never for a length of time: a menu has places to click once it is drawn (`App.click` waits), a picture that is looked for is shown a moment later (`this.shown`), the list as it was known comes before the folder is read. The screen may enlarge everything (125 %): `zoom()`.
 
 ## Not covered
 
-One PC has one graphics card. Not proven by any test here: NVIDIA and AMD encoders, HDR screens (only made-up pictures), Windows 10, games with an anti-cheat, games that hold the screen for themselves, virtual sound mixers, a real Bluetooth headset, several screens with different rates. Say so when you report.
+One PC has one graphics card. Windows draws nothing on a hidden desktop: the capture of a real window gives no picture there, and can only be tried on the desktop of a person who agrees. Not proven by any test here: NVIDIA and AMD encoders, HDR screens (only made-up pictures), Windows 10, games with an anti-cheat, games that hold the screen for themselves, virtual sound mixers, a real Bluetooth headset, several screens with different rates. Say so when you report.

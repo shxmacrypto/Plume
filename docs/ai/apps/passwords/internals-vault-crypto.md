@@ -93,10 +93,10 @@ The data nonce is a fresh 96-bit random value at each `Vault::sealed`; the heade
 | `unlock_with_key(key)` | same without Argon2 (Windows Hello). Wrong key gives `Error::Wrong` |
 | `check(pw)` | true if the password opens the key seal; unlocks nothing (used by the change-password dialog) |
 | `key()` | a clone of the data key (for `hello::enable`) |
-| `set_aside(plain)`, `read_aside(sealed)` | a few bytes (the form being filled) sealed with the data key for the time of a lock: nonce, then ciphertext and tag; AAD `PPW1 aside`. Never written to a file |
+| `set_aside(plain)`, `read_aside(sealed)` | a few bytes (the form being filled) sealed with the data key for the time of a lock: nonce, then ciphertext and tag; AAD `PPW1 aside`. In a file only when Windows closes the session: `form.bin`, removed at the next unlock |
 | `lock()` | drops key and header, `Data::wipe` |
 | `sealed()` | the full file bytes as they would be written now (also used for backups) |
-| `save()` | `sealed`, the day's automatic copy if there is none yet, then `write_atomic`. On failure the sealed bytes stay in `pending` (`unsaved()`) and go to `vault-unsaved.ppw` if possible (`rescued()`) |
+| `save()` | `sealed`, a look at the file there (below), the day's automatic copy if there is none yet, then `write_atomic`. On failure the sealed bytes stay in `pending` (`unsaved()`) and go to `vault-unsaved.ppw` if possible (`rescued()`) |
 | `retry()` | writes `pending` again; works while locked |
 | `copies()`, `go_back(path)` | the automatic copies this vault can read; becoming one of them, after keeping the present state as a copy (nothing changes if that fails) |
 | `change_password(pw)` (tests only) | `new_key(pw)` then `set_key`. The old file, old backups and the old Hello copy no longer match the vault |
@@ -105,6 +105,14 @@ The data nonce is a fresh 96-bit random value at each `Vault::sealed`; the heade
 | `read_other(path, pw)` | open another `.ppw` file with its own password |
 
 `Drop for Vault` wipes the data.
+
+## A file changed by something else
+
+`Vault.seen` is the SHA-256 of the file as last read (`look`) or written. In `Vault::write`, a file that is not that one is kept first by `keep_other`: same first 32 bytes (parameters, salt) as ours = another state of this vault, `copies::keep` puts it among the automatic copies (`Kept::Copy`); else it goes whole to the first free `vault-other-{n}.ppw` (`Kept::Other`). If it cannot be kept, the write fails and `retry` comes later: nothing is written over. `Vault.kept` holds what was done until `App::tick` says it. The two states are not merged.
+
+`Vault.seen` comes from the bytes that were read, before the key is made (Argon2 takes a moment). A file kept becomes `seen` at once, so a save that fails and is tried again does not copy it again (the copies are ten).
+
+A file deleted while the vault is open (`Vault::gone`) is written again by `retry`: at the next change, and at a lock, when quitting and when Windows closes the session.
 
 ## Atomic write (`write_atomic`)
 

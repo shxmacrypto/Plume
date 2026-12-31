@@ -80,6 +80,14 @@ fn french_of(en: &str) -> Option<&'static str> {
         "Open…" => "Ouvrir…",
         "Export the texts as captions (.srt)" => "Exporter les textes en sous-titres (.srt)",
         "Find…" => "Trouver…",
+        "Add as music at the playhead" => "Ajouter comme musique à la tête de lecture",
+        "Save this frame as a picture" => "Enregistrer cette image de la vidéo",
+        "Picture saved: {}" => "Image enregistrée : {}",
+        "Cut out the silences" => "Retirer les silences",
+        "No silence long enough to cut out" => "Aucun silence assez long à retirer",
+        "Silences cut out: {} ({} shorter)" => "Silences retirés : {} ({} de moins)",
+        "Remove from the project" => "Retirer du projet",
+        "Remove with its clips ({})" => "Retirer avec ses clips ({})",
         "Captions made elsewhere (.srt) come in as texts; those of the timeline can be saved the same way." => {
             "Des sous-titres faits ailleurs (.srt) arrivent comme des textes ; ceux de la timeline s'enregistrent de la même façon."
         }
@@ -171,9 +179,6 @@ fn french_of(en: &str) -> Option<&'static str> {
         "The export failed" => "L'exportation a échoué",
         "Resolution" => "Résolution",
         "Format" => "Format",
-        "16:9 YouTube" => "16:9 YouTube",
-        "9:16 TikTok, Reels" => "9:16 TikTok, Reels",
-        "1:1 Square" => "1:1 Carré",
         "Video codec" => "Codec vidéo",
         "H.264 (everywhere)" => "H.264 (partout)",
         "Use the graphics card" => "Utiliser la carte graphique",

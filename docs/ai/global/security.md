@@ -11,6 +11,7 @@ Read this before code that receives anything from outside (web page, network, fi
 | A phone or PC on the network (Drop, Viewer, Music's phone link, Jam) | none until it proved a secret **and** the person accepted |
 | The relays (Jam server, Viewer relay) | they carry messages; signatures bind the DTLS fingerprints. Viewer trusts its relay to serve the page ([pairing](../apps/viewer/internals-pairing.md)) |
 | GitHub releases of this repository | after the checks below |
+| The account server (Supabase, `services/account`) | it can read what is kept there, and the texts say so; everything it answers is checked and bounded, and each person's rows are guarded in the database itself (row security), not in the apps |
 | A file of any kind, even one of Plume's own formats | none: bounds, sizes and paths checked; a damaged file never crashes and is never silently replaced |
 | Another program of the same person (`Event::Opened`, command line) | it could do the same itself; still parse strictly, never run a switch that arrives by message |
 | A program in the person's folder, for an elevated process | **none**: `%LOCALAPPDATA%` is writable without administrator rights |

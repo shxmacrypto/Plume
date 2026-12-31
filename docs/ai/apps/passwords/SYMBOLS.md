@@ -19,31 +19,35 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 90: pub fn freed_with<R>(mark: &'static str, f: impl FnOnce() -> R) -> (R, usize) — Runs `f`, and counts the blocks freed meanwhile on this thread that still held `mark`.
 
 ## apps/passwords/src/autotype.rs
-25: pub enum Step
-32: pub fn foreground() -> (HWND, String) — The window in front, and its title.
-37: fn title_of(h: HWND) -> String
-44: static LAST_OTHER: AtomicIsize = AtomicIsize::new(0); — The last window that came to the front and was not ours (0: none yet).
-47: fn typable(h: HWND) -> bool — A window a person types into: not the taskbar, the desktop, the window switcher or a tool window.
-70: unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32)
-78: pub fn watch_foreground() — From now on, each window that comes to the front (other than ours) is noted at that moment: where the Auto-type button types.
-85: pub fn last_other() -> Option<(isize, String)> — The last window that came to the front and was not ours, with its title as it is now.
-94: fn key(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT
-98: fn fake_log() -> Option<std::path::PathBuf>
-107: pub fn describe(steps: &[Step]) -> String — What the fake log says for these steps (lengths, never the text).
-121: pub fn type_into(target: HWND, title: String, steps: Vec<Step>, done: impl FnOnce(bool) + Send + 'static) — Types the steps into `target` (brought to the front first).
-169: fn send_steps(steps: &[Step], mut in_front: impl FnMut() -> bool, mut send: impl FnMut(&Step) -> bool, pause: impl Fn()) -> bool — Sends the steps one after the other (`send`, then `pause`), each only while the target is still in front (`in_front` asked again b
-180: fn send_step(s: &Step) -> bool — One step as keys, to the window in front.
-207: const COMMON: &[&str] = &[ — Words found in the titles of any site: they say nothing about which one it is.
-323: const BROWSERS: &[&str] = &[ — The programs that end a window's title with their own name, and are not what it is about.
-348: fn page_title(title: &str) -> String — A window's title in small letters, without the browser's name at its end ("GitHub - Google Chrome" → "github").
-364: fn words(s: &str) -> Vec<String> — Words of a title worth matching against entries ("sign in – example" → example).
-370: fn holds(text: &str, what: &str, inner: bool) -> bool — `what` is in `text` as whole words (a script without spaces between words: anywhere).
-383: fn site_name(host: &str) -> Option<&str> — The name of a site in its address: "accounts.example.com" → "example", "bank.com.br" → "bank".
-403: pub const SURE: u32 = 5; — From this score on, a login fits the window well enough to be chosen already in the shortcut's list: its address, the name of its
-406: pub fn score(title: &str, entry_title: &str, url: &str) -> u32 — How well an entry fits a window title (0: not at all).
-430: fn is_name(title: &str) -> bool — The whole title of an entry is one of the common words, but also the name of a site ("Google", "Microsoft").
-441: pub fn rank(window_title: &str, logins: &[(usize, &str, &str, bool)]) -> Vec<(usize, u32)> — The logins that fit a window and their scores, best first (empty: none fits).
-451: pub fn pick_list(found: &[(usize, u32)], entries: &[crate::vault::Entry]) -> (Vec<String>, Option<String>) — The shortcut's list and the login chosen in it already.
+27: pub enum Step
+34: pub fn foreground() -> (HWND, String) — The window in front, and its title.
+39: fn title_of(h: HWND) -> String
+46: static LAST_OTHER: AtomicIsize = AtomicIsize::new(0); — The last window that came to the front and was not ours (0: none yet).
+49: fn typable(h: HWND) -> bool — A window a person types into: not the taskbar, the desktop, the window switcher or a tool window.
+72: unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32)
+80: pub fn watch_foreground() — From now on, each window that comes to the front (other than ours) is noted at that moment: where the Auto-type button types.
+87: pub fn last_other() -> Option<(isize, String)> — The last window that came to the front and was not ours, with its title as it is now.
+96: fn key(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT
+100: fn fake_log() -> Option<std::path::PathBuf>
+109: pub fn describe(steps: &[Step]) -> String — What the fake log says for these steps (lengths, never the text).
+123: fn rights(pid: u32) -> Option<u32> — The rights level of a program (its mandatory label: 0x2000 for a usual one, 0x3000 run as administrator, 0x4000 Windows itself).
+142: struct Handle(HANDLE);
+145: Handle::fn drop(&mut self)
+154: pub fn out_of_reach(target: HWND) -> bool — The window belongs to a program with more rights than this one (run as administrator, a question of Windows): the keys sent to it
+168: pub fn type_into(target: HWND, title: String, steps: Vec<Step>, done: impl FnOnce(bool) + Send + 'static) — Types the steps into `target` (brought to the front first).
+216: fn send_steps(steps: &[Step], mut in_front: impl FnMut() -> bool, mut send: impl FnMut(&Step) -> bool, pause: impl Fn()) -> bool — Sends the steps one after the other (`send`, then `pause`), each only while the target is still in front (`in_front` asked again b
+227: fn send_step(s: &Step) -> bool — One step as keys, to the window in front.
+254: const COMMON: &[&str] = &[ — Words found in the titles of any site: they say nothing about which one it is.
+370: const BROWSERS: &[&str] = &[ — The programs that end a window's title with their own name, and are not what it is about.
+395: fn page_title(title: &str) -> String — A window's title in small letters, without the browser's name at its end ("GitHub - Google Chrome" → "github").
+411: fn words(s: &str) -> Vec<String> — Words of a title worth matching against entries ("sign in – example" → example).
+417: fn holds(text: &str, what: &str, inner: bool) -> bool — `what` is in `text` as whole words (a script without spaces between words: anywhere).
+430: fn site_name(host: &str) -> Option<&str> — The name of a site in its address: "accounts.example.com" → "example", "bank.com.br" → "bank".
+450: pub const SURE: u32 = 5; — From this score on, a login fits the window well enough to be chosen already in the shortcut's list: its address, the name of its
+453: pub fn score(title: &str, entry_title: &str, url: &str) -> u32 — How well an entry fits a window title (0: not at all).
+477: fn is_name(title: &str) -> bool — The whole title of an entry is one of the common words, but also the name of a site ("Google", "Microsoft").
+488: pub fn rank(window_title: &str, logins: &[(usize, &str, &str, bool)]) -> Vec<(usize, u32)> — The logins that fit a window and their scores, best first (empty: none fits).
+498: pub fn pick_list(found: &[(usize, u32)], entries: &[crate::vault::Entry]) -> (Vec<String>, Option<String>) — The shortcut's list and the login chosen in it already.
 
 ## apps/passwords/src/clip.rs
 16: const CF_UNICODETEXT: u32 = 13;
@@ -73,16 +77,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 89: pub fn put_back(vault: &Path) -> bool — The vault cannot be opened (damaged, or gone): the newest copy takes its place, and what was there is put aside, never removed.
 
 ## apps/passwords/src/csv.rs
-11: pub fn text_of(bytes: &[u8], page: u32) -> Option<Zeroizing<String>> — The text of a file: UTF-8, UTF-16 with its mark, or else the code page of the PC (`page`, 0: Windows' own), which some spreadsheet
-49: fn rows(s: &str, backslash: bool) -> Option<Vec<Vec<String>>> — The rows and cells of a CSV text (quotes, doubled quotes, commas and line breaks inside quotes).
-84: fn is_keepass(text: &str) -> bool — KeePass writes a quote as `\"` and a backslash as `\\`, unlike every other program: its file is known by its columns.
-90: pub fn host_of(u: &str) -> String — The host of an address, without "www." (a title for entries that have none).
-97: pub struct Imported
-105: const TECHNICAL: [&str; 21] = [ — Columns that say nothing of use to a person (dates, numbers of the program that wrote the file).
-131: pub enum Refused — Why nothing is taken from a file.
-139: pub fn parse(text: &str) -> Result<Imported, Refused> — The entries of a password CSV.
-263: pub fn same_login(a: &Entry, b: &Entry) -> bool — Is this entry already in the vault: same address host, same user name, same password? Without an address the names must be the sam
-279: pub fn complete(kept: &mut Entry, new: &Entry) -> bool — `new` is the same login as `kept`: what only it has goes to `kept` (2FA key, notes, folder, favorite), so nothing of the file is l
+14: pub fn text_of(bytes: &[u8], page: u32) -> Option<Zeroizing<String>> — The text of a file: UTF-8, UTF-16 with its mark, or else the code page of the PC (`page`, 0: Windows' own), which some spreadsheet
+52: fn rows(s: &str, sep: char, backslash: bool) -> Option<Vec<Vec<String>>> — The rows and cells of a CSV text (quotes, doubled quotes, separators and line breaks inside quotes).
+88: fn separator(text: &str) -> char — What is between the cells: a comma, or what a spreadsheet puts when it saves the file again (a semicolon where the comma is in the
+94: fn is_keepass(text: &str) -> bool — KeePass writes a quote as `\"` and a backslash as `\\`, unlike every other program: its file is known by its columns.
+100: pub fn host_of(u: &str) -> String — The host of an address, without "www." (a title for entries that have none).
+107: pub struct Imported
+115: const TECHNICAL: [&str; 21] = [ — Columns that say nothing of use to a person (dates, numbers of the program that wrote the file).
+141: pub enum Refused — Why nothing is taken from a file.
+149: pub fn parse(text: &str) -> Result<Imported, Refused> — The entries of a password CSV.
+274: pub fn write(entries: &[Entry]) -> Zeroizing<String> — These items as a CSV file, to move to another program: the columns browsers write and read (name, url, username, password, note),
+314: pub fn same_login(a: &Entry, b: &Entry) -> bool — Is this entry already in the vault: same address host, same user name, same password? Without an address the names must be the sam
+330: pub fn complete(kept: &mut Entry, new: &Entry) -> bool — `new` is the same login as `kept`: what only it has goes to `kept` (2FA key, notes, folder, favorite), so nothing of the file is l
 
 ## apps/passwords/src/field.rs
 21: const EM_GETSEL: u32 = 0x00B0;
@@ -156,17 +162,18 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 8: pub fn data_dir() -> PathBuf
 15: pub fn vault_path() -> PathBuf
 19: pub fn hello_path() -> PathBuf
-24: pub const AUTOLOCK: [u32; 6] = [1, 5, 10, 30, 60, 0]; — Auto-lock choices, in minutes (0: never).
-26: pub const CLEAR: [u32; 4] = [15, 30, 60, 120]; — Clipboard clearing choices, in seconds.
-29: pub const HOTKEYS: [(&str, u32, u32); 4] = — Auto-type shortcuts: label, modifiers (MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4), key.
-33: const INSTEAD: [usize; 4] = [3, 2, 0, 1]; — Which one replaces a shortcut that cannot be had, the best first (places in HOTKEYS).
-37: pub struct Settings
-59: Settings::fn default() -> Self
-77: Settings::pub fn load() -> Settings
-84: Settings::pub fn load_in(dir: &std::path::Path) -> Settings — The settings of `dir`.
-102: Settings::pub fn save(&self)
-106: Settings::pub fn save_in(&self, dir: &std::path::Path)
-119: pub fn free_hotkey(want: usize, writes: impl Fn(u16) -> Option<char>) -> (usize, Option<char>) — The shortcut used for the one chosen (`want`, an index of HOTKEYS): the same, or, when it writes a character on one of the person'
+24: pub fn form_path() -> PathBuf — A form being filled when Windows closed the session (sealed as the vault is).
+29: pub const AUTOLOCK: [u32; 6] = [1, 5, 10, 30, 60, 0]; — Auto-lock choices, in minutes (0: never).
+31: pub const CLEAR: [u32; 4] = [15, 30, 60, 120]; — Clipboard clearing choices, in seconds.
+34: pub const HOTKEYS: [(&str, u32, u32); 4] = — Auto-type shortcuts: label, modifiers (MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4), key.
+38: const INSTEAD: [usize; 4] = [3, 2, 0, 1]; — Which one replaces a shortcut that cannot be had, the best first (places in HOTKEYS).
+42: pub struct Settings
+64: Settings::fn default() -> Self
+82: Settings::pub fn load() -> Settings
+89: Settings::pub fn load_in(dir: &std::path::Path) -> Settings — The settings of `dir`.
+107: Settings::pub fn save(&self)
+111: Settings::pub fn save_in(&self, dir: &std::path::Path)
+124: pub fn free_hotkey(want: usize, writes: impl Fn(u16) -> Option<char>) -> (usize, Option<char>) — The shortcut used for the one chosen (`want`, an index of HOTKEYS): the same, or, when it writes a character on one of the person'
 
 ## apps/passwords/src/sys.rs
 21: pub const WM_TRAY: u32 = WM_APP + 61; — The message the icon sends to the window.
@@ -181,22 +188,25 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 51: pub fn caps_lock() -> bool — Caps Lock is on.
 55: pub fn tray_add(hwnd: HWND, tip: &str)
 64: pub fn tray_remove(hwnd: HWND)
-71: pub fn tray_menu(hwnd: HWND, open: &str, lock: Option<&str>, quit: &str) -> u32 — The icon's menu;
-92: pub fn show(hwnd: HWND, on: bool)
-110: pub fn testing() -> bool — Is this a test run (driven by the test socket)? Then no global shortcut is ever registered.
-115: pub fn set_hotkey(hwnd: HWND, key: Option<(u32, u32)>) -> bool — Registers the auto-type shortcut (`None` removes it).
-127: pub fn watch_session(hwnd: HWND, on: bool) — Asks for WM_WTSSESSION_CHANGE (Windows locking, unlocking).
-138: fn run_key() -> String — The Run key (tests use another one).
-145: const RUN_VALUE: &str = "Plume Passwords";
-147: pub fn autostart() -> bool
-151: pub fn set_autostart(on: bool) -> bool
+72: pub fn motion() -> bool — Windows' "Animation effects" (Settings, Accessibility).
+85: pub fn seen(hwnd: HWND, (x, y): (i32, i32)) -> bool — This point of the screen shows our window: no other window is over it there.
+93: pub fn tray_menu(hwnd: HWND, open: &str, lock: Option<&str>, quit: &str) -> u32 — The icon's menu;
+114: pub fn show(hwnd: HWND, on: bool)
+132: pub fn testing() -> bool — Is this a test run (driven by the test socket)? Then no global shortcut is ever registered.
+137: pub fn set_hotkey(hwnd: HWND, key: Option<(u32, u32)>) -> bool — Registers the auto-type shortcut (`None` removes it).
+149: pub fn watch_session(hwnd: HWND, on: bool) — Asks for WM_WTSSESSION_CHANGE (Windows locking, unlocking).
+160: fn run_key() -> String — The Run key (tests use another one).
+167: const RUN_VALUE: &str = "Plume Passwords";
+169: pub fn autostart() -> bool
+173: pub fn set_autostart(on: bool) -> bool
 
 ## apps/passwords/src/test_hook.rs
-37: pub fn start(win: Window, quitting: Rc<Cell<bool>>)
-68: pub fn shoot(c: &mut Canvas) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
-83: fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value
-100: fn run(sender: &Sender, line: &str) -> String
-245: fn state(app: &mut App) -> Value
+38: pub fn start(win: Window, quitting: Rc<Cell<bool>>)
+72: pub fn shoot(c: &mut Canvas, bar: Option<plume_ui::Rect>) — At the end of an image: a picture of it (a plain .bmp), when one was asked.
+91: fn save(c: &mut Canvas, file: std::path::PathBuf, part: Option<(u32, u32, u32, u32)>) — The picture, or a part of it (x, y, width, height in pixels).
+113: fn click(app: &mut App, want: &str, right: bool, cx: &mut plume_ui::Cx) -> Value
+130: fn run(sender: &Sender, line: &str) -> String
+280: fn state(app: &mut App) -> Value
 
 ## apps/passwords/src/totp.rs
 7: pub enum Algo
@@ -208,8 +218,9 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 116: Totp::pub fn code_at(&self, unix: u64) -> String — The code at this Unix time.
 129: Totp::pub fn now(&self) -> String
 134: Totp::pub fn left(&self, unix: u64) -> u64 — Seconds before the code changes.
-139: fn hmac_of<M: Mac + hmac::digest::KeyInit>(key: &[u8], msg: &[u8]) -> Vec<u8>
-146: pub fn grouped(code: &str) -> String — "123456" → "123 456";
+139: Totp::pub fn left_ms(&self, ms: u64) -> u64 — The same in milliseconds, at this Unix time in milliseconds.
+144: fn hmac_of<M: Mac + hmac::digest::KeyInit>(key: &[u8], msg: &[u8]) -> Vec<u8>
+151: pub fn grouped(code: &str) -> String — "123456" → "123 456";
 
 ## apps/passwords/src/ui/draw.rs
 25: const MONO: &str = "Cascadia Mono"; — Monospaced text (passwords, codes): every character readable, 0 and O apart.
@@ -218,112 +229,119 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 85: pub fn badge_color(title: &str) -> Color — The color of an entry's round badge, from its title (always the same for the same title).
 
 ## apps/passwords/src/ui/mod.rs
-36: pub const TICK: usize = 1;
-37: pub const LIST_W: f32 = 320.0;
-38: pub const ROW_H: f32 = 52.0;
-41: pub enum Screen
-48: pub enum View
-61: View::pub fn page(&self) -> bool — A whole page: no list beside it.
-68: pub enum F — The text fields.
-90: pub enum Hit
-152: pub enum Bar — The scroll bars.
-159: pub enum Modal
-174: pub enum Pick — What a file box was opened for.
-182: pub type Report = (Vec<(String, u8)>, Vec<Vec<String>>); — Weak passwords (entry, score) and groups of entries sharing a password.
-184: pub struct Form
-197: Form::fn new(e: Entry, new: bool) -> Form
-202: Form::fn touch(&mut self)
-210: struct Aside — The form being filled when the vault was locked: sealed until the vault is open again.
-216: pub struct Sealed
-222: pub struct App
-334: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
-339: App::pub fn new(win: Window, gfx: Rc<Gfx>, t: Theme, set: Settings, keep: Rc<Cell<bool>>) -> App
-441: App::pub fn note(&mut self, what: impl Into<String>)
-448: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
-454: App::pub fn update_keep(&mut self)
-458: App::pub fn hovered(&self, h: &Hit) -> bool
-464: App::pub fn entry(&self, id: &str) -> Option<&Entry>
-468: App::pub fn selected(&self) -> Option<&Entry>
-473: App::pub fn folders(&self) -> Vec<String> — Every folder: the ones made, and the ones entries name.
-485: App::pub fn visible(&self) -> Vec<usize> — Indices of the entries the list shows, favorites first, then by title.
-515: App::pub fn count(&self, view: &View) -> usize
-530: App::fn changed(&mut self, cx: &mut Cx) -> bool — Writes the vault after a change.
-543: App::fn not_saved(&mut self, e: &vault::Error, cx: &mut Cx)
-548: App::fn save_again(&mut self, cx: &mut Cx) -> bool — Tries again to write what could not be written.
-562: App::pub fn must_stay(&mut self, cx: &mut Cx) -> bool — Before quitting: true if it must stay open, because the last changes are nowhere but in memory, or a form is being filled (said on
-577: App::fn told_of_form(&mut self) -> bool — Notes that the person is told of the form being filled (open, behind the shortcut's list, or sealed by a lock).
-586: App::fn stay(&mut self, why: &str, cx: &mut Cx) -> bool
-596: App::pub fn hidden(&mut self, cx: &mut Cx) — The window is hidden: the shortcut's choice does not wait for the next time.
-603: App::fn offer_newest_copy(&mut self) — Notes the newest automatic copy, to offer it on the lock screen.
-607: App::fn use_copy(&mut self, cx: &mut Cx)
-622: App::pub fn select(&mut self, id: Option<String>)
-630: App::pub fn go(&mut self, v: View, cx: &mut Cx)
-652: App::pub fn compute_report(&mut self)
-680: App::pub fn value(&self, f: F) -> String
-705: App::fn set_value(&mut self, f: F, mut v: String)
-763: App::pub fn masked(&self, f: F) -> bool — Is this field shown as dots?
-773: App::pub fn secret(&self, f: F) -> bool — What is copied from this field is a secret.
-783: App::fn create(&mut self, cx: &mut Cx)
-813: App::fn unlock(&mut self, cx: &mut Cx)
-835: App::fn hello_unlock(&mut self, cx: &mut Cx)
-865: App::fn unlocked(&mut self, r: Result<Vault, vault::Error>, locks: u64, cx: &mut Cx) — The end of an unlock (or of the vault's creation) started when `locks` locks had been asked.
-947: App::pub fn lock(&mut self, why: &str, cx: &mut Cx)
-995: App::pub fn copy(&mut self, text: &str, what: &str, cx: &mut Cx)
-1017: App::fn clear_clipboard(&mut self)
-1031: App::fn empty_clipboard(&self, seq: u32) -> clip::Clear
-1043: App::pub fn on_hotkey(&mut self, target: isize, title: String, cx: &mut Cx) — The auto-type shortcut was pressed while `target` (titled `title`) was in front.
-1059: App::fn autotype_match(&mut self, cx: &mut Cx)
-1101: App::pub fn other_window(&self) -> Option<(isize, String)> — Where the Auto-type button types when the shortcut did not choose a window: the last window in front that was not ours, noted at t
-1110: App::pub fn type_target(&self) -> Option<(isize, String)> — The window auto-type would type into now, and its title (shown before it types).
-1114: App::pub fn autotype(&mut self, id: &str, cx: &mut Cx)
-1148: App::fn end_pick(&mut self) — The shortcut's list goes, with the window it was for (the next Auto-type names its own), and the form it had set aside comes back.
-1163: App::fn keep_form(&mut self, cx: &mut Cx) -> bool — Leaving a form with something typed in it: it stays, and the person is told.
-1174: App::fn type_picked(&mut self, cx: &mut Cx) — The shortcut's list: types the login chosen in it.
-1182: App::fn move_in_list(&mut self, vk: u16) -> bool — Moves the list's choice as the arrow keys say, and scrolls until the row is seen.
-1194: App::fn scroll_of(&mut self, bar: Bar) -> &mut f32
-1203: App::fn list_shown(&self) -> bool — The list of items is on screen, and nothing over it.
-1208: App::fn copy_main(&mut self, cx: &mut Cx) — Copies the secret an item is kept for: its password, its card number, its 2FA code.
-1219: App::fn on_row(&self) -> bool — The keyboard's ring is on a row of the list.
-1224: App::pub fn show_window(&self)
-1230: App::fn new_entry(&mut self, kind: Kind, cx: &mut Cx)
-1255: App::fn edit_selected(&mut self, cx: &mut Cx)
-1267: App::fn save_form(&mut self, cx: &mut Cx)
-1316: App::fn delete(&mut self, id: &str, cx: &mut Cx)
-1328: App::fn put_back(&mut self, id: &str, cx: &mut Cx)
-1336: App::fn purge(&mut self, id: Option<&str>, cx: &mut Cx) — Items of the bin gone for good: this one, or all.
-1343: App::fn toggle_fav(&mut self, cx: &mut Cx)
-1354: App::pub fn ask_file(&mut self, what: Pick, cx: &mut Cx) — Asks for a file.
-1375: App::fn file_chosen(&mut self, what: Pick, path: PathBuf, cx: &mut Cx)
-1388: App::fn qr_into_form(&mut self, path: &std::path::Path, cx: &mut Cx)
-1426: App::pub fn import_csv(&mut self, path: &std::path::Path, cx: &mut Cx)
-1470: App::pub fn export_backup(&mut self, path: &std::path::Path, cx: &mut Cx)
-1482: App::fn restore(&mut self, path: PathBuf, cx: &mut Cx) — Opens the backup off the interface thread (Argon2 takes a moment), as unlocking does.
-1503: App::fn restored(&mut self, path: PathBuf, r: Result<(vault::Data, usize), vault::Error>, cx: &mut Cx) — `r`: the backup's items, and how many it holds that a later version made (left out: this one does not know them).
-1541: App::fn change_password(&mut self, cx: &mut Cx) — Checks the current password and seals the vault with the new one.
-1571: App::fn password_changed(&mut self, r: Result<vault::NewKey, vault::Error>, locks: u64, cx: &mut Cx) — The new key made on the other thread (or why not).
-1606: App::fn set_hello(&mut self, on: bool, cx: &mut Cx)
-1636: App::pub fn apply_hotkey(&mut self)
-1652: App::pub fn settings_changed(&mut self, cx: &mut Cx)
-1665: App::fn act(&mut self, hit: Hit, cx: &mut Cx)
-1853: App::pub fn open_copies(&mut self, cx: &mut Cx) — The box of the automatic copies.
-1858: App::fn go_back(&mut self, i: usize, cx: &mut Cx)
-1876: App::pub fn open_modal(&mut self, m: Modal, cx: &mut Cx)
-1895: App::fn close_modal(&mut self, cx: &mut Cx)
-1904: App::fn modal_ok(&mut self, cx: &mut Cx)
-1949: App::fn submit(&mut self, cx: &mut Cx) — Enter in a field.
-1979: App::fn escape(&mut self, cx: &mut Cx)
-1999: App::fn tick(&mut self, cx: &mut Cx)
-2026: App::pub fn shutdown(&mut self) — Quitting for good: the clipboard is cleared if it still holds a secret, the shortcut and icon go away.
-2035: App::fn last_minute(&mut self) — The app is about to end (quit, or Windows closing): what is not saved is written, the clipboard cleared.
-2049: pub fn list_step(vk: u16, at: Option<usize>, n: usize, page: usize) -> Option<usize> — The row the arrow keys, Page Up and Down, Home and End lead to from `at` in a list of `n` rows (`page`: how many are seen at once)
-2064: pub fn form_fields(k: Kind) -> &'static [F] — The fields of the form for each kind, in the order they are shown.
-2073: pub fn kind_name(k: Kind) -> &'static str
-2082: pub fn strength_name(s: Strength) -> &'static str
-2093: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-2097: App::fn event(&mut self, ev: Event, cx: &mut Cx)
-2315: App::fn area(&self, p: Pt) -> Area
-2325: App::fn cursor(&self, p: Pt) -> Cursor
-2333: App::fn as_any(&mut self) -> &mut dyn Any
+37: pub const TICK: usize = 1;
+39: const GLIDE: usize = 2; — The next image of the bar under a 2FA code: runs only while that bar is on the screen.
+40: pub const LIST_W: f32 = 320.0;
+41: pub const ROW_H: f32 = 52.0;
+44: pub enum Screen
+51: pub enum View
+64: View::pub fn page(&self) -> bool — A whole page: no list beside it.
+71: pub enum F — The text fields.
+93: pub enum Hit
+155: pub enum Bar — The scroll bars.
+162: pub enum Modal
+179: pub enum Pick — What a file box was opened for.
+189: pub type Report = (Vec<(String, u8)>, Vec<Vec<String>>); — Weak passwords (entry, score) and groups of entries sharing a password.
+191: pub struct Form
+206: Form::fn new(e: Entry, new: bool) -> Form
+211: Form::fn touch(&mut self)
+220: struct Aside — The form being filled when the vault was locked: sealed until the vault is open again.
+226: pub struct Sealed
+232: pub struct App
+348: pub fn with_app(h: &mut dyn Handler) -> Option<&mut App>
+353: App::pub fn new(win: Window, gfx: Rc<Gfx>, t: Theme, set: Settings, keep: Rc<Cell<bool>>) -> App
+457: App::pub fn note(&mut self, what: impl Into<String>)
+464: App::pub fn say(&mut self, text: impl Into<String>, cx: &mut Cx)
+470: App::pub fn update_keep(&mut self)
+474: App::pub fn hovered(&self, h: &Hit) -> bool
+480: App::pub fn entry(&self, id: &str) -> Option<&Entry>
+484: App::pub fn selected(&self) -> Option<&Entry>
+489: App::pub fn folders(&self) -> Vec<String> — Every folder: the ones made, and the ones entries name.
+501: App::pub fn visible(&self) -> Vec<usize> — Indices of the entries the list shows, favorites first, then by title.
+532: App::pub fn count(&self, view: &View) -> usize
+547: App::fn changed(&mut self, cx: &mut Cx) -> bool — Writes the vault after a change.
+560: App::fn not_saved(&mut self, e: &vault::Error, cx: &mut Cx)
+565: App::fn save_again(&mut self, cx: &mut Cx) -> bool — Tries again to write what could not be written.
+579: App::pub fn must_stay(&mut self, cx: &mut Cx) -> bool — Before quitting: true if it must stay open, because the last changes are nowhere but in memory, or a form is being filled (said on
+594: App::fn told_of_form(&mut self) -> bool — Notes that the person is told of the form being filled (open, behind the shortcut's list, or sealed by a lock).
+603: App::fn stay(&mut self, why: &str, cx: &mut Cx) -> bool
+613: App::pub fn hidden(&mut self, cx: &mut Cx) — The window is hidden: the shortcut's choice does not wait for the next time.
+620: App::fn offer_newest_copy(&mut self) — Notes the newest automatic copy, to offer it on the lock screen.
+624: App::fn use_copy(&mut self, cx: &mut Cx)
+639: App::pub fn select(&mut self, id: Option<String>)
+647: App::pub fn go(&mut self, v: View, cx: &mut Cx)
+669: App::pub fn compute_report(&mut self)
+697: App::pub fn value(&self, f: F) -> String
+722: App::fn set_value(&mut self, f: F, mut v: String)
+780: App::pub fn masked(&self, f: F) -> bool — Is this field shown as dots?
+790: App::pub fn secret(&self, f: F) -> bool — What is copied from this field is a secret.
+800: App::fn create(&mut self, cx: &mut Cx)
+830: App::fn unlock(&mut self, cx: &mut Cx)
+852: App::fn hello_unlock(&mut self, cx: &mut Cx)
+882: App::fn unlocked(&mut self, r: Result<Vault, vault::Error>, locks: u64, cx: &mut Cx) — The end of an unlock (or of the vault's creation) started when `locks` locks had been asked.
+969: App::fn seal_form(&self) -> Option<Sealed> — The form being filled (open, or behind the shortcut's list), sealed.
+976: App::pub fn lock(&mut self, why: &str, cx: &mut Cx)
+1019: App::pub fn copy(&mut self, text: &str, what: &str, cx: &mut Cx)
+1041: App::fn clear_clipboard(&mut self)
+1055: App::fn empty_clipboard(&self, seq: u32) -> clip::Clear
+1067: App::pub fn on_hotkey(&mut self, target: isize, title: String, cx: &mut Cx) — The auto-type shortcut was pressed while `target` (titled `title`) was in front.
+1083: App::fn autotype_match(&mut self, cx: &mut Cx)
+1125: App::pub fn other_window(&self) -> Option<(isize, String)> — Where the Auto-type button types when the shortcut did not choose a window: the last window in front that was not ours, noted at t
+1134: App::pub fn type_target(&self) -> Option<(isize, String)> — The window auto-type would type into now, and its title (shown before it types).
+1138: App::pub fn autotype(&mut self, id: &str, cx: &mut Cx)
+1184: App::fn end_pick(&mut self) — The shortcut's list goes, with the window it was for (the next Auto-type names its own), and the form it had set aside comes back.
+1199: App::fn keep_form(&mut self, cx: &mut Cx) -> bool — Leaving a form with something typed in it: it stays, and the person is told.
+1210: App::fn type_picked(&mut self, cx: &mut Cx) — The shortcut's list: types the login chosen in it.
+1218: App::fn move_in_list(&mut self, vk: u16) -> bool — Moves the list's choice as the arrow keys say, and scrolls until the row is seen.
+1230: App::fn scroll_of(&mut self, bar: Bar) -> &mut f32
+1239: App::fn list_shown(&self) -> bool — The list of items is on screen, and nothing over it.
+1244: App::fn copy_main(&mut self, cx: &mut Cx) — Copies the secret an item is kept for: its password, its card number, its 2FA code.
+1255: App::fn on_row(&self) -> bool — The keyboard's ring is on a row of the list.
+1260: App::pub fn show_window(&self)
+1266: App::fn new_entry(&mut self, kind: Kind, cx: &mut Cx)
+1291: App::fn edit_selected(&mut self, cx: &mut Cx)
+1303: App::fn save_form(&mut self, cx: &mut Cx)
+1352: App::fn delete(&mut self, id: &str, cx: &mut Cx)
+1364: App::fn put_back(&mut self, id: &str, cx: &mut Cx)
+1372: App::fn purge(&mut self, id: Option<&str>, cx: &mut Cx) — Items of the bin gone for good: this one, or all.
+1379: App::fn toggle_fav(&mut self, cx: &mut Cx)
+1390: App::pub fn ask_file(&mut self, what: Pick, cx: &mut Cx) — Asks for a file.
+1416: App::fn file_chosen(&mut self, what: Pick, path: PathBuf, cx: &mut Cx)
+1430: App::fn qr_into_form(&mut self, path: &std::path::Path, cx: &mut Cx)
+1468: App::pub fn import_csv(&mut self, path: &std::path::Path, cx: &mut Cx)
+1512: App::pub fn export_backup(&mut self, path: &std::path::Path, cx: &mut Cx)
+1524: App::fn export_csv(&mut self, path: &std::path::Path, cx: &mut Cx) — The items in clear, for another program: only after the master password (`Modal::ExportCsv`).
+1551: App::fn prove(&mut self, cx: &mut Cx) — The master password typed before an export in clear is checked, off the interface thread;
+1583: App::fn restore(&mut self, path: PathBuf, cx: &mut Cx) — Opens the backup off the interface thread (Argon2 takes a moment), as unlocking does.
+1604: App::fn restored(&mut self, path: PathBuf, r: Result<(vault::Data, usize), vault::Error>, cx: &mut Cx) — `r`: the backup's items, and how many it holds that a later version made (left out: this one does not know them).
+1642: App::fn change_password(&mut self, cx: &mut Cx) — Checks the current password and seals the vault with the new one.
+1672: App::fn password_changed(&mut self, r: Result<vault::NewKey, vault::Error>, locks: u64, cx: &mut Cx) — The new key made on the other thread (or why not).
+1707: App::fn set_hello(&mut self, on: bool, cx: &mut Cx)
+1737: App::pub fn apply_hotkey(&mut self)
+1753: App::pub fn settings_changed(&mut self, cx: &mut Cx)
+1766: App::fn act(&mut self, hit: Hit, cx: &mut Cx)
+1954: App::pub fn open_copies(&mut self, cx: &mut Cx) — The box of the automatic copies.
+1959: App::fn go_back(&mut self, i: usize, cx: &mut Cx)
+1977: App::pub fn open_modal(&mut self, m: Modal, cx: &mut Cx)
+1996: App::fn close_modal(&mut self, cx: &mut Cx)
+2005: App::fn modal_ok(&mut self, cx: &mut Cx)
+2051: App::fn submit(&mut self, cx: &mut Cx) — Enter in a field.
+2081: App::fn escape(&mut self, cx: &mut Cx)
+2112: App::fn tick(&mut self, cx: &mut Cx)
+2161: App::pub fn set_glide(&mut self) — At the end of an image: the timer that asks for the next one of the bar (`code_bar`), or none.
+2169: App::fn glide(&mut self, cx: &mut Cx)
+2181: App::fn in_sight(&self, r: Rect) -> bool — Some of this part of the window is on the screen: not hidden, minimized, on another virtual desktop or behind another window.
+2186: App::pub fn shutdown(&mut self) — Quitting for good: the clipboard is cleared if it still holds a secret, the shortcut and icon go away.
+2195: App::fn last_minute(&mut self) — The app is about to end (quit, or Windows closing): what is not saved is written, the clipboard cleared.
+2209: pub fn list_step(vk: u16, at: Option<usize>, n: usize, page: usize) -> Option<usize> — The row the arrow keys, Page Up and Down, Home and End lead to from `at` in a list of `n` rows (`page`: how many are seen at once)
+2224: pub fn form_fields(k: Kind) -> &'static [F] — The fields of the form for each kind, in the order they are shown.
+2233: pub fn kind_name(k: Kind) -> &'static str
+2242: pub fn strength_name(s: Strength) -> &'static str
+2253: App::fn paint(&mut self, c: &mut Canvas, cx: &mut PaintCx)
+2257: App::fn event(&mut self, ev: Event, cx: &mut Cx)
+2481: App::fn area(&self, p: Pt) -> Area
+2491: App::fn cursor(&self, p: Pt) -> Cursor
+2499: App::fn as_any(&mut self) -> &mut dyn Any
 
 ## apps/passwords/src/ui/paint.rs
 28: const LOGO: &[u8] = include_bytes!("../../../../assets/brand/plume-passwords-256.png");
@@ -351,29 +369,30 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 232: App::pub fn readable(&self, col: Color) -> Color — A colour as a text on a card.
 237: App::pub fn strength_bar(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, pw: &str) — Four bars and a word.
 254: App::pub fn paint_all(&mut self, c: &mut Canvas, cx: &mut PaintCx)
-290: App::fn place_edit(&mut self) — The single native text field of the window goes over the field being edited.
-327: App::fn paint_unsaved(&mut self, c: &mut Canvas, right: f32) — While the last changes are not in the vault's file: said in the title bar, a press tries again.
-334: App::fn logo_and_name(&mut self, c: &mut Canvas, active: bool)
-341: App::fn paint_lock(&mut self, c: &mut Canvas, w: f32, h: f32, active: bool)
-431: App::fn paint_main(&mut self, c: &mut Canvas, w: f32, h: f32, active: bool)
-447: App::fn nav_row(&mut self, c: &mut Canvas, y: f32, icon: &Icon, label: &str, count: Option<usize>, v: View)
-456: App::fn paint_sidebar(&mut self, c: &mut Canvas, h: f32, active: bool)
-521: App::fn badge(&mut self, c: &mut Canvas, r: Rect, e: &Entry)
-543: App::fn paint_list(&mut self, c: &mut Canvas, r: Rect)
-636: App::fn paint_detail_pane(&mut self, c: &mut Canvas, r: Rect)
-656: App::fn detail_rows(&self, e: &Entry) -> Vec<DetailRow>
-695: App::fn copy_button(&mut self, c: &mut Canvas, right: f32, y: f32, h: f32, label: &str, what: &'static str) -> f32 — The Copy button of a row, against `right`;
-707: App::fn paint_detail(&mut self, c: &mut Canvas, r: Rect, e: &Entry)
-826: App::fn paint_history(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, e: &Entry) -> f32 — The passwords the item had before: how many, then each with the day it was replaced, once shown.
-852: App::fn paint_health(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, e: &Entry) -> f32 — How good this login's protection is: the strength of its password, whether it is used elsewhere, its 2FA code.
-880: App::fn paint_form(&mut self, c: &mut Canvas, r: Rect)
-991: App::fn paint_menus(&mut self, c: &mut Canvas, w: f32, h: f32) — The open menu: the kinds of a new item, or the languages of the settings.
-1012: App::fn menu(&mut self, c: &mut Canvas, view: (f32, f32), at: Rect, items: &[MenuItem], ids: Vec<Hit>) — `items` under `at`, their right edges together.
-1021: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32)
-1147: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
-1163: pub const NEW_KINDS: [(Kind, Icon); 4] — The kinds of the "New item" menu.
-1166: struct Zeroizing(String); — A string wiped when dropped.
-1169: Zeroizing::fn drop(&mut self)
+292: App::fn place_edit(&mut self) — The single native text field of the window goes over the field being edited.
+329: App::fn paint_unsaved(&mut self, c: &mut Canvas, right: f32) — While the last changes are not in the vault's file: said in the title bar, a press tries again.
+336: App::fn logo_and_name(&mut self, c: &mut Canvas, active: bool)
+343: App::fn paint_lock(&mut self, c: &mut Canvas, w: f32, h: f32, active: bool)
+433: App::fn paint_main(&mut self, c: &mut Canvas, w: f32, h: f32, active: bool)
+449: App::fn nav_row(&mut self, c: &mut Canvas, y: f32, icon: &Icon, label: &str, count: Option<usize>, v: View)
+458: App::fn paint_sidebar(&mut self, c: &mut Canvas, h: f32, active: bool)
+523: App::fn badge(&mut self, c: &mut Canvas, r: Rect, e: &Entry)
+545: App::fn paint_list(&mut self, c: &mut Canvas, r: Rect)
+638: App::fn paint_detail_pane(&mut self, c: &mut Canvas, r: Rect)
+658: App::fn detail_rows(&self, e: &Entry) -> Vec<DetailRow>
+697: App::fn copy_button(&mut self, c: &mut Canvas, right: f32, y: f32, h: f32, label: &str, what: &'static str) -> f32 — The Copy button of a row, against `right`;
+709: App::fn paint_detail(&mut self, c: &mut Canvas, r: Rect, e: &Entry)
+835: App::fn paint_history(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, e: &Entry) -> f32 — The passwords the item had before: how many, then each with the day it was replaced, once shown.
+861: App::fn paint_health(&mut self, c: &mut Canvas, x: f32, y: f32, w: f32, e: &Entry) -> f32 — How good this login's protection is: the strength of its password, whether it is used elsewhere, its 2FA code.
+889: App::fn paint_form(&mut self, c: &mut Canvas, r: Rect)
+1000: App::fn paint_menus(&mut self, c: &mut Canvas, w: f32, h: f32) — The open menu: the kinds of a new item, or the languages of the settings.
+1021: App::fn menu(&mut self, c: &mut Canvas, view: (f32, f32), at: Rect, items: &[MenuItem], ids: Vec<Hit>) — `items` under `at`, their right edges together.
+1030: App::fn paint_modal(&mut self, c: &mut Canvas, w: f32, h: f32)
+1167: App::fn paint_toast(&mut self, c: &mut Canvas, w: f32, h: f32)
+1185: fn time_bar(code: &Totp, ms: u64, glides: bool, width: f32) -> (f32, f32, u32) — The bar of the time a 2FA code has left, `width` pixels long when full: the part of it that is left, how orange it is (0 to 1: it
+1198: pub const NEW_KINDS: [(Kind, Icon); 4] — The kinds of the "New item" menu.
+1201: struct Zeroizing(String); — A string wiped when dropped.
+1204: Zeroizing::fn drop(&mut self)
 
 ## apps/passwords/src/ui/views.rs
 18: const SEPARATORS: [&str; 4] = ["-", ".", "_", " "];
@@ -392,7 +411,7 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 236: App::pub fn paint_report(&mut self, c: &mut Canvas, r: Rect)
 298: App::pub fn paint_bin(&mut self, c: &mut Canvas, r: Rect)
 339: App::pub fn paint_settings(&mut self, c: &mut Canvas, r: Rect)
-445: App::pub fn views_act(&mut self, hit: Hit, cx: &mut Cx)
+453: App::pub fn views_act(&mut self, hit: Hit, cx: &mut Cx)
 
 ## apps/passwords/src/vault.rs
 21: const MAGIC: &[u8; 4] = b"PPW1";
@@ -421,52 +440,84 @@ Search this file (`rg -n "name" SYMBOLS.md`), do not read it whole. `line: item 
 219: Data::pub fn purge_old(&mut self, now: u64) -> usize — Removes for good what has been in the bin longer than `BIN_DAYS`.
 226: Data::pub fn merge(&mut self, mut other: Data) -> usize — Adds the entries of `other` this vault does not have;
 256: pub fn now() -> u64
-260: pub fn random(n: usize) -> Vec<u8>
-267: pub fn random_below(n: u32) -> u32 — A uniform random number below `n` (no modulo bias).
-278: fn new_id() -> String
-282: fn derive(pw: &str, salt: &[u8], kdf: (u32, u32, u32)) -> Result<Zeroizing<[u8; 32]>, Error>
-289: fn seal(key: &[u8; 32], nonce: &[u8], aad: &[u8], plain: &[u8]) -> Vec<u8>
-293: fn open(key: &[u8; 32], nonce: &[u8], aad: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>>
-298: struct Header — What the file says before the sealed data.
-303: Header::fn new(pw: &str, data_key: &[u8; 32]) -> Result<Header, Error>
-317: Header::fn parse(file: &[u8]) -> Result<Header, Error>
-326: Header::fn kdf(&self) -> (u32, u32, u32)
-331: Header::fn data_key(&self, pw: &str) -> Result<Zeroizing<[u8; 32]>, Error>
-347: fn kdf_allowed(kdf: (u32, u32, u32)) -> bool — Whether the Argon2 settings a file asks for (memory KiB, passes, lanes) may be run: a damaged or hostile file must not make us all
-353: pub struct NewKey — A new data key sealed with a new master password, made off the window's thread, then given to `Vault::set_key`.
-359: pub fn new_key(pw: &str) -> Result<NewKey, Error> — A new salt and a new data key for this master password (Argon2: call it off the window's thread).
-366: pub struct Vault — The vault file and, once unlocked, its key and its entries.
-379: Vault::pub fn new(path: PathBuf) -> Vault
-385: Vault::pub fn twin(&self) -> Vault — The same vault, locked: to be opened on another thread.
-389: Vault::pub fn exists(&self) -> bool
-394: Vault::pub fn unsaved(&self) -> bool — The last changes are not in the vault's file yet.
-399: Vault::pub fn rescued(&self) -> bool — They are at least in a file next to it: nothing is lost if the app ends now.
-403: Vault::fn file(&self) -> Result<Vec<u8>, Error>
-410: Vault::pub fn unlocked(&self) -> bool
-416: Vault::pub fn create_new(&mut self, pw: &str) -> Result<(), Error> — A new, empty vault sealed with this master password, only if there is no vault at this place yet (one may have come since the wind
-424: Vault::pub fn create(&mut self, pw: &str) -> Result<(), Error> — A new, empty vault sealed with this master password (replaces any file there).
-436: Vault::pub fn unlock(&mut self, pw: &str) -> Result<(), Error>
-448: Vault::pub fn unlock_with_key(&mut self, key: &[u8; 32]) -> Result<(), Error> — Unlock with the data key itself (Windows Hello keeps a copy of it).
-459: Vault::pub fn key(&self) -> Option<Zeroizing<[u8; 32]>> — The data key, to hand to Windows Hello's copy.
-464: Vault::pub fn check(&self, pw: &str) -> bool — Checks a password against the file, without unlocking anything.
-469: Vault::pub fn set_aside(&self, plain: &[u8]) -> Option<Vec<u8>> — Something being written when the vault is locked, sealed with the data key: only the open vault reads it back.
-476: Vault::pub fn read_aside(&self, sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> — What `set_aside` sealed.
-481: Vault::pub fn lock(&mut self)
-488: Vault::pub fn sealed(&self) -> Result<Vec<u8>, Error> — The sealed file, as it would be written now.
-499: Vault::pub fn save(&mut self) -> Result<(), Error> — Writes the vault: a temporary file first, then it replaces the old one in one step.
-506: Vault::pub fn retry(&mut self) -> bool — Writes again what could not be written.
-513: Vault::fn put(&mut self, bytes: Vec<u8>, filled: bool) -> Result<(), Error>
-528: Vault::fn write(&self, bytes: &[u8]) -> Result<(), Error>
-538: Vault::pub fn copies(&self) -> Vec<(PathBuf, [u16; 6], usize)> — The automatic copies this open vault can read, the newest first: when each was made, and how many items it holds.
-550: Vault::fn read_copy(&self, path: &Path) -> Result<Data, Error>
-559: Vault::pub fn go_back(&mut self, copy: &Path) -> Result<(), Error> — The vault becomes what this copy holds.
-572: Vault::pub fn change_password(&mut self, pw: &str) -> Result<(), Error> — A new master password: a new salt and a new data key (the old file cannot open the new one).
-583: Vault::pub fn set_key(&mut self, k: NewKey) -> Result<(), Error> — Seals the vault with a key made by `new_key` (on another thread: Argon2 takes a moment) and saves it.
-610: Vault::pub fn read_other(path: &Path, pw: &str) -> Result<(Data, usize), Error> — Reads another vault file (a backup) with its password: its items, and how many were left out because a later version made them and
-618: Vault::fn drop(&mut self)
-625: fn decrypt(file: &[u8], key: &[u8; 32]) -> Result<(Data, usize), Error> — The items of a file, and how many of them are of a kind this version does not know (left out: a later version made them).
-656: fn decrypt_all(file: &[u8], key: &[u8; 32]) -> Result<Data, Error> — The items of the vault itself: all of them, or none (an item left out would be gone at the next save).
-667: fn unsaved_path(vault: &Path) -> PathBuf — Where the vault waits when its own file cannot be written.
-672: fn read_unsaved(vault: &Path) -> Option<Vec<u8>> — What an earlier run could not write in the vault's file, if nothing was written there since.
-682: pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error>
-686: fn write_atomic_by(path: &Path, fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Result<(), Error>
+260: pub fn now_ms() -> u64
+264: pub fn random(n: usize) -> Vec<u8>
+271: pub fn random_below(n: u32) -> u32 — A uniform random number below `n` (no modulo bias).
+282: fn new_id() -> String
+286: fn derive(pw: &str, salt: &[u8], kdf: (u32, u32, u32)) -> Result<Zeroizing<[u8; 32]>, Error>
+293: fn seal(key: &[u8; 32], nonce: &[u8], aad: &[u8], plain: &[u8]) -> Vec<u8>
+297: fn open(key: &[u8; 32], nonce: &[u8], aad: &[u8], sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>>
+302: struct Header — What the file says before the sealed data.
+307: Header::fn new(pw: &str, data_key: &[u8; 32]) -> Result<Header, Error>
+321: Header::fn parse(file: &[u8]) -> Result<Header, Error>
+330: Header::fn kdf(&self) -> (u32, u32, u32)
+335: Header::fn data_key(&self, pw: &str) -> Result<Zeroizing<[u8; 32]>, Error>
+351: fn kdf_allowed(kdf: (u32, u32, u32)) -> bool — Whether the Argon2 settings a file asks for (memory KiB, passes, lanes) may be run: a damaged or hostile file must not make us all
+357: pub struct NewKey — A new data key sealed with a new master password, made off the window's thread, then given to `Vault::set_key`.
+363: pub fn new_key(pw: &str) -> Result<NewKey, Error> — A new salt and a new data key for this master password (Argon2: call it off the window's thread).
+370: pub struct Vault — The vault file and, once unlocked, its key and its entries.
+389: pub enum Kept — Where a file found in the place of the vault's was kept.
+396: fn mark(file: &[u8]) -> [u8; 32]
+401: Vault::pub fn new(path: PathBuf) -> Vault
+407: Vault::pub fn twin(&self) -> Vault — The same vault, locked: to be opened on another thread.
+420: Vault::pub fn exists(&self) -> bool
+425: Vault::pub fn unsaved(&self) -> bool — The last changes are not in the vault's file yet.
+430: Vault::pub fn rescued(&self) -> bool — They are at least in a file next to it: nothing is lost if the app ends now.
+434: Vault::fn file(&self) -> Result<Vec<u8>, Error>
+441: Vault::pub fn unlocked(&self) -> bool
+447: Vault::pub fn create_new(&mut self, pw: &str) -> Result<(), Error> — A new, empty vault sealed with this master password, only if there is no vault at this place yet (one may have come since the wind
+455: Vault::pub fn create(&mut self, pw: &str) -> Result<(), Error> — A new, empty vault sealed with this master password (replaces any file there).
+467: Vault::pub fn unlock(&mut self, pw: &str) -> Result<(), Error>
+481: Vault::pub fn unlock_with_key(&mut self, key: &[u8; 32]) -> Result<(), Error> — Unlock with the data key itself (Windows Hello keeps a copy of it).
+495: Vault::fn look(&self, file: &[u8]) -> Option<[u8; 32]> — The mark of the file on the disk, `file` being what is read of the vault now.
+503: Vault::pub fn key(&self) -> Option<Zeroizing<[u8; 32]>> — The data key, to hand to Windows Hello's copy.
+508: Vault::pub fn check(&self, pw: &str) -> bool — Checks a password against the file, without unlocking anything.
+513: Vault::pub fn set_aside(&self, plain: &[u8]) -> Option<Vec<u8>> — Something being written when the vault is locked, sealed with the data key: only the open vault reads it back.
+520: Vault::pub fn read_aside(&self, sealed: &[u8]) -> Option<Zeroizing<Vec<u8>>> — What `set_aside` sealed.
+525: Vault::pub fn lock(&mut self)
+532: Vault::pub fn sealed(&self) -> Result<Vec<u8>, Error> — The sealed file, as it would be written now.
+543: Vault::pub fn save(&mut self) -> Result<(), Error> — Writes the vault: a temporary file first, then it replaces the old one in one step.
+551: Vault::pub fn retry(&mut self) -> bool — Writes again what could not be written, or a file that something else deleted while its items are still open here: asked before th
+560: Vault::fn gone(&self) -> bool — This open vault holds items, and its file is not there any more.
+564: Vault::fn put(&mut self, bytes: Vec<u8>, filled: bool) -> Result<(), Error>
+579: Vault::fn write(&mut self, bytes: &[u8]) -> Result<(), Error>
+599: Vault::fn keep_other(&self, there: &[u8], ours: &[u8]) -> Result<Kept, Error> — Keeps the file that something else put in the place of the vault's, about to be written over with `ours`.
+611: Vault::pub fn copies(&self) -> Vec<(PathBuf, [u16; 6], usize)> — The automatic copies this open vault can read, the newest first: when each was made, and how many items it holds.
+623: Vault::fn read_copy(&self, path: &Path) -> Result<Data, Error>
+632: Vault::pub fn go_back(&mut self, copy: &Path) -> Result<(), Error> — The vault becomes what this copy holds.
+645: Vault::pub fn change_password(&mut self, pw: &str) -> Result<(), Error> — A new master password: a new salt and a new data key (the old file cannot open the new one).
+656: Vault::pub fn set_key(&mut self, k: NewKey) -> Result<(), Error> — Seals the vault with a key made by `new_key` (on another thread: Argon2 takes a moment) and saves it.
+683: Vault::pub fn read_other(path: &Path, pw: &str) -> Result<(Data, usize), Error> — Reads another vault file (a backup) with its password: its items, and how many were left out because a later version made them and
+691: Vault::fn drop(&mut self)
+698: fn decrypt(file: &[u8], key: &[u8; 32]) -> Result<(Data, usize), Error> — The items of a file, and how many of them are of a kind this version does not know (left out: a later version made them).
+729: fn decrypt_all(file: &[u8], key: &[u8; 32]) -> Result<Data, Error> — The items of the vault itself: all of them, or none (an item left out would be gone at the next save).
+740: fn unsaved_path(vault: &Path) -> PathBuf — Where the vault waits when its own file cannot be written.
+745: fn read_unsaved(vault: &Path) -> Option<Vec<u8>> — What an earlier run could not write in the vault's file, if nothing was written there since.
+755: pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error>
+759: fn write_atomic_by(path: &Path, fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Result<(), Error>
+
+## apps/passwords/tests/ui/run.py
+19: def check(what, ok, more=""):
+27: class App:
+30: def __init__(self, data, port=47747, lang="en", theme="dark", **more):
+51: def cmd(self, c, **k):
+56: def state(self):
+59: def until(self, f, what, seconds=30):
+70: def click(self, id):
+75: def fill(self, field, text):
+84: def key(self, vk, **k):
+87: def select(self, title):
+94: def shot(self, name):
+105: def create(self):
+111: def unlock(self, pw=MASTER):
+116: def login(self, title, user="", pw="", url="", totp="", notes=""):
+125: def end(self):
+133: def session_ends(self):
+139: def wait(self):
+147: def bmp(file):
+153: def titles(s):
+157: def the_vault():
+263: def the_form():
+316: def moving():
+364: def typing():
+388: def the_bar():

@@ -123,9 +123,11 @@ pub enum Sort {
     Length,
     /// The last added first.
     Added,
+    /// From the slowest to the fastest (what Plume Music estimated).
+    Tempo,
 }
 
-pub const SORTS: [Sort; 6] = [Sort::Own, Sort::Title, Sort::Artist, Sort::Album, Sort::Length, Sort::Added];
+pub const SORTS: [Sort; 7] = [Sort::Own, Sort::Title, Sort::Artist, Sort::Album, Sort::Length, Sort::Added, Sort::Tempo];
 
 impl Sort {
     /// Its name in settings.json.
@@ -137,6 +139,7 @@ impl Sort {
             Sort::Album => "album",
             Sort::Length => "length",
             Sort::Added => "added",
+            Sort::Tempo => "tempo",
         }
     }
     pub fn parse(s: &str) -> Sort {
@@ -171,6 +174,10 @@ pub fn arrange<'a>(list: &[String], find: &str, sort: Sort, song: impl Fn(&str) 
             (ms == 0, ms)
         }),
         Sort::Added => v.sort_by_cached_key(|i| std::cmp::Reverse(song(&list[*i]).map_or(0, |t| t.added))),
+        Sort::Tempo => v.sort_by_cached_key(|i| {
+            let bpm = song(&list[*i]).map_or(0, |t| (t.bpm * 10.0) as u64);
+            (bpm == 0, bpm)
+        }),
     }
     v
 }
@@ -265,6 +272,12 @@ mod tests {
         assert_eq!(go("", Sort::Album), [2, 1, 3, 0]);
         assert_eq!(go("", Sort::Length), [2, 0, 1, 3]);
         assert_eq!(go("", Sort::Added), [1, 3, 0, 2]);
+        // no tempo known: the order of the list; else slow to fast, the unknown ones last
+        assert_eq!(go("", Sort::Tempo), [0, 1, 2, 3]);
+        let mut known = songs.clone();
+        known.get_mut("1").unwrap().bpm = 124.0;
+        known.get_mut("3").unwrap().bpm = 88.0;
+        assert_eq!(arrange(&list, "", Sort::Tempo, |k| known.get(k)), [2, 0, 1, 3]);
         for s in SORTS {
             assert_eq!(Sort::parse(s.code()), s);
         }

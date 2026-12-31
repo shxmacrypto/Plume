@@ -155,7 +155,7 @@ pub fn fetch(pin: &Pin, root: &Path, into: &str) -> Result<PathBuf, String> {
     }
     let dir = root.join(into);
     let _ = fs::remove_dir_all(&dir);
-    fs::rename(&part, &dir).map_err(|e| e.to_string())?;
+    ext::settle(&part, &dir, std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
     Ok(dir)
 }
 

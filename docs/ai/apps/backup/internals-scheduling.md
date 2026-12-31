@@ -12,7 +12,7 @@ Read this when you change when plans run, how a USB destination is found again, 
 
 ## `is_due(plan, state, busy, here, was, now)`
 
-False when the destination is absent, the plan is paused, or it is running or queued. After a failed or stopped attempt (`last_try > last_ok`), false for `RETRY` = 15 min after `last_try`, which is the end of that attempt. `last_ok` and `last_try` go through `settings::past`: a date more than 5 minutes in the future (a backup made while the PC's clock was ahead) counts as 0; `State::of` and `today::next_run` do the same. Then by schedule:
+False when the destination is absent, the plan is paused, or it is running or queued. After a failed or stopped attempt (`last_try > last_ok`), false for `RETRY` = 15 min after `last_try`, which is the end of that attempt. `last_ok` and `last_try` go through `settings::past`: a date more than 5 minutes in the future (a backup made while the PC's clock was ahead) counts as 0; `State::of` and `today::next_run` do the same. `PlanState::changed` (another destination or one more folder since the last good backup) counts as never backed up: due at once. Then by schedule:
 
 | `Schedule` | Due when |
 |---|---|
@@ -56,7 +56,7 @@ The paths are checked at once (`engine::check_paths`, no disk). When the plan ha
 
 ## Notifications (`App::notify`)
 
-Balloons of the tray icon (toasts on Windows 10/11), silent (`NIIF_NOSOUND`): "Backup done" (if `notify_ok` and no file errors), "Backup done, with problems" and "Backup failed" (if `notify_fail`, error icon). A stopped run shows nothing. In test runs (`sys::testing`) they go only to the app log.
+Balloons of the tray icon (toasts on Windows 10/11), silent (`NIIF_NOSOUND`): "Backup done" (if `notify_ok` and no file errors), "Backup done, with problems" and "Backup failed" (if `notify_fail`, error icon). A stopped run shows nothing, nor does a plan deleted meanwhile. The same trouble of a run that a schedule started (same failure, or the same files left out) is said once a day (`status::to_tell`, `PlanState::told`); asked for by hand, always. Files only in the cloud are said once, while the person has not chosen. `tell_away`: a plan with a schedule whose destination is away says "No backup for N days" after 7 days without a good backup, then once a week (`status::days_to_tell`), never in the first ten minutes of the app (`settled`: a drive or a share takes its time after a start). In test runs (`sys::testing`) they go only to the app log.
 
 ## Today page of Plume Suite (`src/today.rs`)
 

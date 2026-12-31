@@ -156,5 +156,13 @@
  "153": "Programlar ayarlarını ve verilerini burada tutar: biri kendininkini kaybedebilir.",
  "154": "OneDrive bunu diğer cihazlarınızdan da kaldırır.",
  "155": "Geri Dönüşüm Kutusu’na gönderilsin mi?",
- "156": "Gönder"
+ "156": "Gönder",
+ "158": "OneDrive, dosyalarını diğer cihazlarınızdan da siler.",
+ "159": "Dosyalar kalıcı olarak silinir: bu hesabın Geri Dönüşüm Kutusu sizin değil.",
+ "160": "Bu pencere başka bir hesabın haklarına sahip: yalnızca Windows'un kendi dosyalarını temizler. Kendinizinkileri temizlemek için kapatıp Plume Clean'i yeniden açın.",
+ "161": "Bunu asla önerme",
+ "162": "Klasörünü asla önerme",
+ "163": "Asla önerilmeyenler",
+ "164": "Yeniden öner",
+ "165": "“{name}” önerilmeyecek. Liste Ayarlar'da."
 }

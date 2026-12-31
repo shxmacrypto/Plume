@@ -6,6 +6,7 @@ pub mod backups;
 pub mod clip_image;
 pub mod copies;
 pub mod dnd;
+pub mod documents;
 pub mod hotkey;
 pub mod icons;
 pub mod integration;

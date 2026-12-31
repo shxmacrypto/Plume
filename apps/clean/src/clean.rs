@@ -9,7 +9,9 @@
 //! neither filled nor emptied (removals there are permanent), and nothing outside the folder can be removed.
 
 use crate::scan::{self, Tree};
+use fex_core::listing::{ATTR_OFFLINE, ATTR_RECALL_ON_DATA_ACCESS};
 use std::{
+    os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -156,25 +158,53 @@ pub struct Places {
     pub downloads: PathBuf,
     /// The sandbox folder, when testing.
     pub sandbox: Option<PathBuf>,
+    /// This window runs with the rights of another account than the person's (see [`asked_by`]): the temporary files, the
+    /// browsers, the downloads and the Recycle Bin it sees are that account's, so it only cleans Windows' own files.
+    pub other: bool,
+}
+
+static OTHER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Started as administrator by the copy of the person whose profile is `home`. Windows may have given the rights of another
+/// account: the one whose password was typed, or the one Administrator protection keeps for this.
+pub fn asked_by(home: &Path) {
+    let _ = OTHER.set(own_home().is_some_and(|own| !same_folder(&own, home)));
+}
+
+/// The profile folder of the account this program runs as.
+pub fn own_home() -> Option<PathBuf> {
+    known(&windows::Win32::UI::Shell::FOLDERID_Profile)
+}
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    norm(a) == norm(b)
+}
+
+/// The suggestions made: all, or only Windows' own files for a window that runs as another account.
+pub fn kinds(places: &Places) -> Vec<Kind> {
+    ALL.into_iter().filter(|k| !places.other || k.needs_admin()).collect()
 }
 
 fn env_path(k: &str) -> Option<PathBuf> {
     std::env::var_os(k).map(PathBuf::from).filter(|p| !p.as_os_str().is_empty())
 }
 
-fn downloads_folder() -> PathBuf {
+/// A folder Windows knows by its number (None: this account has none).
+fn known(id: &windows::core::GUID) -> Option<PathBuf> {
     use windows::Win32::{
         System::Com::CoTaskMemFree,
-        UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
+        UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath},
     };
     unsafe {
-        if let Ok(p) = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) {
-            let s = String::from_utf16_lossy(p.as_wide());
-            CoTaskMemFree(Some(p.0 as _));
-            return PathBuf::from(s);
-        }
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let s = String::from_utf16_lossy(p.as_wide());
+        CoTaskMemFree(Some(p.0 as _));
+        Some(PathBuf::from(s)).filter(|p| !p.as_os_str().is_empty())
     }
-    env_path("USERPROFILE").unwrap_or_default().join("Downloads")
+}
+
+fn downloads_folder() -> PathBuf {
+    known(&windows::Win32::UI::Shell::FOLDERID_Downloads).unwrap_or_else(|| env_path("USERPROFILE").unwrap_or_default().join("Downloads"))
 }
 
 impl Places {
@@ -186,6 +216,7 @@ impl Places {
             program_data: env_path("ProgramData").unwrap_or_else(|| PathBuf::from(r"C:\ProgramData")),
             downloads: downloads_folder(),
             sandbox: None,
+            other: OTHER.get().copied().unwrap_or(false),
         }
     }
     pub fn sandbox(dir: &Path) -> Places {
@@ -196,6 +227,7 @@ impl Places {
             program_data: dir.join("ProgramData"),
             downloads: dir.join("Downloads"),
             sandbox: Some(dir.to_path_buf()),
+            other: std::env::var("PLUME_CLEAN_SANDBOX_OTHER").is_ok_and(|v| v == "1"),
         }
     }
     /// The sandbox when PLUME_CLEAN_SANDBOX is set, the real places otherwise.
@@ -294,15 +326,12 @@ impl Places {
 
 /// The user's known folders (profile, Desktop, Documents…), as Windows reports them.
 fn known_folders() -> Vec<PathBuf> {
-    use windows::Win32::{
-        System::Com::CoTaskMemFree,
-        UI::Shell::{
-            FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile,
-            FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Public, FOLDERID_RoamingAppData, FOLDERID_SkyDrive,
-            FOLDERID_UserProfiles, FOLDERID_Videos, FOLDERID_Windows, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
-        },
+    use windows::Win32::UI::Shell::{
+        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Profile,
+        FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Public, FOLDERID_RoamingAppData, FOLDERID_SkyDrive,
+        FOLDERID_UserProfiles, FOLDERID_Videos, FOLDERID_Windows,
     };
-    let ids = [
+    [
         FOLDERID_Profile,
         FOLDERID_Desktop,
         FOLDERID_Documents,
@@ -319,20 +348,68 @@ fn known_folders() -> Vec<PathBuf> {
         FOLDERID_Public,
         FOLDERID_SkyDrive,
         FOLDERID_UserProfiles,
-    ];
-    let mut v = Vec::new();
-    for id in ids {
-        unsafe {
-            if let Ok(p) = SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None) {
-                let s = String::from_utf16_lossy(p.as_wide());
-                CoTaskMemFree(Some(p.0 as _));
-                if !s.is_empty() {
-                    v.push(PathBuf::from(s));
-                }
-            }
+    ]
+    .iter()
+    .filter_map(known)
+    .collect()
+}
+
+/// The folders Windows makes in every profile for the user's things: Windows and the programs look for them there, so an
+/// empty one is no "empty folder" to remove.
+fn made_by_windows() -> Vec<PathBuf> {
+    use windows::Win32::UI::Shell::{
+        FOLDERID_CameraRoll, FOLDERID_Contacts, FOLDERID_Favorites, FOLDERID_Links, FOLDERID_Objects3D, FOLDERID_PublicDesktop, FOLDERID_PublicDocuments,
+        FOLDERID_PublicDownloads, FOLDERID_PublicMusic, FOLDERID_PublicPictures, FOLDERID_PublicVideos, FOLDERID_SavedGames, FOLDERID_SavedPictures,
+        FOLDERID_SavedSearches, FOLDERID_Screenshots,
+    };
+    [
+        FOLDERID_CameraRoll,
+        FOLDERID_Contacts,
+        FOLDERID_Favorites,
+        FOLDERID_Links,
+        FOLDERID_Objects3D,
+        FOLDERID_PublicDesktop,
+        FOLDERID_PublicDocuments,
+        FOLDERID_PublicDownloads,
+        FOLDERID_PublicMusic,
+        FOLDERID_PublicPictures,
+        FOLDERID_PublicVideos,
+        FOLDERID_SavedGames,
+        FOLDERID_SavedPictures,
+        FOLDERID_SavedSearches,
+        FOLDERID_Screenshots,
+    ]
+    .iter()
+    .filter_map(known)
+    .collect()
+}
+
+/// What tells the files of the other users of this PC: the folder of all profiles, this user's own, and the shared one.
+struct Users {
+    all: String,
+    mine: String,
+    shared: String,
+}
+
+impl Users {
+    fn of(places: &Places) -> Option<Users> {
+        use windows::Win32::UI::Shell::{FOLDERID_Public, FOLDERID_UserProfiles};
+        if places.sandbox.is_some() {
+            return None;
         }
+        let name = |p: Option<PathBuf>| p.map(|p| norm(&p)).unwrap_or_default();
+        Some(Users { all: name(known(&FOLDERID_UserProfiles)), mine: name(own_home()), shared: name(known(&FOLDERID_Public)) })
     }
-    v
+    /// Whether `path` is in the profile of somebody else.
+    fn other(&self, path: &Path) -> bool {
+        let p = norm(path);
+        !self.all.is_empty() && p != self.all && holds(&self.all, &p) && !holds(&self.mine, &p) && !holds(&self.shared, &p)
+    }
+}
+
+/// Whether the folder `a` is `b` or holds it (both as [`norm`] writes them).
+fn holds(a: &str, b: &str) -> bool {
+    !a.is_empty() && b.strip_prefix(a).is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
 }
 
 /// Lowercase, `/` as `\`, no trailing `\`: for comparing paths the way Windows does.
@@ -359,17 +436,49 @@ fn plain_path(p: &Path) -> PathBuf {
 pub type FileId = (u32, u64);
 
 pub fn file_id(path: &Path) -> Option<FileId> {
-    use std::os::windows::fs::OpenOptionsExt;
     const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    crate::dupes::identity(&open_itself(path, FILE_READ_ATTRIBUTES, 7).ok()?)
+}
+
+/// Opens a file or a folder with these rights, sharing it this way; a link or a junction itself, not what it leads to.
+fn open_itself(path: &Path, access: u32, share: u32) -> std::io::Result<std::fs::File> {
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-    let f = std::fs::OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(7)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
-        .open(path)
-        .ok()?;
-    crate::dupes::identity(&f)
+    std::fs::OpenOptions::new().access_mode(access).share_mode(share).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(path)
+}
+
+/// Whether something works in the folder `dir`: a file of it is open or running, or a program's current folder is in it.
+/// Windows would remove all the rest around it, and leave that program with half of its files. (Nothing is written: the files
+/// are only opened the way that is refused while another program has them.)
+fn in_use(dir: &Path) -> bool {
+    const FILE_WRITE_DATA: u32 = 0x2;
+    const DELETE: u32 = 0x1_0000;
+    const DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    let refusal = |p: &Path, access, share| open_itself(p, access, share).err().and_then(|e| e.raw_os_error());
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        if refusal(&d, DELETE, 7) == Some(SHARING_VIOLATION) {
+            return true;
+        }
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let (Ok(kind), Ok(meta)) = (e.file_type(), e.metadata()) else { continue };
+            if kind.is_dir() {
+                dirs.push(e.path());
+            } else if !kind.is_symlink() && meta.file_attributes() & (ATTR_OFFLINE | ATTR_RECALL_ON_DATA_ACCESS) == 0 {
+                let p = e.path();
+                let mut said = refusal(&p, FILE_WRITE_DATA | DELETE, 0);
+                if said == Some(DENIED) {
+                    // (read-only)
+                    said = refusal(&p, DELETE, 0);
+                }
+                if said == Some(SHARING_VIOLATION) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Whether `temp` (TMP/TEMP) is clearly a temporary folder whose whole content may go: not a drive or share root,
@@ -393,7 +502,7 @@ pub fn temp_folder_ok(temp: &Path, guarded: &[PathBuf]) -> bool {
         return false;
     }
     let t = norm(temp);
-    !guarded.iter().map(|g| norm(g)).any(|g| !g.is_empty() && (g == t || g.starts_with(&format!("{t}\\"))))
+    !guarded.iter().any(|g| holds(&t, &norm(g)))
 }
 
 fn subdirs(p: &Path) -> Vec<PathBuf> {
@@ -537,20 +646,13 @@ fn old_temp(folders: &[PathBuf], now: u64) -> Vec<Item> {
     for e in folders.iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten() {
         let path = e.path();
         let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-        let (size, newest) = temp_measure(&path, &meta);
+        let (size, newest) = last_touched(&path, &meta);
         if newest < now.saturating_sub(DAY) {
             let id = file_id(&path);
             v.push(Item { path, size, mtime: newest, dir: meta.is_dir(), selected: true, group: 0, id });
         }
     }
     v
-}
-
-/// The size of a thing in a temp folder, and the last time something happened to it: written, or put there (what comes
-/// out of an archive keeps the date it had in it).
-fn temp_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) {
-    let (size, newest) = download_measure(path, meta);
-    (size, newest.max(written_or_put(meta)))
 }
 
 /// Names of the programs running now (lowercase). In the sandbox, PLUME_CLEAN_SANDBOX_RUNNING (comma list) can
@@ -603,8 +705,56 @@ pub fn bin_size(places: &Places) -> (u64, u64) {
     }
 }
 
+/// The files and folders the user asked never to be suggested (as [`norm`] writes them).
+#[derive(Clone, Debug, Default)]
+pub struct Alone(Vec<String>);
+
+impl Alone {
+    pub fn new(paths: &[String]) -> Alone {
+        Alone(paths.iter().map(|p| norm(Path::new(p))).filter(|p| !p.is_empty()).collect())
+    }
+    /// `path` is one of them.
+    pub fn is(&self, path: &Path) -> bool {
+        self.0.contains(&norm(path))
+    }
+    /// `path` is one of them or in one of them.
+    pub fn holds(&self, path: &Path) -> bool {
+        !self.0.is_empty() && {
+            let p = norm(path);
+            self.0.iter().any(|a| holds(a, &p))
+        }
+    }
+    /// `path` stays: one of them, in one of them, or a folder that has one in it.
+    pub fn keeps(&self, path: &Path) -> bool {
+        !self.0.is_empty() && {
+            let p = norm(path);
+            self.0.iter().any(|a| holds(a, &p) || holds(&p, a))
+        }
+    }
+    /// They leave a suggestion already made (a group of duplicates of which one copy is left is no group any more).
+    pub fn leave(&self, s: &mut Suggestion) {
+        let before = s.items.len();
+        s.items.retain(|i| !self.keeps(&i.path));
+        if s.items.len() == before {
+            return;
+        }
+        if s.kind == Kind::Duplicates {
+            let mut copies = std::collections::HashMap::new();
+            s.items.iter().for_each(|i| *copies.entry(i.group).or_insert(0u64) += 1);
+            s.items.retain(|i| copies[&i.group] > 1);
+            let mut seen = std::collections::HashSet::new();
+            s.size = s.items.iter().filter(|i| !seen.insert(i.group)).map(|i| i.size).sum();
+        } else {
+            s.size = s.items.iter().map(|i| i.size).sum();
+        }
+        s.count = s.items.len() as u64;
+        s.selected &= if s.kind.review() { s.items.iter().any(|i| i.selected) } else { s.count > 0 };
+    }
+}
+
 /// What the suggestion rules need besides the places.
 pub struct Rules {
+    pub alone: Alone,
     pub old_days: u32,
     pub large_bytes: u64,
     pub running: Vec<String>,
@@ -617,8 +767,8 @@ pub fn suggest(kind: Kind, places: &Places, tree: Option<&Tree>, rules: &Rules) 
     let mut items = match kind {
         Kind::RecycleBin => vec![],
         Kind::OldDownloads => old_downloads(&places.downloads, rules.old_days, rules.now),
-        Kind::Large => tree.map(|t| large_files(t, rules.large_bytes, places)).unwrap_or_default(),
-        Kind::EmptyFolders => tree.map(|t| empty_folders(t, places)).unwrap_or_default(),
+        Kind::Large => tree.map(|t| large_files(t, rules.large_bytes, places, &rules.alone)).unwrap_or_default(),
+        Kind::EmptyFolders => tree.map(|t| empty_folders(t, places, &rules.alone)).unwrap_or_default(),
         Kind::Duplicates => vec![],
         Kind::Temp | Kind::SystemTemp => old_temp(&places.folders(kind), rules.now),
         _ => {
@@ -633,6 +783,7 @@ pub fn suggest(kind: Kind, places: &Places, tree: Option<&Tree>, rules: &Rules) 
             v
         }
     };
+    items.retain(|i| !rules.alone.keeps(&i.path));
     if kind.review() {
         for i in items.iter_mut() {
             i.selected = false;
@@ -685,11 +836,13 @@ pub fn old_downloads(dir: &Path, days: u32, now: u64) -> Vec<Item> {
         let path = e.path();
         let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
         let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        if name == "desktop.ini" {
+        // (a file OneDrive keeps online only takes no place on this PC)
+        let online = !meta.is_dir() && meta.file_attributes() & (ATTR_OFFLINE | ATTR_RECALL_ON_DATA_ACCESS) != 0;
+        if name == "desktop.ini" || online {
             continue;
         }
         let dir = meta.is_dir();
-        let (size, newest) = download_measure(&path, &meta);
+        let (size, newest) = last_touched(&path, &meta);
         if newest > 0 && newest < limit {
             let id = file_id(&path);
             v.push(Item { path, size, mtime: newest, dir, selected: false, group: 0, id });
@@ -698,27 +851,25 @@ pub fn old_downloads(dir: &Path, days: u32, now: u64) -> Vec<Item> {
     v
 }
 
-/// The size of a thing in Downloads and its newest date: for a file, written or put there (a copy keeps the date of the
-/// original); for a folder, the newest file inside (an unpacked folder gets today's date itself), or its own date when it
-/// holds no file.
-fn download_measure(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) {
+/// The size of a thing in Downloads or in a temp folder, and the last time something happened to it: written, or put there
+/// (a copy, and what comes out of an archive, keep the date they had). For a folder: to it, or to anything inside.
+fn last_touched(path: &Path, meta: &std::fs::Metadata) -> (u64, u64) {
     if meta.is_dir() {
         let tree = scan::scan(path, 2, &scan::Progress::default());
-        let inside = tree.node(0).mtime;
-        (tree.node(0).size, if inside > 0 { inside } else { meta.modified().map(filetime_of).unwrap_or(0) })
+        (tree.node(0).size, tree.node(0).mtime.max(written_or_put(meta)))
     } else {
         (meta.len(), written_or_put(meta))
     }
 }
 
-/// When a file was last written, or put where it is if that came later.
+/// When a file or folder was last written, or put where it is if that came later.
 fn written_or_put(meta: &std::fs::Metadata) -> u64 {
     [meta.modified(), meta.created()].into_iter().flatten().map(filetime_of).max().unwrap_or(0)
 }
 
 /// Whether an old download is still as it was when listed: same size, same newest date (nothing saved in it since).
 fn download_unchanged(i: &Item) -> bool {
-    std::fs::symlink_metadata(&i.path).is_ok_and(|m| m.is_dir() == i.dir && download_measure(&i.path, &m) == (i.size, i.mtime))
+    std::fs::symlink_metadata(&i.path).is_ok_and(|m| m.is_dir() == i.dir && last_touched(&i.path, &m) == (i.size, i.mtime))
 }
 
 /// Whether a scan started at `root` lies inside a folder the app never offers from (Windows, the program folders,
@@ -727,19 +878,20 @@ fn download_unchanged(i: &Item) -> bool {
 pub fn root_protected(root: &Path, places: &Places) -> bool {
     let r = norm(root);
     let dotted = root.components().any(|c| matches!(c, std::path::Component::Normal(n) if n.to_string_lossy().starts_with('.')));
-    dotted || places.system().iter().map(|g| norm(g)).any(|g| !g.is_empty() && (r == g || r.starts_with(&format!("{g}\\"))))
+    dotted || places.system().iter().any(|g| holds(&norm(g), &r))
 }
 
-pub fn large_files(tree: &Tree, min: u64, places: &Places) -> Vec<Item> {
+pub fn large_files(tree: &Tree, min: u64, places: &Places, alone: &Alone) -> Vec<Item> {
     if root_protected(&tree.root, places) {
         return vec![];
     }
+    let users = Users::of(places);
     let mut v: Vec<Item> = tree
         .files_at_least(min)
         .into_iter()
         .filter(|&i| tree.node(i).flags & (scan::SYSTEM | scan::LINK | scan::CLOUD) == 0)
         .map(|i| (i, tree.path(i)))
-        .filter(|(_, p)| !protected(p, &tree.root))
+        .filter(|(_, p)| !protected(p, &tree.root) && !users.as_ref().is_some_and(|u| u.other(p)) && !alone.keeps(p))
         .map(|(i, path)| Item { path, size: tree.node(i).size, mtime: tree.node(i).mtime, dir: false, selected: false, group: 0, id: None })
         .collect();
     v.sort_by_key(|i| std::cmp::Reverse(i.size));
@@ -751,23 +903,32 @@ pub fn large_files(tree: &Tree, min: u64, places: &Places) -> Vec<Item> {
 }
 
 /// Files of the scan worth comparing for duplicates (path, size, mtime).
-pub fn duplicate_candidates(tree: &Tree, min: u64, places: &Places) -> Vec<(PathBuf, u64, u64)> {
+pub fn duplicate_candidates(tree: &Tree, min: u64, places: &Places, alone: &Alone) -> Vec<(PathBuf, u64, u64)> {
     if root_protected(&tree.root, places) {
         return vec![];
     }
+    let users = Users::of(places);
     tree.files_at_least(min.max(1))
         .into_iter()
         .filter(|&i| tree.node(i).flags & (scan::SYSTEM | scan::LINK | scan::CLOUD) == 0)
         .map(|i| (tree.path(i), tree.node(i).size, tree.node(i).mtime))
-        .filter(|(p, _, _)| !protected(p, &tree.root))
+        .filter(|(p, _, _)| !protected(p, &tree.root) && !users.as_ref().is_some_and(|u| u.other(p)) && !alone.keeps(p))
         .collect()
 }
 
-pub fn empty_folders(tree: &Tree, places: &Places) -> Vec<Item> {
+pub fn empty_folders(tree: &Tree, places: &Places, alone: &Alone) -> Vec<Item> {
     if root_protected(&tree.root, places) {
         return vec![];
     }
-    tree.empty_dirs(|i| protected(&tree.path(i), &tree.root))
+    // the user's own folders stay, whatever they hold (a folder that holds one of them stays too)
+    let mut own = places.guarded();
+    if places.sandbox.is_none() {
+        own.extend(made_by_windows());
+    }
+    let own: std::collections::HashSet<String> = own.iter().map(|p| norm(p)).collect();
+    let users = Users::of(places);
+    let stays = |p: &Path| protected(p, &tree.root) || own.contains(&norm(p)) || users.as_ref().is_some_and(|u| u.other(p)) || alone.keeps(p);
+    tree.empty_dirs(|i| stays(&tree.path(i)))
         .into_iter()
         .map(|i| (i, tree.path(i)))
         .map(|(i, path)| {
@@ -834,7 +995,8 @@ fn still(path: &Path, id: Option<FileId>) -> bool {
 }
 
 /// Removes `paths` (path, size and file known before), to the Recycle Bin when `recycle`. A path that names another
-/// file than when it was listed (a folder on the way swapped for a junction…) is left alone and counted as failed.
+/// file than when it was listed (a folder on the way swapped for a junction…) is left alone and counted as failed, and so
+/// is a folder something works in, whole.
 /// Links and junctions are removed themselves, never what they lead to. Runs IFileOperation on the calling thread
 /// (initializes COM there). In the sandbox, never to the Recycle Bin.
 pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome {
@@ -844,9 +1006,10 @@ pub fn remove(paths: &[Target], recycle: bool, places: &Places) -> Outcome {
     for (p, size, id) in paths {
         if !allowed(p, places) || !named_exactly(p) {
             out.refused += 1;
-        } else if std::fs::symlink_metadata(p).is_err() {
-            // already gone
-        } else if !still(p, *id) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(p) else { continue }; // already gone
+        if !still(p, *id) || meta.is_dir() && in_use(p) {
             out.failed += 1;
         } else {
             todo.push((p.clone(), *size, *id));
@@ -917,14 +1080,47 @@ fn delete(paths: &[&Path], recycle: bool, only_bin: bool) -> bool {
 /// item is ticked, whatever its size (empty folders weigh 0 bytes), the others when they hold something. The Recycle Bin
 /// comes first: what the others send there afterwards can still be got back.
 pub fn to_clean(sugg: &[Suggestion]) -> Vec<Suggestion> {
-    let mut jobs: Vec<Suggestion> = sugg
-        .iter()
-        .filter(|s| s.selected && s.blocked.is_none())
-        .filter(|s| if s.kind.review() { s.items.iter().any(|i| i.selected) } else { s.selected_size() > 0 })
-        .cloned()
-        .collect();
+    let mut jobs: Vec<Suggestion> = sugg.iter().filter(|s| will_clean(s)).cloned().collect();
     jobs.sort_by_key(|s| s.kind != Kind::RecycleBin);
     jobs
+}
+
+/// What a cleanup of `jobs` has removed, as nodes of the scan.
+pub fn gone(jobs: &[Suggestion], tree: &Tree) -> Vec<u32> {
+    let left = |p: &Path| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    jobs.iter().flat_map(|s| s.to_remove()).filter(|(p, ..)| p.starts_with(&tree.root) && left(p)).filter_map(|(p, ..)| tree.find(&p)).collect()
+}
+
+fn will_clean(s: &Suggestion) -> bool {
+    s.selected && s.blocked.is_none() && if s.kind.review() { s.items.iter().any(|i| i.selected) } else { s.selected_size() > 0 }
+}
+
+/// The root of the drive `path` is on ("D:\\").
+pub fn drive_of(path: &Path) -> PathBuf {
+    use std::path::Component::{Prefix, RootDir};
+    let root: PathBuf = path.components().take_while(|c| matches!(c, Prefix(_) | RootDir)).collect();
+    root.to_string_lossy().to_uppercase().into()
+}
+
+/// The drive most of what is ticked is on, and how much of it: that drive's free space is the one shown. (What is in the
+/// Recycle Bin counts for the drive of the profile.)
+pub fn main_drive(sugg: &[Suggestion], places: &Places) -> (PathBuf, u64) {
+    let home = drive_of(&places.local);
+    let mut on: Vec<(PathBuf, u64)> = vec![(home.clone(), 0)];
+    let mut add = |drive: PathBuf, size: u64| match on.iter_mut().find(|d| d.0 == drive) {
+        Some(d) => d.1 += size,
+        None => on.push((drive, size)),
+    };
+    for s in sugg.iter().filter(|s| will_clean(s)) {
+        if s.kind.review() {
+            s.items.iter().filter(|i| i.selected).for_each(|i| add(drive_of(&i.path), i.size));
+        } else {
+            // (all in one place)
+            add(s.items.first().map_or(home.clone(), |i| drive_of(&i.path)), s.size);
+        }
+    }
+    // (as much on two drives: the one of the profile, which comes first)
+    on.into_iter().reduce(|a, b| if b.1 > a.1 { b } else { a }).unwrap_or_default()
 }
 
 /// Where the list looked at (`was`, its place in `old`) is once everything is measured again: the places change with what
@@ -944,11 +1140,33 @@ pub fn ready(sugg: &[Suggestion]) -> bool {
     !to_clean(sugg).is_empty() || sugg.iter().any(|s| s.selected && s.kind == Kind::RecycleBin && s.blocked.is_none())
 }
 
+/// Where what is cleaned goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Goes {
+    ToTheBin,
+    /// The Recycle Bin is off in the settings.
+    ForGood,
+    /// For good: the Recycle Bin of this window is another account's ([`Places::other`]).
+    NotMyBin,
+    /// The test folder.
+    Sandbox,
+}
+
+pub fn goes(recycle: bool, places: &Places) -> Goes {
+    match (places.sandbox.is_some(), places.other, recycle) {
+        (_, true, _) => Goes::NotMyBin,
+        (true, ..) => Goes::Sandbox,
+        (.., true) => Goes::ToTheBin,
+        _ => Goes::ForGood,
+    }
+}
+
 /// The lines of the "Clean now?" confirmation: what each ticked suggestion removes, then where it goes.
-pub fn confirm_lines(sugg: &[Suggestion], recycle: bool, sandbox: bool) -> Vec<String> {
+pub fn confirm_lines(sugg: &[Suggestion], goes: Goes) -> Vec<String> {
     use crate::i18n::tr;
     let mut lines = Vec::new();
-    for s in sugg.iter().filter(|s| s.selected && s.blocked.is_none()) {
+    let jobs: Vec<&Suggestion> = sugg.iter().filter(|s| will_clean(s) || s.selected && s.kind == Kind::RecycleBin && s.blocked.is_none()).collect();
+    for s in &jobs {
         let n = ticked_count(s);
         let size = if s.kind == Kind::RecycleBin { s.size } else { s.selected_size() };
         lines.push(if s.kind == Kind::EmptyFolders {
@@ -958,22 +1176,34 @@ pub fn confirm_lines(sugg: &[Suggestion], recycle: bool, sandbox: bool) -> Vec<S
         });
     }
     lines.push(String::new());
-    if sugg.iter().any(|s| s.selected && s.kind == Kind::RecycleBin) {
+    let bin = goes == Goes::ToTheBin;
+    if jobs.iter().any(|s| s.kind == Kind::RecycleBin) {
         lines.push(tr("The Recycle Bin is emptied: what is in it is gone for good.").to_string());
     }
-    if recycle && !sandbox && to_clean(sugg).iter().any(|s| s.kind == Kind::EmptyFolders) {
+    if bin && jobs.iter().any(|s| s.kind == Kind::EmptyFolders) {
         lines.push(tr("Empty folders are removed directly: there is nothing in them to get back.").to_string());
     }
-    lines.push(if sandbox {
-        tr("Test mode: files in the test folder are removed for good.").to_string()
-    } else if recycle {
-        tr("Everything else goes to the Recycle Bin: you can still get it back.").to_string()
-    } else {
-        tr("Files are removed for good (the Recycle Bin is off in the settings).").to_string()
-    });
+    // (nothing else ticked: nothing else to say)
+    if goes != Goes::Sandbox && jobs.iter().all(|s| matches!(s.kind, Kind::RecycleBin | Kind::EmptyFolders)) {
+        return lines;
+    }
+    lines.push(
+        match goes {
+            Goes::Sandbox => tr("Test mode: files in the test folder are removed for good."),
+            Goes::ToTheBin => tr("Everything else goes to the Recycle Bin: you can still get it back."),
+            Goes::ForGood => tr("Files are removed for good (the Recycle Bin is off in the settings)."),
+            Goes::NotMyBin => tr("Files are removed for good: the Recycle Bin of this account is not yours."),
+        }
+        .to_string(),
+    );
     // Windows deletes for good, without asking, what its Recycle Bin cannot take (see `remove`): said before
-    if recycle && !sandbox {
+    if bin {
         lines.push(tr("What the Recycle Bin cannot take (too big for it, or on a drive without one, like a network folder) is deleted for good.").to_string());
+    }
+    let cloud = onedrives();
+    let online = |i: &Item| i.selected && cloud.iter().any(|d| holds(d, &norm(&i.path)));
+    if !cloud.is_empty() && jobs.iter().any(|s| s.kind.review() && s.items.iter().any(online)) {
+        lines.push(tr("OneDrive also removes its files from your other devices.").to_string());
     }
     lines
 }
@@ -1006,7 +1236,7 @@ pub fn clean(s: &Suggestion, recycle: bool, places: &Places) -> Outcome {
         }
         Kind::Temp | Kind::SystemTemp => {
             // measured again just before: what something wrote in since stays
-            let same = |i: &&Item| std::fs::symlink_metadata(&i.path).map_or(true, |m| temp_measure(&i.path, &m) == (i.size, i.mtime));
+            let same = |i: &&Item| std::fs::symlink_metadata(&i.path).map_or(true, |m| last_touched(&i.path, &m) == (i.size, i.mtime));
             let (keep, changed): (Vec<&Item>, Vec<&Item>) = s.items.iter().partition(same);
             let keep: Vec<Target> = keep.into_iter().map(|i| (i.path.clone(), i.size, i.id)).collect();
             let mut out = remove(&keep, recycle, places);
@@ -1055,15 +1285,13 @@ pub fn removable(path: &Path, places: &Places) -> bool {
         return false;
     }
     let p = norm(path);
-    let holds = |a: &str, b: &str| !a.is_empty() && (a == b || b.starts_with(&format!("{a}\\")));
     let mut own = places.guarded();
     let mut system = vec![places.windows.clone(), places.program_data.clone()];
     if places.sandbox.is_none() {
         system.extend(["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| env_path(k)));
         let home = env_path("USERPROFILE").unwrap_or_default();
         own.extend([home.join("AppData"), home.join(r"AppData\LocalLow")]);
-        // the other users of the PC
-        if home.parent().is_some_and(|users| path.parent().is_some_and(|d| norm(d) == norm(users))) {
+        if Users::of(places).is_some_and(|u| u.other(path)) {
             return false;
         }
         let first = path.components().find_map(|c| if let std::path::Component::Normal(n) = c { Some(n.to_string_lossy().to_lowercase()) } else { None });
@@ -1090,14 +1318,15 @@ pub fn to_bin(path: &Path, id: Option<FileId>, places: &Places) -> Binned {
     if std::fs::symlink_metadata(path).is_err() { Binned::Done } else { Binned::Stays }
 }
 
-/// Whether `path` is in a folder OneDrive keeps the same on the user's other devices.
+/// The folders OneDrive keeps the same on the user's other devices.
+fn onedrives() -> Vec<String> {
+    ["OneDrive", "OneDriveCommercial", "OneDriveConsumer"].iter().filter_map(|k| env_path(k)).map(|d| norm(&d)).collect()
+}
+
+/// Whether `path` is in one of them.
 pub fn synced(path: &Path) -> bool {
     let p = norm(path);
-    ["OneDrive", "OneDriveCommercial", "OneDriveConsumer"]
-        .iter()
-        .filter_map(|k| env_path(k))
-        .map(|d| norm(&d))
-        .any(|d| !d.is_empty() && p.starts_with(&format!("{d}\\")))
+    onedrives().iter().any(|d| holds(d, &p))
 }
 
 /// Whether `path` is in the folder where programs keep their settings and their data.
@@ -1143,7 +1372,6 @@ pub fn duplicates_to_remove(items: &[Item]) -> Vec<Target> {
 /// Every folder of `p`, parents before children, when nothing but folders lies anywhere inside (no file, no link,
 /// no junction); None otherwise.
 fn empty_tree(p: &Path) -> Option<Vec<PathBuf>> {
-    use std::os::windows::fs::MetadataExt;
     const REPARSE: u32 = 0x400;
     let mut dirs = vec![p.to_path_buf()];
     let mut i = 0;
@@ -1196,6 +1424,11 @@ pub fn empty_bin(places: &Places) -> Outcome {
     Outcome { freed: size.saturating_sub(after), removed: count.saturating_sub(left), failed: if ok { 0 } else { left }, refused: 0 }
 }
 
+/// The size of a folder and how many files make it ("4 MB in 12 files"); one file alone is just its size.
+pub fn size_in(bytes: u64, files: u64) -> String {
+    if files == 1 { human(bytes) } else { crate::i18n::filled("{size} in {n} files", &[&human(bytes), &crate::i18n::count(files)]) }
+}
+
 /// "1.2 GB", "340 MB", "12 KB", "0 B" (decimal units, like Windows' drive bars).
 pub fn human(bytes: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -1223,14 +1456,15 @@ mod tests {
 
     fn rules(old_days: u32) -> Rules {
         // (two days from now: what a test has just made in a temp folder is old enough to go)
-        Rules { old_days, large_bytes: 1000, running: vec![], elevated: false, now: now_filetime() + 2 * 86_400 * 10_000_000 }
+        Rules { alone: Alone::default(), old_days, large_bytes: 1000, running: vec![], elevated: false, now: now_filetime() + 2 * 86_400 * 10_000_000 }
     }
 
     /// Written, and put there, `days` ago.
     fn set_old(p: &Path, days: u64) {
-        use std::os::windows::fs::FileTimesExt;
+        use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
         let t = SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
-        let f = std::fs::File::options().write(true).open(p).unwrap();
+        // (the right to set the dates, and the flag that opens a folder too)
+        let f = std::fs::File::options().access_mode(0x100).custom_flags(0x0200_0000).open(p).unwrap();
         f.set_times(std::fs::FileTimes::new().set_modified(t).set_created(t)).unwrap();
     }
 
@@ -1290,6 +1524,219 @@ mod tests {
         let out = clean(&s, false, &places);
         assert_eq!((out.removed, out.failed), (1, 0));
         assert!(!old.exists() && edited.is_file());
+    }
+
+    /// A folder unpacked or copied into Downloads today holds old files: it is not an old download.
+    #[test]
+    fn a_folder_put_in_downloads_today_is_not_old() {
+        let t = TempDir::new("olddl-folder");
+        let places = Places::sandbox(&t.0);
+        set_old(&t.file(r"Downloads\unpacked-today\photo.jpg", 2000), 900);
+        let old = t.file(r"Downloads\old\photo.jpg", 1000);
+        for p in [&old, old.parent().unwrap()] {
+            set_old(p, 900);
+        }
+        let s = suggest(Kind::OldDownloads, &places, None, &Rules { now: now_filetime(), ..rules(90) });
+        assert_eq!(s.items.iter().map(|i| i.path.as_path()).collect::<Vec<_>>(), [old.parent().unwrap()]);
+    }
+
+    /// A file OneDrive keeps online only takes no place here: it is no old download to remove.
+    #[test]
+    fn a_download_that_is_only_online_is_not_offered() {
+        let t = TempDir::new("olddl-online");
+        let places = Places::sandbox(&t.0);
+        let (here, online) = (t.file(r"Downloads\here.zip", 10), t.file(r"Downloads\online.zip", 10));
+        for p in [&here, &online] {
+            set_old(p, 200);
+        }
+        assert!(std::process::Command::new("attrib").arg("+O").arg(&online).status().unwrap().success());
+        let s = suggest(Kind::OldDownloads, &places, None, &rules(90));
+        assert_eq!(s.items.iter().map(|i| &i.path).collect::<Vec<_>>(), [&here]);
+    }
+
+    /// A folder something works in stays whole: a file open (even one that may be removed while open), a program started
+    /// from it, a program whose current folder it is.
+    #[test]
+    fn a_folder_in_use_stays_whole() {
+        use std::{
+            os::windows::fs::OpenOptionsExt,
+            process::{Command, Stdio},
+        };
+        let t = TempDir::new("in-use");
+        let places = Places::sandbox(&t.0);
+        for d in ["open", "program", "current", "idle"] {
+            t.file(&format!(r"LocalAppData\Temp\{d}\data\a.pak"), 100);
+            t.file(&format!(r"LocalAppData\Temp\{d}\z.pak"), 100);
+        }
+        let app = places.temp.join(r"program\app.exe");
+        std::fs::copy(places_cmd(), &app).unwrap();
+        let held = std::fs::File::options().read(true).share_mode(7).open(places.temp.join(r"open\data\a.pak")).unwrap();
+        let wait = |c: &mut Command| c.arg("/k").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        let mut running = [wait(&mut Command::new(&app)), wait(Command::new(places_cmd()).current_dir(places.temp.join("current").join("data")))];
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut s = suggest(Kind::Temp, &places, None, &rules(90));
+        assert_eq!(s.count, 4);
+        s.selected = true;
+        let out = clean(&s, false, &places);
+        for c in &mut running {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        drop(held);
+        for d in ["open", "program", "current"] {
+            for f in [r"data\a.pak", "z.pak"] {
+                assert!(places.temp.join(d).join(f).is_file(), "{d}\\{f} went while the folder was in use");
+            }
+        }
+        assert!(!places.temp.join("idle").exists());
+        assert_eq!((out.removed, out.failed, out.freed), (1, 3, 200));
+        // once nothing uses them, they go; a file that is read-only too
+        let mut p = std::fs::metadata(places.temp.join(r"open\z.pak")).unwrap().permissions();
+        p.set_readonly(true);
+        std::fs::set_permissions(places.temp.join(r"open\z.pak"), p).unwrap();
+        assert_eq!(clean(&s, false, &places).removed, 3);
+    }
+
+    fn places_cmd() -> PathBuf {
+        env_path("SystemRoot").unwrap().join(r"System32\cmd.exe")
+    }
+
+    /// The user's own folders are not "empty folders" to remove, even when they hold nothing, nor is one that holds them.
+    #[test]
+    fn the_users_own_folders_are_never_empty_folders() {
+        let t = TempDir::new("own-empty");
+        let mut places = Places::sandbox(&t.0);
+        places.downloads = t.0.join(r"Moved\Downloads");
+        std::fs::create_dir_all(&places.downloads).unwrap();
+        std::fs::create_dir_all(t.0.join(r"Projects\empty")).unwrap();
+        t.file(r"Projects\notes.txt", 5);
+        let tree = scan::scan(&t.0, 2, &scan::Progress::default());
+        let s = suggest(Kind::EmptyFolders, &places, Some(&tree), &rules(90));
+        assert_eq!(s.items.iter().map(|i| &i.path).collect::<Vec<_>>(), [&t.0.join(r"Projects\empty")]);
+    }
+
+    /// What a cleanup removed leaves the scan: it is offered no more, and weighs nothing in the map.
+    #[test]
+    fn what_was_cleaned_leaves_the_scan() {
+        let t = TempDir::new("cleaned-leaves");
+        let places = Places::sandbox(&t.0);
+        t.file(r"Videos\a.mkv", 5000);
+        t.file(r"Videos\b.mkv", 4000);
+        std::fs::create_dir_all(t.0.join(r"Videos\empty\deeper")).unwrap();
+        let mut tree = scan::scan(&t.0, 2, &scan::Progress::default());
+        let mut jobs = [Kind::Large, Kind::EmptyFolders].map(|k| suggest(k, &places, Some(&tree), &rules(90)));
+        for s in jobs.iter_mut() {
+            s.selected = true;
+            s.items[0].selected = true;
+            clean(s, false, &places);
+        }
+        assert_eq!(gone(&jobs, &tree).len(), 2);
+        for n in gone(&jobs, &tree) {
+            tree.forget(n);
+        }
+        let large = suggest(Kind::Large, &places, Some(&tree), &rules(90));
+        assert_eq!(large.items.iter().map(|i| i.path.file_name().unwrap()).collect::<Vec<_>>(), ["b.mkv"]);
+        assert_eq!((suggest(Kind::EmptyFolders, &places, Some(&tree), &rules(90)).count, tree.node(0).size), (0, 4000));
+    }
+
+    /// What the user asked never to be suggested is not, nor what is in it, nor a folder it is in; the rest still is.
+    #[test]
+    fn what_is_left_alone_is_never_suggested() {
+        let t = TempDir::new("alone");
+        let places = Places::sandbox(&t.0);
+        for f in [r"VMs\work.vhdx", r"VMs2\old.vhdx", r"Videos\a.mkv", r"Videos\keep\b.mkv"] {
+            t.file(f, 5000);
+        }
+        let old = t.file(r"Downloads\project\notes\a.txt", 10);
+        for p in [&old, old.parent().unwrap(), &t.0.join(r"Downloads\project")] {
+            set_old(p, 200);
+        }
+        std::fs::create_dir_all(t.0.join(r"Projects\empty\deeper")).unwrap();
+        std::fs::create_dir_all(t.0.join(r"Projects\unused")).unwrap();
+        let tree = scan::scan(&t.0, 2, &scan::Progress::default());
+        let upper = |rel: &str| t.0.join(rel).to_string_lossy().to_uppercase();
+        let r = Rules {
+            alone: Alone::new(&[upper("VMs") + "\\", upper(r"Videos\keep\b.mkv"), upper(r"Downloads\project\notes"), upper(r"Projects\empty\deeper")]),
+            ..rules(90)
+        };
+        let names = |k| {
+            suggest(k, &places, Some(&tree), &r).items.iter().map(|i| i.path.strip_prefix(&t.0).unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(Kind::Large), [r"VMs2\old.vhdx", r"Videos\a.mkv"]);
+        assert_eq!(names(Kind::OldDownloads), Vec::<String>::new());
+        assert_eq!(names(Kind::EmptyFolders), [r"Projects\unused"]);
+        assert_eq!(duplicate_candidates(&tree, 1000, &places, &r.alone).len(), 2);
+        assert!(r.alone.is(&t.0.join("vms")) && !r.alone.is(&t.0.join(r"VMs\work.vhdx")) && r.alone.holds(&t.0.join(r"VMs\work.vhdx")));
+        assert!(!r.alone.holds(&t.0.join("Videos")) && r.alone.keeps(&t.0.join("Videos")) && !Alone::default().keeps(&t.0));
+    }
+
+    /// Asked while a list is shown: it leaves it at once, and a copy left alone is no duplicate.
+    #[test]
+    fn what_is_left_alone_leaves_the_list_shown() {
+        let copy = |d: &str, size| (PathBuf::from(format!(r"C:\sandbox-x\{d}\a.bin")), size, 1);
+        let mut s = with_duplicates(&[vec![copy("A", 100), copy("B", 100)], vec![copy("C", 30), copy("D", 30), copy("E", 30)]]);
+        s.selected = true;
+        s.items.iter_mut().for_each(|i| i.selected = i.group == 0);
+        Alone::new(&[r"C:\sandbox-x\Z".into()]).leave(&mut s);
+        assert_eq!((s.count, s.size, s.selected), (5, 160, true));
+        Alone::new(&[r"C:\sandbox-x\B".into(), r"C:\sandbox-x\E\a.bin".into()]).leave(&mut s);
+        assert_eq!(s.items.iter().map(|i| i.path.parent().unwrap().file_name().unwrap()).collect::<Vec<_>>(), ["C", "D"]);
+        assert_eq!((s.count, s.size, s.selected), (2, 30, false));
+    }
+
+    /// Only the bin to empty, or a list ticked with nothing picked in it: the question speaks of nothing else.
+    #[test]
+    fn the_question_only_says_what_will_happen() {
+        use crate::i18n::tr;
+        let lines = confirm_lines(&[ticked(Kind::RecycleBin)], Goes::ToTheBin);
+        assert!(lines.iter().any(|l| l == tr("The Recycle Bin is emptied: what is in it is gone for good.")));
+        assert!(!lines.iter().any(|l| l == tr("Everything else goes to the Recycle Bin: you can still get it back.")), "{lines:?}");
+        let mut none = ticked(Kind::Large);
+        none.items[0].selected = false;
+        let lines = confirm_lines(&[ticked(Kind::Temp), none], Goes::ToTheBin);
+        assert_eq!(lines.iter().filter(|l| l.starts_with('•')).count(), 1, "{lines:?}");
+        assert!(lines.iter().any(|l| l == tr("Everything else goes to the Recycle Bin: you can still get it back.")));
+    }
+
+    /// Started with the rights of another account: only Windows' own files, and for good (its bin is not the person's).
+    #[test]
+    fn another_account_only_cleans_windows_files() {
+        let home = own_home().unwrap();
+        assert!(same_folder(&home, Path::new(&format!("{}\\", home.display().to_string().to_uppercase()))));
+        assert!(!same_folder(&home, &home.parent().unwrap().join("someone else")));
+        let mine = Places::sandbox(Path::new(r"C:\sandbox-x"));
+        let other = Places { other: true, ..mine.clone() };
+        assert_eq!(kinds(&mine), ALL);
+        assert_eq!(kinds(&other), [Kind::SystemTemp, Kind::SystemDumps, Kind::UpdateLeftovers]);
+        assert_eq!((goes(true, &mine), goes(true, &other)), (Goes::Sandbox, Goes::NotMyBin));
+        let real = Places { sandbox: None, ..mine };
+        assert_eq!((goes(true, &real), goes(false, &real)), (Goes::ToTheBin, Goes::ForGood));
+    }
+
+    #[test]
+    fn the_files_of_the_other_users_are_told_from_the_rest() {
+        let u = Users { all: r"c:\users".into(), mine: r"c:\users\ann".into(), shared: r"c:\users\public".into() };
+        for theirs in [r"C:\Users\Bob", r"C:\Users\bob\Documents\a.txt", r"C:\Users\Anna\a.txt", r"C:\Users\Default\x"] {
+            assert!(u.other(Path::new(theirs)), "{theirs}");
+        }
+        for not in [r"C:\Users", r"C:\Users\Ann", r"C:\Users\Ann\Videos\a.mp4", r"C:\Users\Public\a.mp4", r"C:\Users2\Bob", r"D:\Bob"] {
+            assert!(!u.other(Path::new(not)), "{not}");
+        }
+    }
+
+    /// The space shown is the one of the drive that gains the most.
+    #[test]
+    fn the_space_shown_is_the_one_of_the_drive_that_gains() {
+        let places = Places::sandbox(Path::new(r"C:\sandbox-x"));
+        assert_eq!(main_drive(&[], &places), (PathBuf::from(r"C:\"), 0));
+        assert_eq!(main_drive(&[ticked(Kind::Temp)], &places), (PathBuf::from(r"C:\"), 10));
+        let mut films = ticked(Kind::Large);
+        films.items[0].path = PathBuf::from(r"d:\Films\a.mkv");
+        films.items[0].size = 500;
+        films.items.push(Item { path: PathBuf::from(r"D:\Films\b.mkv"), selected: false, ..films.items[0].clone() });
+        assert_eq!(main_drive(&[ticked(Kind::Temp), films.clone()], &places), (PathBuf::from(r"D:\"), 500));
+        films.items[0].size = 10;
+        assert_eq!(main_drive(&[ticked(Kind::Temp), films], &places), (PathBuf::from(r"C:\"), 10));
     }
 
     /// A browser opened since the measure keeps its cache, and the result says so. (The variables are those of the whole
@@ -1411,6 +1858,7 @@ mod tests {
             home.parent().unwrap().to_path_buf(),
             home.clone(),
             home.parent().unwrap().join("Someone else"),
+            home.parent().unwrap().join(r"Someone else\Documents\thesis.docx"),
             home.join("AppData"),
             home.join(r"AppData\Roaming"),
             real.local.clone(),
@@ -1424,7 +1872,13 @@ mod tests {
         for d in known_folders() {
             assert!(!removable(&d, &real), "{}", d.display());
         }
-        for yes in [real.downloads.join("old.iso"), home.join(r"Videos\Holiday\a.mp4"), real.local.join(r"Game\cache"), PathBuf::from(r"D:\Games\Old")] {
+        for yes in [
+            real.downloads.join("old.iso"),
+            home.join(r"Videos\Holiday\a.mp4"),
+            real.local.join(r"Game\cache"),
+            home.parent().unwrap().join(r"Public\Videos\a.mp4"),
+            PathBuf::from(r"D:\Games\Old"),
+        ] {
             assert!(removable(&yes, &real), "{}", yes.display());
         }
     }
@@ -1459,6 +1913,8 @@ mod tests {
         assert_eq!(human(12_340_000), "12.3 MB");
         assert_eq!(human(2_000_000_000), "2 GB");
         assert_eq!(human(476_000_000_000), "476 GB");
+        assert_eq!(size_in(4_000_000, 12), "4 MB in 12 files");
+        assert_eq!(size_in(4_000_000, 1), "4 MB");
     }
 
     #[test]
@@ -1504,6 +1960,7 @@ mod tests {
         set_old(&old, 400);
         let unpacked = t.file(r"Downloads\unpacked\readme.txt", 30);
         set_old(&unpacked, 200);
+        set_old(unpacked.parent().unwrap(), 200);
         t.file(r"Downloads\fresh\a.txt", 30);
         let r = rules(90);
 
@@ -1733,7 +2190,7 @@ mod tests {
         let (a, b, c, d) = (mk(r"A\doc.txt"), mk(r"B\doc.txt"), mk(r"C\pic.png"), mk(r"D\pic.png"));
         // the scan records the very same size and date as the check reads (else no duplicate could ever go)
         let tree = scan::scan(&t.0, 4, &scan::Progress::default());
-        let found = duplicate_candidates(&tree, 1, &Places::sandbox(&t.0));
+        let found = duplicate_candidates(&tree, 1, &Places::sandbox(&t.0), &Alone::default());
         assert_eq!(found.len(), 4);
         for (p, size, mtime) in found {
             assert_eq!((size, mtime), info(&p), "{}", p.display());
@@ -1920,7 +2377,7 @@ mod tests {
         }
         let tree = scan::scan(&t.0, 2, &scan::Progress::default());
         let places = Places::sandbox(&t.0);
-        let groups = crate::dupes::find(duplicate_candidates(&tree, 1, &places), 2, &crate::dupes::Progress::default());
+        let groups = crate::dupes::find(duplicate_candidates(&tree, 1, &places, &Alone::default()), 2, &crate::dupes::Progress::default());
         assert_eq!(groups.len(), 1);
         let mut s = with_duplicates(&groups);
         for i in s.items.iter_mut() {
@@ -1964,7 +2421,7 @@ mod tests {
             let tree = scan::scan(&root, 2, &scan::Progress::default());
             assert_eq!(suggest(Kind::Large, &places, Some(&tree), &rules(90)).count, 0, "{rel}: large files offered");
             assert_eq!(suggest(Kind::EmptyFolders, &places, Some(&tree), &rules(90)).count, 0, "{rel}: empty folders offered");
-            assert!(duplicate_candidates(&tree, 1, &places).is_empty(), "{rel}: duplicates offered");
+            assert!(duplicate_candidates(&tree, 1, &places, &Alone::default()).is_empty(), "{rel}: duplicates offered");
         }
         // the same files in an ordinary folder are offered
         t.file(r"Videos\big.bin", 5000);
@@ -1984,9 +2441,9 @@ mod tests {
         let mut s = suggest(Kind::Temp, &Places::sandbox(&t.0), None, &rules(90));
         s.selected = true;
         let sugg = [s];
-        assert!(confirm_lines(&sugg, true, false).iter().any(|l| l == warn), "Recycle Bin on: {:?}", confirm_lines(&sugg, true, false));
-        assert!(!confirm_lines(&sugg, false, false).iter().any(|l| l == warn), "Recycle Bin off: everything is already said to go for good");
-        assert!(!confirm_lines(&sugg, true, true).iter().any(|l| l == warn), "test mode never uses the Recycle Bin");
+        assert!(confirm_lines(&sugg, Goes::ToTheBin).iter().any(|l| l == warn), "Recycle Bin on: {:?}", confirm_lines(&sugg, Goes::ToTheBin));
+        assert!(!confirm_lines(&sugg, Goes::ForGood).iter().any(|l| l == warn), "Recycle Bin off: everything is already said to go for good");
+        assert!(!confirm_lines(&sugg, Goes::Sandbox).iter().any(|l| l == warn), "test mode never uses the Recycle Bin");
     }
 
     /// A large file written again in place after the scan (same file, so the same id: a new recording over the old
@@ -2030,7 +2487,7 @@ mod tests {
         let a = t.file(r"Downloads\project\a.txt", 30);
         let b = t.file(r"Downloads\setup.exe", 2000);
         let c = t.file(r"Downloads\left\c.txt", 40);
-        for p in [&a, &b, &c] {
+        for p in [&a, &b, &c, &t.0.join(r"Downloads\project"), &t.0.join(r"Downloads\left")] {
             set_old(p, 200);
         }
         let mut s = suggest(Kind::OldDownloads, &places, None, &rules(90));

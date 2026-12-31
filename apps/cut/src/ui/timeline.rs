@@ -153,6 +153,15 @@ impl App {
         let total_h: f32 = self.project.tracks.iter().map(|t| row_h(t.kind) + 6.0).sum();
         self.tl_rows_h = rows_area.h;
         self.tl_vscroll = self.tl_vscroll.clamp(0.0, (total_h - rows_area.h).max(0.0));
+        if matches!(self.drag, Drag::None) {
+            // the playhead that plays out of sight is followed (not when the person looks elsewhere)
+            let seen = |x: f32| (0.0..=area.right() - self.tl_x0).contains(&(x - self.tl_x0));
+            if self.playing() && seen(self.x_of(self.head_drawn)) && !seen(self.x_of(self.playhead)) {
+                self.show_playhead();
+            }
+            self.tl_scroll = self.tl_scroll.min(self.scroll_end());
+        }
+        self.head_drawn = self.playhead;
         self.paint_ruler(c, ruler);
         self.hits.add(rows_area, Hit::TrackArea);
         c.clip(rows_area);
@@ -264,7 +273,7 @@ impl App {
             self.time_pill(c, sx, ruler, s, p.orange);
         }
         // the new length beside the edge being dragged
-        if let Drag::TrimL { id, before } | Drag::TrimR { id, before } = &self.drag
+        if let Drag::TrimL { id, before, .. } | Drag::TrimR { id, before, .. } = &self.drag
             && let (Some(now), Some(old)) = (self.project.clip(*id), before.clip(*id))
         {
             let fps = self.project.fps();
@@ -406,9 +415,10 @@ impl App {
                 let mut x = cr.x.max(self.tl_rect.x);
                 let mut bars = vec![];
                 while x < cr.right().min(self.tl_rect.right()) {
-                    let src = clip.src_at(self.frame_at(x), fps);
-                    let i = (src * 20.0).floor() as usize;
-                    let v = wave.get(i).copied().unwrap_or(0.0);
+                    // (the loudest of what the bar stands for: zoomed out, that is many)
+                    let i = |x: f32| (clip.src_at(self.frame_at(x), fps).max(0.0) * crate::quiet::RATE as f64).floor() as usize;
+                    let (a, b) = (i(x).min(wave.len()), i(x + 3.0).min(wave.len()));
+                    let v = wave[a..b.max((a + 1).min(wave.len()))].iter().copied().fold(0.0, f32::max);
                     let hh = (v * amp).clamp(0.5, room.max(0.5));
                     bars.push(rect(x, mid - hh, 1.5, hh * 2.0));
                     x += 3.0;
@@ -485,6 +495,11 @@ impl App {
             return;
         }
         match self.hits.at(p).cloned() {
+            Some(Hit::Media(id) | Hit::MediaAdd(id) | Hit::MediaMusic(id) | Hit::MediaFind(id)) => {
+                self.media_sel = Some(id);
+                self.menu = Some(super::Menu::Media(id, p));
+                return;
+            }
             Some(Hit::Clip(id) | Hit::TrimL(id) | Hit::TrimR(id)) if !self.selected.contains(&id) => self.selected = vec![id],
             Some(Hit::Clip(_) | Hit::TrimL(_) | Hit::TrimR(_)) => {}
             Some(Hit::TrackArea) => self.selected.clear(),
@@ -532,7 +547,10 @@ impl App {
                 self.selected = vec![id];
                 let before = Box::new(self.project.clone());
                 self.trim_left = matches!(h, Hit::TrimL(_));
-                self.drag = if self.trim_left { Drag::TrimL { id, before } } else { Drag::TrimR { id, before } };
+                // (the edge keeps its distance to the mouse, which is rarely right on it)
+                let edge = before.clip(id).map_or(0, |c| if self.trim_left { c.start } else { c.end() });
+                let off = edge - self.frame_at(p.x);
+                self.drag = if self.trim_left { Drag::TrimL { id, off, start: p, before } } else { Drag::TrimR { id, off, start: p, before } };
             }
             Hit::TransMark(id) => {
                 self.selected = vec![id];
@@ -617,6 +635,45 @@ impl App {
         self.drag = drag;
     }
 
+    /// How far the timeline goes at each step while the mouse holds something past one of its ends (pixels; 0: it does not).
+    fn edge(&self) -> f32 {
+        let held = match self.drag {
+            Drag::Scrub | Drag::TrimL { .. } | Drag::TrimR { .. } => true,
+            Drag::Move { moved, .. } => moved,
+            Drag::FromBin { on, .. } => on && self.tl_rect.contains(self.mouse),
+            _ => false,
+        };
+        let (left, right) = (self.tl_x0 - 4.0, self.tl_rect.right() - 14.0);
+        let past = if self.mouse.x < left { self.mouse.x - left } else { (self.mouse.x - right).max(0.0) };
+        // (at the start there is nothing more; past the end, only what a clip held there makes longer)
+        let more = if past < 0.0 { self.tl_scroll > 0.0 } else { self.tl_scroll < self.scroll_end() };
+        if held && more && past != 0.0 { past.signum() * (3.0 + past.abs() * 0.3).min(22.0) } else { 0.0 }
+    }
+
+    /// The mouse moved with something held: the timeline goes on by itself while it stays past an end.
+    pub fn edge_watch(&mut self) {
+        let on = self.edge() != 0.0;
+        if on != self.edge_on {
+            self.edge_on = on;
+            self.win.timer(super::EDGE, on.then_some(16));
+        }
+    }
+
+    pub fn edge_step(&mut self, cx: &mut Cx) {
+        let by = self.edge();
+        if by != 0.0 {
+            self.tl_scroll = (self.tl_scroll + by).clamp(0.0, self.scroll_end());
+            let (p, mods) = (self.mouse, self.held);
+            self.drag_to(p, mods, cx);
+        }
+        self.edge_watch();
+    }
+
+    /// A press that only trembles is a click: nothing moves before the mouse has gone a little way.
+    fn still(&self, start: Pt, p: Pt, before: &model::Project) -> bool {
+        (p.x - start.x).abs() < 3.0 && (p.y - start.y).abs() < 3.0 && self.project == *before
+    }
+
     fn drag_step(&mut self, drag: &mut Drag, p: Pt, mods: Mods, cx: &mut Cx) {
         let thr = (8.0 / self.zoom).ceil() as i64;
         let snapping = self.set.snap && !mods.alt;
@@ -624,7 +681,7 @@ impl App {
         match drag {
             Drag::None => {}
             Drag::Scrub => {
-                let f = self.frame_at(p.x);
+                let f = self.frame_at(p.x.clamp(self.tl_x0, self.tl_x0 + self.lanes_w()));
                 self.seek_scrub(f, cx);
             }
             Drag::Move { ids, grab, grab_track, before, moved, start } => {
@@ -661,9 +718,12 @@ impl App {
                 }
                 cx.repaint();
             }
-            Drag::TrimL { id, before } | Drag::TrimR { id, before } => {
+            Drag::TrimL { id, off, start, before } | Drag::TrimR { id, off, start, before } => {
+                if self.still(*start, p, before) {
+                    return;
+                }
                 let left = self.trim_left;
-                let mut f = self.frame_at(p.x);
+                let mut f = self.frame_at(p.x) + *off;
                 self.snap_line = None;
                 if snapping && let Some(s) = snap(f, &before.snap_points(&[*id], playhead), thr) {
                     f = s;
@@ -698,6 +758,9 @@ impl App {
                 cx.repaint();
             }
             Drag::Handle { handle, id, start, orig, before } => {
+                if self.still(*start, p, before) {
+                    return;
+                }
                 let fr = self.frame_rect;
                 let (cx0, cy0) = (fr.x + fr.w / 2.0 + orig.x as f32 * fr.w, fr.y + fr.h / 2.0 + orig.y as f32 * fr.h);
                 let mut next = (**before).clone();
@@ -821,8 +884,7 @@ impl App {
     }
 
     /// A click (press and release on the same thing).
-    pub fn act(&mut self, hit: Hit, mods: Mods, cx: &mut Cx) {
-        let _ = mods;
+    pub fn act(&mut self, hit: Hit, cx: &mut Cx) {
         match hit {
             Hit::Min => cx.after(|w| w.minimize()),
             Hit::Max => cx.after(|w| w.toggle_maximize()),
@@ -892,6 +954,20 @@ impl App {
             }
             Hit::ProjectMenu(what) => self.project_menu(what, cx),
             Hit::MediaFind(id) => self.find_media(id, cx),
+            Hit::MediaMenu(what, id) => {
+                self.menu = None;
+                match what {
+                    "add" => self.act(Hit::MediaAdd(id), cx),
+                    "music" => self.act(Hit::MediaMusic(id), cx),
+                    "find" => self.find_media(id, cx),
+                    "show" => {
+                        if let Some(m) = self.project.media(id) {
+                            self.show_in_folder(&m.path.clone());
+                        }
+                    }
+                    _ => self.remove_media(id, cx),
+                }
+            }
             Hit::ClipMenu(what) => {
                 self.menu = None;
                 match what {
@@ -903,6 +979,7 @@ impl App {
                     }
                     "paste" => self.paste_clips(cx),
                     "duplicate" => self.duplicate_clips(),
+                    "silences" => self.cut_silences(cx),
                     "delete" => self.delete(false, cx),
                     "ripple" => self.delete(true, cx),
                     _ => {
@@ -961,6 +1038,12 @@ impl App {
                         self.show_in_folder(&path.clone());
                     }
                 }
+                "toast_show" => {
+                    self.toast = None;
+                    if let Some(f) = self.toast_file.take() {
+                        self.show_in_folder(&f);
+                    }
+                }
                 "out_dir" => {
                     if let Some(d) = plume_ui::dialogs::pick_folder(self.win.hwnd, tr("Save exports in")) {
                         self.set.out_dir = Some(d);
@@ -981,6 +1064,7 @@ impl App {
                     self.set.save();
                 }
                 "voice" => self.toggle_voice(cx),
+                "picture" => self.save_picture(cx),
                 "zoom_in" => self.zoom_by(1.4, None),
                 "zoom_out" => self.zoom_by(1.0 / 1.4, None),
                 "fit" => self.fit_zoom(),
